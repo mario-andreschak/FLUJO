@@ -72,7 +72,7 @@ import { aisOfAutomation } from '@/shared/types/plannedExecution';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
-import { hostBehindModel, hostsBehindModels } from '@/backend/services/ollama';
+import { hostsBehindModels } from '@/backend/services/ollama';
 import { normaliseOllamaRoot } from '@/backend/services/ollama/modelRegistry';
 import { mayAskOllama } from '@/shared/types/model/connection';
 import { isOnThisComputer } from '@/utils/paths';
@@ -163,7 +163,7 @@ async function probeOllamaRoot(root: string, names: readonly string[]): Promise<
   for (const name of names) {
     ollamaHostChecks.set(
       ollamaCheckKey(root, name),
-      found ? { host: found.get(name) ?? null } : { host: null, retryAt },
+      found?.has(name) ? { host: found.get(name) ?? null } : { host: null, retryAt },
     );
   }
   return found;
@@ -229,7 +229,7 @@ async function withOllamaPassedOn(models: Model[]): Promise<Model[]> {
         const host = discovered.get(item.id);
         return host ? { ...item, passedOnTo: host } : item;
       });
-      void saveDiscoveredOllamaHosts(workspace, discovered);
+      await saveDiscoveredOllamaHosts(workspace, discovered);
     }
   }
 
@@ -401,8 +401,7 @@ class ModelService {
       if (!modelToSave.reasoningEffortWire) delete modelToSave.reasoningEffortWire;
       if (!modelToSave.passedOnTo && mayAskOllama(modelToSave) && modelToSave.baseUrl) {
         const root = normaliseOllamaRoot(modelToSave.baseUrl);
-        const passedOn = await hostBehindModel(root, modelToSave.name);
-        ollamaHostChecks.set(ollamaCheckKey(root, modelToSave.name), { host: passedOn ?? null });
+        const passedOn = (await probeOllamaRoot(root, [modelToSave.name]))?.get(modelToSave.name);
         if (passedOn) modelToSave.passedOnTo = passedOn;
       }
 
@@ -587,8 +586,7 @@ class ModelService {
       }
       if (!updatedModel.passedOnTo && mayAskOllama(updatedModel) && updatedModel.baseUrl) {
         const root = normaliseOllamaRoot(updatedModel.baseUrl);
-        const passedOn = await hostBehindModel(root, updatedModel.name);
-        ollamaHostChecks.set(ollamaCheckKey(root, updatedModel.name), { host: passedOn ?? null });
+        const passedOn = (await probeOllamaRoot(root, [updatedModel.name]))?.get(updatedModel.name);
         if (passedOn) updatedModel.passedOnTo = passedOn;
       }
 

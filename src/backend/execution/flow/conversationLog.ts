@@ -1139,7 +1139,10 @@ export interface RecoveredConversationTranscript {
 
 /** A copy of `state` that also holds what was logged since it was saved. `state` stays as it is. */
 export async function withLoggedMessages(state: Readonly<SharedState>): Promise<SharedState> {
-  const view = { ...state };
+  const view: SharedState = {
+    ...state,
+    ...(state.usage ? { usage: structuredClone(state.usage) } : {}),
+  };
   if (!state.ephemeral && SAFE_ID.test(state.conversationId ?? '')) {
     await flushConversationLogForRead(state.conversationId!);
     if (await holdsWholeLog(state)) return view;

@@ -323,6 +323,15 @@ const DROPPED_TEXT: Record<Dropped, string> = {
 const whatStarted = ({ summary, cause, kind, changeId }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind' | 'changeId'>) =>
   ({ triggerSummary: summary, cause: cause ?? { kind }, ...(changeId ? { changeId } : {}) });
 
+function fileEventsPayload(events: ReadonlyArray<{ event: FileWatchEvent; path: string }>): Pick<TriggerFirePayload, 'summary' | 'cause'> {
+  return {
+    summary: events.length === 1
+      ? `File ${events[0].event === 'unlink' ? 'deleted' : events[0].event === 'add' ? 'added' : 'changed'}`
+      : `${events.length} file changes`,
+    cause: { kind: 'file', count: events.length, ...(events.length === 1 ? { change: events[0].event } : {}) },
+  };
+}
+
 /** The failures a person can solve: by asking somebody who may more, at an app of the agent, or at the AI that was asked last. */
 async function failureReason(
   { error, flowNotFound, modelsUsed, sharedState }: FlowRunResult,
@@ -972,11 +981,7 @@ export class SchedulerService {
               this.startProblems.delete(execution.id);
               const payload: TriggerFirePayload = {
                 kind: 'file',
-                summary:
-                  events.length === 1
-                    ? `File ${events[0].event === 'unlink' ? 'deleted' : events[0].event === 'add' ? 'added' : 'changed'}`
-                    : `${events.length} file changes`,
-                cause: { kind: 'file', count: events.length, ...(events.length === 1 ? { change: events[0].event } : {}) },
+                ...fileEventsPayload(events),
                 context: { watchedPath: trigger.path, events },
                 deliveryId: this.sourceDeliveryId(
                   execution,
@@ -3644,18 +3649,15 @@ export class SchedulerService {
       merged.push(entry);
     }
     if (merged.length === prevEvents.length) return;
-    const summary = merged.length === 1
-      ? `File ${merged[0].event === 'unlink' ? 'deleted' : merged[0].event === 'add' ? 'added' : 'changed'}`
-      : `${merged.length} file changes`;
     waiting.start = {
       ...waiting.start,
       payload: {
         ...waiting.start.payload,
-        summary,
-        cause: { kind: 'file', count: merged.length, ...(merged.length === 1 ? { change: merged[0].event } : {}) },
+        ...fileEventsPayload(merged),
         context: { ...prevCtx, ...nextCtx, events: merged },
       },
     };
+    this.conditionChecks.delete(waiting.start.runId);
     if (this.isWrittenDown(waiting.start)) {
       await updateSchedulerStart(waiting.start).catch((error) =>
         log.warn(`Could not update waiting file-watch start ${waiting.start.runId}:`, error));
@@ -3864,6 +3866,10 @@ export class SchedulerService {
           }
         }
       }
+      if (live && live.start.payload !== payload) {
+        this.conditionChecks.delete(runId);
+        return 'again';
+      }
       if (!verdict?.fire) {
         const record: RunRecord = {
           runId,
@@ -3944,6 +3950,7 @@ export class SchedulerService {
       }
       const turn = live && !execution.emergency ? this.takeTurn(execution, payload, runId, firedAt, live) : undefined;
       if (turn) return turn;
+      if (live && live.start.payload !== payload) return 'again';
       const letOthersStart = isEmergency ? await prepareEmergency() : undefined;
       if (!superExclusive) letOthersStart?.();
       try {
@@ -4036,6 +4043,7 @@ export class SchedulerService {
 
     const turn = execution.emergency ? undefined : this.takeTurn(execution, payload, runId, firedAt, live);
     if (turn) return turn;
+    if (live.start.payload !== payload) return 'again';
 
     // Another automation, also one of an agent with memory, can work alone
     // without this scheduler's lock. Wait before registering scheduler state, so

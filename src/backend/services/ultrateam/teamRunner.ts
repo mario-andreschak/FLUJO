@@ -264,7 +264,7 @@ export async function giveSeatFreshAgent(teamId: string, name: string, reason: U
       }],
       childConversationId: randomUUID(),
       occupantTurns: 0,
-      occupantUsage: undefined,
+      occupantUsage: { inputTokens: 0, outputTokens: 0 },
       conversationModel: undefined,
       conversationMachineId: undefined,
       instructionsSeen: undefined,
@@ -363,10 +363,42 @@ async function memberWaitsOrRuns(conversationId: string): Promise<boolean> {
     && (isWaitingForPerson(saved) || hasAllAnswers(saved) || Boolean(saved.pendingToolCalls?.length));
 }
 
+async function legacyOccupantUsage(
+  member: UltrateamMemberRecord,
+  convInput: number,
+  convOutput: number,
+  interrupted: boolean,
+): Promise<{ inputTokens: number; outputTokens: number }> {
+  if (member.occupantUsage || !member.formerOccupants?.length) return occupantUsageOf(member);
+  if (occupantTurnsOf(member) === 0) return { inputTokens: 0, outputTokens: 0 };
+  if (member.formerOccupants.some((former) => Boolean(former.machineId))) {
+    return interrupted ? { inputTokens: 0, outputTokens: 0 } : { inputTokens: convInput, outputTokens: convOutput };
+  }
+  let formerIn = 0;
+  let formerOut = 0;
+  for (const former of member.formerOccupants) {
+    const saved = getConversationStates().get(former.childConversationId)
+      ?? await loadConversationState(former.childConversationId).catch(() => undefined);
+    formerIn += saved?.usage?.promptTokens ?? 0;
+    formerOut += saved?.usage?.completionTokens ?? 0;
+  }
+  return {
+    inputTokens: Math.max(0, (member.usage?.inputTokens ?? 0) - formerIn),
+    outputTokens: Math.max(0, (member.usage?.outputTokens ?? 0) - formerOut),
+  };
+}
+
 async function reconcileSavedLocalUsage(teamId: string): Promise<void> {
   const record = await loadUltrateam(teamId);
   if (!record) return;
-  const settled = new Map<string, { inputTokens: number; outputTokens: number; hadTeamTurn: boolean; completed: boolean }>();
+  const settled = new Map<string, {
+    inputTokens: number;
+    outputTokens: number;
+    baseline: { inputTokens: number; outputTokens: number };
+    needsOccupantUsage: boolean;
+    hadTeamTurn: boolean;
+    completed: boolean;
+  }>();
   for (const member of record.members) {
     if (member.outside || member.machineId || isConversationExecutionLocked(member.childConversationId)) continue;
     const saved = getConversationStates().get(member.childConversationId)
@@ -374,13 +406,17 @@ async function reconcileSavedLocalUsage(teamId: string): Promise<void> {
     if (!saved || saved.status === 'awaiting_tool_approval' || saved.status === 'running') continue;
     const inputTokens = saved.usage?.promptTokens ?? 0;
     const outputTokens = saved.usage?.completionTokens ?? 0;
-    const already = occupantUsageOf(member);
-    if (inputTokens <= already.inputTokens && outputTokens <= already.outputTokens) continue;
+    const interrupted = saved.recovery?.classification === 'interrupted';
+    const baseline = await legacyOccupantUsage(member, inputTokens, outputTokens, interrupted);
+    const needsOccupantUsage = !member.occupantUsage && Boolean(member.formerOccupants?.length);
+    if (!needsOccupantUsage && inputTokens <= baseline.inputTokens && outputTokens <= baseline.outputTokens) continue;
     const hadTeamTurn = occupantTurnsOf(member) > 0
       || saved.messages.some((message) => typeof message.content === 'string' && message.content.includes("The team's goal:"));
     settled.set(member.childConversationId, {
       inputTokens,
       outputTokens,
+      baseline,
+      needsOccupantUsage,
       hadTeamTurn,
       completed: saved.status === 'completed' || saved.status === 'capped',
     });
@@ -391,10 +427,10 @@ async function reconcileSavedLocalUsage(teamId: string): Promise<void> {
     const members = current.members.map((candidate) => {
       const found = settled.get(candidate.childConversationId);
       if (!found) return candidate;
-      const already = occupantUsageOf(candidate);
+      const already = candidate.occupantUsage ?? found.baseline;
       const deltaIn = Math.max(0, found.inputTokens - already.inputTokens);
       const deltaOut = Math.max(0, found.outputTokens - already.outputTokens);
-      if (deltaIn === 0 && deltaOut === 0) return candidate;
+      if (deltaIn === 0 && deltaOut === 0 && (!found.needsOccupantUsage || candidate.occupantUsage)) return candidate;
       changed = true;
       const uncountedFirst = occupantTurnsOf(candidate) === 0 && found.hadTeamTurn;
       return {
@@ -407,10 +443,12 @@ async function reconcileSavedLocalUsage(teamId: string): Promise<void> {
           conversationMachineId: candidate.machineId ?? '',
           instructionsSeen: candidate.instructions ?? '',
         } : {}),
-        usage: {
-          inputTokens: (candidate.usage?.inputTokens ?? 0) + deltaIn,
-          outputTokens: (candidate.usage?.outputTokens ?? 0) + deltaOut,
-        },
+        ...(deltaIn > 0 || deltaOut > 0 ? {
+          usage: {
+            inputTokens: (candidate.usage?.inputTokens ?? 0) + deltaIn,
+            outputTokens: (candidate.usage?.outputTokens ?? 0) + deltaOut,
+          },
+        } : {}),
         occupantUsage: {
           inputTokens: already.inputTokens + deltaIn,
           outputTokens: already.outputTokens + deltaOut,
@@ -876,6 +914,7 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
   if (hasUltrateamEnded(record)) return;
   tellChatOfTeam(record);
   let live = liveTeam(record.teamId);
+  const wasLive = Boolean(live);
   const pickedUpWaiting = new Set<string>();
   if (!live) {
     const team = openBoard(record.teamId);
@@ -909,8 +948,15 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
   live.isPaused = record.status === 'paused';
   if (record.status === 'working' && live.accepted) { await finish(live); return; }
   if (record.status === 'working') {
-    const current = await healFailedMembers(record);
-    for (const member of current.members) startLoop(live, member, pickedUpWaiting.has(member.name));
+    const startsNewLoops = record.members.some((member) => !member.outside && !member.retired && !live.loops.has(member.name));
+    if (wasLive && startsNewLoops) await reconcileSavedLocalUsage(record.teamId);
+    const latest = (!wasLive || startsNewLoops ? await loadUltrateam(record.teamId) : null) ?? record;
+    const current = await healFailedMembers(latest);
+    for (const member of current.members) {
+      const waiting = pickedUpWaiting.has(member.name)
+        || (wasLive && !live.loops.has(member.name) && !member.outside && !member.retired && !member.machineId && await memberWaitsOrRuns(member.childConversationId));
+      startLoop(live, member, waiting);
+    }
     await startOutsideMembers(live, current);
     await tellLeadAboutRetiredWork(live, current);
     live.gates.look();

@@ -6,7 +6,7 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import { keepUpToDate } from '@/frontend/services/changes';
 import { listen } from '@/frontend/services/oneStream';
 import { serverNow } from '@/frontend/services/serverClock';
-import type { FleetErrorCode, FleetMachineView } from '@/shared/types/fleet';
+import type { FleetErrorCode, FleetEvent, FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import { actOnTeam, readEventsPage, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace, type TeamRead } from './api';
 import { messagesOf, type MessageEvent } from './replay';
@@ -14,6 +14,10 @@ import { reasonOf, reasonText, RequestError } from '@/frontend/utils/request';
 
 const EVENTS_PER_PAGE = 1_000;
 const READS_APART_MS = 2_000;
+const TEAM_FLEET_KINDS = new Set<FleetEvent['kind']>([
+  'machine.linked', 'machine.unlinked', 'machine.introduced', 'machine.named', 'machine.state', 'machine.reachable', 'machine.created', 'machine.deleted',
+  'swarm', 'problem', 'copy', 'in-step',
+]);
 
 /** Changes the team; false when it did not work (the team view then says why). `task`: the task that was changed or made. */
 export type Act = (action: UltrateamAction) => Promise<{ task?: string } | false>;
@@ -51,8 +55,11 @@ function useTeamChanges(teamId: string, place: TeamPlace, read: () => Promise<bo
         wish: () => ({ fleet: {} }),
         hear: (word) => {
           if (word.type === 'hello') failures = 0;
-          if (word.type === 'fleet' && (!word.data.machineId || word.data.machineId === place.machineId)) {
-            stopChanges.checkAgain();
+          if (word.type === 'fleet' && TEAM_FLEET_KINDS.has(word.data.kind)) {
+            const eventMachine = word.data.machineId ?? word.data.toMachineId;
+            if ((!eventMachine || eventMachine === place.machineId) && (!word.data.swarmId || word.data.swarmId === teamId)) {
+              stopChanges.checkAgain();
+            }
           }
         },
         lost: () => {

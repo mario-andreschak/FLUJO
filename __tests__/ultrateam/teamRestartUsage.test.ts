@@ -658,4 +658,142 @@ describe('Team member token usage across a FLUJO restart in the same turn', () =
       await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => null);
     }
   });
+
+  it('does not double-count recovered log usage in withLoggedMessages or legacy replaced seats across a paused restart', async () => {
+    const convLog = flujo.part<typeof import('@/backend/execution/flow/conversationLog')>(
+      'backend/execution/flow/conversationLog',
+    );
+    const convId = 'log-view-no-double-count';
+    const writerState = {
+      conversationId: convId,
+      status: 'running' as const,
+      messages: [{ id: 'u-1', role: 'user' as const, content: 'Hello', timestamp: 1 }],
+      usage: { promptTokens: 100, completionTokens: 40, totalTokens: 140, costUsd: 0, byNode: {} },
+    };
+    await convLog.appendRawForState(writerState as never, [
+      { type: 'message', message: writerState.messages[0], messageOrigin: 'input' },
+      {
+        type: 'message',
+        message: {
+          id: 'a-1',
+          role: 'assistant',
+          content: 'World',
+          timestamp: 2,
+          usage: { promptTokens: 200, completionTokens: 80, totalTokens: 280 },
+        },
+        messageOrigin: 'internal',
+      },
+    ]);
+    await convLog.flushConversationLog(convId);
+
+    const staleSnapshot = {
+      conversationId: convId,
+      status: 'running' as const,
+      messages: [{ id: 'u-1', role: 'user' as const, content: 'Hello', timestamp: 1 }],
+      usage: { promptTokens: 100, completionTokens: 40, totalTokens: 140, costUsd: 0, byNode: {} },
+    };
+    const view1 = await convLog.withLoggedMessages(staleSnapshot as never);
+    const view2 = await convLog.withLoggedMessages(staleSnapshot as never);
+    expect(view1.usage?.promptTokens).toBe(300);
+    expect(view2.usage?.promptTokens).toBe(300);
+    expect(staleSnapshot.usage.promptTokens).toBe(100);
+    await convLog.recoverMessagesFromLog(staleSnapshot as never);
+    expect(staleSnapshot.usage.promptTokens).toBe(300);
+
+    const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-team-legacy-paused-'));
+    const projectStore = () =>
+      flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+    const project = await projectStore().addProject(folder);
+    try {
+      const { persistConversationState } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>(
+        'backend/execution/flow/persistConversationState',
+      );
+      const ultrateam = () => flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
+      const teamStore = () =>
+        flujo.part<typeof import('@/backend/services/ultrateam/teamStore')>('backend/services/ultrateam/teamStore');
+
+      flujo.ai.thinks = true;
+      ai.thinks = true;
+      const startRes = await fetch('/api/ultrateam', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Legacy Replaced Seat Team',
+          goal: 'Preserve legacy seat usage',
+          members: [
+            { name: 'planner', role: 'lead', model: 'played' },
+            { name: 'builder', role: 'builder', model: 'builder-counted' },
+            { name: 'reviewer', role: 'reviewer', model: 'played' },
+          ],
+        }),
+      });
+      expect(startRes.status).toBe(201);
+      const { teamId } = (await startRes.json()) as { teamId: string };
+      await waitUntil(() => flujo.ai.isThinkingAbout('You lead this team.'), { waitingFor: 'planner turn' });
+      await flujo.ai.goOn('You lead this team.', 'Holding.');
+      await ultrateam().pauseUltrateam(teamId);
+
+      const formerConvId = 'legacy-former-conv';
+      const currentConvId = 'legacy-current-conv';
+      await persistConversationState(`conversations/${formerConvId}` as never, {
+        conversationId: formerConvId,
+        status: 'completed',
+        messages: [{ id: 'f1', role: 'user', content: "The team's goal: Preserve legacy seat usage", timestamp: 1 }],
+        usage: { promptTokens: 400, completionTokens: 100, totalTokens: 500, costUsd: 0, byNode: {} },
+      } as never);
+      await persistConversationState(`conversations/${currentConvId}` as never, {
+        conversationId: currentConvId,
+        status: 'completed',
+        messages: [{ id: 'c1', role: 'user', content: "The team's goal: Preserve legacy seat usage", timestamp: 2 }],
+        usage: { promptTokens: 300, completionTokens: 80, totalTokens: 380, costUsd: 0, byNode: {} },
+      } as never);
+
+      await teamStore().mutateUltrateam(teamId, (current) => ({
+        ...current,
+        status: 'paused',
+        pausedBy: 'person',
+        members: current.members.map((member) =>
+          member.name !== 'builder'
+            ? member
+            : {
+                ...member,
+                childConversationId: currentConvId,
+                turns: 2,
+                occupantTurns: 1,
+                occupantUsage: undefined,
+                usage: { inputTokens: 700, outputTokens: 180 },
+                formerOccupants: [
+                  { childConversationId: formerConvId, turns: 1, endedAt: 1, reason: 'replaced' },
+                ],
+              },
+        ),
+      }));
+
+      await restartFlujo();
+
+      const afterBoot = await teamStore().loadUltrateam(teamId);
+      const bootedBuilder = afterBoot?.members.find((m) => m.name === 'builder');
+      expect(bootedBuilder?.usage).toEqual({ inputTokens: 700, outputTokens: 180 });
+      expect(bootedBuilder?.occupantUsage).toEqual({ inputTokens: 300, outputTokens: 80 });
+
+      const { loadConversationState } = flujo.part<typeof import('@/backend/execution/flow/loadConversationState')>(
+        'backend/execution/flow/loadConversationState',
+      );
+      const liveConv = (await loadConversationState(currentConvId))!;
+      liveConv.usage = { promptTokens: 450, completionTokens: 120, totalTokens: 570, costUsd: 0, byNode: {} };
+      await persistConversationState(`conversations/${currentConvId}` as never, liveConv);
+
+      await ultrateam().resumeUltrateam(teamId);
+      const afterResume = await teamStore().loadUltrateam(teamId);
+      const resumedBuilder = afterResume?.members.find((m) => m.name === 'builder');
+      expect(resumedBuilder?.usage).toEqual({ inputTokens: 850, outputTokens: 220 });
+      expect(resumedBuilder?.occupantUsage).toEqual({ inputTokens: 450, outputTokens: 120 });
+    } finally {
+      ai.finishAll();
+      flujo.ai.thinks = false;
+      flujo.ai.finishAll();
+      await projectStore().removeProject(project).catch(() => null);
+      await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => null);
+    }
+  });
 });

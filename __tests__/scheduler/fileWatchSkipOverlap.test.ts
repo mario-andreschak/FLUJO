@@ -170,4 +170,89 @@ describe('folder-watching automation that skips overlapping runs', () => {
       await fetch(`/api/planned-executions/${execution.id}`, { method: 'DELETE' }).catch(() => undefined);
     }
   });
+
+  it('re-checks the AI condition and includes folded files when a further change arrives while the follow-up start is checking its condition', async () => {
+    const watchedDir = path.join(await fs.realpath(process.env.FLUJO_DATA_DIR!), `watch-skip-gate-${++seq}`);
+    await fs.mkdir(watchedDir, { recursive: true });
+    const created = await plannedExecutionsService.create({
+      name: 'Conditional Folder Skip Watcher',
+      enabled: true,
+      flowId: '',
+      modelId: 'played',
+      prompt: 'Check conditional folder updates',
+      tell: 'never',
+      overlapStrategy: 'skip',
+      aiGate: {
+        mode: 'llm-gate',
+        modelId: 'played',
+        condition: 'Only run when critical files change',
+      },
+      trigger: {
+        type: 'file-watch',
+        path: watchedDir,
+        glob: '*.txt',
+        events: ['add', 'change'],
+        debounceMs: 50,
+      },
+    });
+    const execution = created.execution!;
+    expect(execution).toBeDefined();
+
+    try {
+      await waitUntil(async () => (await entryOf(execution.id)).status.armed, {
+        waitingFor: 'conditional folder watcher to arm',
+      });
+
+      flujo.ai.thinks = true;
+      await fs.writeFile(path.join(watchedDir, 'first.txt'), 'one', 'utf8');
+      await waitUntil(() => flujo.ai.isThinkingAbout('first.txt'), {
+        waitingFor: 'condition check for first.txt',
+      });
+      await flujo.ai.goOn('first.txt', '{"fire":true,"reason":"initial"}');
+      await waitUntil(() => flujo.ai.isThinkingAbout('Check conditional folder updates'), {
+        waitingFor: 'first run to start after passing condition',
+      });
+
+      await fs.writeFile(path.join(watchedDir, 'boring.txt'), 'noise', 'utf8');
+      await waitUntil(() => flujo.ai.isThinkingAbout('boring.txt'), {
+        waitingFor: 'follow-up start condition check on boring.txt to suspend mid-check',
+      });
+
+      await fs.writeFile(path.join(watchedDir, 'urgent.txt'), 'critical', 'utf8');
+      await waitUntil(() => flujo.ai.isThinkingAbout('urgent.txt'), {
+        waitingFor: 'third start condition check on urgent.txt',
+      });
+      await flujo.ai.goOn('urgent.txt', '{"fire":true,"reason":"urgent"}');
+      await waitUntil(async () => (await runsOf(execution.id)).some((run) => run.status === 'skipped'), {
+        timeoutMs: 4_000,
+        waitingFor: 'urgent.txt start to fold into boring.txt start while boring.txt is still checking condition',
+      });
+
+      await flujo.ai.goOn('Check conditional folder updates', 'First run finished.');
+      await flujo.ai.goOn('boring.txt', '{"fire":false,"reason":"boring alone"}');
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('urgent.txt'), {
+        timeoutMs: 8_000,
+        waitingFor: 'follow-up start to re-check AI condition on merged boring.txt + urgent.txt batch',
+      });
+      await flujo.ai.goOn('urgent.txt', '{"fire":true,"reason":"merged batch includes urgent.txt"}');
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('Check conditional folder updates'), {
+        timeoutMs: 8_000,
+        waitingFor: 'follow-up run to start with merged batch',
+      });
+      const mergedPrompt = flujo.ai.told.at(-1)!;
+      expect(mergedPrompt).toContain('boring.txt');
+      expect(mergedPrompt).toContain('urgent.txt');
+
+      flujo.ai.thinks = false;
+      await flujo.ai.goOn('Check conditional folder updates', 'Handled merged batch.');
+      await waitUntil(
+        async () => (await runsOf(execution.id)).filter((run) => run.status === 'completed').length === 2,
+        { waitingFor: 'both runs to complete' },
+      );
+    } finally {
+      await fetch(`/api/planned-executions/${execution.id}`, { method: 'DELETE' }).catch(() => undefined);
+    }
+  });
 });

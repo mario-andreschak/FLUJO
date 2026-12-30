@@ -141,26 +141,26 @@ export async function hostsBehindModels(url: string, names: readonly string[]): 
       if (!byTag.has(short)) byTag.set(short, host);
     }
   }
-  const entries = await Promise.all(unique.map(async (name): Promise<[string, string | undefined]> => {
+  const entries = await Promise.all(unique.map(async (name): Promise<[string, string | undefined] | null> => {
     const base = name.endsWith(WHOLE_CONTEXT_COPY) ? name.slice(0, -WHOLE_CONTEXT_COPY.length) : name;
     const withLatest = base.includes(':') ? base : `${base}:latest`;
     const fromTag = byTag.get(name) ?? byTag.get(base) ?? byTag.get(withLatest);
     if (fromTag) return [name, fromTag];
+    let confirmed = false;
     for (const candidate of [...new Set([name, base, withLatest])]) {
       const shown = await describe(url, candidate).then(
         ({ passedOnTo: host }) => ({ ok: true as const, host }),
         () => ({ ok: false as const, host: undefined }),
       );
       if (shown.host) return [name, shown.host];
-      if (shown.ok && (candidate !== name || base === name)) break;
+      if (shown.ok) {
+        confirmed = true;
+        if (candidate !== name || base === name) break;
+      }
     }
-    return [name, undefined];
+    return confirmed ? [name, undefined] : null;
   }));
-  return new Map(entries);
-}
-
-export async function hostBehindModel(url: string, model: string): Promise<string | undefined> {
-  return (await hostsBehindModels(url, [model]))?.get(model);
+  return new Map(entries.filter((entry): entry is [string, string | undefined] => entry !== null));
 }
 
 /** What this Ollama has: the models that run there, those of them that can hold the whole context, and what it only passes questions on to. */

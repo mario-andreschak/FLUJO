@@ -1,7 +1,7 @@
 "use client";
 
 import { holdLock } from '@/frontend/utils/windowLock';
-import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { DEFAULT_WORKSPACE, getSelectedWorkspace, isValidWorkspaceName, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { CHANGE_TOPICS, type ChangeTopic, type ChangeWord } from '@/shared/types/changes';
 import type { ChatPageStreamRequest, ChatPageWord, FleetWord, SharedPageWord, SharedPositions } from '@/shared/types/chatPage';
 import { v4 as uuidv4 } from 'uuid';
@@ -86,7 +86,7 @@ function note(connection: Connection, word: SharedWord): void {
 }
 
 /** Has the one connection for everybody that joins, and says who each word is for. */
-function haveConnection(workspace: string | undefined, pass: (message: Message) => void) {
+function haveConnection(workspace: string, pass: (message: Message) => void) {
   const wishes = new Map<string, Wish>();
   let serving: Connection | undefined;
   let opening: Connection | undefined;
@@ -244,7 +244,7 @@ function wordFor({ page, changes, fleet }: Wish, word: SharedWord): HeardWord | 
 }
 
 /** This window among the others. */
-function joinWindows(address: string, workspace: string | undefined, onEnd: () => void) {
+function joinWindows(address: string, workspace: string, onEnd: () => void) {
   const own = new Map<string, { listener: Listener; wish: Wish }>();
   let channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(address) : undefined;
   let connection: ReturnType<typeof haveConnection> | undefined;
@@ -342,11 +342,12 @@ function joinWindows(address: string, workspace: string | undefined, onEnd: () =
 const joined = new Map<string, ReturnType<typeof joinWindows>>();
 
 /** Hears what FLUJO says about the workspace of this window (or `workspace`) until the returned function is called. */
-export function listen(listener: Listener, workspace?: string): () => void {
-  const address = withWorkspaceUrl(ADDRESS, workspace);
+export function listen(listener: Listener, workspace = getSelectedWorkspace()): () => void {
+  const target = isValidWorkspaceName(workspace) ? workspace : DEFAULT_WORKSPACE;
+  const address = withWorkspaceUrl(ADDRESS, target);
   let join = joined.get(address);
   if (!join) {
-    join = joinWindows(address, workspace, () => joined.delete(address));
+    join = joinWindows(address, target, () => joined.delete(address));
     joined.set(address, join);
   }
   return join(listener);

@@ -143,12 +143,12 @@ describe('UltrateamTeamView live event stream', () => {
       return realFetch(input, init);
     });
 
-    const openedStreams: string[] = [];
+    const openedStreams: Array<{ url: string; instance: EventSource }> = [];
     const RealEventSource = globalThis.EventSource;
     globalThis.EventSource = class extends RealEventSource {
       constructor(url: string | URL, init?: EventSourceInit) {
-        openedStreams.push(String(url));
         super(url as string, init);
+        openedStreams.push({ url: String(url), instance: this });
       }
     } as typeof EventSource;
 
@@ -157,6 +157,7 @@ describe('UltrateamTeamView live event stream', () => {
     const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
     const { UltrateamTeamView } = require('@/frontend/components/Ultrateam/UltrateamTeamView') as typeof import('@/frontend/components/Ultrateam/UltrateamTeamView');
     const { useUpToDate } = require('@/frontend/hooks/useUpToDate') as typeof import('@/frontend/hooks/useUpToDate');
+    const { setSelectedWorkspace } = require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
 
     let projectNotifications = 0;
     function ProjectProbe() {
@@ -177,7 +178,7 @@ describe('UltrateamTeamView live event stream', () => {
               ThemeProvider,
               { theme: createAppTheme('light') },
               React.createElement(ProjectProbe),
-              React.createElement(UltrateamTeamView, { teamId }),
+              React.createElement(UltrateamTeamView, { teamId, workspace: 'default-workspace' }),
               React.createElement(UltrateamTeamView, { teamId: otherTeamId, workspace: 'other-workspace' }),
             ),
           ),
@@ -193,8 +194,8 @@ describe('UltrateamTeamView live event stream', () => {
 
       await waitUntil(
         () =>
-          openedStreams.some((url) => url.includes('workspace=default-workspace'))
-          && openedStreams.some((url) => url.includes('workspace=other-workspace'))
+          openedStreams.some(({ url }) => url.includes('workspace=default-workspace'))
+          && openedStreams.some(({ url }) => url.includes('workspace=other-workspace'))
           && projectNotifications >= 1,
         { timeoutMs: 8_000, waitingFor: 'event streams for both workspaces to connect' },
       );
@@ -221,7 +222,23 @@ describe('UltrateamTeamView live event stream', () => {
         () => Boolean(screen.queryByText('Ship live stream task') && screen.queryByText('Ship other workspace task')),
         { waitingFor: 'both team views to update from the event stream' },
       );
+
+      setSelectedWorkspace('other-workspace');
+      const defaultBeforeDrop = openedStreams.filter(({ url }) => url.includes('workspace=default-workspace'));
+      for (const { instance } of defaultBeforeDrop) {
+        instance.onerror?.(new Event('error'));
+      }
+      await waitUntil(
+        () => openedStreams.filter(({ url }) => url.includes('workspace=default-workspace')).length > defaultBeforeDrop.length,
+        { timeoutMs: 8_000, waitingFor: 'explicit default-workspace stream to reconnect to default-workspace after window switched to other-workspace' },
+      );
+      await ultrateam().addUltrateamTask(teamId, { name: 'builder', text: 'Task after workspace switch' });
+      await waitUntil(
+        () => Boolean(screen.queryByText('Task after workspace switch')),
+        { waitingFor: 'explicit default-workspace team view to keep receiving default-workspace updates' },
+      );
     } finally {
+      setSelectedWorkspace('default-workspace');
       cleanup();
       globalThis.EventSource = RealEventSource;
       fetchSpy.mockRestore();

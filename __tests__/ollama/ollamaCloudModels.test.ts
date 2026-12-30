@@ -217,5 +217,44 @@ describe('Asking Ollama whether a model runs in its cloud instead of reading the
       const stored = await loadItem<Model[]>('models' as StorageKey, []);
       return stored.find((item) => item.id === 'legacy-writer')?.passedOnTo === 'ollama.com';
     }, { waitingFor: 'discovered passedOnTo written back to models storage' });
+
+    const { admitCatalogModel } = flujo.part<typeof import('@/backend/services/model/catalogAdmission')>('backend/services/model/catalogAdmission');
+    expect((await admitCatalogModel('legacy-writer')).model.passedOnTo).toBe('ollama.com');
+  });
+
+  it('retries asking Ollama when a model was saved before being pulled onto the Ollama server', async () => {
+    let now = Date.now();
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const createUnpulled = await fetch('/api/model', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: 'pulled-later-cloud',
+          name: 'future-writer:latest',
+          displayName: 'Future Writer',
+          provider: 'ollama',
+          adapter: 'openai',
+          baseUrl: ollama.v1Url,
+          ApiKey: '',
+        } satisfies Model),
+      });
+      expect(createUnpulled.status).toBe(201);
+      expect(((await createUnpulled.json()) as Model).passedOnTo).toBeUndefined();
+
+      ollama.models.set('future-writer:latest', {
+        contextLength: 262_144,
+        showRemoteHost: 'https://ollama.com:443',
+      });
+      now += 6_000;
+
+      const res = await fetch('/api/model');
+      expect(res.status).toBe(200);
+      const listed = (await res.json()) as Model[];
+      const discovered = listed.find((item) => item.id === 'pulled-later-cloud');
+      expect(discovered?.passedOnTo).toBe('ollama.com');
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

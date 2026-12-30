@@ -26,6 +26,7 @@ jest.mock('@xyflow/react', () => ({
 import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 import TalkGraph from '@/frontend/components/Ultrateam/TalkGraph';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
+import { keepUpToDate } from '@/frontend/services/changes';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
 import { showDetails } from '../../helpers/showDetails';
 
@@ -725,6 +726,45 @@ describe('a team on another machine (#1894)', () => {
     expect(JSON.parse(String(calls.find((call) => call.url === '/api/fleet/machines/m_laptop/open')!.init!.body))).toEqual({ path: '/chat?conversation=c-bea' });
     expect(within(screen.getByRole('listitem', { name: 'ana' })).getByRole('link', { name: 'Open chat' }).getAttribute('href')).toBe('/chat?conversation=c-ana');
     expect(screen.queryByText(/Runs on/)).toBeNull();
+  });
+
+  it('ignores rpc and unrelated machine fleet events while refreshing on swarm events for the team machine', async () => {
+    let now = 1_700_000_000_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    let projectTicks = 0;
+    const stopProbe = keepUpToDate(() => ['projects'], () => { projectTicks += 1; return true; }, 0);
+    try {
+      let currentStatus: UltrateamView['status'] = 'working';
+      routes[fleetTeam] = () => ({ body: { team: teamView({ status: currentStatus }) } });
+      render(<UltrateamTeamView teamId={TEAM} machineId={HOST} />);
+      expect(await screen.findByText('Working')).toBeInTheDocument();
+      await waitFor(() => expect(stream.open().some((s) => s.url.includes('fleet='))).toBe(true));
+
+      const countTeamReads = () => calls.filter((call) => call.url === fleetTeam).length;
+      const readsBefore = countTeamReads();
+      const ticksBefore = projectTicks;
+      currentStatus = 'paused';
+      now += 3_000;
+
+      for (const s of stream.open()) {
+        s.say('fleet', { id: 'ev-rpc', at: '2026-12-30T00:00:01Z', kind: 'rpc', toMachineId: HOST, text: 'GET /api/ultrateam' });
+        s.say('fleet', { id: 'ev-other-machine', at: '2026-12-30T00:00:02Z', kind: 'swarm', toMachineId: 'm_laptop', swarmId: TEAM, text: 'Changed elsewhere' });
+        s.say('fleet', { id: 'ev-other-team', at: '2026-12-30T00:00:03Z', kind: 'swarm', toMachineId: HOST, swarmId: 'team-other', text: 'Changed other team' });
+      }
+      stream.changed('projects');
+      await waitFor(() => expect(projectTicks).toBeGreaterThan(ticksBefore));
+      expect(countTeamReads()).toBe(readsBefore);
+      expect(screen.getByText('Working')).toBeInTheDocument();
+
+      for (const s of stream.open()) {
+        s.say('fleet', { id: 'ev-match', at: '2026-12-30T00:00:04Z', kind: 'swarm', toMachineId: HOST, swarmId: TEAM, text: 'Paused team' });
+      }
+      expect(await screen.findByText('Paused')).toBeInTheDocument();
+      expect(countTeamReads()).toBeGreaterThan(readsBefore);
+    } finally {
+      stopProbe();
+      nowSpy.mockRestore();
+    }
   });
 });
 
