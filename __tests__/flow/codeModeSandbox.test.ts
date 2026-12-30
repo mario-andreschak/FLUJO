@@ -30,8 +30,6 @@ import {
 import { buildScriptBindings } from '@/backend/execution/flow/codeMode/codeModeTool';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(30_000);
-
 const bindings = buildScriptBindings([
   { name: 'mcp_list_issues_aaaa', server: 'github', tool: 'list_issues' },
   { name: 'mcp_add_label_bbbb', server: 'github', tool: 'add_label' },

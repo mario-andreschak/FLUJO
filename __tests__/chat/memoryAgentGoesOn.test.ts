@@ -8,8 +8,6 @@ import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 const refusal = 'You have reached your usage limit. Try again in 3 hours.';
 const { now } = Date;

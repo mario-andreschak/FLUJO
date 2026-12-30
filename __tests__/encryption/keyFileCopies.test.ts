@@ -7,8 +7,6 @@ import type { EncryptionMetadata, Keyring } from '@/utils/encryption/format';
 import type { SystemKeyStore } from '@/utils/encryption/systemKeyStore';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 
-jest.setTimeout(120_000);
-
 const PASSWORD = 'a password of the person';
 const environmentKeys = ['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_ENCRYPTION_SECRET_FILE', 'FLUJO_WORKER_MODE'] as const;
 let root: string;

@@ -126,4 +126,4 @@ it('appends exactly its own lines, rolls back to the exact prior bytes and never
     async (priorCount, tornAt, plans) => {
       try { await checkHistory(priorCount, tornAt, plans); } finally { jest.restoreAllMocks(); }
     }), { numRuns: 40 });
-}, 120_000);
+});

@@ -6,4 +6,4 @@ it('preserves manual tool and archive safeguards through the real OpenRouter SDK
   const { stdout } = await promisify(execFile)(process.execPath,
     [path.join(__dirname, 'fixtures/openrouterAgentTransport.cjs'), process.cwd()], { timeout: 30_000 });
   expect(stdout).toContain('"contract":"real-sdk-loopback","assertions":"passed"');
-}, 35_000);
+});

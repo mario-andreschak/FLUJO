@@ -21,8 +21,6 @@ import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const ONE_PIXEL_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const SAMPLE_PDF_B64 = readFileSync(path.join(__dirname, '..', 'fixtures', 'chat-attachments', 'sample.pdf')).toString('base64');
 

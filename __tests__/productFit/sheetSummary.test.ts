@@ -13,4 +13,4 @@ test('product-fit pilot sheet summary suite passes without skips', () => {
   expect(result.stdout).toMatch(/# tests [1-9]\d*/);
   expect(result.stdout).toContain('# fail 0');
   expect(result.stdout).toContain('# skipped 0');
-}, 45000);
+});

@@ -80,7 +80,7 @@ describe('the patient transport', () => {
     expect(response.headers.getSetCookie()).toEqual(['a=1', 'b=2']);
     expect(await response.text()).toBe('first second');
     expect(real.PATIENT_TIMEOUTS).toEqual({ headersTimeout: 0, bodyTimeout: 0 });
-  }, 20_000);
+  });
 
   it('gives up soon where no computer takes the connection, but not on one whose FLUJO is slow to agree on the encryption', async () => {
     const busy = net.createServer();
@@ -105,7 +105,7 @@ describe('the patient transport', () => {
       jest.mocked(net.connect).mockRestore();
       busy.close();
     }
-  }, 20_000);
+  });
 });
 
 describe('fleet calls use it', () => {

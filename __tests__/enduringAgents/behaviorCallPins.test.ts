@@ -28,7 +28,6 @@ jest.mock('@/backend/services/enduringAgents/store', () => {
   return { ...actual, savePersonaDeletionTombstone: jest.fn(actual.savePersonaDeletionTombstone) };
 });
 
-jest.setTimeout(60_000);
 let sequence = 0;
 const fresh = <T>(task: () => Promise<T>) => runWithWorkspace(
   `behavior-pins-${process.pid}-${++sequence}`, task,

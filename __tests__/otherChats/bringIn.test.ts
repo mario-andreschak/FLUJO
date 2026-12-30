@@ -36,8 +36,6 @@ import { addAndSave, keepLogsNextToChats, messageFiles, newChat, restartFlujo, s
 import { waitUntil } from '../helpers/waitFor';
 import { ofChatGpt, ofClaude } from './exports';
 
-jest.setTimeout(60_000);
-
 const samples = path.join(__dirname, 'samples');
 const before = { ...process.env };
 let home: string;

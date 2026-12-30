@@ -11,8 +11,6 @@ const LONG = `Weekly summary ${'of everything that happened '.repeat(12)}🌅`.t
 const NAMES = ['Rezepte für Köche', '朝の挨拶を書く人', 'नमस्ते लेखक', '🍓 Fruit asker: what (and why)?', LONG];
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
-jest.setTimeout(120_000);
-
 let chats: ChatsWithAis;
 beforeAll(async () => {
   chats = await ChatsWithAis.start();

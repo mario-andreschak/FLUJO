@@ -69,8 +69,6 @@ import { PATCH as patchConversation } from '@/app/v1/chat/conversations/[convers
 import { GET as listApprovals } from '@/app/api/approvals/route';
 import { POST as decideApproval } from '@/app/api/approvals/[id]/route';
 
-jest.setTimeout(30_000);
-
 const READ_TOOL = encodeToolName('srv', 'read_it');
 const WRITE_TOOL = encodeToolName('srv', 'write_it');
 

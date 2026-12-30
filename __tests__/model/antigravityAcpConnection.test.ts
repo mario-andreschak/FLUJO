@@ -213,7 +213,7 @@ describe('the line filter in front of the SDK', () => {
     mockScenario = { oversizedLineBytes: 64 * 1024 * 1024 + 16 };
     await expect(openAgyConnection(await antigravityProfileFor('synthetic-key'), 'session', { apiKey: 'synthetic-key' }))
       .rejects.toMatchObject({ code: 'protocol' });
-  }, 60_000);
+  });
 });
 
 describe('sessions on one agy', () => {

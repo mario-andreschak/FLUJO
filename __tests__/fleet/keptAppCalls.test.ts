@@ -44,8 +44,6 @@ import { ensureWorkspaceDirs, runWithWorkspace } from '@/utils/workspace';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
-jest.setTimeout(60_000);
-
 const HOME_ORIGIN = 'https://home-kept.fleet.test';
 const OFFICE_ORIGIN = 'https://office-kept.fleet.test';
 const WORKSPACE = 'default-workspace';

@@ -45,4 +45,4 @@ it('executes Node and npm through the approved terminal with its reduced environ
     else process.env.FLUJO_TERMINAL_TEST_SECRET = priorSecret;
     await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
-}, 45_000);
+});

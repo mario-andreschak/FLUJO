@@ -33,7 +33,7 @@ describe('Claude actual owned child seam', () => {
       expect(() => hook.spawnClaudeCodeProcess({ command: process.execPath, args: [], env: {}, signal: forwarded.signal }))
         .toThrow('cannot be reused');
     } finally { child.kill('SIGKILL'); }
-  }, 15000);
+  });
 
   it('keeps Stop as a request and honors the SDK forwarded cancellation signal', async () => {
     const forwarded = new AbortController();
@@ -50,7 +50,7 @@ describe('Claude actual owned child seam', () => {
       await registration.exit;
       await registration.close;
     } finally { child.kill('SIGKILL'); }
-  }, 15000);
+  });
 
   it('rejects refused registration and requests SDK shutdown without inventing exit', async () => {
     const stop = jest.fn(() => child.stdin.end());
@@ -62,7 +62,7 @@ describe('Claude actual owned child seam', () => {
       expect(stop).toHaveBeenCalledTimes(1);
       await exit;
     } finally { child.kill('SIGKILL'); }
-  }, 15000);
+  });
 
   it('rejects an actual failed spawn without registering a PID or exit receipt', async () => {
     const register = jest.fn(async () => {});

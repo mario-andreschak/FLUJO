@@ -72,8 +72,6 @@ import { harnessComparisonFinished } from '@/backend/services/harness/comparison
 import { callCost, costPerPassed, FIRST_QUIET_ALLOWANCE_MS, watchQuiet } from '@/backend/services/harness/comparisonTools';
 import { saveItem } from '@/utils/storage/backend';
 
-jest.setTimeout(60_000);
-
 const FETCH_TOOL = encodeToolName('srv', 'fetch_hours');
 
 type Turn = { call?: { name: string; args?: Record<string, unknown> }; say?: string };

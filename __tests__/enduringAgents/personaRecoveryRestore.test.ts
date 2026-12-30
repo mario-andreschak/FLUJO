@@ -27,7 +27,6 @@ import {
   capturePersonaRecovery, decodePersonaRecoveryZip, planPersonaRecoveryRestore, previewPersonaRecovery, restorePersonaRecovery, validatePersonaRecoveryArchive,
 } from './fixtures/recoveryArchive';
 
-jest.setTimeout(120_000);
 let sequence = 0;
 const fresh = <T>(task: () => Promise<T>) => runWithWorkspace(`persona-restore-${process.pid}-${++sequence}`, task);
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');

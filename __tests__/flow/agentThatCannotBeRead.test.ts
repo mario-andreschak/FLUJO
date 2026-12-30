@@ -13,8 +13,6 @@ import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { getCurrentWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 
-jest.setTimeout(120_000);
-
 let sequence = 0;
 const isolated = (task: () => Promise<void>) =>
   runWithWorkspace(`agent-not-readable-${process.pid}-${++sequence}`, task);

@@ -120,14 +120,14 @@ describe.each([
     expect(turnedOn.status).toBe(200);
   }],
 ] as const)('"use here" relays %s', (_label, setUp) => {
-  beforeEach(async () => { await setUp(); }, 60_000);
+  beforeEach(async () => { await setUp(); });
 
   it.each(RELAYS)('%s %s passes the proxy, the handler boundary and the route with its relay token', async (method, route) => {
     expect(passed(await proxy(relayRequest(method, route, bearer(tokenFor(route)))))).toBe(true);
     const answer = await routeFor(method, route, relayRequest(method, route, bearer(tokenFor(route))));
     expect(answer.status).toBe(200);
     expect(jest.mocked(fleetFetch)).toHaveBeenCalledWith(MACHINE, expect.stringMatching(/^\/(v1\/models|v1\/responses|v1\/responses\/resp_abc123\/cancel|mcp-proxy\/github)$/), expect.anything());
-  }, 30_000);
+  });
 
   it.each(RELAYS)('%s %s is refused without a valid relay token', async (method, route) => {
     const wrong = `flujo-fleet-relay-${'x'.repeat(43)}`;
@@ -138,7 +138,7 @@ describe.each([
       if (!passed(viaProxy)) expect(viaProxy.status === 401 || viaProxy.status === 403).toBe(true);
     }
     expect(jest.mocked(fleetFetch)).not.toHaveBeenCalled();
-  }, 30_000);
+  });
 
   it('stops answering once the machine is unlinked and its tokens are forgotten', async () => {
     const [method, route] = RELAYS[1];
@@ -150,7 +150,7 @@ describe.each([
     const wrapped = withWorkspaceRoute(handler as never) as unknown as (request: Request) => Promise<Response>;
     expect((await wrapped(relayRequest(method, route, bearer(token)))).status).toBe(403);
     expect(handler).not.toHaveBeenCalled();
-  }, 30_000);
+  });
 });
 
 it('a relay token opens only the relay routes, never another owner route', async () => {

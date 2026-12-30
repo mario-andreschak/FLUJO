@@ -267,7 +267,7 @@ describe('a long question', () => {
 ${saved.openingPrompt}`, parentMeetingId: id, participants: guests,
     });
     expect(next).toMatchObject({ status: 201, body: { parentMeetingId: id } });
-  }, 60_000);
+  });
 });
 
 it('a second opinion with an id that is taken answers 409 and leaves the first one as it is', async () => {

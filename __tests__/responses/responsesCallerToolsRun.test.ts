@@ -52,8 +52,6 @@ import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
-
 const PEER = 'm_abcdefghijklmnopqrstuvwxyz';
 const TOOL = 'read_marker';
 const callerTool = { type: 'function', name: TOOL, description: 'Reads the marker on the machine that asks.', parameters: { type: 'object', properties: { path: { type: 'string' } } } };

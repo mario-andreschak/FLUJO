@@ -19,7 +19,7 @@ describe('password hashing', () => {
     expect(stored.startsWith('scrypt-v1$17$8$1$')).toBe(true);
     expect(await verifyPassword('a perfectly long passphrase', stored)).toEqual({ ok: true, needsRehash: false });
     expect(await verifyPassword('a perfectly long passphrasE', stored)).toEqual({ ok: false, needsRehash: false });
-  }, 30_000);
+  });
 
   it('still accepts older settings and asks for a stronger hash after success', async () => {
     const stored = await hashPassword('an older but valid passphrase', TEST_LOG_N);

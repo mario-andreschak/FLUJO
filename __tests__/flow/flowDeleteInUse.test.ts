@@ -48,8 +48,6 @@ import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 let sequence = 0;
 function isolated(task: () => Promise<void>) {
   return runWithWorkspace(`flow-delete-in-use-${process.pid}-${++sequence}`, async () => {

@@ -50,8 +50,6 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import { saveItem } from '@/utils/storage/backend';
 
-jest.setTimeout(30_000);
-
 const SET = 'outside-caller-fixture';
 const SET_TOOL = 'fixture_run_workflow';
 const executeSetTool = jest.fn();

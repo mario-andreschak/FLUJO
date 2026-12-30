@@ -52,8 +52,6 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { saveItem } from '@/utils/storage/backend';
 
-jest.setTimeout(30_000);
-
 const node = (id: string, type: string, properties: Record<string, unknown> = {}): FlowNode =>
   ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } }) as FlowNode;
 

@@ -12,8 +12,6 @@ import type { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
-
 const ASKER = `m_${'a'.repeat(26)}`;
 const NOTE = { type: 'function', name: 'note', description: 'Writes a note.', parameters: { type: 'object', properties: { text: { type: 'string' } } } };
 

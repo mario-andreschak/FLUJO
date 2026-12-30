@@ -476,7 +476,7 @@ async function browserObservation(external: { state: any; audit: any[] }) {
         await wallClockPause(Math.min(attempt * 500, 2_000));
       }
     }
-  }, 65_000);
+  });
 
   it('continues the same ordinary ongoing goal through graceful and forced restarts', async () => {
     if (!baseUrl || !token || !runId || !workspaceId) {

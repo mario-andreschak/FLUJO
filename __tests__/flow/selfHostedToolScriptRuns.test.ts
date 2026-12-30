@@ -63,8 +63,6 @@ import type { SharedState, ToolDefinition } from '@/backend/execution/flow/types
 import { putInTrash } from '@/backend/services/trash';
 import { saveItem } from '@/utils/storage/backend';
 
-jest.setTimeout(60_000);
-
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
   return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;
 }

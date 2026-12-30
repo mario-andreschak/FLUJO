@@ -110,7 +110,7 @@ it('tells about what is new with the name and the state only, and opens that cha
   expect(headers).toMatchObject({ Urgency: 'high', TTL: '604800', 'Content-Encoding': 'aes128gcm' });
   expect(headers.Topic).toMatch(/^[\w-]{32}$/);
   expect(headers.Topic).not.toContain('workspace');
-}, 30_000);
+});
 
 it('tells once that something was deleted here that an automation needs, and takes it back when that is settled', async () => {
   const agent = (id: string, name: string) => flowService.saveFlow({ id, name, nodes: [], edges: [] } as unknown as Flow);
@@ -139,7 +139,7 @@ it('tells once that something was deleted here that an automation needs, and tak
   await until(2);
   expect(texts()).toEqual(['Report writer: Needs you', expect.stringMatching(/^close .*missing~agent:report$/)]);
   expect(sent[1].message.waiting).toBe(1);
-}, 60_000);
+});
 
 it('takes the message back when the answer was given elsewhere, but never from an iPhone', async () => {
   await register();
@@ -153,7 +153,7 @@ it('takes the message back when the answer was given elsewhere, but never from a
   await asks('b');
   await until(5);
   expect(sentTo(APPLE).map(({ notification }) => notification?.title)).toEqual(['Chat a', 'Chat b']);
-}, 30_000);
+});
 
 it('makes one message of several, in the language of the phone, and leaves the names out when asked to', async () => {
   await register(GOOGLE, { language: 'de', sound: false });
@@ -166,7 +166,7 @@ it('makes one message of several, in the language of the phone, and leaves the n
   expect(german.message.notification.body.split('\n').sort()).toEqual(['Chat a: Braucht dich', 'Chat b: Konnte nicht weitermachen', 'Chat c: Fertig']);
   expect(JSON.stringify(sent.find(({ to }) => to === APPLE)!.message)).not.toMatch(/Chat [abc]/);
   expect(JSON.stringify(sent)).not.toContain('secret question');
-}, 30_000);
+});
 
 it('tells nothing about a chat somebody saw, and waits while somebody uses FLUJO', async () => {
   await register();
@@ -182,7 +182,7 @@ it('tells nothing about a chat somebody saw, and waits while somebody uses FLUJO
   noteUse(EVERYBODY, 'window', { agoMs: 60_000, left: true });
   await until(2);
   expect(sentTo(GOOGLE)).toHaveLength(1);
-}, 30_000);
+});
 
 it('tells what came while the person used FLUJO and did not look at it, once they are gone', async () => {
   await register();
@@ -193,7 +193,7 @@ it('tells what came while the person used FLUJO and did not look at it, once the
   noteUse(EVERYBODY, 'window', { agoMs: 0, left: true });
   await until(1);
   expect(texts()).toEqual(['Chat elsewhere: Needs you']);
-}, 30_000);
+});
 
 it('takes nothing back from a phone that cleared its messages itself', async () => {
   const id = await register();
@@ -208,7 +208,7 @@ it('takes nothing back from a phone that cleared its messages itself', async () 
   await until(2);
   expect(sent[1].message).toMatchObject({ waiting: 1, notification: { title: 'Chat b' } });
   expect(sent[1].message).not.toHaveProperty('close');
-}, 30_000);
+});
 
 describe('what a phone is told next', () => {
   const words = { state: { 'needs-you': 'Needs you', done: 'Finished', failed: 'Could not go on' }, several: (count: number) => `${count} chats`, trial: '' };
@@ -264,7 +264,7 @@ it('tries again without internet and when the maker is busy, forgets what is no 
   await asks('c');
   await until(2);
   expect(texts()[1]).toBe('Chat c: Needs you');
-}, 60_000);
+});
 
 it('says it in the language of the phone', async () => {
   const { state, several, trial } = await wordsFor('de-AT');
@@ -290,7 +290,7 @@ it('never holds up a chat for a maker that does not answer, nor the other phones
   expect(Date.now() - before).toBeLessThan(1_000);
   await until(2);
   held.forEach((answer) => answer());
-}, 30_000);
+});
 
 it('forgets a phone its maker reports gone, and one that is turned off', async () => {
   await register();
@@ -304,7 +304,7 @@ it('forgets a phone its maker reports gone, and one that is turned off', async (
   expect((await phonesView(EVERYBODY)).phones).toHaveLength(1);
   await removePhone(apple, EVERYBODY);
   expect((await phonesView(EVERYBODY)).phones).toEqual([]);
-}, 30_000);
+});
 
 it('keeps one row for a phone whose browser gave out a new address, and shows a trial', async () => {
   const first = await register();
@@ -314,7 +314,7 @@ it('keeps one row for a phone whose browser gave out a new address, and shows a 
   expect(await tryPhone(id, EVERYBODY)).toEqual({ state: 'taken' });
   expect(texts()).toEqual(['FLUJO: This is how FLUJO tells you.']);
   expect(await tryPhone(first, EVERYBODY)).toBeUndefined();
-}, 30_000);
+});
 
 it('hears of all workspaces, also of one made later where a chat asks in its first moment', async () => {
   await register();
@@ -327,7 +327,7 @@ it('hears of all workspaces, also of one made later where a chat asks in its fir
   });
   await until(1);
   expect(sent[0].message.notification.navigate).toBe('https://flujo.example/chat?workspace=shop&conversation=far');
-}, 30_000);
+});
 
 it('sends nothing from a copy of the folder at another place, and keeps the secrets sealed', async () => {
   await register();
@@ -343,14 +343,14 @@ it('sends nothing from a copy of the folder at another place, and keeps the secr
   process.env.FLUJO_DATA_DIR = dataDir;
   expect((await phonesView(EVERYBODY)).phones).toHaveLength(1);
   await fs.rm(other, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-}, 30_000);
+});
 
 it('ends with the session that turned it on', async () => {
   await registerPhone({ address: { endpoint: GOOGLE, keys }, name: 'Pixel', choices: usual }, 'https://flujo.example', { ...open, session: 'mine' });
   await register(APPLE);
   await forgetPhonesOf(({ session }) => session === 'mine');
   expect((await phonesView(EVERYBODY)).phones).toHaveLength(1);
-}, 30_000);
+});
 
 it('lets a person sign out while the list of phones cannot be changed, and takes the phone off later', async () => {
   await registerPhone({ address: { endpoint: GOOGLE, keys }, name: 'Pixel', choices: usual }, 'https://flujo.example', { ...open, session: 'mine' });
@@ -361,4 +361,4 @@ it('lets a person sign out while the list of phones cannot be changed, and takes
   });
   isBroken = false;
   await waitUntil(async () => (await phonesView(EVERYBODY)).phones.length === 0, { waitingFor: 'the phone to be forgotten', timeoutMs: 15_000 });
-}, 30_000);
+});

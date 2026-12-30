@@ -8,8 +8,6 @@ import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 const notCounted = new AsyncLocalStorage<boolean>();
 const HANDLE_ACTS = ['appendFile', 'close', 'datasync', 'read', 'readFile', 'stat', 'sync', 'truncate', 'write', 'writeFile', 'writev'] as const;

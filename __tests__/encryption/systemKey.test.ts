@@ -14,8 +14,6 @@ import type { EncryptionMetadata } from '@/utils/encryption/format';
 import type { SystemKeyStore, SystemKeyStoreKind } from '@/utils/encryption/systemKeyStore';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 
-jest.setTimeout(120_000);
-
 let root: string;
 let previousDataDir: string | undefined;
 

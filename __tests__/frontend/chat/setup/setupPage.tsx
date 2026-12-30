@@ -11,8 +11,6 @@ import { newChatOf, standInServices } from './standInServices';
 
 /** A dialog is in the way until it has closed, and with many tests at once that takes longer than the second these waits have. */
 configure({ asyncUtilTimeout: 30_000 });
-jest.setTimeout(60_000);
-
 /** A part of the page that sets up chats, with a server that keeps the agreement and an installation that is made up. */
 export async function showPart(part: ReactNode, { server = new StandInServer(), device = new StandInDevice(), isNew = false, needsAgent = false, last, services = {}, prepare }: {
   server?: StandInServer;

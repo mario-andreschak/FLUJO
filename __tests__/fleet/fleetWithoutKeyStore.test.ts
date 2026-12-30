@@ -32,8 +32,6 @@ import { FleetKeysWaitingError, fleetSecretsView, lookAfterFleetKey, openFleetSe
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
-jest.setTimeout(60_000);
-
 /** A keyring that can appear, stop answering or come back, like a Secret Service after a desktop login. */
 function fakeKeyring() {
   const entries = new Map<string, string>();

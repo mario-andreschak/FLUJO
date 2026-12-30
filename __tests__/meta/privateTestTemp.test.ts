@@ -44,7 +44,7 @@ describe('the test run temp root', () => {
         await expect(readPrivateApprovalAsync(await writeApproval(directory))).resolves.toEqual({ approved: true });
       } finally { await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
     }
-  }, 60_000);
+  });
 
   it('does not stop FLUJO from refusing a folder other accounts can change', async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'shared-proof-'));
@@ -56,7 +56,7 @@ describe('the test run temp root', () => {
       expect(refused?.name).toBe('PrivateApprovalReadError');
       if (process.platform === 'win32') expect(refused?.message).toContain('not private to this account');
     } finally { await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
-  }, 60_000);
+  });
 });
 
 describe('the private temp helper', () => {

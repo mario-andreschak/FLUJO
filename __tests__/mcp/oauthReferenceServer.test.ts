@@ -33,8 +33,6 @@ import {
   type ClientGeneration,
 } from '../utils/mcpOAuthHarness';
 
-jest.setTimeout(120_000);
-
 /** Notes are shared by the whole run, so earlier stories may already have written some. */
 const NOTES = /^(no notes yet|note \d+)/;
 const WRITTEN_NOTE = /^note \d+/;

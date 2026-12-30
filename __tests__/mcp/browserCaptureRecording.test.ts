@@ -8,8 +8,6 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { bundledMcpEntry } from '../helpers/bundledMcpEntry';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(45_000);
-
 type RecordingStatus = { audioBytes?: number; running?: boolean };
 
 async function recordingStatus(client: Client, args: Record<string, unknown>): Promise<RecordingStatus> {

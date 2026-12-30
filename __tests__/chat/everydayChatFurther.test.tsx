@@ -63,8 +63,6 @@ jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: {
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
 
-jest.setTimeout(60_000);
-
 const SKILL_URI = 'skill://formapp/tidy-code/SKILL.md';
 const SKILL_BODY = [
   '---',

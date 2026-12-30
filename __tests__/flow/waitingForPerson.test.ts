@@ -149,8 +149,6 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
   validateFlowObjectForRun: async () => ({ isRunnable: true, issues: [] }),
 }));
 
-jest.setTimeout(60_000);
-
 function loadFlujo() {
   const { ToolHandler } = require('@/backend/execution/flow/handlers/ToolHandler') as typeof import('@/backend/execution/flow/handlers/ToolHandler');
   const names = require('@/backend/execution/flow/handlers/toolNamespace') as typeof import('@/backend/execution/flow/handlers/toolNamespace');

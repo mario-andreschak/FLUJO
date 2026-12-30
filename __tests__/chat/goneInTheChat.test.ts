@@ -10,8 +10,6 @@ import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 const deletes = () => jim.flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService;
 const models = () => jim.flujo.part<typeof import('@/backend/services/model')>('backend/services/model').modelService;

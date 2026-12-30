@@ -184,7 +184,7 @@ it('shows 2,000 rows page by page', async () => {
   expect(screen.getAllByText('AI 999')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   expect(asked.at(-1)!.searchParams.get('cursor')).toBe('after-999');
-}, 30_000);
+});
 
 async function openAt(time: string) {
   jest.useFakeTimers({ now: new Date(time) });

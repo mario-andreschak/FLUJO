@@ -6,8 +6,6 @@ import {
   type TrackedStdioClient,
 } from './processBoundaryHarness';
 
-jest.setTimeout(30_000);
-
 const fixture = path.resolve(
   process.cwd(),
   '__tests__',

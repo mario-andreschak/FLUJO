@@ -43,7 +43,7 @@ describe('GET /api/reference-search/files', () => {
     const broad = (await search({ q: 'note' })).at(-1)!;
     expect(broad.items).toHaveLength(50);
     expect(broad).toMatchObject({ more: true, done: true });
-  }, 120_000);
+  });
 
   it('lists the best name first and nothing that does not fit, also below a folder with such a name', async () => {
     const shop = path.join(root, 'cart-shop');

@@ -216,7 +216,7 @@ it('makes a machine, waits for it, links it with its join code and copies the ch
     }
   });
   expect(again).toBe('INVITE_USED');
-}, 60_000);
+});
 
 it('links a new machine whose Fleet start has not opened its join code yet', async () => {
   cloud = await makeMachine('late-cloud');
@@ -241,7 +241,7 @@ it('links a new machine whose Fleet start has not opened its join code yet', asy
     delete process.env.FLUJO_FLEET_JOIN;
     delete process.env.FLUJO_FLEET_JOIN_EXPIRES_AT;
   }
-}, 60_000);
+});
 
 it('copies the chosen model once a machine that stopped answering right after its link answers again', async () => {
   cloud = await makeMachine('flaky-cloud');
@@ -269,4 +269,4 @@ it('copies the chosen model once a machine that stopped answering right after it
     unreachableAfterLinkMs = 0;
     unreachableUntil = 0;
   }
-}, 60_000);
+});

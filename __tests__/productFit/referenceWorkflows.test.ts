@@ -20,4 +20,4 @@ test('product-fit reference workflow boundary suites execute without skips', () 
   expect(result.stdout).toContain('# fail 0');
   expect(result.stdout).toContain('# skipped 0');
   expect(result.stdout).toContain('# cancelled 0');
-}, 45000);
+});

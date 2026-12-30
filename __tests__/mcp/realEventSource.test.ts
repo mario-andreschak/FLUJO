@@ -71,8 +71,6 @@ import { loadRunRecords } from '@/backend/services/scheduler/runHistory';
 import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const FIXTURE = path.join(__dirname, 'fixtures', 'eventSourceServer.mjs');
 
 interface SourceState {

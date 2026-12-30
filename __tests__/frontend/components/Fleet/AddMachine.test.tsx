@@ -155,7 +155,7 @@ describe('a rented machine', () => {
       expect(openedAt()).toBe(`?machine=${IDS.office}`);
     }, { timeout: 15_000, interval: 300 });
     expect(await details('Modal helper')).toBeInTheDocument();
-  }, 20_000);
+  });
 
   it('says why in one line when it could not begin and the window was closed meanwhile', async () => {
     const sheet = await withModal();
@@ -176,7 +176,7 @@ describe('a rented machine', () => {
       expect(screen.getByText('The machine did not answer within 6 minutes.')).toBeInTheDocument();
     }, { timeout: 15_000, interval: 300 });
     expect(screen.queryByText(t('fleet.cloud.canClose'), { exact: false })).toBeNull();
-  }, 20_000);
+  });
 
   it('says for each place what it is and whether its account works', async () => {
     const sheet = await showAdd('cloud', {});

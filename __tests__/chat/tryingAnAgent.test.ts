@@ -10,8 +10,6 @@ import { ChatsWithAis } from '../helpers/chatsWithAis';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
-jest.setTimeout(120_000);
-
 let chats: ChatsWithAis;
 beforeAll(async () => {
   chats = await ChatsWithAis.start();

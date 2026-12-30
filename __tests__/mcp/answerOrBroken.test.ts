@@ -51,7 +51,7 @@ beforeAll(async () => {
     env: {}, rootPath: '', disabled: false, _buildCommand: '', _installCommand: '',
   } as MCPServerConfig];
   await service.connectServer('shop');
-}, 30_000);
+});
 afterAll(async () => {
   await service.disconnectServer('shop');
   await new Promise(resolve => { app.close(resolve); app.closeAllConnections(); });

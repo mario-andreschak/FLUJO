@@ -17,8 +17,6 @@ import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(35_000);
-
 let flujo: RealChatServer;
 let standIns: SignInAiStandIns;
 let setups: Record<AiKind, ChatSetup>;

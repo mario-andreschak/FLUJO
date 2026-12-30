@@ -184,7 +184,7 @@ describe('a chat and a power cut', () => {
       expect(holds(await open(id), left.after([{ type: 'message', message: says('goes-on') }]))).toBe(true);
     }
     expect(cuts).toBeGreaterThan(8);
-  }, 120_000);
+  });
 
   it.each(Array.from({ length: 12 }, (_, seed) => seed + 1))('holds what a simple list would hold, run %i', async seed => {
     const id = `random-${seed}`, pick = numbers(seed);
@@ -222,7 +222,7 @@ describe('a chat and a power cut', () => {
     const names = (await savedFile(id)).messageSegments!.map(({ file }) => file);
     expect((await messageFiles(id)).sort()).toEqual([...names].sort());
     expect(lines(projectMessages((await readConversationLog(id))!))).toEqual(chat.shown);
-  }, 120_000);
+  });
 
   it('copies a chat into a new one, or not at all', async () => {
     const source = newChat('fork-source');
@@ -248,7 +248,7 @@ describe('a chat and a power cut', () => {
       for (const id of copies) expect(holds(await open(id), expected)).toBe(true);
     }
     expect(holds(await open('fork-source'), expected)).toBe(true);
-  }, 120_000);
+  });
 
   it('never shows a reader half of a save', async () => {
     const id = 'read-while-saving', state = newChat(id);
@@ -267,5 +267,5 @@ describe('a chat and a power cut', () => {
     await reading;
     expect(reads).toEqual([...reads].sort((a, b) => a - b));
     expect(reads.length).toBeGreaterThan(3);
-  }, 60_000);
+  });
 });

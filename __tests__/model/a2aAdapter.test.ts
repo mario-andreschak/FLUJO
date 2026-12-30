@@ -199,7 +199,7 @@ describe('a question an outside agent works on', () => {
     await expect(waiting).resolves.toBe('Reviewer says yes.');
     expect(states).toEqual([{ kind: A2A_UNREACHABLE_STATUS, state: 'waiting' }, { kind: A2A_UNREACHABLE_STATUS, state: 'back' }]);
     expect(agent.asked).toHaveLength(1);
-  }, 60_000);
+  });
 
   it('goes to the next AI of a fallback list when the agent is away', async () => {
     await agent.goAway();

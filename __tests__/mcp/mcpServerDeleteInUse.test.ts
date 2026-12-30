@@ -61,8 +61,6 @@ import {
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 
-jest.setTimeout(120_000);
-
 jest.spyOn(mcpService, 'connectServer').mockResolvedValue({ success: true });
 
 const server = (name: string, disabled = false): MCPServerConfig => ({

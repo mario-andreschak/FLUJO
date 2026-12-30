@@ -5,8 +5,6 @@ import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const YES = { action: 'answer', answers: [['Yes']] } as const satisfies MatterAnswer;
 const jim = chatWithJim();
 

@@ -52,8 +52,6 @@ import { offerCallerTools } from '@/backend/execution/flow/callerToolOffers';
 import { addProject, bindChatProject, removeProject, setActiveProject } from '@/backend/services/projects/projectStore';
 import { saveItem } from '@/utils/storage/backend';
 
-jest.setTimeout(60_000);
-
 type Sent = { model: string; messages: Array<{ role: string; content: unknown }> };
 const CHECK = encodeToolName('srv', 'check_status');
 

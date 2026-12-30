@@ -130,5 +130,5 @@ describe('complete compaction fingerprints (#569/#1091)', () => {
       error: undefined, status: 0, stderr: expect.any(String),
     });
     expect(JSON.parse(result.stdout)).toMatchObject({ complete: true, samples: expect.any(Array) });
-  }, 35_000);
+  });
 });

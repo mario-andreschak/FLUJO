@@ -20,8 +20,6 @@ import { createPersonaFromRole } from './fixtures/personaFactory';
 import { capturePersonaRecovery, planPersonaRecoveryRestore } from './fixtures/recoveryArchive';
 import { storeRetentionState } from './fixtures/retentionState';
 
-jest.setTimeout(120_000);
-
 const DAY = 24 * 60 * 60 * 1_000;
 let sequence = 0;
 const fresh = <T>(task: () => Promise<T>) => runWithWorkspace(`whole-records-${process.pid}-${++sequence}`, task);

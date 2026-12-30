@@ -456,7 +456,6 @@ describe('a change that comes while the person decides', () => {
 });
 
 describe('files in a project folder', () => {
-  jest.setTimeout(60_000);
   const rootsBefore = process.env.FLUJO_FS_ROOTS;
   let folder: string;
   const write = (name: string, text: string) => fs.writeFile(path.join(folder, name), text);

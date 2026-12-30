@@ -53,8 +53,6 @@ jest.mock('next/navigation', () => jest.requireActual('../frontend/components/ch
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-jest.setTimeout(25_000);
-
 let flujo: RealChatServer;
 let restoreMedia: (() => void) | undefined;
 

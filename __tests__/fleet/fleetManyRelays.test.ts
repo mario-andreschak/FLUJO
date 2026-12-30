@@ -129,7 +129,7 @@ it('tries every linked machine as a relay', async () => {
   const [home] = machines;
   offline.add(DESKTOP);
   await expect(home.run(() => fleetJson(desktopId, '/v1/models', { timeoutMs: 5_000 }))).resolves.toMatchObject({ object: 'list' });
-}, 60_000);
+});
 
 it.each(['gateway', 'timeout'] as const)('uses another route for a safe read when the direct route ends with a %s', async (failure) => {
   offline.clear();
@@ -143,7 +143,7 @@ it.each(['gateway', 'timeout'] as const)('uses another route for a safe read whe
   } finally {
     directFailure = undefined;
   }
-}, 30_000);
+});
 
 const sendToDesktop = () => machines[0].run(() => fleetJson(desktopId, '/v1/chat/completions', { method: 'POST', timeoutMs: 5_000 }));
 const allAway = () => { for (const origin of byOrigin.keys()) offline.add(origin); };
@@ -156,7 +156,7 @@ it("reaches a machine through a relay that did not answer before the computer's 
   for (const origin of byOrigin.keys()) if (origin !== DESKTOP) offline.delete(origin);
   await waitUntil(() => machines[1 + RELAYS].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
-}, 60_000);
+});
 
 it('names the relay whose clock refused the call, not the target machine', async () => {
   const [home] = machines;
@@ -174,7 +174,7 @@ it('names the relay whose clock refused the call, not the target machine', async
   const clockEvents = home.run(() => recentFleetEvents(500).slice(before).filter(event => event.problem?.code === 'CLOCK_SKEW'));
   expect(clockEvents).toContainEqual(expect.objectContaining({ machineId: ids[2 + relay] }));
   expect(clockEvents).not.toContainEqual(expect.objectContaining({ machineId: desktopId }));
-}, 30_000);
+});
 
 it('asks no relay again that another look just missed, but asks the machine itself again, which is back meanwhile', async () => {
   const [home] = machines;
@@ -189,7 +189,7 @@ it('asks no relay again that another look just missed, but asks the machine itse
   };
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
   expect(checked.sort()).toEqual([...links.map(link => link.address!), DESKTOP].sort());
-}, 60_000);
+});
 
 it('looks for all relays at the same time', async () => {
   allAway();
@@ -205,7 +205,7 @@ it('looks for all relays at the same time', async () => {
     return allAsked.promise;
   };
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
-}, 30_000);
+});
 
 it('looks for the machine itself already while the relays it was last reached through are silent, and only once', async () => {
   allAway();
@@ -218,7 +218,7 @@ it('looks for the machine itself already while the relays it was last reached th
   await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
   expect(checked.filter(origin => origin === DESKTOP)).toHaveLength(1);
   whileDesktopIsAsked = undefined;
-}, 30_000);
+});
 
 it('looks for relays already while the machine itself is silent at an address that worked half an hour ago', async () => {
   offline.clear();
@@ -231,7 +231,7 @@ it('looks for relays already while the machine itself is silent at an address th
   whileDesktopIsAsked = () => relayAsked.promise;
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
   clock.mockRestore();
-}, 30_000);
+});
 
 it('names the target machine when its own clock is wrong, and keeps the relay in use', async () => {
   const [home, desktop, relay] = machines;
@@ -253,4 +253,4 @@ it('names the target machine when its own clock is wrong, and keeps the relay in
   const clockEvents = home.run(() => recentFleetEvents(500).slice(before).filter(event => event.problem?.code === 'CLOCK_SKEW'));
   expect(clockEvents).not.toContainEqual(expect.objectContaining({ machineId: relayId }));
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
-}, 30_000);
+});

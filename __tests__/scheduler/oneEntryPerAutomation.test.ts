@@ -7,8 +7,6 @@ import { asResultOfHelper } from '@/shared/utils/helperResult';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 const scheduler = () => jim.flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
 /** Half a day away: the clock of FLUJO runs in here too, and only the test may start them. */

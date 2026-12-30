@@ -68,8 +68,6 @@ import { listCollectionItemIds, saveCollectionItem, saveItem } from '@/utils/sto
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const HOURS = encodeToolName('srv', 'fetch_hours');
 const node = (id: string, type: string, properties: Record<string, unknown> = {}) =>
   ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } }) as FlowNode;

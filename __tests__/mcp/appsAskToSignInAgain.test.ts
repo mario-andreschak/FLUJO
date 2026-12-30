@@ -57,7 +57,7 @@ it('asks for the sign-in a tool needs and goes on with the others', async () => 
   await signInAndRestart();
   expect(await call('write_note')).toMatchObject({ success: true });
   expect(await status()).not.toHaveProperty('asksForMoreRights');
-}, 60_000);
+});
 
 it('asks to sign in again when the provider took the sign-in back', async () => {
   await fetch(`${addresses.control}/revoke-grants`, { method: 'POST' });
@@ -66,4 +66,4 @@ it('asks to sign in again when the provider took the sign-in back', async () => 
   await waitUntil(async () => (await status()).status === 'requires_authentication');
   await signInAndRestart();
   expect(await call('read_note')).toMatchObject({ success: true });
-}, 60_000);
+});
