@@ -7,6 +7,7 @@ import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { continueWorkOf } from '@/backend/services/accounts/context';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { flowService } from '@/backend/services/flow';
+import { listedPersonaName, personaNameOfState } from '@/backend/services/flow/listedAgents';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { FlowExecutor } from './FlowExecutor';
 import { isCancelledByAncestry } from './cancellation';
@@ -78,11 +79,15 @@ function parentId(state: SharedState): string | undefined {
 }
 
 function nameOf(state: SharedState | undefined): string | undefined {
+  const personaId = state?.personaAttribution?.personaId ?? state?.personaTargetId;
+  if (personaId) return listedPersonaName(personaId) ?? state?.personaInstructionContext?.personaName;
   return state?.flowSnapshot?.name ?? state?.title ?? state?.flowId;
 }
 
 /** The saved agent's own name, so agents can call a child or sibling "editor" (#1706); best effort. */
 async function agentName(flowId: string | undefined, state?: SharedState): Promise<string | undefined> {
+  const personaName = await personaNameOfState(state);
+  if (personaName) return personaName;
   if (state?.flowSnapshot?.name) return state.flowSnapshot.name;
   if (!flowId) return undefined;
   try { return (await flowService.getFlow(flowId))?.name ?? undefined; } catch { return undefined; }

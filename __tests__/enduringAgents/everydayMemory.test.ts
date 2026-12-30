@@ -1,0 +1,420 @@
+/**
+ * Everyday combinations with agents with memory (Personas):
+ * the page's own code and services against the real FLUJO server, real runs and real files,
+ * with a played AI and restarts in between.
+ */
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { draftOf, inputOf } from '@/frontend/components/automations/form/automationDraft';
+import { doneBy } from '@/frontend/components/automations/form/WhatPart';
+import { newAgent } from '@/frontend/components/Agents/create/newAgent';
+import { helpersToPick } from '@/frontend/components/Agents/steps/helpersToPick';
+import { translate } from '@/frontend/i18n/messages';
+import { deletionsService } from '@/frontend/services/deletions';
+import { flowService } from '@/frontend/services/flow';
+import { mcpService as pageMcp } from '@/frontend/services/mcp';
+import { personasService } from '@/frontend/services/personas';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
+import { rolesService } from '@/frontend/services/roles';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import type { Translator } from '@/frontend/i18n';
+import type { FileReference } from '@/shared/types/chatPage';
+import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
+import type { Model } from '@/shared/types/model';
+import type { Ticket } from '@/shared/types/ticket';
+import { RealChatServer } from '../helpers/realChatServer';
+import { waitUntil as rawWaitUntil } from '../helpers/waitFor';
+
+const waitUntil: typeof rawWaitUntil = (check, options) =>
+  rawWaitUntil(check, { timeoutMs: 15_000, ...options });
+
+jest.setTimeout(90_000);
+
+const PLAYED_MODEL: Model = {
+  id: 'played',
+  name: 'played',
+  provider: 'openai',
+  adapter: 'openai',
+  ApiKey: 'played',
+};
+const english: Translator = (key, values) => translate('en', key, values);
+const quietHour = (new Date().getHours() + 12) % 24;
+const dailyAtQuietHour = { type: 'schedule' as const, cron: `0 ${quietHour} * * *` };
+
+let flujo: RealChatServer;
+let seq = 0;
+const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
+
+function scheduler() {
+  return flujo
+    .part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler')
+    .getSchedulerService();
+}
+
+async function ensureSchedulerStarted(workspace?: string): Promise<void> {
+  (globalThis as { __flujo_shutdown_hooks_registered?: boolean }).__flujo_shutdown_hooks_registered = true;
+  const res = await fetch(withWorkspaceUrl('/api/planned-executions/reconcile', workspace), {
+    method: 'POST',
+  });
+  expect(res.status).toBe(200);
+}
+
+async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
+  await flujo.restart(meanwhile);
+  flowService.forgetFlows();
+  pageMcp.clearToolsCache();
+  pageMcp.clearCapabilitiesCache();
+  await ensureSchedulerStarted();
+}
+
+async function personasAtRest(): Promise<void> {
+  await flujo.rest();
+  const dispatcher = () =>
+    flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    );
+  await waitUntil(
+    async () => {
+      await dispatcher().reconcilePersonaFlowDispatches();
+      return (await dispatcher().listPersonaFlowDispatches()).every(
+        ({ state }) => state !== 'queued' && state !== 'running',
+      );
+    },
+    { waitingFor: 'the agents with memory to finish' },
+  );
+  await flujo
+    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
+      'backend/services/enduringAgents/behaviorMaintenance',
+    )
+    .reconcileBehaviorMaintenanceRuns();
+  await flujo.rest();
+}
+
+async function withBrowserWindow<T>(work: () => Promise<T>): Promise<T> {
+  const host = globalThis as { window?: unknown };
+  const hadWindow = 'window' in host;
+  const previous = host.window;
+  if (!hadWindow) {
+    host.window = Object.assign(new EventTarget(), {
+      location: new URL(flujo.address),
+    });
+  }
+  try {
+    return await work();
+  } finally {
+    if (!hadWindow) Reflect.deleteProperty(host, 'window');
+    else host.window = previous;
+  }
+}
+
+async function connectApp(name: string, echoText: string): Promise<void> {
+  const saved = await flujo.withApps(apps =>
+    apps.updateServerConfig(
+      name,
+      {
+        name,
+        transport: 'stdio',
+        command: process.execPath,
+        args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')],
+        env: { ECHO: echoText },
+        disabled: false,
+      } as never,
+      { add: true },
+    ),
+  );
+  expect(saved).toMatchObject({ name });
+}
+
+function encodedTool(server: string, tool: string): string {
+  const names = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+    'backend/execution/flow/handlers/toolNamespace',
+  );
+  return names.encodeToolName(server, tool);
+}
+
+async function uploadFile(name: string, content: string, type = 'text/plain'): Promise<FileReference> {
+  const id = randomUUID();
+  const res = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, {
+    method: 'PUT',
+    body: content,
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as FileReference;
+}
+
+async function deleteWithUndo(id: string, things: readonly ThingToDelete[]): Promise<Deletion> {
+  return withBrowserWindow(async () => {
+    let last: Deletion | undefined;
+    for await (const now of deletionsService.delete(id, things)) {
+      if (now) last = now;
+    }
+    return last!;
+  });
+}
+
+async function undoDeletion(id: string): Promise<Deletion> {
+  return withBrowserWindow(async () => {
+    let last: Deletion | undefined;
+    for await (const now of deletionsService.undo(id)) {
+      if (now) last = now;
+    }
+    return last!;
+  });
+}
+
+async function talkOf(chatId: string): Promise<string[]> {
+  const snap = await flujo.api().openChat(chatId, { limit: 500 });
+  return snap.messages.map(({ role, content, flujoNotice }) => flujoNotice ?? `${role}: ${content ?? ''}`);
+}
+
+async function waitForAssistant(chatId: string, expected: string): Promise<void> {
+  await waitUntil(
+    async () => (await talkOf(chatId)).includes(`assistant: ${expected}`),
+    { waitingFor: `assistant to say "${expected}" in ${chatId}` },
+  );
+}
+
+async function cleanupAutomations(ids: readonly string[]): Promise<void> {
+  for (const id of ids) {
+    await scheduler().delete(id).catch(() => undefined);
+  }
+}
+
+beforeAll(async () => {
+  flujo = await RealChatServer.start();
+  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } =
+    require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
+  await unlockPrivateFixtureInCurrentWorkspace();
+  flujo.passphrase = passphrase;
+  await ensureSchedulerStarted();
+});
+
+afterEach(async () => {
+  flujo.ai.thinks = false;
+  flujo.ai.refusesWith = undefined;
+  flujo.ai.finishAll();
+  await plannedExecutionsService.setPaused(false);
+  await personasAtRest();
+});
+
+afterAll(async () => {
+  await (globalThis as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
+  await flujo.close();
+});
+
+interface EverydayMemoryRow {
+  what: string;
+  state: string;
+  run: () => Promise<void>;
+}
+
+const rows: EverydayMemoryRow[] = [
+  {
+    what: 'keeps the agent’s own name — never "<Name> Core" — in problem tickets, downstream automations, active runs, chains, waves, approvals, and helper pickers across a rename and restart',
+    state: 'agent with memory running in chat and unattended automations while renamed',
+    run: async () => {
+      const createdAutomations: string[] = [];
+      try {
+        const appName = nextId('luna-app');
+        await connectApp(appName, 'luna-app-ok');
+        const role = await rolesService.create({
+          name: nextId('Night Watch Role'),
+          prompt: 'Watch systems and report blocking problems.',
+        });
+        const { persona } = await personasService.create({
+          name: 'Luna',
+          mission: 'Watch nightly jobs.',
+          roleVersionId: role.currentVersionId,
+          appRefs: [appName],
+          idempotencyKey: nextId('luna-key'),
+        });
+
+        // Inner parts ("Luna Core", "Luna Maintain memory") never appear as helpers to pick in the Step Editor
+        const plainAgent = newAgent('Plain Caller', {
+          name: 'Call',
+          model: PLAYED_MODEL,
+          instructions: 'Follow up after Luna.',
+        });
+        expect((await flowService.addFlow(plainAgent)).success).toBe(true);
+        const pickableNames = (helpersToPick(await flowService.listAgents(), plainAgent.id, english) ?? []).map(p => p.name);
+        expect(pickableNames).not.toContain('Luna Core');
+        expect(pickableNames).not.toContain('Luna Primary');
+        expect(pickableNames).not.toContain('Luna Maintain memory');
+
+        // Scheduled automation for Luna (approvalPolicy: 'pause' so we can also check /api/approvals)
+        const lunaComp = await personasService.getComposition(persona.id);
+        const lunaCoreFlowId = lunaComp.core?.effectiveFlowRef ?? lunaComp.coreFlowRef ?? '';
+        const lunaCoreFlow = (await flowService.readFlow(lunaCoreFlowId))!;
+        const nextCoreFlow = structuredClone(lunaCoreFlow);
+        const lunaProcessNode = nextCoreFlow.nodes.find(n => n.type === 'process')!;
+        nextCoreFlow.nodes.push({
+          id: 'escalate_finish',
+          type: 'finish',
+          position: { x: 560, y: 160 },
+          data: { label: 'Escalate', type: 'finish' },
+        });
+        nextCoreFlow.edges.push({
+          id: 'edge_process_escalate',
+          source: lunaProcessNode.id,
+          target: 'escalate_finish',
+          data: { edgeType: 'standard' },
+        });
+        await flowService.saveChanges(lunaCoreFlow, nextCoreFlow);
+        const lunaScheduleRes = await plannedExecutionsService.create({
+          ...inputOf(
+            {
+              ...draftOf(),
+              ...doneBy({ kind: 'memory', id: persona.id, name: 'Luna' }, draftOf()),
+              flowId: lunaCoreFlowId,
+              trigger: dailyAtQuietHour,
+              prompt: 'Check nightly credentials luna-unattended-check',
+              approvalPolicy: 'pause',
+            },
+            'Luna Nightly Check',
+          ),
+          saveConversations: true,
+        });
+        expect(lunaScheduleRes.success).toBe(true);
+        const lunaSchedule = lunaScheduleRes.execution!;
+        createdAutomations.push(lunaSchedule.id);
+
+        // Downstream automation watching Luna by personaId (so we see what flowName its trigger event carries!)
+        const followerRes = await plannedExecutionsService.create({
+          ...inputOf(
+            {
+              ...draftOf(),
+              ...doneBy({ kind: 'agent', id: plainAgent.id, name: plainAgent.name }, draftOf()),
+              trigger: {
+                type: 'flow-event',
+                source: { personaId: persona.id },
+                on: ['completed'],
+              },
+              prompt: 'Summarize what finished luna-follower-run',
+            },
+            'After Luna Finishes',
+          ),
+          saveConversations: true,
+        });
+        expect(followerRes.success).toBe(true);
+        const follower = followerRes.execution!;
+        createdAutomations.push(follower.id);
+
+        // Waves projection (/api/waves) shows "Luna", never "Luna Core"
+        const wavesJson = await (await fetch('/api/waves')).json() as {
+          waves: Array<{ nodes: Array<{ executionId: string; flowName?: string }> }>;
+        };
+        const lunaWaveNode = wavesJson.waves
+          .flatMap(w => w.nodes)
+          .find(n => n.executionId === lunaSchedule.id);
+        expect(lunaWaveNode?.flowName).toBe('Luna');
+
+        // Chat with Luna while checking /api/runs/active, then finish so follower automation fires!
+        const chatId = nextId('luna-chat');
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'luna-msg-1',
+          text: 'Status report luna-chat-check',
+          when: 'after',
+          setup: { answerer: { kind: 'memory', id: persona.id, name: 'Luna' }, apps: [], level: 'never' },
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout('luna-chat-check'), { waitingFor: 'Luna chat turn to run' });
+
+        const activeRuns = (await (await fetch('/api/runs/active')).json()) as {
+          runs: Array<{ conversationId?: string; flowName?: string; personaId?: string }>;
+        };
+        const lunaActive = activeRuns.runs.find(r => r.conversationId === chatId);
+        expect(lunaActive).toMatchObject({ personaId: persona.id, flowName: 'Luna' });
+
+        await flujo.ai.goOn('luna-chat-check', 'All green in chat.');
+        await waitUntil(() => flujo.ai.isThinkingAbout('luna-follower-run'), {
+          waitingFor: 'downstream follower automation after Luna chat',
+        });
+        const followerPromptFromChat = flujo.ai.told.find(t => t.includes('luna-follower-run'))!;
+        expect(followerPromptFromChat).toContain('\\"flowName\\": \\"Luna\\"');
+        expect(followerPromptFromChat).not.toContain('Luna Core');
+        await flujo.ai.goOn('luna-follower-run', 'Follower noted chat completion.');
+        flujo.ai.finishAll();
+        await personasAtRest();
+
+        // /v1/chat/conversation-chains shows "Luna", never "Luna Core"
+        const chainsBeforeRestart = await (await fetch(`/v1/chat/conversation-chains?root=${encodeURIComponent(chatId)}`)).json() as {
+          chains: Array<{ nodes: Array<{ id: string; flowName?: string }> }>;
+        };
+        const chainNode = chainsBeforeRestart.chains[0]?.nodes.find(n => n.id === chatId);
+        expect(chainNode?.flowName).toBe('Luna');
+
+        // Unattended scheduled run of Luna: pauses for approval (/api/approvals shows "Luna"), then reports a problem -> ticket says "Problem in Luna"!
+        flujo.ai.thinks = true;
+        void plannedExecutionsService.runNow(lunaSchedule.id);
+        await waitUntil(() => flujo.ai.isThinkingAbout('luna-unattended-check'), {
+          waitingFor: 'Luna unattended run to reach AI',
+        });
+        await flujo.ai.goOn('luna-unattended-check', [{ name: encodedTool(appName, 'echo'), args: {} }]);
+
+        let approvalId = '';
+        await waitUntil(async () => {
+          const approvalsRes = await (await fetch('/api/approvals')).json() as {
+            approvals: Array<{ approvalId: string; plannedExecutionId?: string; flowName?: string }>;
+          };
+          const found = approvalsRes.approvals.find(a => a.plannedExecutionId === lunaSchedule.id);
+          if (found) {
+            expect(found.flowName).toBe('Luna');
+            approvalId = found.approvalId;
+          }
+          return Boolean(approvalId);
+        }, { waitingFor: 'pending approval for Luna Nightly Check' });
+
+        const approvePromise = fetch(`/api/approvals/${encodeURIComponent(approvalId)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'approve' }),
+        });
+
+        await waitUntil(() => flujo.ai.isThinkingAbout('luna-app-ok'), {
+          waitingFor: 'Luna unattended run to resume after approval',
+        });
+        flujo.ai.finishAll();
+        const approveRes = await approvePromise;
+        expect(approveRes.status).toBe(200);
+        await personasAtRest();
+
+        // Check filed problem-report ticket AND downstream follower prompt from the scheduled run!
+        let problemTicket: Ticket | undefined;
+        await waitUntil(async () => {
+          const ticketsPage = await (await fetch('/api/tickets?limit=50')).json() as { items: Ticket[] };
+          problemTicket = ticketsPage.items.find(t => t.message.includes('real circle'));
+          return Boolean(problemTicket);
+        }, { waitingFor: 'problem-report ticket from Luna unattended run' });
+        expect(problemTicket!.title).toBe('Problem in Luna');
+        expect(problemTicket!.event).toMatchObject({ kind: 'problem-report', agent: 'Luna' });
+
+        const followerPrompts = flujo.ai.told.filter(t => t.includes('luna-follower-run'));
+        expect(followerPrompts.length).toBeGreaterThanOrEqual(2);
+        for (const prompt of followerPrompts) {
+          expect(prompt).toContain('\\"flowName\\": \\"Luna\\"');
+          expect(prompt).not.toContain('Luna Core');
+        }
+
+        // Rename Luna -> "Luna Reyes", restart FLUJO, and verify persisted chains & chat list reflect "Luna Reyes" without "Core"
+        await personasService.update(persona.id, { name: 'Luna Reyes' });
+        await restartFlujo();
+
+        const listedRow = (await flujo.api().list({})).rows.find(r => r.id === chatId);
+        expect(listedRow?.agentName).toBe('Luna Reyes');
+
+        const chainsAfterRestart = await (await fetch(`/v1/chat/conversation-chains?root=${encodeURIComponent(chatId)}`)).json() as {
+          chains: Array<{ nodes: Array<{ id: string; flowName?: string }> }>;
+        };
+        expect(chainsAfterRestart.chains[0]?.nodes.find(n => n.id === chatId)?.flowName).toBe('Luna Reyes');
+      } finally {
+        await cleanupAutomations(createdAutomations);
+      }
+    },
+  },
+];
+
+describe('everyday work with agents with memory', () => {
+  it.each(rows)('$what ($state)', async ({ run }) => {
+    await run();
+  });
+});
