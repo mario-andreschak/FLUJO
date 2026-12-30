@@ -1396,6 +1396,9 @@ const ROWS: readonly Row[] = [
 
       const turn2Calls = turn2Part.files.flatMap(f => f.calls ?? []);
       const undoTurn2 = await chatService.bringFilesBack(chatId, undefined, turn2Calls);
+      const writtenLate = undoTurn2.files.filter(({ outcome }) => outcome === 'unsure').map(({ path: file }) => file);
+      expect([[], [bgFile]]).toContainEqual(writtenLate);
+      if (writtenLate.length) await chatService.bringFilesBack(chatId, writtenLate, turn2Calls, undoTurn2.id);
       await expect(fs.stat(bgFile)).rejects.toThrow();
       expect(await fs.readFile(movedFile, 'utf8')).toBe('hello\nuniverse\n');
       await chatService.bringFilesBack(chatId, undefined, [undoTurn2.id]);

@@ -261,6 +261,8 @@ export async function removeLocks(dataFolder: string): Promise<void> {
  */
 class Life {
   private static readonly ofWork = new AsyncLocalStorage<Life>();
+  /** The `setTimeout` that knows whose timer it starts. */
+  private static ownTimeout: unknown;
   private readonly began = performance.now();
   private isOver = false;
   private diskWork = 0;
@@ -278,6 +280,10 @@ class Life {
 
   /** What the disk was told is still done, then the files are closed, as a computer does it when a process ends. */
   async end(): Promise<void> {
+    if (globalThis.setTimeout !== Life.ownTimeout) {
+      throw new Error('Something replaced `setTimeout` after FLUJO had started, so the timers of a FLUJO that ended would go on and spoil '
+        + 'the next one. A test takes the parts of Node with `takeNodeParts` (helpers/nodeParts.ts), and only that.');
+    }
     this.isOver = true;
     for (const timer of this.timers) clearTimeout(timer);
     for (const program of this.programs) {
@@ -352,10 +358,12 @@ class Life {
       else life.timers.add(timer);
       return timer;
     }, Object.getOwnPropertyDescriptors(start));
+    const { ownTimeout } = Life;
     Object.assign(globalThis, { setTimeout: watched(real.setTimeout, true), setInterval: watched(real.setInterval as typeof setTimeout, false) });
+    Life.ownTimeout = globalThis.setTimeout;
     pauses.setTimeout = (...what) => Life.ofThisWork()?.hear(() => pause.setTimeout(...what)) ?? pause.setTimeout(...what);
     pauses.setImmediate = (...what) => Life.ofThisWork()?.hear(() => pause.setImmediate(...what)) ?? pause.setImmediate(...what);
-    return () => { Object.assign(globalThis, real); Object.assign(pauses, pause); };
+    return () => { Object.assign(globalThis, real); Object.assign(pauses, pause); Life.ownTimeout = ownTimeout; };
   }
 
   static watchProgramsAndLines(): () => void {
