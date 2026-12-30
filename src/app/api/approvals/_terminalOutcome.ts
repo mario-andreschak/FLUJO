@@ -1,4 +1,5 @@
 import { problemReportsForHistory } from '@/shared/types/execution/problemReport';
+import { usageSince } from '@/backend/execution/flow/runUsage';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { RunRecord } from '@/shared/types/plannedExecution';
 
@@ -39,7 +40,7 @@ export function approvedTerminalOutcome(
   return {
     status,
     outputText: deriveApprovedOutputText(state),
-    usage: state?.usage,
+    usage: state && usageSince(state.statisticsRunUsageBefore, state.usage),
     ...(status === 'capped' ? { cappedReason: state?.cappedReason ?? 'maxTurns' } : {}),
     ...(state?.stalled ? { stalled: true as const } : {}),
     ...(state?.problemReports?.length ? { problemReports: problemReportsForHistory(state.problemReports) } : {}),

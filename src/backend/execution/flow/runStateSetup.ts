@@ -389,6 +389,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     sharedState.temperatureOverrideOnce = undefined;
     sharedState.logicalRunId = input.runId ?? crypto.randomUUID();
     sharedState.statisticsRunStartedAt = Date.now();
+    sharedState.statisticsRunUsageBefore = sharedState.usage ? structuredClone(sharedState.usage) : undefined;
     sharedState.statisticsRunStarted = false;
     sharedState.statisticsRunFinished = false;
     sharedState.statisticsFlowName = input.flowDefinition?.name

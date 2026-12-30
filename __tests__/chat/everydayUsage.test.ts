@@ -15,12 +15,18 @@ import path from 'node:path';
 import { createBoxCommands, type CommandNote } from '@/frontend/chat/box/useCommands';
 import { createChatStore } from '@/frontend/chat/store';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
+import { draftOf as automationDraftOf, inputOf as automationInputOf } from '@/frontend/components/automations/form/automationDraft';
+import { doneBy } from '@/frontend/components/automations/form/WhatPart';
+import { workflowTokens } from '@/frontend/components/Chat/WorkflowRun';
+import { readTeam } from '@/frontend/components/Ultrateam/api';
 import { chatService } from '@/frontend/services/chat';
 import { deletionsService } from '@/frontend/services/deletions';
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { ownTimeZone, statisticsService, todayIn } from '@/frontend/services/statistics';
 import { trashService } from '@/frontend/services/trash';
+import { workflowService } from '@/frontend/services/workflows';
 import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
 import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -463,17 +469,34 @@ async function flushStatistics(): Promise<void> {
   await flujo.part<typeof import('@/backend/services/statistics')>('backend/services/statistics').flushStatisticsEvents();
 }
 
+function registerLongWorkTools(): void {
+  flujo.part<typeof import('@/backend/execution/flow/ultracode/ultracodeTools')>(
+    'backend/execution/flow/ultracode/ultracodeTools',
+  ).registerUltracodeToolSets();
+}
+
+async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
+  await flujo.restart(meanwhile);
+  registerLongWorkTools();
+  flowService.forgetFlows();
+}
+
 beforeAll(async () => {
   installBrowserGlobals();
   meteredAi = new MeteredAiServer();
   await meteredAi.start();
   flujo = await RealChatServer.start();
   installBrowserGlobals(flujo.address);
+  registerLongWorkTools();
   await registerUsageApp();
 });
 
 afterEach(async () => {
   jest.restoreAllMocks();
+  const ultrateam = flujo.part<typeof import('@/backend/services/ultrateam')>('backend/services/ultrateam');
+  for (const team of await ultrateam.listUltrateams().catch(() => [])) {
+    if (!ultrateam.hasUltrateamEnded(team)) await ultrateam.stopUltrateam(team.teamId).catch(() => null);
+  }
   meteredAi.reset();
   flujo.ai.finishAll();
   await flujo.rest();
@@ -692,7 +715,7 @@ const ROWS: UsageRow[] = [
         expect(afterGoBack.usage?.costUsd).toBeCloseTo(0.12, 6);
 
         // Restart FLUJO and Undo Go back -> chat details restore Turn 1 + Turn 2 (400 tokens, $0.37)
-        await flujo.restart();
+        await restartFlujo();
         await flujo.api().undoGoBack(chatId, opId);
         const afterUndo = await chatService.getConversation(chatId, { messageLimit: 1 });
         expect(afterUndo.usage).toMatchObject({
@@ -811,8 +834,7 @@ const ROWS: UsageRow[] = [
           await trashService.deleteForGood(entry.id);
         }
 
-        await flujo.restart();
-        flowService.forgetFlows();
+        await restartFlujo();
 
         await waitUntil(async () => {
           const usageAfterRestart = await statisticsService.getUsage(
@@ -837,6 +859,359 @@ const ROWS: UsageRow[] = [
         await modelService.deleteModel(model.id).catch(() => undefined);
         for (const entry of await trashService.list('model').catch(() => [])) {
           await trashService.deleteForGood(entry.id).catch(() => undefined);
+        }
+      }
+    },
+  },
+  {
+    what: 'lets a multi-turn AI team, a workflow helper with schema correction, a two-round meeting, and an automation work, and compares each one with its own chat details and Usage across a restart',
+    state: 'members, helpers and meeting participants continuing across multiple turns in the same child conversations with metered token and dollar usage',
+    run: async () => {
+      const tag = nextId('team-work');
+      const model = await addModel({
+        id: nextId('team-metered-ai'),
+        name: 'custom-team-gpt',
+        displayName: `Team Meter ${tag}`,
+        provider: 'litellm',
+        adapter: 'openai',
+        baseUrl: meteredAi.urlFor('priced'),
+      });
+      const setup = aiSetup(model);
+      let createdAutomationId: string | undefined;
+
+      try {
+        // 1. Multi-turn AI Team: planner and reviewer each run 2 turns in their persistent member seats
+        const teamChat = nextId('team-host');
+        meteredAi.when({
+          match: `boot-team-${tag}`,
+          once: true,
+          text: `Ready for team ${tag}`,
+          usage: { promptTokens: 50, completionTokens: 10, totalTokens: 60, costUsd: 0.03 },
+        });
+        await flujo.api().sendMessage(teamChat, {
+          clientId: 't-boot',
+          text: `boot-team-${tag}`,
+          when: 'now',
+          setup,
+        });
+        await flujo.rest();
+
+        const reviewed = { mode: 'review-only', reason: 'Reviewer checks it.' };
+        // Planner Turn 1 (2 calls: 100+20 and 110+15 -> 210 input, 35 output)
+        meteredAi.when({
+          match: 'You lead this team.',
+          once: true,
+          toolCalls: [
+            { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+            {
+              name: 'factory_assign',
+              args: {
+                taskId: 'part-1',
+                assignee: 'builder',
+                parentTask: 'goal',
+                problem: `Build summary ${tag}`,
+                acceptance: 'Summary built.',
+                verificationPolicy: reviewed,
+              },
+            },
+          ],
+          usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120, costUsd: 0.06 },
+        });
+        meteredAi.when({
+          match: 'You lead this team.',
+          once: true,
+          text: 'Assigned part-1 to builder.',
+          usage: { promptTokens: 110, completionTokens: 15, totalTokens: 125, costUsd: 0.06 },
+        });
+
+        // Builder Turn 1 (2 calls: 80+20 and 90+10 -> 170 input, 30 output)
+        meteredAi.when({
+          match: 'You are builder',
+          once: true,
+          toolCalls: [
+            { name: 'factory_workflow', args: { action: 'claim', taskId: 'part-1' } },
+            {
+              name: 'factory_submit_workspace',
+              args: {
+                taskId: 'part-1',
+                submissionId: 'sub-part-1',
+                summary: `Built ${tag}`,
+                files: [{ path: 'summary.txt', content: `SUMMARY_${tag}` }],
+              },
+            },
+          ],
+          usage: { promptTokens: 80, completionTokens: 20, totalTokens: 100, costUsd: 0.05 },
+        });
+        meteredAi.when({
+          match: 'You are builder',
+          once: true,
+          text: 'Submitted part-1.',
+          usage: { promptTokens: 90, completionTokens: 10, totalTokens: 100, costUsd: 0.05 },
+        });
+
+        // Reviewer Turn 1 (2 calls: 70+15 and 75+10 -> 145 input, 25 output)
+        meteredAi.when({
+          match: 'You are reviewer',
+          once: true,
+          toolCalls: [
+            { name: 'factory_review', args: { candidateId: 'sub-part-1', accepted: true, rationale: 'Verified.' } },
+          ],
+          usage: { promptTokens: 70, completionTokens: 15, totalTokens: 85, costUsd: 0.04 },
+        });
+        meteredAi.when({
+          match: 'You are reviewer',
+          once: true,
+          text: 'Accepted part-1.',
+          usage: { promptTokens: 75, completionTokens: 10, totalTokens: 85, costUsd: 0.04 },
+        });
+
+        // Planner Turn 2 in the SAME seat conversation (2 calls: 130+25 and 140+20 -> 270 input, 45 output)
+        meteredAi.when({
+          match: 'You lead this team.',
+          once: true,
+          toolCalls: [
+            { name: 'factory_workflow', args: { action: 'claim', taskId: 'goal' } },
+            {
+              name: 'factory_submit_workspace',
+              args: {
+                taskId: 'goal',
+                submissionId: 'sub-goal',
+                summary: `Integrated ${tag}`,
+                files: [{ path: 'summary.txt', content: `SUMMARY_${tag}` }],
+              },
+            },
+          ],
+          usage: { promptTokens: 130, completionTokens: 25, totalTokens: 155, costUsd: 0.08 },
+        });
+        meteredAi.when({
+          match: 'You lead this team.',
+          once: true,
+          text: 'Submitted goal.',
+          usage: { promptTokens: 140, completionTokens: 20, totalTokens: 160, costUsd: 0.08 },
+        });
+
+        // Reviewer Turn 2 in the SAME seat conversation (2 calls: 85+15 and 95+10 -> 180 input, 25 output)
+        meteredAi.when({
+          match: 'You are reviewer',
+          once: true,
+          toolCalls: [
+            { name: 'factory_review', args: { candidateId: 'sub-goal', accepted: true, rationale: 'Complete.' } },
+          ],
+          usage: { promptTokens: 85, completionTokens: 15, totalTokens: 100, costUsd: 0.05 },
+        });
+        meteredAi.when({
+          match: 'You are reviewer',
+          once: true,
+          text: 'Accepted goal.',
+          usage: { promptTokens: 95, completionTokens: 10, totalTokens: 105, costUsd: 0.05 },
+        });
+
+        const startTeamRes = await fetch('/api/ultrateam', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            conversationId: teamChat,
+            goal: `Deliver summary ${tag}`,
+            members: [
+              { name: 'planner', role: 'lead', model: model.id },
+              { name: 'builder', role: 'builder', model: model.id },
+              { name: 'reviewer', role: 'reviewer', model: model.id },
+            ],
+          }),
+        });
+        expect(startTeamRes.status).toBe(201);
+        const { teamId } = (await startTeamRes.json()) as { teamId: string };
+
+        await waitUntil(async () => (await readTeam(teamId)).team.status === 'finished', {
+          waitingFor: 'AI team to finish all turns',
+          timeoutMs: 25_000,
+        });
+        await flujo.rest();
+
+        const { team } = await readTeam(teamId);
+        for (const member of team.members) {
+          const memberConv = await chatService.getConversation(member.childConversationId, { messageLimit: 1 });
+          expect(member.usage).toEqual({
+            inputTokens: memberConv.usage!.promptTokens,
+            outputTokens: memberConv.usage!.completionTokens,
+          });
+        }
+        expect(team.members.find(m => m.name === 'planner')?.usage).toEqual({ inputTokens: 480, outputTokens: 80 });
+        expect(team.members.find(m => m.name === 'builder')?.usage).toEqual({ inputTokens: 170, outputTokens: 30 });
+        expect(team.members.find(m => m.name === 'reviewer')?.usage).toEqual({ inputTokens: 325, outputTokens: 50 });
+
+        // 2. Workflow helper with JSON schema that retries once in the same child conversation
+        const wfChat = nextId('wf-host');
+        await flujo.api().sendMessage(wfChat, {
+          clientId: 'wf-1',
+          text: `init-wf-${tag}`,
+          when: 'now',
+          setup,
+        });
+        await flujo.rest();
+        await workflowService.setChatUltracode(wfChat, 'on');
+
+        meteredAi.when({
+          match: `run-wf-${tag}`,
+          once: true,
+          toolCalls: [{
+            name: 'run_workflow',
+            args: {
+              script: `export const meta = { name: 'Schema Audit ${tag}', phases: [{ title: 'Audit' }] };
+phase('Audit');
+const checked = await agent('wf-schema-${tag}', {
+  label: 'Auditor',
+  phase: 'Audit',
+  schema: { type: 'object', properties: { count: { type: 'number' } }, required: ['count'] },
+});
+return checked;`,
+            },
+          }],
+          usage: { promptTokens: 60, completionTokens: 15, totalTokens: 75, costUsd: 0.04 },
+        });
+        meteredAi.when({
+          match: `run-wf-${tag}`,
+          once: true,
+          text: `Started workflow ${tag}`,
+          usage: { promptTokens: 65, completionTokens: 10, totalTokens: 75, costUsd: 0.04 },
+        });
+        // Helper first answer is plain text (fails JSON schema), structured retry (if tried) also plain text, then conversation retry succeeds!
+        meteredAi.when({
+          match: 'Put the answer below into JSON',
+          once: true,
+          text: 'still plain words',
+          usage: { promptTokens: 25, completionTokens: 5, totalTokens: 30, costUsd: 0.01 },
+        });
+        meteredAi.when({
+          match: `wf-schema-${tag}`,
+          once: true,
+          text: 'The count is forty-two.',
+          usage: { promptTokens: 70, completionTokens: 15, totalTokens: 85, costUsd: 0.04 },
+        });
+        meteredAi.when({
+          match: `wf-schema-${tag}`,
+          once: true,
+          text: '{"count":42}',
+          usage: { promptTokens: 90, completionTokens: 10, totalTokens: 100, costUsd: 0.05 },
+        });
+
+        await flujo.api().sendMessage(wfChat, {
+          clientId: 'wf-2',
+          text: `run-wf-${tag}`,
+          when: 'now',
+        });
+        await waitUntil(async () => (await workflowService.listRuns(wfChat))[0]?.status === 'completed', {
+          waitingFor: 'workflow with schema-retried helper to complete',
+          timeoutMs: 25_000,
+        });
+        await flujo.rest();
+
+        const wfRun = (await workflowService.listRuns(wfChat))[0]!;
+        const wfHelperConvId = wfRun.helpers[0]!.childConversationId!;
+        const wfHelperConv = await chatService.getConversation(wfHelperConvId, { messageLimit: 1 });
+        expect(wfHelperConv.usage).toMatchObject({ promptTokens: 160, completionTokens: 25, totalTokens: 185 });
+        expect(wfRun.usage).toEqual({ inputTokens: 160, outputTokens: 25 });
+        expect(workflowTokens(wfRun)).toBe(185);
+
+        // 3. Two-round Meeting with two AI participants: meeting.usage matches sum of participant conversations
+        const meetChat = nextId('meet-usage');
+        meteredAi.when({
+          match: `meet-topic-${tag}`,
+          usage: { promptTokens: 60, completionTokens: 15, totalTokens: 75, costUsd: 0.04 },
+          text: `Participant thought on ${tag}`,
+        });
+        await flujo.api().sendMessage(meetChat, {
+          clientId: 'm-start',
+          text: `meet-topic-${tag}`,
+          when: 'now',
+          setup: {
+            answerer: { kind: 'meeting', id: 'meeting', name: 'Meeting' },
+            apps: [],
+            level: 'never',
+            meeting: {
+              participants: [
+                { id: 'p-alpha', name: 'Alpha', modelId: model.id },
+                { id: 'p-beta', name: 'Beta', modelId: model.id },
+              ],
+              policy: { maxRounds: 2 },
+            },
+          },
+        });
+        await waitUntil(async () => {
+          const rec = await flujo.api().meeting(meetChat).catch(() => undefined);
+          return rec !== undefined && rec.status !== 'draft' && rec.status !== 'running';
+        }, { waitingFor: '2-round meeting to finish running', timeoutMs: 25_000 });
+        await flujo.rest();
+
+        const meetingRec = await flujo.api().meeting(meetChat);
+        // 2 participants × 2 rounds × 75 tokens ($0.04) = 300 tokens ($0.16)
+        expect(meetingRec.usage).toMatchObject({
+          promptTokens: 240,
+          completionTokens: 60,
+          totalTokens: 300,
+        });
+        expect(meetingRec.usage?.costUsd).toBeCloseTo(0.16, 6);
+
+        // 4. Automation run: RunRecord.usage matches its run conversation and Usage source=schedule
+        const quietHour = (new Date().getHours() + 12) % 24;
+        const draft = {
+          ...automationDraftOf(),
+          ...doneBy({ kind: 'ai', id: model.id, name: model.displayName || model.name }, automationDraftOf()),
+          trigger: { type: 'schedule' as const, cron: `0 ${quietHour} * * *` },
+          prompt: `auto-digest-${tag}`,
+        };
+        const createdAuto = await plannedExecutionsService.create(automationInputOf(draft, `Digest ${tag}`));
+        expect(createdAuto.success).toBe(true);
+        createdAutomationId = createdAuto.execution!.id;
+
+        meteredAi.when({
+          match: `auto-digest-${tag}`,
+          once: true,
+          text: `Digest ready ${tag}`,
+          usage: { promptTokens: 110, completionTokens: 30, totalTokens: 140, costUsd: 0.09 },
+        });
+        expect((await plannedExecutionsService.runNow(createdAutomationId)).success).toBe(true);
+        await waitUntil(async () => {
+          const runs = (await plannedExecutionsService.loadRuns(createdAutomationId!)).runs;
+          return runs.some(r => r.status === 'completed');
+        }, { waitingFor: 'automation run to complete', timeoutMs: 25_000 });
+        await flujo.rest();
+        await flushStatistics();
+
+        const autoRun = (await plannedExecutionsService.loadRuns(createdAutomationId)).runs[0]!;
+        expect(autoRun.usage).toMatchObject({ promptTokens: 110, completionTokens: 30, totalTokens: 140 });
+        expect(autoRun.usage?.costUsd).toBeCloseTo(0.09, 6);
+
+        // Restart FLUJO and verify team, workflow, meeting, automation, and Usage totals all agree!
+        await restartFlujo();
+
+        const today = todayIn(ownTimeZone());
+        const { team: teamAfter } = await readTeam(teamId);
+        expect(teamAfter.members.find(m => m.name === 'planner')?.usage).toEqual({ inputTokens: 480, outputTokens: 80 });
+        expect(workflowTokens((await workflowService.listRuns(wfChat))[0]!)).toBe(185);
+        expect((await flujo.api().meeting(meetChat)).usage?.totalTokens).toBe(300);
+
+        const meetStats = await statisticsService.get(
+          { range: { from: today, to: today }, sources: ['meeting'], modelIds: [model.id] },
+          ['models'],
+        );
+        expect(meetStats.summary.usage.totalTokens).toBe(300);
+
+        const autoStats = await statisticsService.get(
+          { range: { from: today, to: today }, plannedExecutionIds: [createdAutomationId] },
+          ['plannedExecutions'],
+        );
+        expect(autoStats.summary.usage.totalTokens).toBe(140);
+        expect(autoStats.rankings.plannedExecutions.find(r => r.id === createdAutomationId)?.usage.totalTokens).toBe(140);
+      } finally {
+        if (createdAutomationId) {
+          await deleteThroughPage([{ id: createdAutomationId, name: 'Digest', kind: 'automation' }]).catch(() => undefined);
+        }
+        await modelService.deleteModel(model.id).catch(() => undefined);
+        for (const kind of ['automation', 'model']) {
+          for (const entry of await trashService.list(kind).catch(() => [])) {
+            await trashService.deleteForGood(entry.id).catch(() => undefined);
+          }
         }
       }
     },

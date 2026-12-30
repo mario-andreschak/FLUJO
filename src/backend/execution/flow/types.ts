@@ -1115,6 +1115,7 @@ export interface SharedState extends DebuggerStateView {
     staticInjected?: Record<string, string>;
     /** UTC epoch used to measure the logical run across pause/resume boundaries. */
     statisticsRunStartedAt?: number;
+    statisticsRunUsageBefore?: UsageTotals;
     /** Prevents a resumed approval/debug request from emitting a second start. */
     statisticsRunStarted?: boolean;
     /** Guards terminal lifecycle emission in reconciliation/error paths. */
