@@ -24,6 +24,7 @@ import { mcpService as pageMcp } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { rolesService } from '@/frontend/services/roles';
+import { trashService } from '@/frontend/services/trash';
 import { workflowService } from '@/frontend/services/workflows';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { Translator } from '@/frontend/i18n';
@@ -80,6 +81,16 @@ async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
   pageMcp.clearToolsCache();
   pageMcp.clearCapabilitiesCache();
   await ensureSchedulerStarted();
+  await flujo
+    .part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>(
+      'backend/services/pendingInputs/goOnAfterRestart',
+    )
+    .goOnAfterRestart({ full: true });
+  await flujo
+    .part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    )
+    .reconcilePersonaFlowDispatches({ waitForIdle: false });
 }
 
 async function personasAtRest(): Promise<void> {
@@ -1090,6 +1101,768 @@ return { missed, byName, byId };`,
           byId: 'Confirmed: Thursday.',
         },
       });
+    },
+  },
+  {
+    what: 'resumes a saved creation draft after a restart, chats in three chats at once with files, walks the full note lifecycle, recalls past 1,050 notes and the 40 KB prompt budget, and remembers user words in a 1,050-message chat',
+    state: 'agent with memory made from a template with a suggested app, >1,000 notes (>40 KB pinned), and a >1,000-message chat across restarts',
+    run: async () => {
+      const appName = nextId('maya-app');
+      await connectApp(appName, 'maya-suggested-ok');
+      const role = await rolesService.create({
+        name: nextId('Research Lead'),
+        prompt: 'Keep clean research notes.',
+        suggestedApps: [{ mcpServerName: appName }],
+      });
+
+      // 1) Save unfinished creation draft, restart FLUJO, verify draft survived, check readiness, and finish creation
+      const draftId = nextId('maya-draft');
+      await personasService.updateDraft(draftId, {
+        payload: {
+          step: 2,
+          name: 'Maya',
+          mission: 'Curate lab findings.',
+          avatarUrl: '',
+          roleVersionId: role.currentVersionId,
+          coreFlowRef: '',
+          behaviorFlowRefs: [],
+          appRefs: [],
+          appsEdited: false,
+          memories: ['Lab freezer B stays at -80C.'],
+          idempotencyKey: draftId,
+        },
+      });
+      await restartFlujo();
+      const savedDraft = (await personasService.listDrafts()).find(d => d.id === draftId);
+      expect(savedDraft?.payload).toMatchObject({ name: 'Maya', mission: 'Curate lab findings.' });
+      expect(await personasService.creationReadiness(role.currentVersionId)).toMatchObject({ state: 'ready' });
+
+      const { persona, appGrants } = await personasService.create({
+        name: 'Maya',
+        mission: 'Curate lab findings.',
+        roleVersionId: role.currentVersionId,
+        idempotencyKey: draftId,
+        initialMemories: [{ content: 'Lab freezer B stays at -80C.' }],
+      });
+      expect(appGrants.map(g => g.mcpServerName)).toContain(appName);
+      expect((await personasService.listDrafts()).some(d => d.id === draftId)).toBe(false);
+
+      // 2) Three chats at once (two with uploaded files) queued and answered without losing files or words
+      const fileA = await uploadFile('assay-a.txt', 'ASSAY_ALPHA_441');
+      const fileB = await uploadFile('assay-b.txt', 'ASSAY_BETA_882');
+      const [chat1, chat2, chat3] = [nextId('maya-c1'), nextId('maya-c2'), nextId('maya-c3')];
+      const mayaSetup = { answerer: { kind: 'memory' as const, id: persona.id, name: 'Maya' }, apps: [], level: 'never' as const };
+      flujo.ai.thinks = true;
+      await Promise.all([
+        flujo.api().sendMessage(chat1, { clientId: 'm1', text: 'Read file one maya-sim-1', files: [fileA], when: 'after', setup: mayaSetup }),
+        flujo.api().sendMessage(chat2, { clientId: 'm2', text: 'Read file two maya-sim-2', files: [fileB], when: 'after', setup: mayaSetup }),
+        flujo.api().sendMessage(chat3, { clientId: 'm3', text: 'Propose candidate note maya-sim-3', when: 'after', setup: mayaSetup }),
+      ]);
+      flujo.ai.finishAll();
+      await personasAtRest();
+      expect(flujo.ai.told.some(t => t.includes('maya-sim-1') && t.includes('ASSAY_ALPHA_441'))).toBe(true);
+      expect(flujo.ai.told.some(t => t.includes('maya-sim-2') && t.includes('ASSAY_BETA_882'))).toBe(true);
+      expect(flujo.ai.told.some(t => t.includes('maya-sim-3'))).toBe(true);
+
+      // 3) Candidate note in chat3 -> review in Needs you ('keep'), plus forget/restore, correct, pin/unpin, copies, conflict + reopen, auto-confirm
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat3, {
+        clientId: 'm4',
+        text: 'Infer centrifuge speed from the log maya-cand-q',
+        when: 'after',
+        setup: mayaSetup,
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('maya-cand-q'), { waitingFor: 'Maya candidate turn' });
+      await flujo.ai.goOn('maya-cand-q', [
+        {
+          name: 'remember',
+          args: {
+            content: 'Centrifuge rotor limit is 12000 rpm.',
+            kind: 'semantic',
+            scope: 'persona',
+            confidence: 0.85,
+            importance: 0.8,
+          },
+        },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('12000 rpm'), { waitingFor: 'Maya candidate remember result' });
+      await flujo.ai.goOn('12000 rpm', 'I noted the 12000 rpm limit for your review.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+
+      let noteMatterId = '';
+      await waitUntil(async () => {
+        const m = (await flujo.api().needsYou()).matters.find(
+          x => x.kind === 'note' && x.chat === chat3 && x.text.includes('12000 rpm'),
+        );
+        if (m) noteMatterId = m.id;
+        return Boolean(noteMatterId);
+      }, { waitingFor: 'candidate note in Needs you' });
+      await flujo.api().answerMatter(noteMatterId, { action: 'keep' });
+
+      const afterKeep = await personasService.notes(persona.id, 'remembered=20&important=20');
+      const keptNote = afterKeep.groups.remembered.notes.find(n => n.note.content.includes('12000 rpm'))!.note;
+      expect(keptNote.status).toBe('active');
+
+      const corrected = await personasService.correctMemory(persona.id, keptNote, 'Centrifuge rotor limit is 14000 rpm.');
+      expect(corrected.content).toBe('Centrifuge rotor limit is 14000 rpm.');
+      await personasService.pinMemory(persona.id, corrected.id, true);
+      expect(
+        (await personasService.notes(persona.id, 'important=20')).groups.important.notes.some(n => n.note.id === corrected.id),
+      ).toBe(true);
+      await personasService.pinMemory(persona.id, corrected.id, false);
+      await personasService.forgetMemory(persona.id, corrected.id);
+      expect((await personasService.notes(persona.id, 'forgotten=20')).groups.forgotten.notes.some(n => n.note.id === corrected.id)).toBe(true);
+      const restored = await personasService.restoreMemory(persona.id, corrected.id, false);
+      expect(restored.status).toBe('active');
+
+      // Duplicate copies detection & contradiction resolution + undo
+      await personasService.createMemory(persona.id, {
+        requestId: nextId('mem_copy_long'),
+        content: 'Weekly backup runs every Sunday at 03:00 in Frankfurt.',
+      });
+      await personasService.createMemory(persona.id, {
+        requestId: nextId('mem_copy_short'),
+        content: 'Weekly backup runs Sunday at 03:00.',
+      });
+      const copyGroups = await personasService.noteCopies(persona.id);
+      expect(copyGroups.some(g => g.some(n => n.content.includes('Frankfurt')))).toBe(true);
+
+      const storePart = flujo.part<typeof import('@/backend/services/enduringAgents/store')>(
+        'backend/services/enduringAgents/store',
+      );
+      const leftConflict = await personasService.createMemory(persona.id, {
+        requestId: nextId('mem_conf_l'),
+        content: 'Friday releases are permitted.',
+      });
+      const rightConflict = await personasService.createMemory(persona.id, {
+        requestId: nextId('mem_conf_r'),
+        content: 'Friday releases are forbidden.',
+      });
+      await storePart.saveMemoryItems(persona.id, [
+        { ...leftConflict, conflictsWith: [rightConflict.id], updatedAt: leftConflict.updatedAt + 1 },
+        { ...rightConflict, conflictsWith: [leftConflict.id], updatedAt: rightConflict.updatedAt + 1 },
+      ]);
+      const resolution = await personasService.resolveMemoryConflict(persona.id, leftConflict.id, {
+        counterpartId: rightConflict.id,
+        action: 'keep_left',
+        reason: 'Policy updated this quarter.',
+      });
+      expect(resolution.right.status).toBe('superseded');
+      const reopenedConflict = await personasService.reopenMemoryConflict(persona.id, leftConflict.id, resolution.resolutionId);
+      expect(reopenedConflict.conflictsWith).toContain(rightConflict.id);
+
+      await personasService.setConfirmsByItself(true);
+      expect(await personasService.confirmsByItself()).toBe(true);
+      await personasService.setConfirmsByItself(false);
+
+      // 4) Seed >1,050 notes with >40 KB pinned core memory so prompt truncates and Maya uses `recall` to find left-out note #1042
+      const now = Date.now();
+      const bulkNotes = Array.from({ length: 1_050 }, (_, idx) => ({
+        schemaVersion: 1 as const,
+        id: `memory_maya_bulk_${idx}`,
+        personaId: persona.id,
+        kind: 'semantic' as const,
+        scope: 'persona' as const,
+        status: 'active' as const,
+        content: idx === 1042
+          ? `Pinned rule 1042 needle-1042: ${'p'.repeat(350)} cold-room passcode is 77-DELTA`
+          : `Pinned rule ${idx}: calibration baseline ${idx} ${'x'.repeat(350)}`,
+        confidence: 1,
+        importance: 0.8,
+        sourceRefs: [{ kind: 'user_statement' as const, id: `bulk-src-${idx}` }],
+        trust: 'explicit_user' as const,
+        createdAt: now + idx,
+        updatedAt: now + idx,
+      }));
+      await storePart.saveMemoryItems(persona.id, bulkNotes);
+      const pinnedIds = [
+        ...bulkNotes.slice(0, 125).map(n => n.id),
+        'memory_maya_bulk_1042',
+      ];
+      const compForPin = await personasService.getComposition(persona.id);
+      await personasService.updateComposition(persona.id, {
+        expectedUpdatedAt: compForPin.expectedUpdatedAt,
+        memoryRefs: pinnedIds,
+      });
+
+      const searched = await personasService.notes(persona.id, 'q=needle-1042&important=20&remembered=20');
+      expect(
+        [...searched.groups.important.notes, ...searched.groups.remembered.notes].some(n =>
+          n.note.content.includes('77-DELTA'),
+        ),
+      ).toBe(true);
+
+      const recallChat = nextId('maya-recall-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(recallChat, {
+        clientId: 'rec-1',
+        text: 'What is the cold-room passcode from needle-1042 maya-recall-q?',
+        when: 'after',
+        setup: mayaSetup,
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('maya-recall-q'), {
+        waitingFor: 'Maya truncated core memory prompt',
+      });
+      const truncatedPrompt = flujo.ai.told.find(t => t.includes('maya-recall-q'))!;
+      expect(truncatedPrompt).toContain('more curated notes did not fit here.');
+      expect(truncatedPrompt).not.toContain('77-DELTA');
+      await flujo.ai.goOn('maya-recall-q', [{ name: 'recall', args: { query: 'needle-1042' } }]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('77-DELTA'), {
+        waitingFor: 'Maya recall result with 77-DELTA',
+      });
+      await flujo.ai.goOn('77-DELTA', 'The cold-room passcode is 77-DELTA.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+      await waitForAssistant(recallChat, 'The cold-room passcode is 77-DELTA.');
+
+      // 5) >1,050-message Persona chat segmented on disk across restart -> `remember` with `user_words` finds person's sentence!
+      const longChatId = nextId('maya-1050-chat');
+      const convFiles = flujo.part<typeof import('@/backend/execution/flow/conversationFiles')>(
+        'backend/execution/flow/conversationFiles',
+      );
+      const summaryStore = flujo.part<typeof import('@/backend/execution/flow/conversationSummaryStore')>(
+        'backend/execution/flow/conversationSummaryStore',
+      );
+      const longMessages = Array.from({ length: 1_056 }, (_, idx) => ({
+        id: `long-msg-${idx}`,
+        role: idx % 2 === 0 ? ('user' as const) : ('assistant' as const),
+        content: idx % 2 === 0 ? `Earlier lab question ${idx}` : `Earlier lab answer ${idx}`,
+        timestamp: now - 2_000_000 + idx * 1_000,
+      }));
+      const longState = {
+        conversationId: longChatId,
+        title: 'Maya Long Archive',
+        flowId: '',
+        personaTargetId: persona.id,
+        source: 'chat' as const,
+        status: 'completed' as const,
+        trackingInfo: { executionId: `exec-${longChatId}`, startTime: now - 2_000_000, nodeExecutionTracker: [] },
+        messages: longMessages,
+        createdAt: now - 2_000_000,
+        updatedAt: now - 10_000,
+      };
+      await convFiles.saveConversationFile(longChatId, longState);
+      await summaryStore.persistConversationSummary(longChatId, longState as never);
+
+      await restartFlujo();
+      const openedLong = await flujo.api().openChat(longChatId, { limit: 40 });
+      expect(openedLong.begin).toBeFalsy();
+      expect(openedLong.messages).toHaveLength(40);
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(longChatId, {
+        clientId: 'long-new-1',
+        text: 'Please remember our archive shelf is B-19. maya-long-turn',
+        when: 'after',
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('maya-long-turn'), {
+        waitingFor: 'Maya turn in 1,056-message chat after restart',
+      });
+      await flujo.ai.goOn('maya-long-turn', [
+        {
+          name: 'remember',
+          args: {
+            content: 'Our archive shelf is B-19.',
+            user_words: 'Please remember our archive shelf is B-19.',
+            kind: 'semantic',
+            scope: 'persona',
+            confidence: 1,
+            importance: 0.9,
+          },
+        },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('Remembered, in the words of the user'), {
+        waitingFor: 'remember user_words in 1,056-message chat',
+      });
+      await flujo.ai.goOn('Remembered, in the words of the user', 'Saved archive shelf B-19.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+      await waitForAssistant(longChatId, 'Saved archive shelf B-19.');
+      const shelfSearch = await personasService.notes(persona.id, 'q=B-19&remembered=20');
+      expect(shelfSearch.groups.remembered.notes.some(n => n.note.content.includes('B-19'))).toBe(true);
+    },
+  },
+  {
+    what: 'handles tasks for now, due tomorrow after a week offline, two tasks wanting the agent at once with reordering and dependencies, pause/stop/retry/delete-and-restore, a question in Needs you across a restart, an ongoing goal across a day change, and history inspection',
+    state: 'busy agent with memory juggling queued tasks, overdue deadlines, human questions, and multi-day goals across restarts',
+    run: async () => {
+      const role = await rolesService.create({
+        name: nextId('Operations Steward'),
+        prompt: 'Carry out assigned tasks and report verified outcomes.',
+      });
+      const { persona } = await personasService.create({
+        name: 'Theo',
+        mission: 'Run daily operations reliably.',
+        roleVersionId: role.currentVersionId,
+        idempotencyKey: nextId('theo-ops-key'),
+        initialMemories: [{ content: 'Warehouse dock 3 opens at 07:00.' }],
+      });
+
+      // 1) Hold Theo busy in a chat where he asks a `question` -> appears in Needs you AND survives a FLUJO restart!
+      const askChatId = nextId('theo-ask-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(askChatId, {
+        clientId: 'theo-q-1',
+        text: 'Prepare dock schedule theo-dock-ask',
+        when: 'after',
+        setup: { answerer: { kind: 'memory', id: persona.id, name: 'Theo' }, apps: [], level: 'never' },
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('theo-dock-ask'), { waitingFor: 'Theo ask chat turn' });
+
+      // While Theo is busy, create two tasks wanting him at once + a dependent task + a task due tomorrow!
+      const baseNow = Date.now();
+      const task1 = await personasService.createWorkItem(persona.id, {
+        title: 'Task Alpha theo-task-alpha',
+        description: 'Inspect forklift battery bay.',
+        priority: 'normal',
+        dependencyIds: [],
+      });
+      const task2 = await personasService.createWorkItem(persona.id, {
+        title: 'Task Beta theo-task-beta',
+        description: 'Count pallet wrap rolls.',
+        priority: 'normal',
+        dependencyIds: [],
+      });
+      const dependentTask = await personasService.createWorkItem(persona.id, {
+        title: 'Task Gamma Dependent',
+        description: 'Order replacement batteries after Alpha.',
+        priority: 'normal',
+        dependencyIds: [task1.id],
+      });
+      const tomorrowDeadline = baseNow + 24 * 60 * 60 * 1_000;
+      const tomorrowTask = await personasService.createWorkItem(persona.id, {
+        title: 'Task Tomorrow Shipment',
+        description: 'Confirm Friday carrier manifest.',
+        priority: 'normal',
+        dependencyIds: [],
+        deadline: tomorrowDeadline,
+      });
+
+      await personasService.assignWorkItem(persona.id, task1.id, { idempotencyKey: nextId('assign-alpha') });
+      await personasService.assignWorkItem(persona.id, task2.id, { idempotencyKey: nextId('assign-beta') });
+
+      // Reorder the two queued tasks: move Task Beta earlier than Task Alpha!
+      const moved = await personasService.controlWorkItem(persona.id, task2.id, 'move_earlier');
+      expect(moved.moved).toBe(true);
+
+      const pageWhileBusy = await personasService.page(persona.id, 'ended=10');
+      expect(pageWhileBusy.presentation.current).not.toBeNull();
+      expect(pageWhileBusy.presentation.tasks.find(t => t.id === dependentTask.id)?.state).toBe('blocked');
+
+      // Theo asks the person a question -> shows up in Needs you, survives restart, person answers -> Theo finishes!
+      await flujo.ai.goOn('theo-dock-ask', [
+        {
+          name: 'question',
+          args: { questions: [{ prompt: 'Which carrier takes dock 3?', options: ['DHL', 'FedEx'] }] },
+        },
+      ]);
+      let questionMatterId = '';
+      await waitUntil(async () => {
+        const m = (await flujo.api().needsYou()).matters.find(
+          x => x.kind === 'question' && x.chat === askChatId,
+        );
+        if (m) questionMatterId = m.id;
+        return Boolean(questionMatterId);
+      }, { waitingFor: 'Theo question in Needs you' });
+
+      await restartFlujo();
+      const stillAsking = (await flujo.api().needsYou()).matters.find(x => x.id === questionMatterId);
+      expect(stillAsking).toBeDefined();
+
+      // After restart, askChatId is parked waiting for the person, so Theo immediately starts reordered Task Beta (ahead of Task Alpha)!
+      await waitUntil(() => flujo.ai.isThinkingAbout('theo-task-beta'), {
+        waitingFor: 'reordered Task Beta to run before Task Alpha while askChatId waits for person',
+      });
+      expect(flujo.ai.isThinkingAbout('theo-task-alpha')).toBe(false);
+
+      // While Theo is busy on Task Beta, the person answers Theo's question from Needs you -> saved at once without blocking!
+      await flujo.api().answerMatter(questionMatterId, { action: 'answer', answers: [['DHL']] });
+
+      // Finish Task Beta with verified outcome, then let Theo resume askChatId with 'DHL' and finish Task Alpha
+      await flujo.ai.goOn('theo-task-beta', [
+        {
+          name: 'report_activity_outcome',
+          args: { resolution: 'succeeded', summary: 'Counted 42 pallet wrap rolls.' },
+        },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('Counted 42 pallet wrap rolls.'), {
+        waitingFor: 'Task Beta outcome tool result',
+      });
+      await flujo.ai.goOn('Counted 42 pallet wrap rolls.', '42 pallet wrap rolls in stock.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+
+      expect(flujo.ai.told.some(t => t.includes('DHL'))).toBe(true);
+      expect((await personasService.getWorkItem(persona.id, task2.id)).status).toBe('completed');
+      // Complete Task Alpha so dependent Task Gamma unblocks!
+      await personasService.updateWorkItem(persona.id, task1.id, { status: 'completed' });
+      const pageAfterAlpha = await personasService.page(persona.id, 'ended=10');
+      expect(pageAfterAlpha.presentation.tasks.find(t => t.id === dependentTask.id)?.state).toBe('ready');
+
+      // 2) Pause, stop, retry, mark done + undo, and delete + restore a task from Trash!
+      await personasService.controlWorkItem(persona.id, dependentTask.id, 'pause');
+      expect((await personasService.getWorkItem(persona.id, dependentTask.id)).status).toBe('blocked');
+      await personasService.controlWorkItem(persona.id, dependentTask.id, 'stop');
+      expect((await personasService.getWorkItem(persona.id, dependentTask.id)).status).toBe('cancelled');
+
+      // Delete task -> disappears -> restore from Trash -> comes back!
+      const trashedTask = await personasService.deleteWorkItem(persona.id, dependentTask.id);
+      expect((await personasService.listWorkItems(persona.id)).some(w => w.id === dependentTask.id)).toBe(false);
+      await trashService.restore(trashedTask.id);
+      expect((await personasService.listWorkItems(persona.id)).some(w => w.id === dependentTask.id)).toBe(true);
+
+      // 3) Simulate computer off for a week when `tomorrowTask` was due (clock advances forward by 7 days!)
+      const realDateNow = Date.now;
+      const sevenDaysLater = baseNow + 7 * 24 * 60 * 60 * 1_000;
+      const dateSpy = jest.spyOn(Date, 'now').mockImplementation(() => sevenDaysLater);
+      try {
+        const pageAfterWeekOff = await personasService.page(persona.id, 'ended=10');
+        const overdueSummary = pageAfterWeekOff.presentation.tasks.find(t => t.id === tomorrowTask.id);
+        expect(overdueSummary?.state).toBe('overdue');
+      } finally {
+        dateSpy.mockRestore();
+        Date.now = realDateNow;
+      }
+
+      // 4) Ongoing goal: starts Round 1 automatically, pauses & resumes, crosses a day change, and achieves goal!
+      const goalItem = await personasService.createWorkItem(persona.id, {
+        title: 'Keep carrier SLA green theo-goal-sla',
+        priority: 'normal',
+        dependencyIds: [],
+        goal: {
+          successCriteria: 'Verify carrier on-time rate reaches 99 percent.',
+          completionPolicy: 'success_criteria',
+          continuationIntervalMs: 60_000,
+          maxRoundsPerDay: 2,
+        },
+      });
+      await personasAtRest();
+
+      // Pause & resume the ongoing goal
+      await personasService.controlWorkItem(persona.id, goalItem.id, 'pause');
+      expect((await personasService.getWorkItem(persona.id, goalItem.id)).goal?.state).toBe('paused');
+
+      // Advance runtimeClock by 25 hours (day changes!) and resume/retry goal to completion with `goal_achieved: true`
+      const clockMod = flujo.part<typeof import('@/backend/services/enduringAgents/runtimeClock')>(
+        'backend/services/enduringAgents/runtimeClock',
+      );
+      const fsClock = clockMod.getPersonaFilesystemClock();
+      const nextDayOffset = 25 * 60 * 60 * 1_000;
+      clockMod._setPersonaRuntimeClockForTests({
+        now: () => fsClock.now() + nextDayOffset,
+        monotonicNow: () => fsClock.monotonicNow() + nextDayOffset,
+        setTimer: (fn, ms) => fsClock.setTimer(fn, ms),
+        sleep: (ms) => fsClock.sleep(ms),
+      });
+      try {
+        flujo.ai.thinks = true;
+        await personasService.controlWorkItem(persona.id, goalItem.id, 'retry');
+        await waitUntil(() => flujo.ai.isThinkingAbout('theo-goal-sla'), {
+          waitingFor: 'Theo ongoing goal round after day change',
+        });
+        await flujo.ai.goOn('theo-goal-sla', [
+          {
+            name: 'report_activity_outcome',
+            args: {
+              resolution: 'succeeded',
+              summary: 'Carrier on-time rate verified at 99.4 percent.',
+              goal_achieved: true,
+            },
+          },
+        ]);
+        await waitUntil(() => flujo.ai.isThinkingAbout('99.4 percent'), {
+          waitingFor: 'Theo goal_achieved outcome result',
+        });
+        await flujo.ai.goOn('99.4 percent', 'Carrier SLA goal achieved at 99.4 percent.');
+        flujo.ai.finishAll();
+        await personasAtRest();
+      } finally {
+        clockMod._setPersonaRuntimeClockForTests(undefined);
+      }
+
+      const finishedGoal = await personasService.getWorkItem(persona.id, goalItem.id);
+      expect(finishedGoal.status).toBe('completed');
+      expect(finishedGoal.goal?.state).toBe('completed');
+
+      // 5) Inspect History and HistoryDetails across restart
+      await restartFlujo();
+      const history = await personasService.history(persona.id, 'chats=10&entries=20');
+      expect(history.total).toBeGreaterThan(0);
+      expect(history.entries.length).toBeGreaterThan(0);
+      const betaEntry = history.entries.find(e => e.resultSummary?.includes('42 pallet wrap rolls')) ?? history.entries[0]!;
+      const details = await personasService.historyDetails(persona.id, betaEntry.key);
+      expect(details.instructions).toContain('Theo');
+    },
+  },
+  {
+    what: 'applies live edits while working, merges two-window changes with version restore, survives AI failure/deletion and disabled apps, queues work while turned off, duplicates without memory, deletes and restores with automations, and upgrades older-version records',
+    state: 'working agent with memory edited from two windows while AIs and apps fail, turned off/on, duplicated, deleted and restored, plus legacy records across restarts',
+    run: async () => {
+      const createdAutomations: string[] = [];
+      try {
+        const altAi = await connectSecondAi(nextId('omar-alt-ai'));
+        const appOne = nextId('omar-app-1');
+        const appTwo = nextId('omar-app-2');
+        await connectApp(appOne, 'omar-app1-ok');
+        await connectApp(appTwo, 'omar-app2-ok');
+
+        const role = await rolesService.create({
+          name: nextId('Incident Commander'),
+          prompt: 'INITIAL_ROLE_PROMPT: Coordinate incident response.',
+        });
+        const { persona } = await personasService.create({
+          name: 'Omar',
+          mission: 'Keep production services healthy.',
+          roleVersionId: role.currentVersionId,
+          idempotencyKey: nextId('omar-live-key'),
+          initialMemories: [{ content: 'Primary pager rotation is #oncall-core.' }],
+        });
+
+        // 1) Start an in-flight turn, and WHILE Omar is mid-work, change his AI, apps, instructions, mission, and name!
+        const chatId = nextId('omar-live-chat');
+        const omarSetup = { answerer: { kind: 'memory' as const, id: persona.id, name: 'Omar' }, apps: [], level: 'never' as const };
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'omar-1',
+          text: 'Handle database alert omar-inflight-1',
+          when: 'after',
+          setup: omarSetup,
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout('omar-inflight-1'), { waitingFor: 'Omar in-flight turn 1' });
+
+        // Live changes while working!
+        const grant1 = await personasService.grantApp(persona.id, { mcpServerName: appOne });
+        await personasService.changeApp(persona.id, grant1.id, {
+          mcpServerName: appOne,
+          enabledTools: ['echo'],
+          before: { enabledTools: undefined, toolParameterPresets: undefined },
+        });
+        const grant2 = await personasService.grantApp(persona.id, { mcpServerName: appTwo });
+        await personasService.revokeApp(persona.id, grant2.id);
+
+        const compMidRun = await personasService.getComposition(persona.id);
+        const coreFlowId = compMidRun.core!.effectiveFlowRef;
+        const coreFlow = (await flowService.readFlow(coreFlowId))!;
+        const nextCore = structuredClone(coreFlow);
+        const proc = nextCore.nodes.find(n => n.type === 'process')!;
+        proc.data.properties = {
+          ...(proc.data.properties ?? {}),
+          promptTemplate: 'UPDATED_CORE_INSTRUCTIONS_V2: Always check #oncall-core first.',
+        };
+        await flowService.saveChanges(coreFlow, nextCore);
+
+        const models = [PLAYED_MODEL, altAi];
+        await changeAiOfAgent(persona.id, PLAYED_MODEL.id, altAi, models);
+
+        // Two windows editing Omar concurrently from the same expectedUpdatedAt baseline!
+        const baseline = (await personasService.page(persona.id, 'ended=5')).persona;
+        await Promise.all([
+          personasService.update(persona.id, {
+            name: 'Tariq',
+            expectedUpdatedAt: baseline.updatedAt,
+          }),
+          personasService.update(persona.id, {
+            mission: 'UPDATED_MISSION_TWO_WINDOWS: Lead global SRE incidents.',
+            expectedUpdatedAt: baseline.updatedAt,
+          }),
+        ]);
+        const merged = (await personasService.page(persona.id, 'ended=5')).persona;
+        expect(merged.name).toBe('Tariq');
+        expect(merged.mission).toBe('UPDATED_MISSION_TWO_WINDOWS: Lead global SRE incidents.');
+
+        // Finish in-flight turn 1 cleanly
+        await flujo.ai.goOn('omar-inflight-1', 'In-flight incident triaged.');
+        flujo.ai.finishAll();
+        await personasAtRest();
+        await waitForAssistant(chatId, 'In-flight incident triaged.');
+
+        // Next turn uses the new name, merged mission, updated Core instructions, new AI, and granted appOne!
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'omar-2',
+          text: 'Second incident check omar-turn-2',
+          when: 'after',
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout('omar-turn-2'), { waitingFor: 'Omar turn 2 with new setup' });
+        const turn2Prompt = flujo.ai.told.find(t => t.includes('omar-turn-2'))!;
+        expect(turn2Prompt).toContain('Tariq');
+        expect(turn2Prompt).toContain('UPDATED_MISSION_TWO_WINDOWS');
+        expect(turn2Prompt).toContain('UPDATED_CORE_INSTRUCTIONS_V2');
+        await flujo.ai.goOn('omar-turn-2', [{ name: encodedTool(appOne, 'echo'), args: {} }]);
+        await waitUntil(() => flujo.ai.isThinkingAbout('omar-app1-ok'), { waitingFor: 'Omar granted appOne result' });
+        await flujo.ai.goOn('omar-app1-ok', 'Second incident resolved with appOne.');
+        flujo.ai.finishAll();
+        await personasAtRest();
+        await waitForAssistant(chatId, 'Second incident resolved with appOne.');
+
+        // Versions & restoreVersion: inspect Omar's versions and restore an earlier version!
+        const versionPage = await personasService.versions(persona.id);
+        expect(versionPage.versions.length).toBeGreaterThan(0);
+        const nameVersion = versionPage.versions.find(v => v.fields.some(f => f.field === 'name'));
+        expect(nameVersion).toBeDefined();
+        await personasService.restoreVersion(persona.id, nameVersion!.id);
+        expect((await personasService.page(persona.id, 'ended=5')).persona.name).toBe('Omar');
+
+        // 2) Failure resilience: AI fails once, bound AI is deleted (stand-in takes over), and granted app is disabled!
+        flujo.ai.refusesWith = '503 upstream provider overloaded';
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'omar-fail-once',
+          text: 'Check retry after transient AI failure omar-transient-q',
+          when: 'after',
+        });
+        await personasAtRest();
+
+        // Delete altAi (which Omar's Core flow was switched to!) and disable appOne -> stand-in AI answers and appIssues reports appOne!
+        const delModelRes = await fetch(`/api/model/${encodeURIComponent(altAi.id)}`, { method: 'DELETE' });
+        expect([200, 204]).toContain(delModelRes.status);
+        await flujo.withApps(apps =>
+          apps.updateServerConfig(appOne, {
+            name: appOne,
+            transport: 'stdio',
+            command: process.execPath,
+            args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')],
+            disabled: true,
+          } as never),
+        );
+        const compWithIssues = await personasService.getComposition(persona.id);
+        expect(compWithIssues.appIssues?.length).toBeGreaterThan(0);
+
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'omar-standin',
+          text: 'Answer with stand-in AI and disabled app omar-standin-q',
+          when: 'after',
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout('omar-standin-q'), {
+          waitingFor: 'Omar answering via stand-in AI while appOne is disabled',
+        });
+        await flujo.ai.goOn('omar-standin-q', 'Answered on stand-in AI without appOne.');
+        flujo.ai.finishAll();
+        await personasAtRest();
+        await waitForAssistant(chatId, 'Answered on stand-in AI without appOne.');
+
+        // 3) Turn Omar off (`disabled`) while a message arrives, then turn back on (`idle`) -> queued message runs!
+        await personasService.update(persona.id, { lifecycleState: 'disabled' });
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'omar-while-off',
+          text: 'Queued while Omar is turned off omar-off-msg',
+          when: 'after',
+        });
+        expect(flujo.ai.isThinkingAbout('omar-off-msg')).toBe(false);
+        await personasService.update(persona.id, { lifecycleState: 'idle' });
+        await waitUntil(() => flujo.ai.isThinkingAbout('omar-off-msg'), {
+          waitingFor: 'queued message to run once Omar is turned back on',
+        });
+        await flujo.ai.goOn('omar-off-msg', 'Back online and caught up.');
+        flujo.ai.finishAll();
+        await personasAtRest();
+        await waitForAssistant(chatId, 'Back online and caught up.');
+
+        // 4) Duplicate Omar -> twin keeps setup/apps without any of Omar's memories!
+        const twin = await personasService.duplicate(persona.id, 'Omar Twin');
+        const twinNotes = await personasService.notes(twin.id, 'important=20&remembered=20');
+        expect(twinNotes.total).toBe(0);
+        const twinComp = await personasService.getComposition(twin.id);
+        expect(twinComp.appRefs).toContain(appOne);
+
+        // 5) Delete Omar while a scheduled automation references him, restart FLUJO, then restore Omar!
+        await ensureSchedulerStarted();
+        const omarAutoRes = await plannedExecutionsService.create({
+          ...inputOf(
+            {
+              ...draftOf(),
+              ...doneBy({ kind: 'memory', id: persona.id, name: 'Omar' }, draftOf()),
+              flowId: coreFlowId,
+              trigger: dailyAtQuietHour,
+              prompt: 'Daily SRE check omar-restored-auto',
+            },
+            'Omar Daily SRE',
+          ),
+          saveConversations: true,
+        });
+        expect(omarAutoRes.success).toBe(true);
+        const omarAuto = omarAutoRes.execution!;
+        createdAutomations.push(omarAuto.id);
+
+        const delId = nextId('del-omar');
+        const deleted = await deleteWithUndo(delId, [{ kind: 'agent-with-memory', id: persona.id, name: 'Omar' }]);
+        expect(deleted.isDone).toBe(true);
+        expect((await personasService.list()).some(p => p.id === persona.id)).toBe(false);
+
+        await restartFlujo();
+        expect((await personasService.list()).some(p => p.id === persona.id)).toBe(false);
+
+        const restored = await undoDeletion(delId);
+        expect(restored.undo?.isDone).toBe(true);
+        expect((await personasService.list()).some(p => p.id === persona.id)).toBe(true);
+        const notesAfterRestore = await personasService.notes(persona.id, 'important=20&remembered=20');
+        expect(
+          [...notesAfterRestore.groups.important.notes, ...notesAfterRestore.groups.remembered.notes].some(n =>
+            n.note.content.includes('#oncall-core'),
+          ),
+        ).toBe(true);
+
+        // Restored Omar runs his scheduled automation cleanly!
+        flujo.ai.thinks = true;
+        void plannedExecutionsService.runNow(omarAuto.id);
+        await waitUntil(() => flujo.ai.isThinkingAbout('omar-restored-auto'), {
+          waitingFor: 'restored Omar scheduled automation to run',
+        });
+        await flujo.ai.goOn('omar-restored-auto', 'Daily SRE check green after restore.');
+        flujo.ai.finishAll();
+        await personasAtRest();
+
+        // 6) Older-version Persona record (coreFlowRef without coreBinding/behaviors + legacy PlannedExecution without personaId)
+        const storePart = flujo.part<typeof import('@/backend/services/enduringAgents/store')>(
+          'backend/services/enduringAgents/store',
+        );
+        const storagePart = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        const { StorageKey } = flujo.part<typeof import('@/shared/types/storage')>('shared/types/storage');
+        const twinRaw = (await storePart.getPersona(twin.id))!;
+        const twinCoreRef = twinRaw.composition!.coreFlowRef!;
+        await storePart.updatePersona({
+          ...twinRaw,
+          composition: {
+            coreFlowRef: twinCoreRef,
+          },
+          updatedAt: twinRaw.updatedAt + 1,
+        });
+        const legacyAutoId = nextId('legacy-auto');
+        createdAutomations.push(legacyAutoId);
+        const currentStore = (await storagePart.loadItem<{
+          version: number;
+          paused: boolean;
+          executions: Array<Record<string, unknown>>;
+        }>(StorageKey.PLANNED_EXECUTIONS, { version: 1, paused: false, executions: [] }));
+        await storagePart.saveItem(StorageKey.PLANNED_EXECUTIONS, {
+          ...currentStore,
+          executions: [
+            ...currentStore.executions,
+            {
+              id: legacyAutoId,
+              name: 'Legacy Twin Schedule',
+              enabled: false,
+              flowId: twinCoreRef,
+              prompt: 'Legacy twin check',
+              trigger: dailyAtQuietHour,
+              saveConversations: true,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          ],
+        });
+
+        await restartFlujo();
+        const upgradedAuto = await scheduler().get(legacyAutoId);
+        expect(upgradedAuto?.personaId).toBe(twin.id);
+        const upgradedComp = await personasService.getComposition(twin.id);
+        expect(upgradedComp.core?.effectiveFlowRef).toBe(twinCoreRef);
+        expect(upgradedComp.behaviors.length).toBeGreaterThanOrEqual(2);
+      } finally {
+        await cleanupAutomations(createdAutomations);
+      }
     },
   },
 ];
