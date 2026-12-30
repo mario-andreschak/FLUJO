@@ -42,9 +42,11 @@ type StatisticsEventInput = StatisticsEvent extends infer Event
 
 /** Keyed by folder: the installation key belongs to one workspace, whichever is selected later. */
 const keyPromises = new Map<string, Promise<Buffer>>();
+const alignedRecordSizes = new Map<string, number>();
 
 export function _setStatisticsDirForTests(dir: string | undefined): string {
   keyPromises.clear();
+  alignedRecordSizes.clear();
   for (const state of statisticsRetries.values()) {
     if (state.timer) clearTimeout(state.timer);
   }
@@ -84,6 +86,27 @@ function preparedStatisticsEvent(event: StatisticsEvent): StatisticsEvent | unde
   } : event);
 }
 
+async function ensureTrailingNewline(target: string): Promise<string> {
+  const stat = await fs.stat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (!stat || stat.size === 0) {
+    alignedRecordSizes.set(target, 0);
+    return '';
+  }
+  if (alignedRecordSizes.get(target) === stat.size) return '';
+  const handle = await fs.open(target, 'r');
+  try {
+    const tail = Buffer.alloc(1);
+    const { bytesRead } = await handle.read(tail, 0, 1, stat.size - 1);
+    alignedRecordSizes.set(target, stat.size);
+    return bytesRead === 1 && tail[0] !== 0x0a ? '\n' : '';
+  } finally {
+    await handle.close();
+  }
+}
+
 function appendPreparedStatisticsEvent(
   sanitized: StatisticsEvent,
   directory: string,
@@ -95,11 +118,15 @@ function appendPreparedStatisticsEvent(
     : undefined;
   return inTurn(directory, day, async () => {
     const machineId = await machine;
-    const add = () => fs.appendFile(
-      recordsFile(directory, day),
-      `${JSON.stringify(machineId ? { ...sanitized, machineId } : sanitized)}\n`,
-      'utf8',
-    );
+    const target = recordsFile(directory, day);
+    const line = `${JSON.stringify(machineId ? { ...sanitized, machineId } : sanitized)}\n`;
+    const add = async () => {
+      const prefix = await ensureTrailingNewline(target);
+      const written = prefix + line;
+      const before = alignedRecordSizes.get(target) ?? 0;
+      await fs.appendFile(target, written, 'utf8');
+      alignedRecordSizes.set(target, before + Buffer.byteLength(written, 'utf8'));
+    };
     await add().catch(async (error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
       if (isWorkspaceGone(workspace)) return;

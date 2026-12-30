@@ -6,7 +6,7 @@
  * and month boundaries, retries, cut-off answers, damaged logs, edits, branches,
  * deletions and FLUJO restarts — with only the AI endpoints played.
  */
-import { randomUUID } from 'node:crypto';
+import { randomUUID, type UUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -21,8 +21,11 @@ import { aisOfAgent, changeAiOfAgent } from '@/frontend/components/AgentWithMemo
 import { draftOf as automationDraftOf, inputOf as automationInputOf } from '@/frontend/components/automations/form/automationDraft';
 import { doneBy } from '@/frontend/components/automations/form/WhatPart';
 import { workflowTokens } from '@/frontend/components/Chat/WorkflowRun';
+import { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
 import { readTeam } from '@/frontend/components/Ultrateam/api';
 import { VIEWS as ALL_NUMBERS_VIEWS } from '@/frontend/components/usage/all/AllNumbersPage';
+import { barsOf, periodNamed, periodOfDays } from '@/frontend/components/usage/period';
+import { isNotReported, workedShare } from '@/frontend/components/usage/useUsageWords';
 import { chatService } from '@/frontend/services/chat';
 import { deletionsService } from '@/frontend/services/deletions';
 import { flowService } from '@/frontend/services/flow';
@@ -31,12 +34,22 @@ import { personasService } from '@/frontend/services/personas';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { rolesService } from '@/frontend/services/roles';
 import { ownTimeZone, statisticsService, todayIn } from '@/frontend/services/statistics';
+import { closeMonthNote, monthSpendingAddress, saveMonthAmount } from '@/frontend/services/statistics/monthSpending';
 import { trashService } from '@/frontend/services/trash';
 import { workflowService } from '@/frontend/services/workflows';
 import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
 import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
+import {
+  allowanceLevel,
+  currentAllowanceWindows,
+  isSubscriptionAllowance,
+  tightestLimit,
+  type WorkspaceAllowance,
+} from '@/shared/types/model/allowance';
+import type { MonthSpending } from '@/shared/types/monthAmount';
+import type { StatisticsAggregateResponse } from '@/shared/types/statistics';
 import { summarizeTokenMeter } from '@/shared/utils/tokenUsage';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
 import { removeWithRetry } from '@/utils/transientFileRetry';
@@ -46,7 +59,129 @@ import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
 takeNodeParts();
-jest.setTimeout(60_000);
+jest.setTimeout(90_000);
+
+const RealDate = globalThis.Date;
+let clockOffsetMs = 0;
+let clockFloorMs = 0;
+
+function currentClockMs(): number {
+  const now = Math.max(clockFloorMs, RealDate.now() + clockOffsetMs);
+  clockFloorMs = now;
+  return now;
+}
+
+function advanceClockForward(deltaMs: number): number {
+  if (deltaMs < 0) throw new Error('Test clock only moves forward.');
+  clockOffsetMs += deltaMs;
+  return currentClockMs();
+}
+
+class ForwardOnlyDate extends RealDate {
+  constructor(...args: unknown[]) {
+    if (args.length === 0) super(currentClockMs());
+    else if (args.length === 1) super(args[0] as number | string | Date);
+    else super(...(args as [number, number, number, number, number, number, number]));
+  }
+  static override now(): number {
+    return currentClockMs();
+  }
+}
+globalThis.Date = ForwardOnlyDate as DateConstructor;
+
+interface ClaudePlanStandInState {
+  failUsage: boolean;
+  fiveHourUtil: number;
+  fiveHourResetsAt: string | null;
+  sevenDayUtil: number;
+  calls: Array<{ isNaming: boolean; text: string }>;
+}
+
+const claudePlanHost = globalThis as typeof globalThis & {
+  __testClaudePlanStandIn?: ClaudePlanStandInState;
+};
+const claudePlanState: ClaudePlanStandInState = (claudePlanHost.__testClaudePlanStandIn ??= {
+  failUsage: false,
+  fiveHourUtil: 28,
+  fiveHourResetsAt: null,
+  sevenDayUtil: 59,
+  calls: [],
+});
+
+jest.mock('@anthropic-ai/claude-agent-sdk', () => ({
+  __esModule: true,
+  createSdkMcpServer: (cfg: unknown) => ({ __server: cfg }),
+  tool: (name: string, description: string, shape: unknown, handler: unknown) => ({ name, description, shape, handler }),
+  prewarm: () => undefined,
+  query: ({ prompt, options }: { prompt: AsyncIterable<unknown>; options: Record<string, unknown> }) => {
+    const state = (globalThis as typeof claudePlanHost).__testClaudePlanStandIn!;
+    const abortController = options.abortController as AbortController | undefined;
+    const spawner = options.spawnClaudeCodeProcess as
+      | ((opts: { command: string; args: string[]; cwd: string; env: Record<string, string>; signal?: AbortSignal }) => {
+          stdin?: { end?: () => void };
+          kill?: () => void;
+        })
+      | undefined;
+    const child = spawner?.({
+      command: process.execPath,
+      args: ['-e', 'process.stdin.on("end", () => process.exit(0)); process.stdin.resume();'],
+      cwd: String(options.cwd ?? process.cwd()),
+      env: (options.env as Record<string, string>) ?? {},
+      signal: abortController?.signal,
+    });
+    const sessionId = randomUUID() as UUID;
+    const gen = (async function* () {
+      const iterator = prompt[Symbol.asyncIterator]();
+      const first = await iterator.next();
+      if (first.done || abortController?.signal.aborted) return;
+      const combined = JSON.stringify([options.systemPrompt ?? null, first.value]);
+      const isNaming = combined.includes(CHAT_NAME_INSTRUCTION);
+      state.calls.push({ isNaming, text: combined });
+      const replyText = isNaming ? 'Plan Chat' : 'Answered on subscription plan.';
+      yield { type: 'system', subtype: 'init', session_id: sessionId };
+      yield {
+        type: 'assistant',
+        session_id: sessionId,
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: replyText }],
+          usage: { input_tokens: 45, output_tokens: 15 },
+        },
+      };
+      yield {
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: replyText,
+        session_id: sessionId,
+        usage: { input_tokens: 45, output_tokens: 15 },
+      };
+    })() as AsyncGenerator<unknown> & {
+      initializationResult?: () => Promise<Record<string, unknown>>;
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?: () => Promise<unknown>;
+      close?: () => Promise<void>;
+      interrupt?: () => Promise<void>;
+    };
+    gen.initializationResult = async () => ({});
+    gen.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET = async () => {
+      if (state.failUsage) throw new Error('Plan usage temporarily unreachable');
+      return {
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: state.fiveHourUtil, resets_at: state.fiveHourResetsAt },
+          seven_day: { utilization: state.sevenDayUtil, resets_at: null },
+        },
+      };
+    };
+    const endChild = async () => {
+      try { child?.stdin?.end?.(); } catch { /* ignore */ }
+      abortController?.abort();
+    };
+    gen.close = endChild;
+    gen.interrupt = endChild;
+    return gen;
+  },
+}));
 
 interface UsageSpec {
   promptTokens: number;
@@ -547,6 +682,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  globalThis.Date = RealDate;
   (globalThis as { __flujo_app_installation_cron?: { stop(): void } }).__flujo_app_installation_cron?.stop();
   for (const fn of process.listeners('SIGTERM')) {
     if (String(fn).includes('stopFlujo')) process.off('SIGTERM', fn);
@@ -1941,6 +2077,7 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
         expect(restoredRow?.name).toBe(`Vera ${tag}`);
         expect(restoredRow?.isGone).toBeUndefined();
       } finally {
+        await personasAtRest().catch(() => undefined);
         if (personaId) {
           await deleteThroughPage([{ id: personaId, name: 'Vera', kind: 'agent-with-memory' }]).catch(() => undefined);
         }
@@ -1951,6 +2088,249 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
           }
         }
       }
+    },
+  },
+  {
+    what: 'queries today, last month, custom days and a packed 400-day year across time zones, midnight, month rollover, DST clock changes, damaged JSONL and gzip tails, and pending spool replay across a restart',
+    state: '400 days of packed statistics, work spanning midnight and November->December rollover, UTC / New York / Auckland / Kolkata time zones, spring & fall DST days, truncated .jsonl and .runs.jsonl.gz tails, and .pending.jsonl spool',
+    run: async () => {
+      const tag = nextId('calendar-resilience');
+      const statsBackend = () =>
+        flujo.part<typeof import('@/backend/services/statistics')>('backend/services/statistics');
+      const statsFiles = () =>
+        flujo.part<typeof import('@/backend/services/statistics/files')>('backend/services/statistics/files');
+
+      const recordCompleteRun = (opts: {
+        runId: string;
+        startedAt: string;
+        attempts: Array<{ at: string; tokens: number; costUsd?: number }>;
+        finishedAt: string;
+        modelId: string;
+        flowId: string;
+      }) => {
+        const { createStatisticsEvent, recordStatisticsEvent } = statsBackend();
+        const runCtx = {
+          source: 'chat' as const,
+          flow: { id: opts.flowId, name: `Calendar Agent ${tag}` },
+          conversationId: `conv-${opts.runId}`,
+          startedAt: opts.startedAt,
+        };
+        recordStatisticsEvent(createStatisticsEvent({
+          type: 'run.started',
+          timestamp: opts.startedAt,
+          runId: opts.runId,
+          source: 'chat',
+          flow: runCtx.flow,
+          conversationId: runCtx.conversationId,
+        }));
+        let total = 0;
+        for (const [idx, att] of opts.attempts.entries()) {
+          total += att.tokens;
+          recordStatisticsEvent(createStatisticsEvent({
+            type: 'model.attempt',
+            timestamp: att.at,
+            runId: opts.runId,
+            run: runCtx,
+            attemptId: `att-${opts.runId}-${idx}`,
+            attempt: 1,
+            model: { id: opts.modelId, name: `Calendar AI ${tag}` },
+            provider: { id: 'openrouter', name: 'OpenRouter' },
+            outcome: 'completed',
+            durationMs: 25,
+            usage: {
+              inputTokens: Math.floor(att.tokens * 0.8),
+              outputTokens: att.tokens - Math.floor(att.tokens * 0.8),
+              totalTokens: att.tokens,
+              ...(att.costUsd !== undefined ? { costUsd: att.costUsd } : {}),
+            },
+          }));
+        }
+        recordStatisticsEvent(createStatisticsEvent({
+          type: 'run.finished',
+          timestamp: opts.finishedAt,
+          runId: opts.runId,
+          source: 'chat',
+          flow: runCtx.flow,
+          outcome: 'completed',
+          durationMs: Math.max(1, Date.parse(opts.finishedAt) - Date.parse(opts.startedAt)),
+          usage: {
+            inputTokens: Math.floor(total * 0.8),
+            outputTokens: total - Math.floor(total * 0.8),
+            totalTokens: total,
+          },
+        }));
+      };
+
+      const yearModelId = nextId('year-ai');
+      const yearFlowId = nextId('year-flow');
+      const crossModelId = nextId('cross-tz-ai');
+      const crossFlowId = nextId('cross-tz-flow');
+      const dstModelId = nextId('dst-ai');
+
+      // 1. Seed 400 days of historical records (100 tokens/day = 40,000 tokens across >1 year)
+      const baseEpoch = Date.UTC(2025, 8, 1, 12, 0, 0); // 2025-09-01T12:00:00Z -> 400 days through 2026-10-05
+      for (let d = 0; d < 400; d += 1) {
+        const ts = new Date(baseEpoch + d * 86_400_000).toISOString();
+        recordCompleteRun({
+          runId: `yr-${tag}-${d}`,
+          startedAt: ts,
+          attempts: [{ at: ts, tokens: 100 }],
+          finishedAt: ts,
+          modelId: yearModelId,
+          flowId: yearFlowId,
+        });
+      }
+
+      // 2. Work spanning midnight & month boundary: 2026-11-30T23:55Z -> 2026-12-01T00:10Z (200 + 300 = 500 tokens)
+      recordCompleteRun({
+        runId: `cross-${tag}`,
+        startedAt: '2026-11-30T23:55:00.000Z',
+        attempts: [
+          { at: '2026-11-30T23:58:00.000Z', tokens: 200 },
+          { at: '2026-12-01T00:05:00.000Z', tokens: 300 },
+        ],
+        finishedAt: '2026-12-01T00:10:00.000Z',
+        modelId: crossModelId,
+        flowId: crossFlowId,
+      });
+
+      // 3. DST clock-change days in America/New_York: spring-forward (2026-03-08, 23h day) & fall-back (2026-11-01, 25h day)
+      recordCompleteRun({
+        runId: `dst-spring-a-${tag}`,
+        startedAt: '2026-03-08T06:30:00.000Z', // 01:30 EST (before 2am jump)
+        attempts: [{ at: '2026-03-08T06:30:00.000Z', tokens: 111 }],
+        finishedAt: '2026-03-08T06:31:00.000Z',
+        modelId: dstModelId,
+        flowId: crossFlowId,
+      });
+      recordCompleteRun({
+        runId: `dst-spring-b-${tag}`,
+        startedAt: '2026-03-08T07:30:00.000Z', // 03:30 EDT (after jump over 2am)
+        attempts: [{ at: '2026-03-08T07:30:00.000Z', tokens: 222 }],
+        finishedAt: '2026-03-08T07:31:00.000Z',
+        modelId: dstModelId,
+        flowId: crossFlowId,
+      });
+      recordCompleteRun({
+        runId: `dst-fall-a-${tag}`,
+        startedAt: '2026-11-01T05:30:00.000Z', // first 01:30 EDT
+        attempts: [{ at: '2026-11-01T05:30:00.000Z', tokens: 150 }],
+        finishedAt: '2026-11-01T05:31:00.000Z',
+        modelId: dstModelId,
+        flowId: crossFlowId,
+      });
+      recordCompleteRun({
+        runId: `dst-fall-b-${tag}`,
+        startedAt: '2026-11-01T06:30:00.000Z', // repeated 01:30 EST
+        attempts: [{ at: '2026-11-01T06:30:00.000Z', tokens: 250 }],
+        finishedAt: '2026-11-01T06:31:00.000Z',
+        modelId: dstModelId,
+        flowId: crossFlowId,
+      });
+
+      await flushStatistics();
+
+      // Pack older finished days into .runs.jsonl.gz / .totals.jsonl.gz / .columns.gz and monthly rollups!
+      const packed = await statsBackend().packStatistics();
+      expect(packed.packed).toBeGreaterThanOrEqual(390);
+
+      // 4. Damage the tail of a live .jsonl file AND a packed .runs.jsonl.gz file, plus seed .pending.jsonl spool!
+      const dir = statsFiles().statisticsDir();
+      const todayUtc = new Date().toISOString().slice(0, 10);
+      recordCompleteRun({
+        runId: `today-valid-${tag}`,
+        startedAt: `${todayUtc}T01:00:00.000Z`,
+        attempts: [{ at: `${todayUtc}T01:00:01.000Z`, tokens: 175 }],
+        finishedAt: `${todayUtc}T01:00:02.000Z`,
+        modelId: crossModelId,
+        flowId: crossFlowId,
+      });
+      await flushStatistics();
+      await fs.appendFile(statsFiles().recordsFile(dir, todayUtc), '{"schemaVersion":1,"type":"run.finished","truncated', 'utf8');
+      await fs.appendFile(statsFiles().packedFile(dir, '2025-09-02'), Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xff]));
+
+      const spoolAttempt = statsBackend().createStatisticsEvent({
+        type: 'model.attempt',
+        timestamp: `${todayUtc}T02:00:00.000Z`,
+        runId: `spool-${tag}`,
+        run: { source: 'chat', flow: { id: crossFlowId, name: 'Spool' }, conversationId: `conv-spool-${tag}` },
+        attemptId: `att-spool-${tag}`,
+        attempt: 1,
+        model: { id: crossModelId, name: 'Spool AI' },
+        provider: { id: 'openrouter', name: 'OpenRouter' },
+        outcome: 'completed',
+        durationMs: 10,
+        usage: { inputTokens: 60, outputTokens: 15, totalTokens: 75 },
+      });
+      const spoolFinish = statsBackend().createStatisticsEvent({
+        type: 'run.finished',
+        timestamp: `${todayUtc}T02:00:01.000Z`,
+        runId: `spool-${tag}`,
+        source: 'chat',
+        flow: { id: crossFlowId, name: 'Spool' },
+        outcome: 'completed',
+        durationMs: 10,
+        usage: { inputTokens: 60, outputTokens: 15, totalTokens: 75 },
+      });
+      await fs.writeFile(`${dir}.pending.jsonl`, `${JSON.stringify(spoolAttempt)}\n${JSON.stringify(spoolFinish)}\n`, 'utf8');
+
+      // Restart FLUJO and replay spooled pending events
+      await restartFlujo();
+      await statsBackend().replayStatisticsEvents();
+      await flushStatistics();
+      expect(await statsBackend().pendingStatisticsEventCount()).toBe(0);
+
+      const queryTz = async (from: string, to: string, timeZone: string, modelId: string) => {
+        const res = await fetch(
+          `/api/statistics?${new URLSearchParams({ from, to, timeZone, modelId, rankings: 'models' })}`,
+        );
+        expect(res.status).toBe(200);
+        return (await res.json()) as StatisticsAggregateResponse;
+      };
+
+      // Midnight & month boundary across UTC, New York (UTC-5), Auckland (UTC+13), and Kolkata (UTC+5:30)
+      const utcNov30 = await queryTz('2026-11-30', '2026-11-30', 'UTC', crossModelId);
+      const utcDec01 = await queryTz('2026-12-01', '2026-12-01', 'UTC', crossModelId);
+      expect(utcNov30.summary.usage.totalTokens).toBe(200);
+      expect(utcDec01.summary.usage.totalTokens).toBe(300);
+
+      const nyNov30 = await queryTz('2026-11-30', '2026-11-30', 'America/New_York', crossModelId);
+      const nyDec01 = await queryTz('2026-12-01', '2026-12-01', 'America/New_York', crossModelId);
+      expect(nyNov30.summary.usage.totalTokens).toBe(500);
+      expect(nyDec01.summary.usage.totalTokens).toBe(0);
+
+      const aklDec01 = await queryTz('2026-12-01', '2026-12-01', 'Pacific/Auckland', crossModelId);
+      const istDec01 = await queryTz('2026-12-01', '2026-12-01', 'Asia/Kolkata', crossModelId);
+      expect(aklDec01.summary.usage.totalTokens).toBe(500);
+      expect(istDec01.summary.usage.totalTokens).toBe(500);
+
+      // DST spring-forward (111 + 222 = 333) and fall-back (150 + 250 = 400) in America/New_York
+      const dstSpring = await queryTz('2026-03-08', '2026-03-08', 'America/New_York', dstModelId);
+      const dstFall = await queryTz('2026-11-01', '2026-11-01', 'America/New_York', dstModelId);
+      expect(dstSpring.summary.usage.totalTokens).toBe(333);
+      expect(dstFall.summary.usage.totalTokens).toBe(400);
+
+      // Damaged today.jsonl tail + replayed .pending.jsonl spool both yield exact 175 + 75 = 250 tokens
+      const todayCheck = await queryTz(todayUtc, todayUtc, 'UTC', crossModelId);
+      expect(todayCheck.summary.usage.totalTokens).toBe(250);
+
+      // Packed 400-day year (including damaged 2025-09-02 .runs.jsonl.gz tail) + period presets & chart bar steps
+      const allPeriod = periodNamed('all', todayUtc);
+      const allYearRes = await queryTz(allPeriod.from, allPeriod.to, 'UTC', yearModelId);
+      expect(allYearRes.summary.runs).toBe(400);
+      expect(allYearRes.summary.usage.totalTokens).toBe(40_000);
+
+      const monthPeriod = periodNamed('30', todayUtc);
+      const yearPeriod = periodNamed('year', todayUtc);
+      expect(barsOf(allYearRes.daily, monthPeriod).step).toBe('day');
+      expect(barsOf(allYearRes.daily, yearPeriod).step).toBe('week');
+      expect(barsOf(allYearRes.daily, periodOfDays('2027-01-15', '2025-09-01')!).step).toBe('month');
+
+      // Reversed custom date range ("last month" Nov 2026) normalizes from <= to
+      const lastMonthReversed = periodOfDays('2026-11-30', '2026-11-01')!;
+      expect(lastMonthReversed).toEqual({ name: 'days', from: '2026-11-01', to: '2026-11-30' });
+      const lastMonthNy = await queryTz(lastMonthReversed.from, lastMonthReversed.to, 'America/New_York', crossModelId);
+      expect(lastMonthNy.summary.usage.totalTokens).toBe(500);
     },
   },
 ];
