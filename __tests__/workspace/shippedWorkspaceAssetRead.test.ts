@@ -36,7 +36,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   jest.restoreAllMocks();
-  await fs.rm(fixture, { recursive: true, force: true });
+  await fs.rm(fixture, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('keeps the existing version-1 digest for stable real files', async () => {

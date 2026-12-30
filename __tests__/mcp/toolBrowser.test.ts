@@ -40,7 +40,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const [name, value] of before) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
-  await fs.rm(app, { recursive: true, force: true });
+  await fs.rm(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const start = async () => {

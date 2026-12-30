@@ -75,7 +75,7 @@ it('keeps the same workspace migration lock directory while its owner mark is st
   await fs.writeFile(owner, `${self.pid}\n${JSON.stringify(self)}`);
   readOwner.resolve();
   await ownerReadFinished.promise;
-  await fs.rm(lock, { recursive: true, force: true });
+  await fs.rm(lock, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await migration;
   reading.mockRestore();
   expect(sameDirectory).toBe(true);

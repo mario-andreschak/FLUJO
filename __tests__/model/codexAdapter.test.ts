@@ -731,7 +731,7 @@ it('routes a native Codex callback through the durable Worker port without host 
     expect(executor).toHaveBeenCalledTimes(1);
   } finally {
     _setNativeToolJournalRootForTests(undefined);
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -766,7 +766,7 @@ it.each([
     expect(runStreamedMock).toHaveBeenCalledTimes(1);
   } finally {
     _setNativeToolJournalRootForTests(undefined);
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -1922,7 +1922,7 @@ describe('CodexAdapter — SDK thread reuse', () => {
         completion_tokens_details: { reasoning_tokens: 1 },
       });
       else expect(result.completion).not.toHaveProperty('usage');
-    } finally { await fs.rm(home, { recursive: true, force: true }); }
+    } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it.each([false, true])('subtracts previous native totals on resume (final snapshot missing: %s)', async (missingFinalSnapshot) => {

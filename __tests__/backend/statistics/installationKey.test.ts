@@ -34,7 +34,7 @@ describe('persistent statistics key admission', () => {
     }
     processDescriptors.clear();
     _setStatisticsDirForTests(previousDirectory);
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const seed = async (bytes = legacyKey) => fs.writeFile(keyFile, bytes, { mode: 0o600 });

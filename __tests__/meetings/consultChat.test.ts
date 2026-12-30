@@ -95,7 +95,7 @@ async function answersThatAreDue(): Promise<string> {
   const chat = (await loadConversationState(CHAT))!;
   const { messages, ...rest } = structuredClone({ ...chat, executionTrace: undefined });
   const { mirroredSeq: _mirroredSeq, ...due } = await meetingEngine.runToCompletion(id);
-  await fs.rm(path.join(dataDir, 'db', 'conversation-logs'), { recursive: true, force: true });
+  await fs.rm(path.join(dataDir, 'db', 'conversation-logs'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await saveChat(messages, rest);
   await saveMeeting(due);
   return id;
@@ -115,7 +115,7 @@ beforeEach(async () => {
 afterEach(async () => {
   forget();
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
 });
 
 describe('what the guests get to read', () => {

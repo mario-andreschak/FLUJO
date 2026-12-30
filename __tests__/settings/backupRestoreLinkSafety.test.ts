@@ -29,7 +29,7 @@ describe('MCP backup/restore link safety', () => {
 
   afterEach(async () => {
     jest.restoreAllMocks();
-    await fs.rm(fixtureRoot, { recursive: true, force: true });
+    await fs.rm(fixtureRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('counts only actual file writes and reports failed targets to the caller', async () => {

@@ -36,7 +36,7 @@ beforeEach(async()=>{mode='valid';previousData=process.env.FLUJO_DATA_DIR;
 afterEach(async()=>{
   if(previousData===undefined)delete process.env.FLUJO_DATA_DIR;else process.env.FLUJO_DATA_DIR=previousData;
   if(path.dirname(path.resolve(directory))!==path.resolve(os.tmpdir())||!path.basename(directory).startsWith('codex-inventory-contract-'))throw new Error('Unexpected cleanup path');
-  await fs.rm(directory,{recursive:true,force:true});
+  await fs.rm(directory,{recursive:true,force:true, maxRetries: 10, retryDelay: 100});
 });
 function input(){return {executable:process.execPath,catalogPath:path.join(directory,'fixture-catalog.json'),
   model:'gpt-6-luna',signal:AbortSignal.timeout(20000),assertCurrent:async()=>{}};}

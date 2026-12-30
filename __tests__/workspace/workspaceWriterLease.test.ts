@@ -66,7 +66,7 @@ afterEach(async () => {
   global.__flujo_enduring_agent_process_birth_marker_v2 = savedIdentity;
   if (path.dirname(mockDbDir) !== path.resolve(os.tmpdir())
       || !path.basename(mockDbDir).startsWith('flujo-writer-lease-')) throw new Error('Unexpected fixture root.');
-  await fs.rm(mockDbDir, { recursive: true, force: true });
+  await fs.rm(mockDbDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('back-to-back writes share one registration and a capture still drains and retires it', async () => {

@@ -603,7 +603,7 @@ const rows: EverydayAutomationRow[] = [
 
         // 4. Reconnect the app, delete the working folder on disk -> running records folder-gone; recreate folder -> run succeeds!
         await connectStdioApp(appName, 'invoice-42');
-        await fs.rm(workDir, { recursive: true, force: true });
+        await fs.rm(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         await plannedExecutionsService.runNow(chatAutoId);
         const folderGoneRuns = await waitForRuns(chatAutoId, r => r.length >= 3 && r.at(-1)!.status === 'error');
         expect(folderGoneRuns.at(-1)?.reason).toEqual({ kind: 'folder-gone', folder: workDir });
@@ -1014,7 +1014,7 @@ const rows: EverydayAutomationRow[] = [
       } finally {
         flujo.ai.finishAll();
         await cleanupAutomations(createdIds);
-        await fs.rm(dropDir, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(dropDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   },

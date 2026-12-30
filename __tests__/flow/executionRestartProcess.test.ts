@@ -70,7 +70,7 @@ afterEach(async () => {
   if (path.dirname(resolvedSandbox) !== path.resolve(os.tmpdir()) || !path.basename(resolvedSandbox).startsWith('flujo-execution-process-ordering-')) {
     throw new Error('Unsafe execution-process fixture cleanup');
   }
-  await fs.rm(resolvedSandbox, { recursive: true, force: true });
+  await fs.rm(resolvedSandbox, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function start(phase: 'pause' | 'resume', conversationId: string): OwnedChild {

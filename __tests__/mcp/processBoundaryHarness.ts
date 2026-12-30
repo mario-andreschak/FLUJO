@@ -206,7 +206,7 @@ export async function startProductionFlujo(entrypoint: string): Promise<RunningF
   } catch (error) {
     child.kill('SIGTERM');
     await withTimeout(exited, 5_000, 'failed FLUJO child cleanup').catch(() => child.kill('SIGKILL'));
-    await fs.rm(sandbox, { recursive: true, force: true });
+    await fs.rm(sandbox, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     throw new Error(`${error instanceof Error ? error.message : String(error)}\n${chunks.join('')}`);
   }
   let closed = false;
@@ -225,7 +225,7 @@ export async function startProductionFlujo(entrypoint: string): Promise<RunningF
         await withTimeout(exited, 5_000, `FLUJO child ${child.pid} to be killed`);
         throw error;
       });
-      await fs.rm(sandbox, { recursive: true, force: true });
+      await fs.rm(sandbox, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

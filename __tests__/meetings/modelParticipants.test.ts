@@ -99,7 +99,7 @@ afterEach(async () => {
   server.closeAllConnections();
   await new Promise((resolve) => { server.close(resolve); });
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
 });
 
 it.each<[string, number, (id: string) => Promise<void>]>([

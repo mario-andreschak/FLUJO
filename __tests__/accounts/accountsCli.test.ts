@@ -83,13 +83,13 @@ describe('users command line', () => {
     const passphrase = ['--data', '', '--password-stdin'];
     beforeEach(async () => {
       passphrase[1] = dir;
-      for (const place of ['accounts', path.join('workspaces', '.sign-in.json')]) await fs.rm(path.join(dir, place), { recursive: true, force: true });
+      for (const place of ['accounts', path.join('workspaces', '.sign-in.json')]) await fs.rm(path.join(dir, place), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       resetAccountsStoreCache();
       await run(['init', 'root', ...passphrase], 'the first admin passphrase\n');
       expect((await loadAccountsState()).mode).toBe('on');
     }, 60_000);
 
-    const lose = () => fs.rm(path.join(dir, 'accounts'), { recursive: true });
+    const lose = () => fs.rm(path.join(dir, 'accounts'), { recursive: true, maxRetries: 10, retryDelay: 100 });
     const writeBoth = async (text: string) => { for (const file of [list(), `${list()}.bak`]) await fs.writeFile(file, text); };
     const damage = () => writeBoth('broken');
     const change = async (edit: (accounts: AccountsFile) => object) =>

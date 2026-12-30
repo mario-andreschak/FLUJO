@@ -24,7 +24,7 @@ describe('shipping Zstandard rollout representation', () => {
     await fs.mkdir(directory, { recursive: true });
     plain = path.join(directory, `rollout-2026-10-13T00-00-00-${id}.jsonl`);
   });
-  afterEach(async () => { jest.restoreAllMocks(); await fs.rm(home, { recursive: true, force: true }); });
+  afterEach(async () => { jest.restoreAllMocks(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
   it('reads cumulative/cache/reasoning totals separately from current context', async () => {
     await fs.writeFile(plain + '.zst', zstdCompressSync(snapshotLine(100, 20, 12) + snapshotLine(400, 40, 24)));
@@ -188,7 +188,7 @@ describe('shipping Zstandard rollout representation', () => {
       await fs.symlink(target, plain + '.zst');
       expect(await readCodexTokenSnapshot(home, id)).toBeUndefined();
     }
-    await fs.rm(path.join(home, 'sessions'), { recursive: true, force: true });
+    await fs.rm(path.join(home, 'sessions'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.symlink(outside, path.join(home, 'sessions'), process.platform === 'win32' ? 'junction' : 'dir');
     expect(await readCodexTokenSnapshot(home, id)).toBeUndefined();
   });

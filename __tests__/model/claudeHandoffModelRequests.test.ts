@@ -70,7 +70,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await relay.settled();
   await standIn.close();
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 beforeEach(async () => {
   _clearAllSessionsForTests();

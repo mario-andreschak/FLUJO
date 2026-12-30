@@ -20,14 +20,14 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   if (before === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = before;
-  await fs.rm(data, { recursive: true, force: true });
+  await fs.rm(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('looks through all folders of the workspace once, and again only when the folder of the locks is gone', async () => {
   const looked = jest.mocked(workspace.ensureWorkspaceDirs).mockClear();
   for (let time = 0; time < 3; time++) expect(await work()).toBe('worked');
   expect(looked).toHaveBeenCalledTimes(1);
-  await fs.rm(locks(), { recursive: true });
+  await fs.rm(locks(), { recursive: true, maxRetries: 10, retryDelay: 100 });
   expect(await work()).toBe('worked');
   expect(looked).toHaveBeenCalledTimes(2);
 });

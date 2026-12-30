@@ -1227,7 +1227,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
     } finally {
       const holder = Number(await fs.readFile(pipeHolderPidFile, 'utf8').catch(() => ''));
       if (holder) try { process.kill(holder); } catch { /* already ended by the bounded settle */ }
-      await fs.rm(holderDir, { recursive: true, force: true });
+      await fs.rm(holderDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, NATIVE_CASE_CEILING_MS);
 

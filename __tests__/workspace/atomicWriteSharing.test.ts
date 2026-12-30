@@ -9,7 +9,7 @@ beforeEach(async () => {
   target = path.join(root, 'state.json');
   await fs.writeFile(target, 'previous complete state');
 });
-afterEach(async () => { jest.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
+afterEach(async () => { jest.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 it('retries a Windows sharing conflict with the same temporary bytes and no missing target', async () => {
   const rename = fs.rename.bind(fs);
   const attempts: string[] = [];

@@ -138,7 +138,7 @@ it('never brings a deleted chat back that is erased for good right then', async 
   const record = path.join(getWorkspaceDataDir(), 'db', 'conversation-trash', `${deletedAt}-erased`);
   const file = path.join(record, 'conversations', 'erased.json');
   await fs.writeFile(file, JSON.stringify({ ...JSON.parse(await fs.readFile(file, 'utf8')), responsesSessions: old }));
-  whenRead(file, async () => { await fs.rm(record, { recursive: true }); });
+  whenRead(file, async () => { await fs.rm(record, { recursive: true, maxRetries: 10, retryDelay: 100 }); });
   await tidySavedChats();
   await expect(fs.stat(record)).rejects.toMatchObject({ code: 'ENOENT' });
 });

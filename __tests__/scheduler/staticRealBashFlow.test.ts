@@ -189,7 +189,7 @@ describe('Real Bash Static scheduled process result (#537/#538)', () => {
             const resolved = path.resolve(scratch);
             expect(resolved.startsWith(path.resolve(os.tmpdir()) + path.sep)).toBe(true);
             expect(path.basename(resolved).startsWith('flujo-static-real-bash-')).toBe(true);
-            fs.rmSync(resolved, { recursive: true, force: true });
+            fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
           } finally {
             if (priorConsentTrace === undefined) delete process.env.FLUJO_BUNDLED_CONSENT_TRACE;
             else process.env.FLUJO_BUNDLED_CONSENT_TRACE = priorConsentTrace;

@@ -26,7 +26,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
   await deleteRunResources(conversationId);
   _setRunResourcesDirForTests(before);
-  await fs.rm(folder, { recursive: true, force: true });
+  await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const refuse = (code: string) => jest.spyOn(fs, 'writeFile').mockRejectedValue(Object.assign(new Error(code), { code }));

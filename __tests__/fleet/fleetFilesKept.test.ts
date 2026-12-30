@@ -24,7 +24,7 @@ it('a change counts as saved when only its copy cannot be written, and the next 
   await expect(save('second')).resolves.toBe('second');
   expect(await machine.run(read)).toEqual({ of: 'second' });
 
-  await fs.rm(`${file()}.bak`, { recursive: true });
+  await fs.rm(`${file()}.bak`, { recursive: true, maxRetries: 10, retryDelay: 100 });
   await save('third');
   expect(JSON.parse(await fs.readFile(`${file()}.bak`, 'utf8'))).toEqual({ of: 'third' });
 });

@@ -49,7 +49,7 @@ afterEach(async () => {
   if (path.dirname(mockDbDir) !== path.resolve(os.tmpdir())
       || !path.basename(mockDbDir).startsWith('flujo-writer-registration-')) throw new Error('Unexpected fixture root.');
   // This suite, including its disposable cleanup, is invoked through flujo-bash.
-  await fs.rm(mockDbDir, { recursive: true, force: true });
+  await fs.rm(mockDbDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('publishes independent writers together while capture waits for publication and every mutation', async () => {

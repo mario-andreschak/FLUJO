@@ -67,7 +67,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await _resetAntigravitySessionSweepForTests();
-  await fs.rm(mockDataDir, { recursive: true, force: true });
+  await fs.rm(mockDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('the next turn, also after a FLUJO restart, continues the saved session with only the new message and its own usage', async () => {

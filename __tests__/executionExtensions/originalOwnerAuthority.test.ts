@@ -397,7 +397,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
   afterEach(async () => {
     controller.abort();
     const results = await Promise.allSettled([client?.close(),parent?.close()]); client = undefined;
-    await fs.rm(directory,{ recursive: true, force: true });
+    await fs.rm(directory,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     const failures = results.filter(result => result.status === 'rejected');
     if (failures.length) throw new AggregateError(failures.map(value => (value as PromiseRejectedResult).reason));
   });

@@ -718,7 +718,7 @@ describe('answers that changed files', () => {
           'backend/services/projects/projectStore',
         );
         await store.removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   );
@@ -798,7 +798,7 @@ describe('answers that changed files', () => {
           'backend/services/projects/projectStore',
         );
         await store.removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   );
@@ -1306,7 +1306,7 @@ describe('approvals, questions, forms, goals, shortening, setup changes, multi-s
       } finally {
         const store = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
         await store.removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     } else if (scenario.startsWith('question and form cards')) {
       // 1. Question card -> survives restart -> answered
@@ -1577,7 +1577,7 @@ describe('approvals, questions, forms, goals, shortening, setup changes, multi-s
       } finally {
         const store = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
         await store.removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     } else if (scenario.startsWith('chat with an agent with memory')) {
       hasPersonaDispatches = true;

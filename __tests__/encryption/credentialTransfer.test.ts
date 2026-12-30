@@ -66,7 +66,7 @@ afterEach(async () => {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
   // root is an absolute, generated fixture directory, never a workspace checkout.
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 async function exported() { return runWithWorkspace('default-workspace', () => exportCredentialTransfer(recipientPassword)); }
 async function readStore(workspace: string, key: string) { return JSON.parse(await fs.readFile(path.join(getWorkspaceDir(workspace), 'db', `${key}.json`), 'utf8')); }

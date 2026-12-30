@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 function request(options: { method?: string; token?: string; origin?: string; host?: string; body?: unknown; url?: string } = {}) {
   const method = options.method ?? 'POST';

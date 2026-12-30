@@ -19,7 +19,7 @@ startApps();
 beforeAll(keepLogsNextToChats);
 
 let chat: ChatInFolder;
-afterEach(() => fs.rm(path.dirname(chat.folder), { recursive: true, force: true }));
+afterEach(() => fs.rm(path.dirname(chat.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 /** The folder as an older FLUJO kept it. */
 async function keptByOlder(): Promise<string> {

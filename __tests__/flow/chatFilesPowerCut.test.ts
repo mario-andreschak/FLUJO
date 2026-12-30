@@ -141,7 +141,7 @@ async function filesOfChat(conversationId: string): Promise<ChatFolder[]> {
 }
 
 async function putBack(conversationId: string, folders: readonly ChatFolder[]): Promise<void> {
-  await fs.rm(conversationMessageFiles(conversationId), { recursive: true, force: true });
+  await fs.rm(conversationMessageFiles(conversationId), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   for (const { folder, files } of folders) {
     await fs.mkdir(folder, { recursive: true });
     for (const { file, bytes } of files) await fs.writeFile(path.join(folder, file), bytes);

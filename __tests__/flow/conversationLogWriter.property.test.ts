@@ -47,7 +47,7 @@ let directory: string;
 let run = 0;
 const open = fs.open.bind(fs);
 beforeAll(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-log-property-')); });
-afterAll(async () => { await fs.rm(directory, { recursive: true, force: true }); });
+afterAll(async () => { await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 async function checkHistory(priorCount: number, tornAt: number | undefined, plans: Save[]) {
   const file = path.join(directory, `run-${run++}.jsonl`);

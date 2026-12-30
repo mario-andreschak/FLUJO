@@ -141,7 +141,7 @@ const holdOpenAsAnotherProgram = (file: string) => fs.open(file, 'r');
 describe('replaceFileWithRetry', () => {
   let root: string;
   beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-replace-retry-')); });
-  afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
+  afterEach(async () => { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
   it('renames over a file once a reader that holds it open lets go', async () => {
     const target = path.join(root, 'ledger.json');

@@ -32,7 +32,7 @@ describe('workspace path safety', () => {
   afterEach(async () => {
     if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = priorDataDir;
-    await fs.rm(dataRoot, { recursive: true, force: true });
+    await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('owns and creates every runtime data subtree', async () => {

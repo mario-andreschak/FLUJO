@@ -82,7 +82,7 @@ beforeEach(async () => {
   await setAtLeast('never');
   for (const { id } of (await permissionsView()).permissions) await takePermissionBack(id);
 });
-afterEach(() => fs.rm(root, { recursive: true, force: true }));
+afterEach(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe('the folder of the chat', () => {
   it('may be changed without a question, and nothing beside it', async () => {

@@ -62,7 +62,7 @@ describe('modelTurnArchive', () => {
     jest.restoreAllMocks();
     _setModelTurnArchiveDirForTests(previousDir);
     process.env.FLUJO_DATA_DIR = dataDir;
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const requestOf = (messages: readonly FlujoChatMessage[], conversationId = 'chat', wire = wireOf(messages)) => ({

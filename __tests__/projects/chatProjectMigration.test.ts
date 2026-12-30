@@ -58,7 +58,7 @@ describe('moving chat folders out of the shared workspace file', () => {
     mockedWrite.mockClear();
     if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = priorDataDir;
-    await fs.rm(dataRoot, { recursive: true, force: true });
+    await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('moves every entry into its chat, keeps a backup and drops entries of deleted chats', async () => {

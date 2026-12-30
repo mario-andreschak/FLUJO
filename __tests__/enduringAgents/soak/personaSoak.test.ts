@@ -253,7 +253,7 @@ describe('deterministic Persona soak harness', () => {
       });
       expect(failure.criteria).toBeUndefined();
     } finally {
-      await fs.rm(outputDirectory, { recursive: true, force: true });
+      await fs.rm(outputDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

@@ -430,6 +430,20 @@ describe('no-fixed-sleep-in-tests coverage', () => {
   });
 });
 
+tester.run('remove-test-folders-patiently', rules['remove-test-folders-patiently'], {
+  valid: [
+    'await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });',
+    'await fs.rm(file, { force: true });',
+    'fs.mkdirSync(dir, { recursive: true });',
+    'await fs.rm(dir, options);',
+  ],
+  invalid: [
+    ['await fs.rm(dir, { recursive: true, force: true });', 'await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });'],
+    ['rmSync(dir, { force: true, recursive: true });', 'rmSync(dir, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });'],
+    ['fs.promises.rm(dir, { recursive: true }).catch(() => undefined);', 'fs.promises.rm(dir, { recursive: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);'],
+  ].map(([code, output]) => ({ code, output, errors: [{ messageId: 'onlyOnce' }] })),
+});
+
 tester.run('page-tests-share-environment', rules['page-tests-share-environment'], {
   valid: [
     '/** @jest-environment ./jest.environment.jsdom.cjs */\nrender();',

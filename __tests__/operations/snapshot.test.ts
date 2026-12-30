@@ -21,7 +21,7 @@ afterEach(async () => {
   const resolved = path.resolve(root);
   expect(path.dirname(resolved)).toBe(path.resolve(os.tmpdir()));
   expect(path.basename(resolved)).toMatch(/^flujo-operations-read-/);
-  await fs.rm(resolved, { recursive: true, force: true });
+  await fs.rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function source(overrides: Partial<OperationsSources> = {}): OperationsSources {

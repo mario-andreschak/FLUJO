@@ -29,6 +29,6 @@ it('shares sequence allocation across independently evaluated route bundles', as
     first._setConversationLogDirForTests(prior);
     expect(path.dirname(path.resolve(directory))).toBe(path.resolve(os.tmpdir()));
     expect(path.basename(directory)).toMatch(/^flujo-log-bundles-/);
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

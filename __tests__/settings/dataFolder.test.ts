@@ -53,7 +53,7 @@ beforeEach(async () => {
   await startIn(await withData('usual'), 'there');
 });
 
-afterEach(() => fs.rm(root, { recursive: true, force: true }));
+afterEach(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 afterAll(() => {
   for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
 });

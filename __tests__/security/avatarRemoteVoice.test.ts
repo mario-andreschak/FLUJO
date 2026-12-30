@@ -148,7 +148,7 @@ afterEach(async () => {
   if (path.dirname(real) !== fs.realpathSync(os.tmpdir()) || !/^flujo-avatar-remote-test-[A-Za-z0-9]+$/.test(path.basename(real))) {
     throw new Error('Unsafe owned test fixture cleanup');
   }
-  fs.rmSync(real, { recursive: true, force: true });
+  fs.rmSync(real, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   for (const [key, value] of Object.entries(savedEnvironment)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }

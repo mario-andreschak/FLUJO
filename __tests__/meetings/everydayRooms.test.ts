@@ -524,7 +524,7 @@ const rows: Row[] = [
         flujo.ai.thinks = false;
         flujo.ai.finishAll();
         await projectStore().removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   },
@@ -717,7 +717,7 @@ const rows: Row[] = [
         flujo.ai.thinks = false;
         flujo.ai.finishAll();
         await projectStore().removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   },
@@ -894,7 +894,7 @@ const rows: Row[] = [
         flujo.ai.thinks = false;
         flujo.ai.finishAll();
         await projectStore().removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   },
@@ -1425,7 +1425,7 @@ const rows: Row[] = [
         flujo.ai.thinks = false;
         flujo.ai.finishAll();
         await projectStore().removeProject(project).catch(() => undefined);
-        await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
+        await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
       }
     },
   },

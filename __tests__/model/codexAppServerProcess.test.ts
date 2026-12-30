@@ -86,7 +86,7 @@ afterEach(async()=>{
     for(const registration of registrations.splice(0)){registration.requestStop();await registration.close;}
   } finally {
     if(path.dirname(path.resolve(root))!==path.resolve(os.tmpdir()) || !path.basename(root).startsWith('codex-owned-process-'))throw new Error('Unexpected fixture cleanup path');
-    await fs.rm(root,{recursive:true,force:true});
+    await fs.rm(root,{recursive:true,force:true, maxRetries: 10, retryDelay: 100});
   }
   const failures=stopped.filter((result): result is PromiseRejectedResult=>result.status==='rejected');
   if(failures.length)throw new AggregateError(failures.map(result=>result.reason),'Owned process cleanup failed');

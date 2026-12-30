@@ -95,7 +95,7 @@ afterEach(async () => {
   if (path.dirname(mockWorkspace) !== path.resolve(os.tmpdir()) || !path.basename(mockWorkspace).startsWith('flujo-marker-read-')) {
     throw new Error('Unexpected marker fixture cleanup target.');
   }
-  await fs.rm(mockWorkspace, { recursive: true, force: true });
+  await fs.rm(mockWorkspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('reuses a valid marker without registry access or a pathname content read, preserving private config', async () => {

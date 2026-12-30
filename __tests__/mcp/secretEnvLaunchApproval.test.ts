@@ -189,7 +189,7 @@ describe('a protected server with an owner approval', () => {
   afterEach(() => {
     if (path.dirname(directory) !== fixtureParent || !/^flujo-secret-approval-[A-Za-z0-9]+$/.test(path.basename(directory))
       || fs.lstatSync(directory).isSymbolicLink()) throw new Error('Unsafe owned fixture cleanup');
-    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test.each(['v1', 'v2'] as const)('%s: an approved secret env starts, passes its tool call check and lists its roots', async era => {

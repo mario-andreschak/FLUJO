@@ -212,7 +212,7 @@ describe('Conversation sequence safety before execution', () => {
   afterEach(async () => {
     await flushConversationLog(id);
     _setConversationLogDirForTests(previous);
-    await sequenceFs.rm(directory, { recursive: true, force: true });
+    await sequenceFs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('refuses an unsafe cold log before registering, mutating paused ownership, or executing a provider step', async () => {

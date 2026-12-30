@@ -120,7 +120,7 @@ describe('loadServerConfigs rootPath normalization (issue 52)', () => {
     const owner = 'legacy-launch-remap';
     const legacyOwner = path.join(getDataDir(), 'mcp-servers', owner);
     const migratedOwner = path.join(getWorkspaceDataDir(), 'mcp-servers', owner);
-    await fs.rm(legacyOwner, { recursive: true, force: true });
+    await fs.rm(legacyOwner, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(path.join(migratedOwner, 'bin'), { recursive: true });
     const legacyEntry = path.join(legacyOwner, 'bin', 'server.js');
     const migratedEntry = path.join(migratedOwner, 'bin', 'server.js');
@@ -157,7 +157,7 @@ describe('loadServerConfigs rootPath normalization (issue 52)', () => {
       args: [`--config=${path.join(migratedOwner, 'config.json')}`],
       env: { LAUNCH_CONFIG: path.join(migratedOwner, 'launch.json') },
     }));
-    await fs.rm(migratedOwner, { recursive: true, force: true });
+    await fs.rm(migratedOwner, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 });
 

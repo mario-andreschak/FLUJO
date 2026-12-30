@@ -11,7 +11,7 @@ describe('immutable Persona recovery inputs', () => {
     await fs.mkdir(path.join(root, 'data'));
     await fs.writeFile(path.join(root, 'data', 'one.txt'), 'one');
   });
-  afterEach(async () => { jest.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true }); });
+  afterEach(async () => { jest.restoreAllMocks(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
   it('reads exact bytes and checks directory inventories including empty directories', async () => {
     await fs.mkdir(path.join(root, 'data', 'empty'));

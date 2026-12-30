@@ -342,7 +342,7 @@ it('sends nothing from a copy of the folder at another place, and keeps the secr
   expect((await phonesView(EVERYBODY)).phones).toEqual([]);
   process.env.FLUJO_DATA_DIR = dataDir;
   expect((await phonesView(EVERYBODY)).phones).toHaveLength(1);
-  await fs.rm(other, { recursive: true, force: true });
+  await fs.rm(other, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }, 30_000);
 
 it('ends with the session that turned it on', async () => {

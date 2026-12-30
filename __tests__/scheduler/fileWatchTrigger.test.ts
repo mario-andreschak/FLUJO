@@ -79,7 +79,7 @@ describe('armFileWatch', () => {
     for (const trigger of triggers.splice(0)) {
       trigger.dispose();
     }
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   /** Arm the trigger and resolve once its watcher has finished its first scan. */

@@ -91,7 +91,7 @@ describe('native broker journal', () => {
   });
   afterEach(async () => {
     _setNativeToolJournalRootForTests(undefined);
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('holds a conversation across changed run, node, model and lease after uncertain admission', async () => {

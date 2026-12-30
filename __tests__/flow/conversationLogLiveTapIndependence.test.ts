@@ -34,7 +34,7 @@ describe('conversation log live tap without a resolvable FlowExecutor module', (
     getConversationStates().delete(CONVERSATION);
     const log = await import('@/backend/execution/flow/conversationLog');
     if (restore !== undefined) log._setConversationLogDirForTests(restore);
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('persists live bus events (incl. mid-turn messages and usage) as they are emitted', async () => {

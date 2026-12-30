@@ -10,7 +10,7 @@ beforeEach(async () => {
   fixtureDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-backup-strict-'));
   await fs.mkdir(path.join(fixtureDirectory, 'db', 'flows'), { recursive: true });
 });
-afterEach(async () => { await fs.rm(fixtureDirectory, { recursive: true, force: true }); });
+afterEach(async () => { await fs.rm(fixtureDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 it.each(['{broken', '   '])('rejects actual corrupt disk data that tolerant listings silently skip', async content => {
   await fs.writeFile(path.join(fixtureDirectory, 'db', 'flows', 'broken.json'), content);
   await fs.writeFile(path.join(fixtureDirectory, 'db', 'flows', 'valid.json'), '{"id":"valid"}');

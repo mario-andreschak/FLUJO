@@ -51,7 +51,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   _setKvStoreDirForTests(previousDir);
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 beforeEach(() => {

@@ -374,7 +374,7 @@ describe('events route SSE replay from durable JSONL after buffer eviction', () 
   afterAll(async () => {
     _setConversationLogDirForTests(prevDir);
     FlowExecutor.conversationStates.clear();
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('replays a finished run from JSONL and closes on the terminal run:done', async () => {

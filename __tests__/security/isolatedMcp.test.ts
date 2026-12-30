@@ -88,7 +88,7 @@ afterEach(() => {
     const temp = path.resolve(directory === workspace ? os.tmpdir() : process.platform === 'win32' ? process.env.LOCALAPPDATA! : os.tmpdir());
     const relative = path.relative(temp, directory);
     if (!/^flujo-mcp-(?:isolation|policy-test)-[A-Za-z0-9]+$/.test(relative)) throw new Error('Unsafe test cleanup target');
-    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
   controls.clear();
 });

@@ -18,7 +18,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await _resetAntigravitySessionSweepForTests();
-  await fs.rm(temporary, { recursive: true, force: true });
+  await fs.rm(temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const first: Message[] = [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Remember apple.' }];

@@ -228,6 +228,6 @@ it('package byte checks open a briefly locked file again, and a lasting lock sta
     expect(opensOf([executable])).toBe(2 + 4);
   } finally {
     jest.restoreAllMocks();
-    await fs.promises.rm(directory, { recursive: true, force: true });
+    await fs.promises.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

@@ -132,7 +132,7 @@ describe('requests of every adapter', () => {
       else process.env[name] = value;
     }
     await flushStatisticsEvents();
-    await fs.rm(mockRoot, { recursive: true, force: true });
+    await fs.rm(mockRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('has a row for every adapter', () => {

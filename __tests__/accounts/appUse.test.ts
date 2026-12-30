@@ -133,7 +133,7 @@ describe('who may use an app that reaches the whole computer', () => {
   afterEach(async () => {
     await Promise.all(connected.splice(0).map(client => client.close()));
     delete process.env.FLUJO_FS_ROOTS;
-    await fs.rm(outside, { recursive: true, force: true });
+    await fs.rm(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await restore();
   });
 

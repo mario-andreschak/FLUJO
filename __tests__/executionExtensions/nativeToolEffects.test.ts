@@ -77,7 +77,7 @@ describe('Original Owner Native Worker effects', () => {
       await fs.symlink(outside, path.join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
       await expect(prepare('worker_read_file', { path: 'secret.txt' })).rejects.toThrow();
       await expect(prepare('worker_read_file', { path: 'linked/secret.txt' })).rejects.toThrow();
-    } finally { await fs.rm(outside, { recursive: true, force: true }); }
+    } finally { await fs.rm(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it('rejects hard-linked files for both reads and writes', async () => {
@@ -111,7 +111,7 @@ describe('Original Owner Native Worker effects', () => {
       await fs.symlink(outside, parent, process.platform === 'win32' ? 'junction' : 'dir');
       await expect(effect.start()).rejects.toThrow();
       await expect(fs.readFile(path.join(outside, 'target.txt'), 'utf8')).resolves.toBe('protected');
-    } finally { await fs.rm(outside, { recursive: true, force: true }); }
+    } finally { await fs.rm(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it('spends a prepared effect after its first start attempt', async () => {

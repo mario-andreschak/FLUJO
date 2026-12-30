@@ -32,7 +32,7 @@ beforeEach(() => { workspace = `jobs-${++workspaces}`; });
 afterEach(() => { jest.restoreAllMocks(); });
 afterAll(async () => {
   if (previousRoot === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previousRoot;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const readsOf = (spy: jest.SpyInstance) => spy.mock.calls.filter(([file]) => String(file).includes('test-jobs')).length;
@@ -165,7 +165,7 @@ it('keeps workspaces apart and forgets a deleted one', async () => {
   await runWithWorkspace('jobs-two', () => saveCollectionItem('test-jobs', 'b', { state: 'open' }));
   expect(await runWithWorkspace('jobs-one', names)).toEqual(['A']);
   expect(await runWithWorkspace('jobs-two', names)).toEqual(['B']);
-  await fs.rm(path.join(getWorkspaceDbDir('jobs-one'), 'test-jobs'), { recursive: true });
+  await fs.rm(path.join(getWorkspaceDbDir('jobs-one'), 'test-jobs'), { recursive: true, maxRetries: 10, retryDelay: 100 });
   forgetCachedWorkspace('jobs-one');
   expect(await runWithWorkspace('jobs-one', names)).toEqual([]);
   expect(await runWithWorkspace('jobs-two', names)).toEqual(['B']);

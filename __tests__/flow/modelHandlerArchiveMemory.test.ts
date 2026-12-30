@@ -503,7 +503,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
             || current.dev !== identity.dev || current.ino !== identity.ino || current.birthtimeNs !== identity.birthtimeNs) {
           throw new Error('Fixture identity changed; preserving it');
         }
-        await fs.rm(resolved, { recursive: true, force: false });
+        await fs.rm(resolved, { recursive: true, force: false, maxRetries: 10, retryDelay: 100 });
       },
     ];
     for (const step of steps) { try { await step(); } catch (error) { errors.push(error); } }

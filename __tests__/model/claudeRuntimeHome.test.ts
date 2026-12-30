@@ -27,7 +27,7 @@ describe('Claude runtime home isolation', () => {
     else process.env.CLAUDE_CONFIG_DIR = previousConfigDir;
     if (previousSecureStorageDir === undefined) delete process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
     else process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR = previousSecureStorageDir;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('creates distinct persistent homes and neutral working directories per workspace', async () => {
