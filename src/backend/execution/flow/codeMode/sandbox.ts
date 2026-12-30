@@ -16,7 +16,9 @@ import { waitingLine } from '@/utils/waitingLine';
  * that keeps the CPU busy. Node's `vm` module is not a security boundary, and
  * isolated-vm needs a native build per Node/Electron version.
  *
- * The worker keeps the program off the app's event loop. The program ends when
+ * The worker keeps the program off the app's event loop. It has no `resourceLimits`:
+ * a large answer of a tool passes through its memory, and Node ends the whole
+ * app instead of the worker when that does not fit. The program ends when
  * it finishes, the run stops, the CPU interrupt catches an endless loop, or it
  * waits for something that can never happen.
  */
@@ -35,9 +37,9 @@ export interface ScriptLimits {
 
 const MB = 1024 * 1024;
 
-/** Interpreter memory scales with the machine: 1/128 of RAM, between 32 MB and 256 MB. */
+/** Interpreter memory scales with the machine: 1/32 of RAM, between 64 MB and 1 GB. It is taken only as it is used. */
 export function defaultScriptMemoryBytes(totalMemory = os.totalmem()): number {
-  return Math.min(256 * MB, Math.max(32 * MB, Math.floor(totalMemory / 128)));
+  return Math.min(1024 * MB, Math.max(64 * MB, Math.floor(totalMemory / 32)));
 }
 
 export function defaultScriptLimits(): ScriptLimits {
@@ -47,7 +49,7 @@ export function defaultScriptLimits(): ScriptLimits {
     memoryBytes,
     stackBytes: 1 * MB,
     maxParallelCalls: defaultScriptParallelCalls(),
-    maxLogChars: Math.floor(memoryBytes / 16),
+    maxLogChars: Math.floor(memoryBytes / 64),
   };
 }
 
@@ -175,7 +177,6 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
         maxLogChars: limits.maxLogChars,
         extraPrelude: input.prelude ?? '',
       },
-      resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16 },
     });
 
     const finish = (outcome: Omit<ScriptRunOutcome, 'calls' | 'durationMs'>) => {
