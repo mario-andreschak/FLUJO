@@ -13,4 +13,4 @@ Enforced by:
 - `__tests__/chat/claudeFlowStandIn.test.ts`
 - `__tests__/model/anthropicTestModelStandIn.test.ts`
 - `__tests__/model/codexStandIn.test.ts`
-- `assertClaudeCodePlatformJob` in `scripts/workflow-contract.mjs`
+- `assertDesktopSystemsJob` in `scripts/workflow-contract.mjs`
