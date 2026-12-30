@@ -41,7 +41,7 @@ afterEach(async () => {
   if (path.dirname(root) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('flujo-recording-inline-')) {
     throw new Error('Unexpected inline recording fixture cleanup target.');
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function stop() {

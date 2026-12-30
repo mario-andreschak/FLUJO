@@ -217,7 +217,7 @@ it('updates a running app and has it on again', async () => {
 it('says that an app is not installed when only its settings are here, as after a backup, and installs it once that works', async () => {
   await installed();
   await mcpService.disconnectServer('notes');
-  await fs.rm(folder(), { recursive: true, force: true });
+  await fs.rm(folder(), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   expect(await installation()).toMatchObject({ kind: 'install', state: 'stopped', needsInstall: true, needsFile: false });
 
   await fs.rename(made, `${made}-away`);

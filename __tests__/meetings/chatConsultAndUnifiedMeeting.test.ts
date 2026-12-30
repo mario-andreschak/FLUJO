@@ -142,7 +142,7 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
 
   afterEach(async () => {
     delete process.env.FLUJO_DATA_DIR;
-    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
   });
 
   it('runs a 1-guest Talk second-opinion consult without brief/motions, mirrors passively to Talk, runs Round 2, adds a seat, and promotes to a full meeting', async () => {

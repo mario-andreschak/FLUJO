@@ -334,7 +334,7 @@ describe('PersonaRecordIndex lifecycle', () => {
       await fs.symlink(path.join(folder, 'persona_a'), path.join(folder, 'link'), 'junction');
       await fs.writeFile(path.join(folder, 'persona_a', 'memory_a (1).json'), '{}');
       await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory('memory_a', 'persona_a', 10));
-      await fs.rm(inIndexes(), { recursive: true });
+      await fs.rm(inIndexes(), { recursive: true, maxRetries: 10, retryDelay: 100 });
       expect((await getMemoryIndex('persona_a')).entries.map(({ id }) => id)).toEqual(['memory_a']);
     });
   });

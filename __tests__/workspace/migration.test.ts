@@ -45,7 +45,7 @@ describe('direct workspace layout migration', () => {
     else process.env.FLUJO_DATA_DIR = priorDataDir;
     if (priorAppRoot === undefined) delete process.env.FLUJO_APP_ROOT;
     else process.env.FLUJO_APP_ROOT = priorAppRoot;
-    await fs.rm(fixtureRoot, { recursive: true, force: true });
+    await fs.rm(fixtureRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('renames a source-only folder without reading or copying payload bytes', async () => {

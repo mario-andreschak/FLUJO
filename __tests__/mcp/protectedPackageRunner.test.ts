@@ -121,7 +121,7 @@ afterAll(() => {
   const resolved = path.resolve(directory);
   if (path.dirname(resolved) !== parent || !/^flujo-package-runner-[A-Za-z0-9]+$/.test(path.basename(resolved))
     || fs.lstatSync(resolved).isSymbolicLink()) throw new Error('Unsafe package runner fixture cleanup');
-  fs.rmSync(resolved, { recursive: true, force: true });
+  fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test.each(['v1', 'v2'])('%s starts the reviewed package via genuine offline npx', era => ownedCase(async () => {
@@ -261,7 +261,7 @@ test.each(['missing', 'ambient'])('a reapproved source cannot execute an %s mand
   } finally {
     const resolved = path.resolve(ambient);
     if (!resolved.startsWith(path.resolve(directory) + path.sep)) throw new Error('Unsafe ambient dependency cleanup');
-    fs.rmSync(resolved, { recursive: true, force: true });
+    fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     if (!ambientParentExisted && fs.existsSync(path.dirname(ambient))) fs.rmdirSync(path.dirname(ambient));
     fs.renameSync(backup, dependency);
   }
@@ -340,7 +340,7 @@ test('ancestor binary resolution authority is also refused', async () => {
   } finally {
     const resolved = path.resolve(location);
     if (!resolved.startsWith(path.resolve(cwdDirectory) + path.sep)) throw new Error('Unsafe ancestor fixture cleanup');
-    fs.rmSync(resolved, { recursive: true, force: true });
+    fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     fs.rmdirSync(nested);
   }
 });
@@ -360,6 +360,6 @@ test('new cwd binary authority is refused even after policy reapproval', async (
   } finally {
     const resolved = path.resolve(location);
     if (!resolved.startsWith(path.resolve(config.cwd!) + path.sep)) throw new Error('Unsafe resolution fixture cleanup');
-    fs.rmSync(resolved, { recursive: true, force: true });
+    fs.rmSync(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

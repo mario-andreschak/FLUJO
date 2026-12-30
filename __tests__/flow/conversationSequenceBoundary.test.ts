@@ -14,7 +14,7 @@ beforeEach(async () => {
 afterEach(async () => {
   jest.restoreAllMocks();
   _setConversationLogDirForTests(previous);
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('cold bootstrap never calls a whole-file reader or complete-root JSON parser', async () => {

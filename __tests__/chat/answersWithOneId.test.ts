@@ -35,7 +35,7 @@ async function makeOld(): Promise<void> {
   const withOldId = (text: string) => answers.reduce((all, id) => all.replaceAll(`"${id}"`, `"${oldId}"`), text);
   await fs.writeFile(file, withOldId(JSON.stringify({ ...saved, messages })));
   await fs.writeFile(log, withOldId(await fs.readFile(log, 'utf8')));
-  await fs.rm(flujo.inDb('conversation-messages', chat), { recursive: true });
+  await fs.rm(flujo.inDb('conversation-messages', chat), { recursive: true, maxRetries: 10, retryDelay: 100 });
 }
 
 it('keeps each answer when the chat goes on', async () => {

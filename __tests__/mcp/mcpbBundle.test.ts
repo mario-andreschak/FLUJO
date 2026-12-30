@@ -150,7 +150,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await fs.rm(mockDataDir, { recursive: true, force: true });
+  await fs.rm(mockDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('reviewing a bundle', () => {

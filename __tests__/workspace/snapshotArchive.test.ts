@@ -63,7 +63,7 @@ describe('portable workspace capture', () => {
       if (previous[index] === undefined) delete process.env[key];
       else process.env[key] = previous[index];
     });
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('pins an explicit recipient key without changing or depending on the ambient key', async () => {
@@ -85,7 +85,7 @@ describe('portable workspace capture', () => {
       expect(createHash('sha256').update(plaintext).digest('hex')).toBe(result.plaintextSha256);
       const restored = await JSZip.loadAsync(plaintext);
       expect(await restored.file('userdata/member.txt')!.async('string')).toBe('recipient transfer');
-    } finally { await fs.rm(result.stagingDir, { recursive: true, force: true }); }
+    } finally { await fs.rm(result.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it('preserves repeated ZIP generation and member inspection from immutable spool bytes', async () => {
@@ -135,7 +135,7 @@ describe('portable workspace capture', () => {
       }
     } finally {
       jest.useRealTimers();
-      for (const archive of archives) await fs.rm(archive.stagingDir, { recursive: true, force: true });
+      for (const archive of archives) await fs.rm(archive.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -174,7 +174,7 @@ describe('portable workspace capture', () => {
       expect(archive.encrypted).toBe(true);
       const zip = await JSZip.loadAsync(decryptArchive(wire));
       expect(await zip.file(`db/${store}.json`)!.async('string')).toBe(contents);
-    } finally { await fs.rm(archive.stagingDir, { recursive: true, force: true }); }
+    } finally { await fs.rm(archive.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it('captures FLUJO entities and private MCP settings while excluding disposable runtime state', async () => {
@@ -238,7 +238,7 @@ describe('portable workspace capture', () => {
       expect(await unpacked.file(ordinaryPath)!.async('nodebuffer')).toEqual(ordinaryBytes);
       for (const name of nativePrivatePaths) expect(unpacked.file(name)).toBeNull();
     } finally {
-      await fs.rm(archive.stagingDir, { recursive: true, force: true });
+      await fs.rm(archive.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -281,12 +281,12 @@ describe('portable workspace capture', () => {
         expect(refreshedEnvelope.iv).not.toBe(envelope.iv);
         expect(refreshed.sha256).not.toBe(archive.sha256);
         expect(refreshed.plaintextSha256).toBe(archive.plaintextSha256);
-      } finally { await fs.rm(refreshed.stagingDir, { recursive: true, force: true }); }
+      } finally { await fs.rm(refreshed.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 
       const restored = await JSZip.loadAsync(plaintext);
       expect(await restored.file('db/codex-runtime/auth.json')!.async('string')).toBe(auth);
       expect(await fs.readdir(archive.stagingDir)).toEqual(['workspace.snapshot.zip']);
-    } finally { await fs.rm(archive.stagingDir, { recursive: true, force: true }); }
+    } finally { await fs.rm(archive.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it.each(['remove', 'replace', 'invalid'])('refuses key %s between capture and write', async (change) => {
@@ -316,7 +316,7 @@ describe('portable workspace capture', () => {
       const unpacked = await JSZip.loadAsync(bytes);
       expect(await unpacked.file('userdata/kept.txt')!.async('string')).toBe('ordinary data');
       expect(Object.keys(unpacked.files).some(name => /codex-private-/i.test(name))).toBe(false);
-    } finally { await fs.rm(archive.stagingDir, { recursive: true, force: true }); }
+    } finally { await fs.rm(archive.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it('refuses credential-bearing captures at the plaintext writer boundary', async () => {
@@ -351,7 +351,7 @@ describe('portable workspace capture', () => {
       expect(Object.keys(unpacked.files).some(name => name.startsWith('db/antigravity-acp/'))).toBe(false);
       expect(await fs.readFile(path.join(workspace, authPath), 'utf8')).toBe(credentials);
     } finally {
-      await fs.rm(archive.stagingDir, { recursive: true, force: true });
+      await fs.rm(archive.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -382,7 +382,7 @@ describe('portable workspace capture', () => {
       expect(wire.toString()).not.toContain('a'.repeat(16));
       expect(() => JSON.parse(wire.toString())).not.toThrow();
       await expect(JSZip.loadAsync(wire)).rejects.toThrow();
-    } finally { await fs.rm(archive.stagingDir, { recursive: true, force: true }); }
+    } finally { await fs.rm(archive.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 
   });
 
@@ -416,7 +416,7 @@ describe('portable workspace capture', () => {
       await expect(captureWorkspaceSnapshot('research', 3)).rejects.toMatchObject({ code: 'CREDENTIALS_UNAVAILABLE' });
       await fs.writeFile(secretFile, secret, { mode: 0o600 });
       expect((await captureWorkspaceSnapshot('research', 4)).manifest.runtime.encryption).toBe('user');
-    } finally { await fs.rm(secretRoot, { recursive: true, force: true }); }
+    } finally { await fs.rm(secretRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it('refuses an opaque SQLite database in user data instead of making a torn live backup', async () => {

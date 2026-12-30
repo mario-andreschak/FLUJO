@@ -27,7 +27,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   jest.restoreAllMocks();
-  await fs.rm(dataRoot, { recursive: true, force: true });
+  await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('reads a valid installation identity through one descriptor and closes it', async () => {

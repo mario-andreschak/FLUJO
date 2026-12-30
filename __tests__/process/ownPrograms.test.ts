@@ -55,7 +55,7 @@ afterEach(async () => {
   for (const [name, value] of [['FLUJO_COMMAND', saved.mark], ['FLUJO_LAUNCHER', saved.launcher]] as const) {
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
-  await fs.rm(folder, { recursive: true, force: true });
+  await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('ends at the next start what a killed FLUJO left at work, and nothing of a FLUJO that runs', async () => {

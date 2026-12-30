@@ -29,7 +29,7 @@ beforeAll(async () => {
   await chat.write('Geheim.txt', 'das geht den Chat nichts an');
   await chat.calls('filesystem', 'write_file', { path: 'Notiz.txt', content: 'neu ü\n', overwrite: true });
 });
-afterAll(() => fs.rm(path.dirname(chat.folder), { recursive: true, force: true }));
+afterAll(() => fs.rm(path.dirname(chat.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const of = (conversationId = chat.id) => ({ params: Promise.resolve({ conversationId }) });
 const asks = (query = '', init: { method?: string; body?: string; headers?: Record<string, string> } = {}) =>
@@ -100,5 +100,5 @@ it('takes back what every version of a chat did after the message it goes back t
   expect((await send({ action: 'undo', operationId })).status).toBe(200);
   expect([await first.read('Liste.txt'), await first.read('Neu.txt')]).toEqual(['Äpfel, Birnen', 'neu']);
   expect(await isTakenBack()).toEqual([false]);
-  await fs.rm(path.dirname(first.folder), { recursive: true, force: true });
+  await fs.rm(path.dirname(first.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });

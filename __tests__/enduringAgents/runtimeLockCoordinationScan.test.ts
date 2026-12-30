@@ -70,7 +70,7 @@ afterEach(async () => {
     path.dirname(path.resolve(mockDbDir)) !== path.resolve(os.tmpdir())
     || !path.basename(mockDbDir).startsWith('flujo-lock-coordination-scan-')
   ) throw new Error('Unexpected test-owned directory.');
-  await fs.rm(mockDbDir, { recursive: true, force: true });
+  await fs.rm(mockDbDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('Persona lock acquisition directory observations', () => {

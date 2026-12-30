@@ -50,6 +50,7 @@ import copyThroughHelper from './rules/copy-through-helper.mjs';
 import realpathThroughHelper from './rules/realpath-through-helper.mjs';
 import reasonThroughHelper from './rules/reason-through-helper.mjs';
 import refusalAnsweredWhole from './rules/refusal-answered-whole.mjs';
+import removeTestFoldersPatiently from './rules/remove-test-folders-patiently.mjs';
 import routeOriginThroughHelper from './rules/route-origin-through-helper.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
@@ -111,6 +112,7 @@ const flujoPlugin = {
     'realpath-through-helper': realpathThroughHelper,
     'reason-through-helper': reasonThroughHelper,
     'refusal-answered-whole': refusalAnsweredWhole,
+    'remove-test-folders-patiently': removeTestFoldersPatiently,
     'route-origin-through-helper': routeOriginThroughHelper,
     'route-request-required': routeRequestRequired,
     'single-tool-approval-gate': singleToolApprovalGate,

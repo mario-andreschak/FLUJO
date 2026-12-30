@@ -129,7 +129,7 @@ describe('isClaudeCodeUsed', () => {
   beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-claude-config-')); });
   afterEach(async () => {
     if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = saved;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('is true only when Claude Code\'s settings folder exists', async () => {

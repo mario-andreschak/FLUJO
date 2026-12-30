@@ -58,7 +58,7 @@ const copy = () => `${accountsFilePath()}.bak`;
 const readNote = async () => JSON.parse(await fs.readFile(note(), 'utf8')) as Record<string, unknown>;
 const turnOn = (overrides: Partial<AccountsFile> = {}) => mutateAccounts(() => accountsFixture(overrides));
 const turnOff = () => mutateAccounts(current => ({ ...current!, enabled: false }));
-const loseList = () => fs.rm(path.dirname(accountsFilePath()), { recursive: true });
+const loseList = () => fs.rm(path.dirname(accountsFilePath()), { recursive: true, maxRetries: 10, retryDelay: 100 });
 /** As after a restart: nothing is remembered. */
 const start = () => { resetAccountsStoreCache(); return loadAccountsState(); };
 const otherList = (enabled = true) => {

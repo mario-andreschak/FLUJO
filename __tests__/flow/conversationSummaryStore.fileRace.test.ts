@@ -43,7 +43,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   jest.restoreAllMocks();
-  await fs.rm(workspaceDir, { recursive: true, force: true });
+  await fs.rm(workspaceDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('indexes the checked descriptor when a rename replaces the pathname before reading', async () => {

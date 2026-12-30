@@ -146,7 +146,7 @@ afterAll(async () => {
   await flujo.close();
   if (beforeBaseUrl === undefined) delete process.env.FLUJO_BASE_URL;
   else process.env.FLUJO_BASE_URL = beforeBaseUrl;
-  if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true });
+  if (tempRoot) await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   Object.assign(globalThis, beforeDom);
 });
 
@@ -1238,7 +1238,7 @@ const ROWS: readonly Row[] = [
         'backend/services/earlierFiles/earlierFilesWorker',
       ).earlierFilesFolder();
       await restartFlujo(async () => {
-        await fs.rm(snapshotsDir, { recursive: true, force: true });
+        await fs.rm(snapshotsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       });
       const branchAfterStoreLost = await chatService.getChangedFiles(branchedChat);
       expect(branchAfterStoreLost.isForgotten).toBe(true);

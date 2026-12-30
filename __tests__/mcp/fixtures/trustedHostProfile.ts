@@ -49,7 +49,7 @@ export function installTrustedHostProfile(options: {
         if (value === undefined) delete process.env[name]; else process.env[name] = value;
       }
       if (path.dirname(directory) !== fixtureParent || !/^flujo-approved-host-[A-Za-z0-9]+$/.test(path.basename(directory)) || fs.lstatSync(directory).isSymbolicLink()) throw new Error('Unsafe approved fixture cleanup');
-      fs.rmSync(directory, { recursive: true, force: true });
+      fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

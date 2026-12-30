@@ -21,7 +21,7 @@ beforeAll(async () => {
   `]);
 });
 
-afterAll(() => rm(folder, { recursive: true, force: true }));
+afterAll(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 test.each([
   ['role-definitions', RoleDefinitionSchema],

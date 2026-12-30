@@ -24,7 +24,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (previousRoot === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previousRoot;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 interface Word { name: string; data: unknown }

@@ -30,7 +30,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   jest.restoreAllMocks();
-  await fs.rm(mockRoot, { recursive: true, force: true });
+  await fs.rm(mockRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('profiles', () => {

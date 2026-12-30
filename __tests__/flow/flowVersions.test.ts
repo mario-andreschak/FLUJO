@@ -63,7 +63,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = priorDataDir;
-  await fsp.rm(testDataDir, { recursive: true, force: true });
+  await fsp.rm(testDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const flowFixture = (id: string, name: string, label = 'Start Node'): Flow =>

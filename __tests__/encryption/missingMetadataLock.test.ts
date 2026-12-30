@@ -40,7 +40,7 @@ afterEach(async () => {
     if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index];
   });
   global.__flujo_stored_ciphertext_checks = undefined;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const metadataFile = () => path.join(getWorkspaceDbDir(), `${StorageKey.ENCRYPTION_KEY}.json`);

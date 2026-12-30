@@ -23,7 +23,7 @@ afterEach(async () => {
   for (const [name, value] of [['FLUJO_DATA_DIR', before.data], ['FLUJO_WRITER_LEASE_IDLE_MS', before.idle]] as const) {
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
-  await fs.rm(data, { recursive: true, force: true });
+  await fs.rm(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('serves the next one who asks, and goes when nobody asks for a moment', async () => {

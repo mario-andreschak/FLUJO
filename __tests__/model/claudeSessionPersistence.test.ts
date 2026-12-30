@@ -10,7 +10,7 @@ const history = [{ role: 'system', content: 'A' }, { role: 'user', content: 'tic
 const prefix = computePrefixHash('A', [{ name: 'tool', description: 'first', parameters: { type: 'object' } }], { systemPromptPolicy: 'per-turn' });
 beforeEach(() => { process.env.FLUJO_TEST_CLAUDE_SESSION_DIR = root; _reloadClaudeSessionsForTests(); });
 afterEach(() => { delete process.env.FLUJO_TEST_CLAUDE_SESSION_DIR; _reloadClaudeSessionsForTests(); });
-afterAll(() => { fs.rmSync(root, { recursive: true, force: true }); });
+afterAll(() => { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 it('reads an ESM SDK identity from the selected installation without executing its entry', async () => {
   const installation = path.join(root, 'relocated-installation');
@@ -109,7 +109,7 @@ it('recovers a dead lease owner without permitting a second recoverer to remove 
     await expect(acquireDurableClaudeSession('recovery', controller.signal)).rejects.toThrow('cancelled');
     expect(JSON.parse(fs.readFileSync(newFile, 'utf8')).nonce).toBe(newNonce);
   } finally {
-    unlink.mockRestore(); kill.mockRestore(); fs.rmSync(lease, { recursive: true });
+    unlink.mockRestore(); kill.mockRestore(); fs.rmSync(lease, { recursive: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -135,7 +135,7 @@ it('releases successfully when a waiter publishes a new generation before the di
     fs.writeFileSync(replacement, JSON.stringify({ pid: process.pid, nonce: '00000000-0000-4000-8000-000000000003' }));
   });
   try { await expect(release()).resolves.toBeUndefined(); expect(fs.existsSync(replacement)).toBe(true); }
-  finally { unlink.mockRestore(); fs.rmSync(lease, { recursive: true }); }
+  finally { unlink.mockRestore(); fs.rmSync(lease, { recursive: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 it('serializes the same session, leaves other sessions independent, and does not wedge after cancellation', async () => {

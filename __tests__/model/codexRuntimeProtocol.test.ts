@@ -11,7 +11,7 @@ it('qualifies the installed native CLI through real stdio with an empty isolated
   finally {
     const target = path.resolve(home), parent = path.resolve(os.tmpdir());
     if (path.dirname(target) !== parent || !path.basename(target).startsWith('flujo-codex-protocol-')) throw new Error('Unsafe test cleanup');
-    await fs.rm(target, { recursive: true, force: true });
+    await fs.rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }, 60000);
 

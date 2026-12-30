@@ -44,7 +44,7 @@ afterEach(async () => {
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function activate() {
@@ -150,7 +150,7 @@ test('a cold OS worker restores an authenticated operator snapshot and uses real
     } catch (error) { failed = true; throw error; } finally {
       const cleanup = await Promise.allSettled([
         captured.dispose?.(),
-        ...(archive ? [fs.rm(archive.stagingDir, { recursive: true, force: true })] : []),
+        ...(archive ? [fs.rm(archive.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })] : []),
       ]);
       if (!failed) for (const result of cleanup) if (result.status === 'rejected') throw result.reason;
     }

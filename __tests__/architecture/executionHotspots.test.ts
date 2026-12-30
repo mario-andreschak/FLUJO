@@ -27,7 +27,7 @@ describe('modules split out of an execution hotspot never import it back', () =>
     write('src/backend/helper.ts', 'export const helper = 1;');
   });
 
-  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   it.each([
     "import { big } from './big';",

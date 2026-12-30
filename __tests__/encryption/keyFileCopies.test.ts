@@ -98,7 +98,7 @@ afterEach(async () => {
   environmentKeys.forEach((key, index) => {
     if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index];
   });
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const DAMAGES: Array<[string, (whole: string) => string | null]> = [

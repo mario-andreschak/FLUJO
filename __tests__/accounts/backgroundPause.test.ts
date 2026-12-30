@@ -202,7 +202,7 @@ describe('a turned-off owner\'s automatic runs', () => {
       await waitUntil(() => runFlowMock.mock.calls.length > 0, { waitingFor: 'the automation to go on' });
     } finally {
       await scheduler.setPaused(true);
-      await fs.rm(outside, { recursive: true, force: true });
+      await fs.rm(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

@@ -12,7 +12,7 @@ describe('simple-git security defaults', () => {
   });
 
   afterAll(async () => {
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it.each([

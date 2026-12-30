@@ -59,7 +59,7 @@ describe('saving a shipped stdio config before its first connection', () => {
     else process.env.FLUJO_DATA_DIR = previousData;
     if (previousApp === undefined) delete process.env.FLUJO_APP_ROOT;
     else process.env.FLUJO_APP_ROOT = previousApp;
-    await fs.rm(fixture, { recursive: true, force: true });
+    await fs.rm(fixture, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('the first connection materializes the shipped package after config save', async () => {

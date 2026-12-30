@@ -5,7 +5,7 @@ import { canonicalRealpath, realpath } from '@/utils/realpath';
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-realpath-')); });
-afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 it('returns exactly what realpathSync returns, including through a directory link', async () => {
   const target = path.join(root, 'target');

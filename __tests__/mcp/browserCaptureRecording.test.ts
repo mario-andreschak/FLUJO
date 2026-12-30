@@ -131,7 +131,7 @@ describe('browser capture and recording process boundary', () => {
     } finally {
       await client?.close().catch(() => undefined);
       await closeServer(page.server);
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -197,7 +197,7 @@ describe('browser capture and recording process boundary', () => {
     } finally {
       await client?.close().catch(() => undefined);
       await closeServer(page.server);
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -256,7 +256,7 @@ describe('browser capture and recording process boundary', () => {
     } finally {
       await client?.close().catch(() => undefined);
       await closeServer(page.server);
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -354,7 +354,7 @@ describe('browser capture and recording process boundary', () => {
     } finally {
       await client?.close().catch(() => undefined);
       await closeServer(page.server);
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

@@ -35,7 +35,7 @@ beforeEach(async () => {
   git(made, 'commit', '-qam', 'second');
 });
 afterEach(async () => {
-  await fs.rm(folder, { recursive: true, force: true });
+  await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await privateFixture?.restore();
 });
 

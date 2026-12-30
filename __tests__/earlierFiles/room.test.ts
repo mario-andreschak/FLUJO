@@ -43,7 +43,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await askEarlierFiles('forgetAll', {});
-  await fs.rm(path.dirname(chat.folder), { recursive: true, force: true });
+  await fs.rm(path.dirname(chat.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const canComeBack = async () => Object.fromEntries((await changedFiles({ chat: chat.id })).files.map(file => [file.shown, file.canComeBack]));
@@ -131,5 +131,5 @@ it('lets go of the files of a chat that is deleted, and of nothing another chat 
   expect(await askEarlierFiles('status', {})).toMatchObject({ count: 1 });
   await bringBackFiles({ chat: other.id }, { chat: other.id });
   expect(await other.read('Beider.txt')).toBe('in beiden Chats');
-  await fs.rm(path.dirname(other.folder), { recursive: true, force: true });
+  await fs.rm(path.dirname(other.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });

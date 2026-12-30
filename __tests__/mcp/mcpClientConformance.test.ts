@@ -205,7 +205,7 @@ async function conformance(scenario: string, specVersion: string, generation: Cl
     runScenario = undefined;
     if (previousMetadataUrl === undefined) delete process.env.FLUJO_OAUTH_CLIENT_METADATA_URL;
     else process.env.FLUJO_OAUTH_CLIENT_METADATA_URL = previousMetadataUrl;
-    await rm(output, { recursive: true, force: true });
+    await rm(output, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 

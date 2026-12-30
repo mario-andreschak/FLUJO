@@ -68,7 +68,7 @@ afterEach(async () => {
   else process.env.FLUJO_WORKER_MODE = previousWorker;
   if (previousOrigin === undefined) delete process.env.FLUJO_OWNER_BROWSER_ORIGIN;
   else process.env.FLUJO_OWNER_BROWSER_ORIGIN = previousOrigin;
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('reads genuine Original history with a current owner after account and enrollment revocation', async () => {

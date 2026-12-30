@@ -31,7 +31,7 @@ afterEach(async () => {
   stopListening();
   jest.restoreAllMocks();
   jest.useRealTimers();
-  await fs.rm(folder, { recursive: true, force: true });
+  await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** The disk takes the first bytes of the next file and then no more. */

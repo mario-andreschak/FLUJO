@@ -60,8 +60,8 @@ afterAll(async () => {
   await passes(80);
   await maySleep();
   jest.useRealTimers();
-  await fs.rm(mockFolder, { recursive: true });
-  await fs.rm(`${mockFolder}-data`, { recursive: true });
+  await fs.rm(mockFolder, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(`${mockFolder}-data`, { recursive: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('starts nothing at rest, holds the computer while something works, and lets it sleep a minute later', async () => {

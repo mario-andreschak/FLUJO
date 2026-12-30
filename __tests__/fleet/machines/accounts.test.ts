@@ -42,7 +42,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   process.env = { ...saved };
-  await fs.rm(dataDir, { recursive: true, force: true });
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const accountsFile = () => path.join(dataDir, 'fleet', 'accounts.json');

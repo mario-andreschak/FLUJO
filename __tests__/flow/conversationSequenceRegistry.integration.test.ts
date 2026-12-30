@@ -36,6 +36,6 @@ it('keeps only active sequence owners and reloads a completed chat from its own 
   } finally {
     states.clear();
     _setConversationLogDirForTests(previous);
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

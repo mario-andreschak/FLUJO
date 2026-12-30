@@ -505,7 +505,7 @@ describe('backend init startup gating (#78)', () => {
       expect(done).toBe(false);
 
       const letSearchAgain = await runWithWorkspace('research', pauseConversationSearch);
-      await fs.rm(getWorkspaceDir('research'), { recursive: true, force: true });
+      await fs.rm(getWorkspaceDir('research'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       await whileTimePasses(() => done);
       letSearchAgain();
       expect(await workspaceExists('research')).toBe(false);

@@ -68,7 +68,7 @@ describe('Persona runtime event log incremental state (#454)', () => {
   });
 
   beforeEach(async () => {
-    await fs.rm(tempRoot, { recursive: true, force: true });
+    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(tempRoot, { recursive: true });
     _setPersonaRuntimeEventLogRootForTests(tempRoot);
     _resetPersonaRuntimeEventLogStatsForTests();
@@ -81,7 +81,7 @@ describe('Persona runtime event log incremental state (#454)', () => {
 
   afterAll(async () => {
     _setPersonaRuntimeEventLogRootForTests(previousRoot);
-    await fs.rm(tempRoot, { recursive: true, force: true });
+    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('rejects a directory substituted for a segment before the scan opens', async () => {
@@ -299,7 +299,7 @@ describe('Persona runtime event log incremental state (#454)', () => {
       expect(fresh.event.seq).toBe(0);
     } finally {
       _setPersonaRuntimeEventLogRootForTests(tempRoot);
-      await fs.rm(otherRoot, { recursive: true, force: true });
+      await fs.rm(otherRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
