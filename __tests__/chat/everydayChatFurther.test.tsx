@@ -7,18 +7,6 @@
  * real FLUJO server, real routes, real runs, real files, two windows, reloads and
  * restarts — only the AI is played.
  */
-const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
-  if (!(key in globalThis)) {
-    const desc = Object.getOwnPropertyDescriptor(nodeGlobal, key);
-    if (desc) Object.defineProperty(globalThis, key, desc);
-  }
-}
-for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
-  Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
-}
-(globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
-
 import '../../jest.setup.jsdom';
 import React from 'react';
 import { createHash, randomUUID } from 'node:crypto';
@@ -36,25 +24,8 @@ import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 
-const pinActual = (name: string) => {
-  const cache = ((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>;
-  return (cache[name] ??= jest.requireActual(name));
-};
 jest.mock('react', () => {
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-  for (const key of Object.getOwnPropertyNames(ng)) {
-    if (!(key in globalThis)) {
-      const desc = Object.getOwnPropertyDescriptor(ng, key);
-      if (desc) Object.defineProperty(globalThis, key, desc);
-    }
-  }
-  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
-    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    if (typeof window !== 'undefined') {
-      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    }
-  }
-  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts();
   return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
 });
 jest.mock('react-dom', () => (
@@ -66,7 +37,6 @@ jest.mock('react-dom/client', () => (
 jest.mock('react/jsx-runtime', () => (
   (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??= jest.requireActual('react/jsx-runtime')
 ));
-void pinActual;
 jest.mock('undici', () => {
   const actual = jest.requireActual('undici');
   const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };

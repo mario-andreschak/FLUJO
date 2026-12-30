@@ -171,7 +171,7 @@ afterAll(async () => {
   for (const [key, value] of Object.entries(previousEnvironment)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 it.each([[1, 0], [16, 1], [16, 2]])('profiles real saved-model dispatch (concurrency=%i, repetition=%i)', async (count, repetition) => {
   await runWithWorkspace(`queue-profile-${count}-${repetition}`, async () => {

@@ -9,18 +9,6 @@
  * the real FLUJO server — across reloads, restarts, background agent changes,
  * slow or failing AIs, year-old data, and thousands of items.
  */
-const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
-  if (!(key in globalThis)) {
-    const desc = Object.getOwnPropertyDescriptor(nodeGlobal, key);
-    if (desc) Object.defineProperty(globalThis, key, desc);
-  }
-}
-for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Blob', 'File'] as const) {
-  Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
-}
-(globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
-
 import '../../jest.setup.jsdom';
 import React from 'react';
 import { execFileSync } from 'node:child_process';
@@ -42,20 +30,7 @@ import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('react', () => {
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-  for (const key of Object.getOwnPropertyNames(ng)) {
-    if (!(key in globalThis)) {
-      const desc = Object.getOwnPropertyDescriptor(ng, key);
-      if (desc) Object.defineProperty(globalThis, key, desc);
-    }
-  }
-  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Blob', 'File'] as const) {
-    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    if (typeof window !== 'undefined') {
-      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    }
-  }
-  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts('Blob', 'File');
   return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
 });
 jest.mock('react-dom', () => (
