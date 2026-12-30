@@ -8,9 +8,12 @@ launchers, installers and automatic updater must agree with that policy.
 | --- | --- | --- |
 | Supported 22 | 22.23.4 | 1.51.0 |
 | Supported 24 | 24.22.1 | 1.52.1 |
+| Shipped, newest security release of its line | 24.24.0 | 1.52.1 |
 | Historical build only | 22.13.1 | 1.49.2 |
 
-Minimum and current profiles coincide on each supported line. Historical Node
+The supported ones are the oldest that people may bring. FLUJO itself ships and
+is published with a newer one, so a security release of Node reaches people with
+the next FLUJO and nobody who brings their own Node is stopped. Historical Node
 22.13.1 is restricted to its original build comparison and is not supported for
 a new installation or release.
 
@@ -21,14 +24,32 @@ ships, once for the installers and once for the container image:
 
 | | Node | Where |
 |---|---|---|
-| Installers | 24.22.1 | private Windows runtime in `scripts/install.ps1`; NodeSource, Homebrew, zypper and pacman in `scripts/install.sh` |
-| Container image | 24.22.1 | both stages of `Dockerfile` |
+| Installers | 24.24.0 | private Windows runtime in `scripts/install.ps1`; NodeSource, Homebrew, zypper and pacman in `scripts/install.sh` |
+| Container image | 24.24.0 | both stages of `Dockerfile` |
 
 `scripts/verify-ci-node.test.mjs` fails when one of these files names another
 version or Node line, when the Windows archives' checksums are not in the
 signed checksum file of that version, or when the container ships another Node
 line than the installers without a reason in `containerBehind` (and when that
 reason stays after both match).
+
+The desktop app brings the version of the installers.
+
+### Moving the shipped version
+
+The nightly report opens an issue as soon as Node publishes a security release
+after the shipped one (`scripts/nightly-full-check/node-release.mjs`). Then:
+
+1. Read `SHASUMS256.txt.asc` of the newest release of the line, check its
+   signature with the keys of `nodejs/release-keys` and keep it as
+   `scripts/node-releases/v<version>-SHASUMS256.txt.asc`.
+2. Add the version to `runtimes` in `scripts/ci-node-binaries.json`, with the
+   checksums of that list and of the Linux program itself, and name it in
+   `shipped`, `containerBase` and `current24` of `scripts/verify-ci-node.mjs`.
+3. Change the version in `Dockerfile`, `scripts/install.ps1`,
+   `scripts/verify-windows-install.ps1` and the workflows. The tests of
+   `scripts/verify-ci-node.test.mjs` and `scripts/workflow-contract.test.mjs`
+   name every place that still has the old one.
 
 ### Container base
 

@@ -9,7 +9,7 @@ import { assertSupportedNodeRuntime } from '../bin/node-runtime.mjs';
 
 export const CI_NODE_PROFILES = Object.freeze({
   historicalBuild: '22.13.1', minimum22: '22.23.4', current22: '22.23.4',
-  minimum24: '24.22.1', current24: '24.22.1',
+  minimum24: '24.22.1', current24: '24.24.0',
 });
 const manifestPath = new URL('./ci-node-binaries.json', import.meta.url);
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));

@@ -58,3 +58,8 @@ jobs:
           RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ inputs.run_attempt || github.event.workflow_run.run_attempt }}
         run: node scripts/nightly-full-check/report.mjs
+      - name: Open or close the issue about a security release of Node that FLUJO does not ship yet
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/nightly-full-check/node-release.mjs

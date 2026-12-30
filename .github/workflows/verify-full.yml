@@ -46,10 +46,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           # Build once on a supported runtime, then qualify the same artifacts below.
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - name: Determine whether application qualification inputs changed
         id: application-change
         shell: bash
@@ -162,7 +162,7 @@ jobs:
   # Production qualification of each build above. These checks used to run one
   # after another in the build job (about 30 minutes each on Windows); now each
   # has its own job. Every job checks out the same revision, installs on Node
-  # 24.22.1 as the build did, unpacks that exact build and runs its one check.
+  # 24.24.0 as the build did, unpacks that exact build and runs its one check.
   # A job still runs when the other system's build failed; its own build must exist.
   mcp-artifact-smoke:
     name: MCP artifact smoke (${{ matrix.os }}, Node ${{ matrix.node }})
@@ -174,7 +174,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: ['22.23.4', '24.22.1']
+        node: ['22.23.4', '24.22.1', '24.24.0']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -182,10 +182,10 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm ci --include=dev
       - name: Unpack the production build of this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -240,10 +240,10 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm ci --include=dev
       - name: Unpack the production build of this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -290,10 +290,10 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm ci --include=dev
       - name: Unpack the production build of this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -330,10 +330,10 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm ci --include=dev
       - name: Unpack the production build of this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -444,7 +444,7 @@ jobs:
       - name: Back up, restart, upgrade, fill the disk and restore the installed application
         shell: pwsh
         run: |
-          $runtime = Join-Path $env:LOCALAPPDATA 'FLUJO-cli\runtime\node-v24.22.1-win-x64\node.exe'
+          $runtime = Join-Path $env:LOCALAPPDATA 'FLUJO-cli\runtime\node-v24.24.0-win-x64\node.exe'
           $runtimeArguments = if (Test-Path -LiteralPath $runtime) { @('--node', $runtime) } else { @() }
           $appRoot = Join-Path (Join-Path $env:RUNNER_TEMP 'FLUJO fresh install') 'app\node_modules\flujo-ai'
           $report = Join-Path $env:RUNNER_TEMP 'flujo-install-evidence\packaged-acceptance.json'

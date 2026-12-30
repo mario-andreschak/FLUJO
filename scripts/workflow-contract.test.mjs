@@ -29,13 +29,13 @@ test('the main bridge runs genuine required jobs and the broad workflow remains 
     files['verify-full.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run);
 });
 
-test('main checks both supported Nodes at the same time, right after each was verified', () => {
+test('main checks every supported Node at the same time, right after each was verified', () => {
   const mainFiles = () => Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
     .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
   const build = files => files['verify.yml'].jobs['production-build'];
   const smoke = files => build(files).steps.find(step => step.run?.includes('smoke:mcp-artifacts:each-node'));
   for (const [change, why] of [
-    [files => { smoke(files).run = smoke(files).run.replace(' 22.23.4', ''); }, /Node 22\.23\.4 and 24\.22\.1 must enforce actual packed-process acceptance/],
+    [files => { smoke(files).run = smoke(files).run.replace(' 22.23.4', ''); }, /Node 22\.23\.4 and 24\.22\.1 and 24\.24\.0 must enforce actual packed-process acceptance/],
     [files => { smoke(files)['continue-on-error'] = true; }, /packed-process acceptance/],
     [files => { delete smoke(files).shell; }, /packed-process acceptance/],
     [files => { smoke(files).env = { FLUJO_SMOKE_TIMEOUT_MS: '1' }; }, /packed-process acceptance/],
@@ -124,7 +124,7 @@ for (const [label, change] of [
   ['optional binary guard', (files) => { files['publish-image.yml'].jobs.candidate.steps.find((step) => step.name === 'Verify exact official Node runtime')['continue-on-error'] = true; }],
   ['new unpinned release job', (files) => { files['installer.yml'].jobs['new-release-job'] = { steps: [{ run: 'node scripts/installer-release.mjs validate' }] }; }],
   ['Node command before verified selection', (files) => { files['verify.yml'].jobs.typecheck.steps.unshift({ run: 'npm ci --include=dev' }); }],
-  ['minimum Node 24 profile omitted', (files) => { files['verify.yml'].jobs['production-build'].steps = files['verify.yml'].jobs['production-build'].steps.filter((step) => step.with?.['node-version'] !== '24.22.1'); }],
+  ['shipped Node 24 profile omitted', (files) => { files['verify.yml'].jobs['production-build'].steps = files['verify.yml'].jobs['production-build'].steps.filter((step) => step.with?.['node-version'] !== '24.24.0'); }],
   ['lost shell failure propagation', (files) => { delete smokeStep(files).shell; }],
   ['increased production heap', (files) => { files['verify.yml'].jobs['production-build'].env = { NODE_OPTIONS: '--max-old-space-size=8192' }; }],
   ['missing runtime evidence retention', (files) => { files['verify.yml'].jobs['production-build'].steps = files['verify.yml'].jobs['production-build'].steps.filter((step) => step.name !== 'Retain exact runtime measurements'); }],
@@ -1031,6 +1031,6 @@ test('every check the Windows production build ran one after another still runs,
     'set -euo pipefail\nnode scripts/operator-runbook.mjs --pack --report "$RUNNER_TEMP/packaged-acceptance/operator-runbook.json"',
     'node --test scripts/antigravity-cli-consumer.test.mjs',
   ]) assert.ok(commands.includes(command), command);
-  assert.deepEqual(full.jobs['mcp-artifact-smoke'].strategy.matrix, { os: ['ubuntu-latest', 'windows-latest'], node: ['22.23.4', '24.22.1'] });
+  assert.deepEqual(full.jobs['mcp-artifact-smoke'].strategy.matrix, { os: ['ubuntu-latest', 'windows-latest'], node: ['22.23.4', '24.22.1', '24.24.0'] });
   assert.equal(full.jobs['npm-package-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')).shell, 'pwsh');
 });
