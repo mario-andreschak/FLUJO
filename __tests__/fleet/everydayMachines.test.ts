@@ -1424,18 +1424,20 @@ const rows: Row[] = [
         const text = await fsp.readFile(file, 'utf8').catch(() => '');
         return text.split('\n').filter(Boolean);
       };
-      const gatedNodeCommand = (runsFile: string, releaseFile: string, answerText: string, pidFile?: string): string => {
-        const script = [
+      const gatedNodeCommand = async (runsFile: string, releaseFile: string, answerText: string, pidFile?: string): Promise<string> => {
+        const task = path.join(officeProjectsRoot, `${nextId('task')}.cjs`);
+        await fsp.writeFile(task, [
           'const fs = require("node:fs");',
           `fs.appendFileSync(${JSON.stringify(runsFile)}, "run\\n");`,
           ...(pidFile ? [`fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`] : []),
           `const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(releaseFile)})) { clearInterval(timer); process.stdout.write(${JSON.stringify(answerText)}); } }, 25);`,
-        ].join(' ');
-        return `node -e ${JSON.stringify(script)}`;
+        ].join('\n'));
+        return `node ${path.basename(task)}`;
       };
 
       const runsA = path.join(officeProjectsRoot, nextId('runs-a') + '.txt');
       const releaseA = path.join(officeProjectsRoot, nextId('release-a') + '.txt');
+      const taskA = await gatedNodeCommand(runsA, releaseA, 'OFFICE_APP_SURVIVED_LINE_GONE');
       homeAi.reply(
         turn => turn.includes('Run long task A on Office bash') && !turn.includes('OFFICE_APP_SURVIVED_LINE_GONE'),
         (_turn, tools) => ({
@@ -1443,7 +1445,7 @@ const rows: Row[] = [
             {
               name: toolNamed(tools, 'run'),
               args: {
-                command: gatedNodeCommand(runsA, releaseA, 'OFFICE_APP_SURVIVED_LINE_GONE'),
+                command: taskA,
                 cwd: officeProjectsRoot,
                 yieldAfter: -1,
               },
@@ -1523,6 +1525,7 @@ const rows: Row[] = [
 
       const runsB = path.join(officeProjectsRoot, nextId('runs-b') + '.txt');
       const releaseB = path.join(officeProjectsRoot, nextId('release-b') + '.txt');
+      const taskB = await gatedNodeCommand(runsB, releaseB, 'OFFICE_APP_AFTER_HOME_RESTART');
       const installHomeRepliesForB = () => {
         homeAi.reply(
           turn => turn.includes('Run long task B across Home restart') && !turn.includes('OFFICE_APP_AFTER_HOME_RESTART'),
@@ -1531,7 +1534,7 @@ const rows: Row[] = [
               {
                 name: toolNamed(tools, 'run'),
                 args: {
-                  command: gatedNodeCommand(runsB, releaseB, 'OFFICE_APP_AFTER_HOME_RESTART'),
+                  command: taskB,
                   cwd: officeProjectsRoot,
                   yieldAfter: -1,
                 },
@@ -1579,6 +1582,7 @@ const rows: Row[] = [
       const runsC = path.join(officeProjectsRoot, nextId('runs-c') + '.txt');
       const releaseC = path.join(officeProjectsRoot, nextId('release-c') + '.txt');
       const pidFileC = path.join(officeProjectsRoot, nextId('pid-c') + '.txt');
+      const taskC = await gatedNodeCommand(runsC, releaseC, 'NEVER_FINISHED', pidFileC);
 
       homeAi.reply(
         turn => turn.includes('Run task C then Stop while line is gone'),
@@ -1587,7 +1591,7 @@ const rows: Row[] = [
             {
               name: toolNamed(tools, 'run'),
               args: {
-                command: gatedNodeCommand(runsC, releaseC, 'NEVER_FINISHED', pidFileC),
+                command: taskC,
                 cwd: officeProjectsRoot,
                 yieldAfter: -1,
               },
@@ -1638,6 +1642,7 @@ const rows: Row[] = [
 
       const runsD = path.join(officeProjectsRoot, nextId('runs-d') + '.txt');
       const releaseD = path.join(officeProjectsRoot, nextId('release-d') + '.txt');
+      const taskD = await gatedNodeCommand(runsD, releaseD, 'STOPPED_ACROSS_RESTART');
       homeAi.reply(
         turn => turn.includes('Run task D then Stop and restart Home'),
         (_turn, tools) => ({
@@ -1645,7 +1650,7 @@ const rows: Row[] = [
             {
               name: toolNamed(tools, 'run'),
               args: {
-                command: gatedNodeCommand(runsD, releaseD, 'STOPPED_ACROSS_RESTART'),
+                command: taskD,
                 cwd: officeProjectsRoot,
                 yieldAfter: -1,
               },
