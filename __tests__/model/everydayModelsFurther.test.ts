@@ -8,27 +8,6 @@
  * real FLUJO server, real routes, real runs, real files, two windows, reloads,
  * slow or failing AI, year-old records, thousands of items, and restarts.
  */
-const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
-  if (!(key in globalThis)) {
-    const desc = Object.getOwnPropertyDescriptor(nodeGlobal, key);
-    if (desc) Object.defineProperty(globalThis, key, desc);
-  }
-}
-for (const nodeKey of [
-  'setTimeout',
-  'clearTimeout',
-  'setInterval',
-  'clearInterval',
-  'AbortController',
-  'AbortSignal',
-  'Blob',
-  'File',
-] as const) {
-  Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
-}
-(globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
-
 import '../../jest.setup.jsdom';
 import React from 'react';
 import fs from 'node:fs/promises';
@@ -44,31 +23,8 @@ import { SignInAiStandIns } from '../helpers/signInAiStandIns';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('react', () => {
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-  for (const key of Object.getOwnPropertyNames(ng)) {
-    if (!(key in globalThis)) {
-      const desc = Object.getOwnPropertyDescriptor(ng, key);
-      if (desc) Object.defineProperty(globalThis, key, desc);
-    }
-  }
-  for (const nodeKey of [
-    'setTimeout',
-    'clearTimeout',
-    'setInterval',
-    'clearInterval',
-    'AbortController',
-    'AbortSignal',
-    'Blob',
-    'File',
-  ] as const) {
-    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    if (typeof window !== 'undefined') {
-      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    }
-  }
-  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
-  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??=
-    jest.requireActual('react');
+  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts('Blob', 'File');
+  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
 });
 jest.mock('react-dom', () => (
   (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??=
