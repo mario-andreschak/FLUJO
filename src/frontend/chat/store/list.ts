@@ -341,9 +341,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
         hadExtra = hasExtra;
         tell();
       });
-      queueMicrotask(() => {
-        if (!stopped) void newsCopy.load();
-      });
+      void newsCopy.load();
       return () => {
         stopped = true;
         newsCopies.delete(newsCopy);

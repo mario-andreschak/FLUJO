@@ -477,10 +477,9 @@ export async function chatsInList(
     ? await deletedRowMaker(personas)
     : { chats: live, rowOf: rowMaker(live, marks) };
   const { version, isReading } = live;
-  const ids = [...chats.ids()];
   const rows: ConversationListItem[] = [];
   const archivedThatWait: ConversationListItem[] = [];
-  await inShortTurns(ids, id => {
+  await inShortTurns(chats.ids(), id => {
     if (!chats.get(id) || (!eachHelper && rootOf(chats, id) !== id)) return;
     const row = rowOf(id);
     if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
