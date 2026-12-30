@@ -547,14 +547,17 @@ export class RealChatServer {
     await this.boot();
   }
 
-  /** Nobody works any more, and everything is saved. */
+  /** Nobody works any more, nobody is about to go on with the answer of a person, and everything is saved. */
   async rest(): Promise<void> {
     const { deliveries } = globalThis.__flujoChatDelivery!;
     const { getConversationPublicationDiagnostics } = this.part<typeof import('@/backend/execution/flow/conversationPublication')>(
       'backend/execution/flow/conversationPublication');
     const { getFlowRunAdmissionDiagnostics } = this.part<typeof import('@/backend/execution/flow/runAdmission')>('backend/execution/flow/runAdmission');
+    const { listRememberedHumanTaskEntries } = this.part<typeof import('@/backend/services/humanTasks/humanTaskIndex')>(
+      'backend/services/humanTasks/humanTaskIndex');
     const beingNamed = (globalThis as { __flujoChatsBeingNamed?: Map<string, unknown> }).__flujoChatsBeingNamed;
-    await waitUntil(() => deliveries.size === 0 && !beingNamed?.size && getFlowRunAdmissionDiagnostics().activeRuns === 0
+    await waitUntil(async () => !(await listRememberedHumanTaskEntries()).some(({ status }) => status === 'decided')
+      && deliveries.size === 0 && !beingNamed?.size && getFlowRunAdmissionDiagnostics().activeRuns === 0
       && getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'the agents to finish' });
   }
 
