@@ -8,18 +8,6 @@
  * against the real FLUJO server, real routes, real runs, real files, two windows,
  * reloads and restarts — only the AI is played.
  */
-const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-for (const key of Object.getOwnPropertyNames(nodeGlobal)) {
-  if (!(key in globalThis)) {
-    const desc = Object.getOwnPropertyDescriptor(nodeGlobal, key);
-    if (desc) Object.defineProperty(globalThis, key, desc);
-  }
-}
-for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
-  Object.defineProperty(globalThis, nodeKey, { value: nodeGlobal[nodeKey], configurable: true, writable: true });
-}
-(globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
-
 import '../../jest.setup.jsdom';
 import React from 'react';
 import { randomUUID } from 'node:crypto';
@@ -39,20 +27,7 @@ import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('react', () => {
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as Record<string, unknown>;
-  for (const key of Object.getOwnPropertyNames(ng)) {
-    if (!(key in globalThis)) {
-      const desc = Object.getOwnPropertyDescriptor(ng, key);
-      if (desc) Object.defineProperty(globalThis, key, desc);
-    }
-  }
-  for (const nodeKey of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'] as const) {
-    Object.defineProperty(globalThis, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    if (typeof window !== 'undefined') {
-      Object.defineProperty(window, nodeKey, { value: ng[nodeKey], configurable: true, writable: true });
-    }
-  }
-  (globalThis.performance as unknown as { markResourceTiming?: () => void }).markResourceTiming ??= () => undefined;
+  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts();
   return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
 });
 jest.mock('react-dom', () => (
@@ -170,19 +145,7 @@ async function ensureSchedulerStarted(workspace?: string): Promise<void> {
   expect(res.status).toBe(200);
 }
 
-function stopInitCrons(): void {
-  for (const root of [globalThis as Record<string, unknown>, nodeGlobal]) {
-    for (const [key, val] of Object.entries(root)) {
-      if (key.startsWith('__flujo_') && key.endsWith('_cron') && val && typeof (val as { stop?: () => void }).stop === 'function') {
-        (val as { stop: () => void }).stop();
-        delete root[key];
-      }
-    }
-  }
-}
-
 async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
-  stopInitCrons();
   await flujo.restart(meanwhile);
   pageFlowService().forgetFlows();
   pageMcpService().clearToolsCache();
@@ -389,10 +352,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   cleanup();
-  stopInitCrons();
   await (globalThis as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
-  await (nodeGlobal as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
-  stopInitCrons();
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
       'backend/services/enduringAgents/behaviorMaintenance',
