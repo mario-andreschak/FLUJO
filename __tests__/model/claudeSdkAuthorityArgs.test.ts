@@ -26,8 +26,6 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
 import { RUNTIME_FOLDER_NOTE } from '@/backend/services/model/adapters/runtimeFolderNote';
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 
-jest.setTimeout(60_000);
-
 interface PeerRecord {
   argv: string[];
   controlRequests: Array<{ subtype?: string; hooks?: Record<string, Array<{ hookCallbackIds?: string[] }>> }>;

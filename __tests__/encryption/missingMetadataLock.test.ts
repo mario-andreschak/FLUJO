@@ -16,8 +16,6 @@ import {
 import { lockServer } from '@/utils/encryption/session';
 import type { EncryptionMetadata } from '@/utils/encryption/format';
 
-jest.setTimeout(60_000);
-
 const workspace = 'worker-without-metadata';
 const environmentKeys = ['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_ENCRYPTION_SECRET_FILE', 'FLUJO_WORKER_MODE'] as const;
 let root: string;

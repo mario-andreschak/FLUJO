@@ -32,4 +32,4 @@ test('installed NextRequest preserves exact workload URL through the supported a
     'http://127.0.0.1:4200/api/mcp/flujo/%74ools',
     'http://127.0.0.1:4200/api/mcp/flujo/tools?workspace=other',
   ]);
-}, 15_000);
+});

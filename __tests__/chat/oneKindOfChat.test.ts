@@ -21,8 +21,6 @@ import { waitUntil } from '../helpers/waitFor';
 import { makeLocalRequest } from '../utils/localRequest';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
-jest.setTimeout(120_000);
-
 let chats: ChatsWithAis;
 beforeAll(async () => {
   chats = await ChatsWithAis.start();

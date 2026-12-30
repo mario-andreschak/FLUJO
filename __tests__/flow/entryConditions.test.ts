@@ -50,8 +50,6 @@ import {
 import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow } from '@/utils/shared/flowValidation';
 
-jest.setTimeout(30_000);
-
 const BLOCK = { kind: 'contains', value: 'FORBIDDEN', ignoreCase: true } as const;
 const FIXED_ANSWER = 'A person will answer this.';
 

@@ -91,6 +91,12 @@ export async function openListedAgents(): Promise<void> {
   }));
 }
 
+/** Also waits until it is known what the agents with memory are called. */
+export async function openListedPersonas(): Promise<void> {
+  await openListedAgents();
+  await everyWorkspace.get(getWorkspaceDataDir())?.loadingPersonas;
+}
+
 export const listedAgentName = (id: string): string | undefined =>
   everyWorkspace.get(getWorkspaceDataDir())?.flows.get(id);
 
@@ -101,7 +107,8 @@ export function currentAgentNameOf(
   { flowId, personaId, personaArchived, agentName }: Pick<ConversationSummary, 'flowId' | 'personaId' | 'personaArchived' | 'agentName'>,
 ): string | undefined {
   if (personaArchived) return undefined;
-  return (personaId && listedPersonaName(personaId)) ?? (flowId && listedAgentName(flowId)) ?? agentName;
+  if (personaId) return listedPersonaName(personaId) ?? agentName;
+  return (flowId && listedAgentName(flowId)) ?? agentName;
 }
 
 /** What a saved agent is called now. Undefined when there is none, or when the agents cannot be read just now. */

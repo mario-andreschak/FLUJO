@@ -134,3 +134,11 @@ it('asks for how a meeting stands only once it has begun', async () => {
   await wait();
   expect(asked).toHaveBeenCalled();
 });
+
+it('never offers Go on while a meeting is running without a live chat run yet', async () => {
+  await openMeeting([asks('1', 'When do we launch?')], [ANA, BEN], roundFor([ANA, BEN]),
+    on => on.changeRow('chat', { status: 'completed' }));
+  expect(screen.queryByRole('button', { name: 'Go on' })).toBeNull();
+  expect(now().getByText('The meeting goes on')).toBeTruthy();
+});
+

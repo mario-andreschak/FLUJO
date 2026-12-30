@@ -150,5 +150,5 @@ describe('moving chat folders out of the shared workspace file', () => {
     const stored = (await fs.readdir(path.join(workspaceDir(), 'db', 'chat-projects'))).filter(file => file.endsWith('.json'));
     expect(stored).toHaveLength(2001);
     await expect(inWorkspace(() => getChatProject('chat-2000'))).resolves.toEqual({ project: one, path: one });
-  }, 120_000);
+  });
 });

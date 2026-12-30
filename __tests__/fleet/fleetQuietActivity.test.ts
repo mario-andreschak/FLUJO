@@ -330,7 +330,7 @@ describe('the open line this machine keeps on a switched-off machine', () => {
     expect(backLines(since)).toHaveLength(1);
     expect(awayLines(since)).toHaveLength(1);
     home.run(() => stopInboxKeeper(ids.desktop));
-  }, 60_000);
+  });
 });
 
 describe('a machine reached only through a relay', () => {
@@ -368,7 +368,7 @@ describe('a machine reached only through a relay', () => {
 
     await switchDesktopOn();
     expect(await readDesktop()).toBe('OK');
-  }, 30_000);
+  });
 
   it('is asked through the relay whether it answers at all, without a word on the activity list', async () => {
     const desktopAnswers = async () => home.run(async () => machineAnswers((await getLink(ids.desktop))!));
@@ -378,7 +378,7 @@ describe('a machine reached only through a relay', () => {
     expect(await desktopAnswers()).toBe(false);
     await switchDesktopOn();
     expect(desktopEvents(since)).toHaveLength(0);
-  }, 30_000);
+  });
 
   it('lets a call a person makes through a paused relay at once when the machine is back', async () => {
     await switchDesktopOff();
@@ -403,7 +403,7 @@ describe('a machine reached only through a relay', () => {
     await switchDesktopOn();
     expect(await useDesktop()).toBe('OK');
     expect(backLines(since)).toHaveLength(1);
-  }, 30_000);
+  });
 
   it('neither pauses a relay nor calls the machine away when only keys cannot go down its plain line there', async () => {
     expect(await useDesktop()).toBe('OK');
@@ -415,5 +415,5 @@ describe('a machine reached only through a relay', () => {
     expect((await homeLinkToDesktop())?.unreachableSince).toBeUndefined();
     for (let read = 0; read < 2; read += 1) expect(await readDesktop()).toBe('OK');
     expect(backLines(since)).toHaveLength(0);
-  }, 30_000);
+  });
 });

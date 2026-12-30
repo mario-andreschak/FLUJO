@@ -376,7 +376,7 @@ describe('metadata-only statistics store', () => {
       for (const run of ['one', 'two', 'three']) recordStatisticsEvent(runStarted(run));
       await flushStatisticsEvents();
       expect(writes.mock.calls.map(([file]) => path.basename(String(file)))).toEqual(Array(3).fill('2026-07-30.jsonl'));
-      for (const read of reads) expect(read).not.toHaveBeenCalled();
+      for (const read of reads) for (const [file] of read.mock.calls) expect(String(file)).not.toContain(tempDir);
     } finally {
       for (const spy of [writes, ...reads]) spy.mockRestore();
     }

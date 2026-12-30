@@ -9,8 +9,6 @@ import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 const words = 'Dear Ada, we meet on Mon';
 const isShown = (text: string) => waitUntil(async () => JSON.stringify(await jim.open()).includes(text), { waitingFor: `"${text}" in the chat` });

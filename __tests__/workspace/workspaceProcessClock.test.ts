@@ -4,8 +4,6 @@ import {
 import { _setPersonaRuntimeClockForTests } from '@/backend/services/enduringAgents/runtimeClock';
 import { runWithWorkspace } from '@/utils/workspace';
 
-jest.setTimeout(30_000);
-
 it('drains contended filesystem writers and enforces capture deadlines while the actor clock is paused', async () => {
   const actorSleep = jest.fn(() => new Promise<void>(() => undefined));
   const previous = _setPersonaRuntimeClockForTests({

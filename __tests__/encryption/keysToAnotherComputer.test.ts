@@ -13,7 +13,6 @@ import { loadItem, saveItem } from '@/utils/storage/backend';
 import { getWorkspaceDir, runWithWorkspace } from '@/utils/workspace';
 import { useTemporaryDataDir } from '../accounts/helpers';
 
-jest.setTimeout(60_000);
 const FILE_PASSWORD = 'the password of the file';
 const NEW_PASSWORD = 'the password of the workspace';
 const shippedApps = Object.fromEntries(SHIPPED_MCP_SERVERS.map(app => createShippedServerConfig(app)).map(({ name, ...app }) => [name, app]));

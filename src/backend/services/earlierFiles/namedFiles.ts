@@ -23,10 +23,12 @@ async function found({ file, isDeep }: TouchedFiles['files'][number]): Promise<s
   return names.filter(one => fits.test(one) && (name.startsWith('.') || !HISTORY.test(one))).map(one => path.join(folder, one));
 }
 
+const asWritten = async (file: string): Promise<string> =>
+  path.join(await leadsTo(path.dirname(file)) ?? path.dirname(file), path.basename(file));
+
 /** One file has one path: as the disk spells it, and behind every link above it. A link itself is a file of its own. */
 async function asOnDisk(file: string): Promise<string> {
-  if (!(await lstat(file))?.isSymbolicLink()) return await leadsTo(file) ?? file;
-  return path.join(await leadsTo(path.dirname(file)) ?? path.dirname(file), path.basename(file));
+  return (await lstat(file))?.isSymbolicLink() ? asWritten(file) : await leadsTo(file) ?? file;
 }
 
 /** Kept in the way that is right for the most that can happen to it. */
@@ -35,10 +37,25 @@ const ORDER: readonly FileFate[] = ['changed', 'deleted', 'moved'];
 /** The files a call names, each once. What is moved to a folder lies in it afterwards. */
 export async function filesNamed(touched: TouchedFiles['files']): Promise<NamedFile[]> {
   const all = (await Promise.all(touched.map(async one => (await found(one)).map(file => ({ ...one, file }))))).flat();
-  const moved = all.filter(({ how }) => how === 'moved').map(({ file }) => path.basename(file));
+  const movedEntries = all.filter(({ how }) => how === 'moved');
+  const movedOnDisk = new Set(await Promise.all(movedEntries.map(({ file }) => asOnDisk(file))));
+  const movedNames = [...new Set([...movedEntries.map(({ file }) => path.basename(file)), ...[...movedOnDisk].map(file => path.basename(file))])];
   const named = await Promise.all(all.map(async ({ file, how, isTarget }) => {
-    const isInto = isTarget && (await lstat(file))?.isDirectory();
-    return Promise.all((isInto ? moved.map(name => path.join(file, name)) : [file]).map(async one => ({ file: await asOnDisk(one), how })));
+    const onDisk = await asOnDisk(file);
+    if (!isTarget) return [{ file: onDisk, how }];
+    const isInto = !movedOnDisk.has(onDisk) && Boolean((await lstat(file))?.isDirectory());
+    if (isInto) {
+      return (await Promise.all(movedNames.map(async (name) => {
+        const target = path.join(onDisk, name);
+        const existing = await asOnDisk(target);
+        return [...(movedOnDisk.has(existing) ? [] : [existing]), ...(target === existing && movedOnDisk.has(existing) ? [] : [target])];
+      }))).flat().map(one => ({ file: one, how }));
+    }
+    const written = await asWritten(file);
+    return [
+      ...(movedOnDisk.has(onDisk) ? [] : [onDisk]),
+      ...(written === onDisk && movedOnDisk.has(onDisk) ? [] : [written]),
+    ].map(one => ({ file: one, how }));
   }));
   const fates = new Map<string, FileFate>();
   for (const { file, how } of named.flat()) {

@@ -23,7 +23,6 @@ import { onUnlocked } from '@/backend/init';
 
 jest.mock('@/backend/init', () => ({ onUnlocked: jest.fn(async () => undefined) }));
 
-jest.setTimeout(60_000);
 const sourcePassphrase = 'source-private-passphrase';
 const recoveryPassphrase = 'migration-private-recovery-passphrase';
 const options = { sourcePassphrase, recoveryPassphrase };

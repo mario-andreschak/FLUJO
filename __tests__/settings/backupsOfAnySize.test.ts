@@ -175,7 +175,7 @@ describe('backups of any size', () => {
     expect((await reached(id, 'disk-full')).missingBytes).toBeGreaterThan(4 * MB);
     full = false;
     expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
-  }, 60_000);
+  });
 
   it('tries a quota-limited disk again without waiting for the volume free count to change', async () => {
     await addAndSave(newChat('talk'), [says('m-1')]);
@@ -192,7 +192,7 @@ describe('backups of any size', () => {
     const { id } = await start({ selections: ['chatHistory'] });
     expect((await reached(id, 'disk-full')).missingBytes).toBeUndefined();
     expect(await finished(id)).toMatchObject({ state: 'finished' });
-  }, 60_000);
+  });
 
   describe('on a small disk', () => {
     /** What is free is this much, less what the backup or the chats it brings back take. */
@@ -255,7 +255,7 @@ describe('backups of any size', () => {
       expect((await list())[0].missingBytes).toBeGreaterThan(0);
       room = 2300 * MB;
       expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
-    }, 120_000);
+    });
 
     const KB = 1024;
     async function threePictures() {
@@ -321,7 +321,7 @@ describe('backups of any size', () => {
       expect(missingBytes).toBeLessThan(8 * MB);
       room = 12.5 * MB;
       expect(await finished(id)).toMatchObject({ state: 'finished', leftOut: [] });
-    }, 60_000);
+    });
 
     it('brings the rest back after an interruption with room for the rest only, and starts where it was', async () => {
       await threePictures();
@@ -341,7 +341,7 @@ describe('backups of any size', () => {
         expect(await finished(id)).toMatchObject({ restore: { status: 'complete' }, leftOut: [] });
         for (const chat of ['a', 'b', 'c']) expect(await sizeOf((await runResourceFiles(chat))[0].file!)).toBe(4 * MB);
       });
-    }, 60_000);
+    });
 
     it('needs no room to bring back what is still here', async () => {
       await threePictures();
@@ -367,7 +367,7 @@ describe('backups of any size', () => {
       isFull = false;
       room = 12 * MB;
       expect(await finished(id)).toMatchObject({ state: 'finished' });
-    }, 60_000);
+    });
   });
 
   it('names a file that is gone and keeps the rest', async () => {

@@ -387,7 +387,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
       .map(part => part.image_url.url);
     expect(sentUrls.length).toBe(15);
     expect(sentUrls.every(url => url.startsWith('data:image/webp;base64,'))).toBe(true);
-  }, 60_000);
+  });
 
   it('fits an actual 8K PNG for the SDK and preserves the full original', async () => {
     let seed = 1792700001;
@@ -415,7 +415,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     expect(Math.max(size.width!, size.height!)).toBeLessThanOrEqual(4096);
     expect(JSON.stringify(request)).toContain('Full-resolution original: flujo://run/');
     expect(imageMessage.content).toEqual([{ type: 'text', text: 'Describe this screenshot.' }, { type: 'image_url', image_url: { url } }]);
-  }, 60_000);
+  });
 
   it('continues with 80000 canonical messages and a bounded provider projection', async () => {
     const canonical: FlujoChatMessage[] = Array.from({ length: 80_000 }, (_, index) => ({
@@ -430,7 +430,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     const snapshot = await new Response(stream).json();
     expect(snapshot.canonicalMessages).toEqual(canonical);
     expect(snapshot.entry).toMatchObject({ canonicalMessageCount: 80_000, outcome: 'completed' });
-  }, 120_000);
+  });
 
   it('automatically compacts all 80000 mixed messages before SDK dispatch, including full debugger provenance', async () => {
     summarizeHistory = true;
@@ -457,7 +457,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     expect(snapshot.canonicalMessages).toEqual(canonical);
     expect(snapshot.provenance).toHaveLength(80_000);
     expect(snapshot.counts.threaded).toBe(80_000);
-  }, 120_000);
+  });
 
   it('archives only the last version of a message that a stream replaces again and again', async () => {
     transcriptRevisions = 100;

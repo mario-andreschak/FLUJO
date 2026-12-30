@@ -4,8 +4,6 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 
-jest.setTimeout(120_000);
-
 const chat = 'old';
 const oldId = 'stream_codex_item_0';
 let flujo: RealChatServer;

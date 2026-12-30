@@ -70,7 +70,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await handIn('process.exit(0)');
     gates.look();
     await statusBecomes('accepted');
-  }, 60_000);
+  });
 
   it('are ended with what they started when that keeps running, and the builder hears that they took too long', async () => {
     const pidFile = path.join(folder, 'pids');
@@ -88,7 +88,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await statusBecomes('revision_required');
     expect((await task()).verifications).toEqual([expect.objectContaining({ outcome: 'timed_out' })]);
     await hears('ana', 'took too long');
-  }, 120_000);
+  });
 
   it('are over soon after their time limit, also when a helper outside of their reach keeps the output open', async () => {
     const pidFile = path.join(folder, 'pids');
@@ -109,7 +109,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       const helper = Number(readFileSync(pidFile, 'utf8'));
       if (isRunning(helper)) process.kill(helper);
     }
-  }, 60_000);
+  });
 
   it('on a Git commit send the task back, and the builder is told to hand in files', async () => {
     const commit = 'a'.repeat(40);
@@ -128,7 +128,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     gates.look();
     await statusBecomes('revision_required');
     await hears('ana', 'Hand in the files with factory_submit_workspace');
-  }, 60_000);
+  });
 
   it('wait for a program that is not on this computer, and only the lead is told', async () => {
     await handIn('', { command: 'no-such-program' });
@@ -145,7 +145,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await Promise.all(told.mock.results.map((result) => result.value));
     told.mockRestore();
     expect(await mail('boss')).toBe(before);
-  }, 60_000);
+  });
 
   it('wait for the right of the person the team works for, and the lead can go on without them', async () => {
     const ran = path.join(folder, 'ran');
@@ -160,7 +160,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await statusBecomes('accepted');
       expect(existsSync(ran)).toBe(false);
     } finally { mockMayStart.mockResolvedValue(true); }
-  }, 60_000);
+  });
 
   it('go on after a restart of FLUJO in the middle of a run', async () => {
     const started = path.join(folder, 'started');
@@ -178,7 +178,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await writeFile(finish, '');
     await statusBecomes('accepted');
     expect(await readFile(started, 'utf8')).toBe('x');
-  }, 60_000);
+  });
 
   it('that the person did not allow are asked about again when the team goes on right after a restart of FLUJO', async () => {
     const asked = () => listPendingToolCalls('chat-1');
@@ -199,7 +199,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       requireApproval = false;
       clearPendingApprovals('chat-1');
     }
-  }, 60_000);
+  });
 
   describe('when the task changes meanwhile (#1918)', () => {
     const newText = { problem: 'Write it better', acceptance: 'It works well' };
@@ -230,7 +230,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       resolvePendingApproval('chat-1', asked()[0].id, { approved: true });
       await statusBecomes('accepted');
       expect(await mail('boss')).not.toContain('did not allow');
-    }, 60_000);
+    });
 
     it('are ended with everything they started, and the new hand-in is tested at once', async () => {
       const pidFile = path.join(folder, 'pid');
@@ -249,7 +249,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await waitUntil(() => !isRunning(pid), { waitingFor: 'the outdated test to end' });
       expect(await mail('ana')).not.toContain('its test "unit"');
       expect(await mail('boss')).not.toContain('without a result');
-    }, 60_000);
+    });
 
     it('that cannot start here are replaced by the lead alone: the hand-in and its review stay, and the person hears nothing', async () => {
       await handIn('process.exit(0)', { command: 'no-such-program' });
@@ -261,7 +261,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       gates.look();
       await statusBecomes('accepted');
       expect(await mail('root')).toBe('');
-    }, 60_000);
+    });
 
     it('that are replaced while they run are ended, and the new ones run on the same hand-in', async () => {
       const started = path.join(folder, 'started');
@@ -277,7 +277,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await change({ gates: [{ ...test, args: ['test.mjs', 'quick'] }] });
       await statusBecomes('accepted');
       expect(await mail('ana')).not.toContain('its test "unit"');
-    }, 60_000);
+    });
 
     it('that the person did not allow are not asked about again when the lead adds another test', async () => {
       requireApproval = true;
@@ -295,7 +295,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       gates.look();
       await waitUntil(async () => gates.stateOf(await task()) === 'declined', { waitingFor: 'the first test to stay declined' });
       expect(asked()).toEqual([]);
-    }, 60_000);
+    });
 
     it('start again when the first text comes back while they run', async () => {
       const started = path.join(folder, 'started');
@@ -313,7 +313,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await statusBecomes('accepted');
       expect((await task()).candidate!.id).toBe('part-1-v1');
       expect(await mail('boss')).not.toContain('without a result');
-    }, 60_000);
+    });
 
     it('go on with the first hand-in and its review when the first text comes back', async () => {
       await handIn('process.exit(0)');
@@ -321,7 +321,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await change({ problem: 'Write it', acceptance: 'It works' });
       await statusBecomes('accepted');
       expect((await task()).candidate!.id).toBe('part-1-v1');
-    }, 60_000);
+    });
 
     it('tell a failure to whoever has the task by then', async () => {
       const started = path.join(folder, 'started');
@@ -337,6 +337,6 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await writeFile(finish, '');
       await hears('bea', 'its test "unit" failed');
       expect(await mail('ana')).not.toContain('its test "unit"');
-    }, 60_000);
+    });
   });
 });

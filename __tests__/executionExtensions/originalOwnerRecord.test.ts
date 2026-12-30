@@ -60,7 +60,7 @@ it('stays the same size after 200,000 steps, still counts the budget and still r
   expect(wasSpent(book, 'enrollment', 'run', 'process', 0)).toBe(true);
   expect(wasSpent(book, 'enrollment', 'run', 'process', 99_999)).toBe(true);
   expect(wasSpent(book, 'enrollment', 'run', 'process', 100_000)).toBe(false);
-}, 60_000);
+});
 
 it('keeps a call-site that was never sent free when a later one is already spent', async () => {
   await enroll();

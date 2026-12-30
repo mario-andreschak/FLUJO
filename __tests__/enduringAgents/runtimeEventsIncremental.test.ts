@@ -16,8 +16,6 @@ import {
 } from '@/backend/services/enduringAgents/runtimeEvents';
 import { runWithWorkspace } from '@/utils/workspace';
 
-jest.setTimeout(120_000);
-
 let workspaceSequence = 0;
 
 function freshWorkspace(label: string): string {

@@ -45,7 +45,7 @@ const shared = (): ReportState => installState<ReportState>('reachReports', () =
 /** Whether no route reached `link`'s machine the last time one was tried. */
 export function isAway(link: FleetLinkRecord): boolean {
   const known = shared().away.get(link.machineId);
-  return known?.pairedAt === link.pairedAt ? known.active : Boolean(link.unreachableSince);
+  return known !== undefined && known.pairedAt === link.pairedAt ? known.active : Boolean(link.unreachableSince);
 }
 
 function slowState(link: FleetLinkRecord): SlowState {

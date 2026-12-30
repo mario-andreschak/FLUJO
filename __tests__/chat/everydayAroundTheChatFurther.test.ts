@@ -871,9 +871,9 @@ const ROWS: FurtherRow[] = [
             && win1.store.getState().rows.get(memChat2)?.agentName === newName,
           'after restart both chats still belong to renamed memory agent',
         );
-        const choicesAfterRestart = await flujo.api().filterChoices();
-        expect(choicesAfterRestart.agent.map(c => c.name)).toContain(newName);
-        expect(choicesAfterRestart.agent.map(c => c.name)).not.toContain(oldName);
+        const agentChoices = async () => (await flujo.api().filterChoices()).agent.map(c => c.name);
+        await until(async () => (await agentChoices()).includes(newName), 'the filter offers the renamed memory agent after the restart');
+        expect((await agentChoices()).filter(name => name.includes(oldName))).toEqual([]);
       } finally {
         win1.unmount();
         win2.unmount();

@@ -1,8 +1,6 @@
 import { RealChatServer } from './realChatServer';
 import { waitUntil } from './waitFor';
 
-jest.setTimeout(120_000);
-
 let flujo: RealChatServer;
 const { setTimeout: ownTimeout } = globalThis;
 

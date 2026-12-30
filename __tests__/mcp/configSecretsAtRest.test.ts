@@ -19,7 +19,6 @@ jest.mock('@/backend/services/model/encryption', () => {
 import { MCPService } from '@/backend/services/mcp';
 import { encryptApiKey, decryptApiKey } from '@/backend/services/model/encryption';
 
-jest.setTimeout(60000);
 const secret = (value: string): EnvVarValue => ({ value, metadata: { isSecret: true } });
 const plaintext = 'synthetic-github-credential-for-storage-test';
 const encryptedMock = jest.mocked(encryptApiKey);

@@ -38,8 +38,6 @@ import { compileFlowSpec, flowToSpec } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow } from '@/utils/shared/flowValidation';
 import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 
-jest.setTimeout(30_000);
-
 const AFTER = 'The rest of the flow ran.';
 
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {

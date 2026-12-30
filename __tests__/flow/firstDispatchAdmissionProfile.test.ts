@@ -68,7 +68,6 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { flushStatisticsEvents } from '@/backend/services/statistics';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(90_000);
 let server: Server;
 let root: string;
 let logRoot: string, previousLogRoot: string, temporaryParent: string;

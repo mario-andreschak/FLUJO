@@ -33,8 +33,6 @@ jest.mock('@/backend/services/mcp', () => ({
 import { isAuthRequiredError, isOAuthAuthenticationError } from '@/utils/mcp/utils';
 import { connectWithFlujo, signIn, storeConfig, streamableServer, type ClientGeneration } from '../utils/mcpOAuthHarness';
 
-jest.setTimeout(120_000);
-
 const repositoryRoot = path.resolve(__dirname, '..', '..');
 const conformanceRoot = path.join(repositoryRoot, 'node_modules', '@modelcontextprotocol', 'conformance');
 const conformanceCli = path.join(conformanceRoot, 'dist', 'index.js');

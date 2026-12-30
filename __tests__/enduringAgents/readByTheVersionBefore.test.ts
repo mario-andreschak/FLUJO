@@ -6,8 +6,6 @@ import type { ApprovalLevel } from '@/shared/types/approval';
 import { LeaseRecord, WorkRecord } from '../fixtures/release-3.51.4/agentRecords';
 import { chatWithJim } from '../helpers/chatWithJim';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 
 async function saved(collection: string): Promise<unknown[]> {

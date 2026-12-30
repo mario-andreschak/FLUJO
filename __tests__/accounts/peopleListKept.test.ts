@@ -302,7 +302,7 @@ describe('every address of FLUJO', () => {
       }
     }
     expect(open).toEqual([]);
-  }, 60_000);
+  });
 
   it('says where the list belongs only at this computer', async () => {
     await turnOn();
@@ -333,7 +333,7 @@ describe('going on without the old list', () => {
     const files = await fs.readdir(path.dirname(accountsFilePath()));
     expect(files.filter(name => name.includes('.old-'))).toHaveLength(2);
     expect(await readNote()).toMatchObject({ signIn: 'on', list: state.accounts!.users[0].id });
-  }, 30_000);
+  });
 
   it('goes on with the list that lies here now, and everybody signs in anew', async () => {
     await turnOn();
@@ -456,7 +456,7 @@ describe('backups', () => {
     });
     expect(await signIn()).toEqual(before);
     expect((await start()).mode).toBe('on');
-  }, 60_000);
+  });
 });
 
 describe('work that runs without anybody signed in', () => {

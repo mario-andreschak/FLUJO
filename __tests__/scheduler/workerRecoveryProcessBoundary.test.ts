@@ -6,7 +6,6 @@ import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline';
 
-jest.setTimeout(45_000);
 const children: ChildProcess[] = [];
 let sandbox: string;
 beforeEach(async () => { sandbox = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-worker-recovery-boundary-')); });

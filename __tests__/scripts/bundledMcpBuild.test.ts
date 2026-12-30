@@ -201,7 +201,7 @@ describe('bundled MCP package build', () => {
 
     await expect(ensureBundledMcpBuilt(root, { log })).resolves.toEqual({ built: true, missing: [] });
     expect(bundledMcpEntry('bash', root)).toBe(path.join(root, 'mcp-servers', 'bash', 'dist', 'index.js'));
-  }, 120_000);
+  });
 
   it('runs npm through the npm CLI that came with this Node.js', () => {
     const cli = path.join(root, 'npm-cli.js');

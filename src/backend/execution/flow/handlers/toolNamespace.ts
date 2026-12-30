@@ -202,8 +202,25 @@ const cleanName = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
 /** The name FLUJO offers a tool under. The AI programs call a tool of an app by a name of their own. */
 export function offeredToolName(tools: Record<string, { server: string; tool: string }> = {}, name: string): string | undefined {
   if (tools[name]) return name;
-  const names = Object.keys(tools).filter((offered) => `${cleanName(tools[offered].server)}__${cleanName(tools[offered].tool)}` === name);
-  return names.length === 1 ? names[0] : undefined;
+  const fullOf = (offered: string) => `${cleanName(tools[offered].server)}__${cleanName(tools[offered].tool)}`;
+  const exact = Object.keys(tools).filter((offered) => fullOf(offered) === name);
+  if (exact.length === 1) return exact[0];
+  if (exact.length === 0 && name.length >= 54) {
+    const stripped = name.replace(/_\d+$/, '');
+    const prefix = Object.keys(tools).filter((offered) => fullOf(offered).startsWith(stripped));
+    if (prefix.length === 1) return prefix[0];
+  }
+  return undefined;
+}
+
+export function offeredFunctionCallName(
+  tools: Record<string, { server: string; tool: string }> | undefined,
+  callName: string,
+  madeTo?: { serverName: string; toolName: string },
+): string {
+  const byTarget = madeTo && encodeToolName(madeTo.serverName, madeTo.toolName);
+  if (byTarget && tools?.[byTarget]) return byTarget;
+  return offeredToolName(tools, callName) ?? callName;
 }
 
 export type ToolIdentityResult = { ok: true } | { ok: false; reason: string };

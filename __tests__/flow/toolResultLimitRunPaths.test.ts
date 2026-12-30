@@ -62,8 +62,6 @@ import {
   writeRunResource,
 } from '@/backend/services/runResources';
 
-jest.setTimeout(30_000);
-
 const READ_TOOL = encodeToolName('srv', 'read_it');
 /** 6,000 bytes: over a 1 KB step limit, far under half of any model's window. */
 const BIG_RESULT = Array.from({ length: 120 }, (_, line) => `line ${line} ${'x'.repeat(40)}`).join('\n');

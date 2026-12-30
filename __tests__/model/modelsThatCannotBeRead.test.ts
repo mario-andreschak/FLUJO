@@ -95,7 +95,7 @@ describe('an agent at work', () => {
     expect(await work(({ type }) => told.push(type))).toMatchObject({ status: 'completed', outputText: 'Done' });
     expect(told).toContain('recovery:retry');
     expect(told).not.toContain('error');
-  }), 60_000);
+  }));
 
   it('says it in words a page can translate where it cannot wait', () => isolated(async () => {
     expect(await work(() => undefined, { flujo: false })).toMatchObject({ status: 'error', error: { statusCode: 503, details: { code: 'ais-not-readable' } } });

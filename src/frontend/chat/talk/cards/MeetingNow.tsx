@@ -46,18 +46,22 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
   const { t, formatList, formatNearTime, formatNumber } = useI18n();
   const run = useChatStore(state => state.chats.get(chatId)?.run);
   const isStopping = useChatStore(state => state.chats.get(chatId)?.stopping);
+  const row = useChatStore(state => state.rows.get(chatId));
   const meeting = useMeeting(chatId);
   const awayText = useAwayText(meeting?.participants.map(({ fleet }) => fleet?.machineId) ?? []);
-  if (!run) return meeting && meeting.status !== 'draft' && <WhatNext chatId={chatId} meeting={meeting} onShow={onShow} />;
-  const speakers = run.steps.filter(({ state, helperChat }) => state === 'working' && helperChat);
-  const waiting = meeting ? nextIn(meeting, run) : [];
+  const goesOnAfterRestart = !run && row?.status === 'running' && !row.run && (!meeting || meeting.status === 'running');
+  if (!run && !goesOnAfterRestart && meeting?.status !== 'running') {
+    return meeting && meeting.status !== 'draft' && <WhatNext chatId={chatId} meeting={meeting} onShow={onShow} />;
+  }
+  const speakers = run ? run.steps.filter(({ state, helperChat }) => state === 'working' && helperChat) : [];
+  const waiting = meeting && run ? nextIn(meeting, run) : [];
   const others = waiting.length - NAMED;
   const waitsForSomebody = !isStopping && meeting?.errorCode === 'waiting-for-guests';
   const next = others > 1 ? [...waiting.slice(0, NAMED), t('chat.meeting.nextMore', { count: formatNumber(others) })] : waiting;
   return (
     <section className={styles.now} aria-label={t('chat.meeting.now')}>
       {isStopping || !speakers.length
-        ? <p className={styles.speaker}><Working />{waitsForSomebody ? sayWhyItRests(meeting, t) : t(isStopping ? 'chat.talk.stopping' : 'chat.meeting.goingOn')}</p>
+        ? <p className={styles.speaker}><Working />{waitsForSomebody ? sayWhyItRests(meeting, t) : t(isStopping ? 'chat.talk.stopping' : goesOnAfterRestart ? 'chat.messages.restarted' : 'chat.meeting.goingOn')}</p>
         : speakers.map(({ id, helperChat = '', helperName = '', said, retryAt }) => {
           const { picture, unreachable, fleet } = meeting?.participants.find(({ name }) => name === helperName) ?? {};
           const away = awayText(fleet?.machineId);

@@ -4,8 +4,6 @@ import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 const choose = (next: ChatSetup) => jim.flujo.api().changeSetup(jim.chat, next);
 const talk = async () => (await jim.open()).messages.map(({ content, answeredBy }) => answeredBy ? `${answeredBy.kind}: ${String(content)}` : content);

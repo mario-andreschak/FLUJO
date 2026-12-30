@@ -33,7 +33,7 @@ it('opens any number of chats at once whose run ended with the program, and othe
   const opened = await Promise.all([...interrupted, 'healthy'].map(id => loadConversationState(id, { throwOnReadError: true })));
   expect(opened.map(state => [state!.status, state!.messages.length]))
     .toEqual([...interrupted.map(() => ['error', 2]), ['completed', 1]]);
-}, 15_000);
+});
 
 it('ends a helper as stopped when the chat it helped knows nothing of it and asks another one', async () => {
   const main = { ...newChat('main'), status: 'running' as const, helperCalls: { call: 'expected' } };

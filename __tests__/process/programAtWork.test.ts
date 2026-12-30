@@ -25,7 +25,7 @@ it('sees that a program works although it writes nothing, also when it only wait
       return isOther;
     });
   }
-}, 60_000);
+});
 
 it('ends what an earlier FLUJO left running, and never another program that got its number', async () => {
   const pid = start('setInterval(() => {}, 1000)');
@@ -36,4 +36,4 @@ it('ends what an earlier FLUJO left running, and never another program that got 
   await endLeftOverProgram(program!);
   await exit;
   expect(hasEnded()).toBe(true);
-}, 60_000);
+});

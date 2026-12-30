@@ -294,7 +294,13 @@ class Life {
     await waitUntil(() => this.diskWork === 0, { waitingFor: 'the disk to finish what it was told' });
     await Promise.all([...this.files].map(file => file.close()));
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
-    // Node 22 copies each of them with every promise, for as long as it is switched on.
+  }
+
+  /**
+   * Node 22 copies each of them with every promise, for as long as it is switched on. Work that heard that its line is gone
+   * still looks into them on its way to the disk, where it stops.
+   */
+  letGoOfContexts(): void {
     for (const context of this.contexts) context.disable();
   }
 
@@ -536,6 +542,7 @@ export class RealChatServer {
 
   /** FLUJO is killed and started again: it knows what is on disk, and nothing else. */
   async restart(meanwhile: () => Promise<void> = async () => undefined): Promise<void> {
+    const { life } = this;
     this.killed.push(this.server);
     this.server.close();
     const ended = this.end();
@@ -545,16 +552,20 @@ export class RealChatServer {
     await removeLocks(this.folder);
     await meanwhile();
     await this.boot();
+    life.letGoOfContexts();
   }
 
-  /** Nobody works any more, and everything is saved. */
+  /** Nobody works any more, nobody is about to go on with the answer of a person, and everything is saved. */
   async rest(): Promise<void> {
     const { deliveries } = globalThis.__flujoChatDelivery!;
     const { getConversationPublicationDiagnostics } = this.part<typeof import('@/backend/execution/flow/conversationPublication')>(
       'backend/execution/flow/conversationPublication');
     const { getFlowRunAdmissionDiagnostics } = this.part<typeof import('@/backend/execution/flow/runAdmission')>('backend/execution/flow/runAdmission');
+    const { listRememberedHumanTaskEntries } = this.part<typeof import('@/backend/services/humanTasks/humanTaskIndex')>(
+      'backend/services/humanTasks/humanTaskIndex');
     const beingNamed = (globalThis as { __flujoChatsBeingNamed?: Map<string, unknown> }).__flujoChatsBeingNamed;
-    await waitUntil(() => deliveries.size === 0 && !beingNamed?.size && getFlowRunAdmissionDiagnostics().activeRuns === 0
+    await waitUntil(async () => !(await listRememberedHumanTaskEntries()).some(({ status }) => status === 'decided')
+      && deliveries.size === 0 && !beingNamed?.size && getFlowRunAdmissionDiagnostics().activeRuns === 0
       && getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'the agents to finish' });
   }
 
@@ -570,6 +581,7 @@ export class RealChatServer {
     this.forget();
     setEnvironment(this.environmentBefore);
     for (const stop of this.stopWatching) stop();
+    this.life.letGoOfContexts();
     for (const folder of [this.folder, this.personFolder]) await removeWithRetry(folder);
   }
 

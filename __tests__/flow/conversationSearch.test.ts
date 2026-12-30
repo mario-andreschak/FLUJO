@@ -402,7 +402,7 @@ describe.each(waysToSearch)('a chat much larger than the memory of the thread, %
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, JSON.stringify({ ...chat('old'), messages: long('old') }));
     await isFoundAtItsEnd('old');
-  }, 60_000);
+  });
 
   it('is read to its end when only the log has it', async () => {
     const state = chat('logged');
@@ -413,7 +413,7 @@ describe.each(waysToSearch)('a chat much larger than the memory of the thread, %
     expect(await found('walrus')).toEqual(['logged']);
     expect(await placesIn('logged', 'walrus')).toEqual([`logged-${PARTS - 1}`]);
     expect(mockWorkers.started).toHaveLength(1);
-  }, 60_000);
+  });
 
   it('is named when one message alone is too large, and everything else in it is found', async () => {
     await addChat('before', ['The first walrus']);
@@ -427,7 +427,7 @@ describe.each(waysToSearch)('a chat much larger than the memory of the thread, %
     await closeConversationSearch();
     expect(await search('walrus')).toHaveProperty('unread');
     expect(mockWorkers.started).toHaveLength(2);
-  }, 60_000);
+  });
 });
 
 describe('the index', () => {

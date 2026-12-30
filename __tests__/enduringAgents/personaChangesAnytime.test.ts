@@ -140,7 +140,7 @@ describe('an agent with memory that somebody changes', () => {
       await addPersonaCompositionBehavior(id, { sourceFlowRef: flowId, mode: 'shared' });
     }
     expect((await readPersonaComposition(id))!.behaviors).toHaveLength(behaviors.length + 65);
-  }), 120_000);
+  }));
 
   it('is finished by the next change when making it was interrupted', () => fresh(async (persona) => {
     await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, persona.id, { ...persona, provisioningState: 'pending' });

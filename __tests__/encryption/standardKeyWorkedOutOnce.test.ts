@@ -18,7 +18,6 @@ import { newKeyring, unwrapKeyring, wrapKeyring, DEFAULT_PASSWORD } from '@/util
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { runWithWorkspace } from '@/utils/workspace';
 
-jest.setTimeout(60_000);
 const workedOut = jest.mocked(unwrapKeyring);
 let root: string;
 let saved: Record<string, string | undefined>;

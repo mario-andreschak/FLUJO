@@ -9,7 +9,7 @@ import sortBy from 'lodash/sortBy';
 import { choosesConversationsInList, exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
-import { currentAgentNameOf, openListedAgents } from '@/backend/services/flow/listedAgents';
+import { currentAgentNameOf, openListedAgents, openListedPersonas } from '@/backend/services/flow/listedAgents';
 import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
 import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -20,6 +20,7 @@ import {
   groupChats,
   countNews,
   isInChatList,
+  newsMarksOf,
   type ChatFilterChoices,
   type ChatGroup,
   type ChatHelper,
@@ -48,7 +49,7 @@ import { humanWaitOfChild } from './subflowHumanWait';
 import type { SharedState } from './types';
 import { lineOf } from '@/shared/utils/lineOf';
 import { createLogger } from '@/utils/logger';
-import { shortTurn } from '@/utils/shortTurn';
+import { inShortTurns, shortTurn } from '@/utils/shortTurn';
 import { chatAboveOf, conversationSidebarTitle, isRunOfAutomation, savedWaitOf, waitOfCall, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { teamOfChat } from './teamsOfChats';
 import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
@@ -475,18 +476,18 @@ export async function chatsInList(
   const { chats, rowOf } = query.view === 'deleted'
     ? await deletedRowMaker(personas)
     : { chats: live, rowOf: rowMaker(live, marks) };
+  const { version, isReading } = live;
   const rows: ConversationListItem[] = [];
   const archivedThatWait: ConversationListItem[] = [];
-  for (const id of chats.ids()) {
-    await shortTurn();
-    if (!eachHelper && rootOf(chats, id) !== id) continue;
+  await inShortTurns(chats.ids(), id => {
+    if (!chats.get(id) || (!eachHelper && rootOf(chats, id) !== id)) return;
     const row = rowOf(id);
     if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
     else if (chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' })) archivedThatWait.push(row);
-  }
+  });
   await shortTurn();
   const groups = groupChats(rows);
-  return { rows: Object.values(groups).flat(), groups, archivedThatWait, version: live.version, isReading: live.isReading, chats };
+  return { rows: Object.values(groups).flat(), groups, archivedThatWait, version, isReading, chats };
 }
 
 export const isConversationId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -526,7 +527,7 @@ export async function readChatList(
     ...(place || !archivedThatWait.length ? {} : { archivedThatWait }),
     ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
     total: rows.length,
-    ...(query.newsFrom === undefined ? {} : { news: countNews(rows) }),
+    ...(query.newsFrom === undefined ? {} : { news: countNews(rows), newsOf: newsMarksOf(rows) }),
     ...(isReading ? { isReading } : {}),
     version,
   };
@@ -534,7 +535,7 @@ export async function readChatList(
 
 /** Everything the chats can be filtered by, also of those in the archive and in the trash. */
 export async function readChatFilterChoices(personas: boolean): Promise<ChatFilterChoices> {
-  const [live, { chats: deleted }] = await Promise.all([openChats(personas), openDeletedChats(personas)]);
+  const [live, { chats: deleted }] = await Promise.all([openChats(personas), openDeletedChats(personas), openListedPersonas().catch(() => undefined)]);
   const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
   for (const chats of [live, deleted]) {
     for (const id of chats.ids()) {

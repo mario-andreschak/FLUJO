@@ -493,7 +493,7 @@ describe('enduring-agent Activity runtime', () => {
       }
       expect(claimedOrder).toEqual([tasks[0].id, tasks[2].id, tasks[1].id]);
     });
-  }, 30_000);
+  });
 
   it('keeps independent work queued while busy and drains it after completion', async () => {
     await inFreshWorkspace(async () => {

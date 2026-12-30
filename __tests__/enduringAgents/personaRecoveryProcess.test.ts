@@ -5,7 +5,6 @@ import {
   type PersonaProcessClient, type PersonaProcessEnvironment,
 } from './personaProcessBoundaryHarness';
 
-jest.setTimeout(120_000);
 let environment: PersonaProcessEnvironment;
 let clients: PersonaProcessClient[];
 beforeEach(async () => { environment = await createPersonaProcessEnvironment('recovery-crash'); clients = []; });

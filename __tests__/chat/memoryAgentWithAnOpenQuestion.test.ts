@@ -3,8 +3,6 @@ import type { MatterAnswer } from '@/shared/types/chatPage';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const HANGS_MS = 40_000;
 const YES = { action: 'answer', answers: [['Yes']] } as const satisfies MatterAnswer;
 

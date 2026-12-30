@@ -24,8 +24,6 @@ import { letRequestGoFirst } from '@/backend/execution/flow/context/wireContext'
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { saveItem } from '@/utils/storage/backend';
 
-jest.setTimeout(30_000);
-
 type Request = { stream?: boolean; messages: Array<{ role: string; content: string }> };
 interface Turn { request: Request; response: ServerResponse; summary: boolean }
 const CONTEXT_WINDOW = 20_000;

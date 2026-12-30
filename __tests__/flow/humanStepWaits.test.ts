@@ -100,8 +100,6 @@ import { buildFlowToolNameMap } from '@/shared/utils/flowToolNaming';
 import type { OwnerRequestAuthorization } from '@/backend/services/security/ownerAccess';
 import { POST as answerRoute } from '@/app/api/human-tasks/[requestId]/route';
 
-jest.setTimeout(60_000);
-
 const DRAFT = 'Dear Ben, the meeting moves to Friday.';
 
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {

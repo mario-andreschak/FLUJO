@@ -300,7 +300,7 @@ describe('where a shared value may go', () => {
       await expect(as('cleo', () => headerSent('mine'))).rejects.toMatchObject(waits);
       await expect(as('anna', waiting)).resolves.toMatchObject([{ value: 'KEY', address: ELSEWHERE }]);
     }
-  }, 60_000);
+  });
 
   it('is agreed to by long work only while whoever asked for it may still see keys here', async () => {
     const asked = await as('anna', whoAsks);

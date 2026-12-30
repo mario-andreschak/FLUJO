@@ -9,7 +9,6 @@ import { seedLegacyDefault } from '../encryption/fixtures/legacyDefault';
 
 jest.mock('@/backend/init', () => ({ onUnlocked: jest.fn(async () => undefined) }));
 jest.mock('@/backend/services/workspace/layoutReadiness', () => ({ waitForWorkspaceLayoutReady: jest.fn(async () => undefined) }));
-jest.setTimeout(60_000);
 let root: string;
 let saved: Record<string, string | undefined>;
 let token: string;

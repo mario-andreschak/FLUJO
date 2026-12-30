@@ -1,8 +1,6 @@
 /** The start of FLUJO and every group of its routes load their modules anew: who stops an agent with memory is seldom the part that runs it. */
 import { chatWithJim } from '../helpers/chatWithJim';
 
-jest.setTimeout(120_000);
-
 const HANGS_MS = 20_000;
 
 const jim = chatWithJim();

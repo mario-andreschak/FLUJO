@@ -118,7 +118,7 @@ function offlineCompletion(directory: string) {
         await retryPause(Math.min(attempt * 500, 2_000));
       }
     }
-  }, 65_000);
+  });
 
   it('loads the native SDK without substituting its implementation', async () => {
     if (process.env.PERSONA_GOAL_ACCEPTANCE_MODE !== 'live') return;

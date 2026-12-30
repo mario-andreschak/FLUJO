@@ -53,7 +53,7 @@ async function countLines(selection: Selection, files: FileChange[]): Promise<vo
   const until = Date.now() + COUNTING_MS;
   for (let at = 0; at < files.length; at += COUNTED_AT_ONCE) {
     const some = new Map(files.slice(at, at + COUNTED_AT_ONCE).map(file => [file.path, file]));
-    for (const { path, was, now } of await askEarlierFiles('texts', { selection, files: [...some.keys()] })) {
+    for (const { path, was, now } of await askEarlierFiles('texts', { selection, files: [...some.keys()], changedOnly: true })) {
       if (Date.now() > until) return;
       const { added, removed, noLines } = lineDifferences(was, now);
       if (!noLines) Object.assign(some.get(path)!, { added, removed });
@@ -88,7 +88,7 @@ export async function changedFiles(selection: Selection): Promise<FileChanges> {
 /** The same with how many lines came and went, as far as that is known soon. */
 export async function countedFiles(selection: Selection): Promise<FileChanges> {
   const changes = await changedFiles(selection);
-  await countLines(selection, changes.files.filter(({ kind, isOutOfReach }) => kind !== 'moved' && !isOutOfReach));
+  await countLines(selection, changes.files.filter(({ isOutOfReach }) => !isOutOfReach));
   return changes;
 }
 

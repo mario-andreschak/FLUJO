@@ -18,7 +18,9 @@ import { shownNameOf } from './shownServerName';
 import { getLink, linkName } from './links';
 import { localOrigin } from './localOrigin';
 import { machineOffers } from './offers';
-import { pointsAtRelay, serverRelayOf } from './relayPaths';
+import { pointsAtRelay, relayMcpPath, serverRelayOf } from './relayPaths';
+
+export { relayMcpPath };
 import { hasRelayToken, withNewRelayToken, type RelayTokenHolder } from './relayTokens';
 
 /**
@@ -267,11 +269,4 @@ export async function relay(machineId: string, request: Request, path: string): 
     timeoutMs: RELAY_FIRST_BYTE_MS,
   });
   return new Response(answer.body, { status: answer.status, headers: pickHeaders(answer.headers, PASS_RESPONSE_HEADERS) });
-}
-
-export function relayMcpPath(server: string): string {
-  if (!server || server.length > 128 || /[\u0000-\u001f/\\]/.test(server)) {
-    throw FleetError.of('INVALID_REQUEST', 'That is not an app name.');
-  }
-  return `/mcp-proxy/${encodeURIComponent(server)}`;
 }

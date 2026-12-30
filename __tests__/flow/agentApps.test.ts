@@ -12,8 +12,6 @@ import { ChatsWithAis } from '../helpers/chatsWithAis';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
 jest.mock('@/backend/init', () => ({ ...jest.requireActual('@/backend/init'), startBackendInBackground: () => {} }));
-jest.setTimeout(120_000);
-
 const TOOLS: Record<string, string[]> = { bash: ['run', 'write_file', 'read_file'], 'My Mail': ['send', 'read_file'] };
 const app = (name: string, more: Partial<MCPServerConfig> = {}) => ({ name, transport: 'stdio', command: 'none', args: [], env: {}, disabled: false, ...more }) as MCPServerConfig;
 

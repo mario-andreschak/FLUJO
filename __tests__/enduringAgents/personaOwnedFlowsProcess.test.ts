@@ -4,8 +4,6 @@ import {
   type PersonaProcessClient,
 } from './personaProcessBoundaryHarness';
 
-jest.setTimeout(120_000);
-
 it('recovers a killed authoring lock owner, erases private copies and rejects a stale editor in another process', async () => {
   const environment = await createPersonaProcessEnvironment('owned-flow-process');
   const clients: PersonaProcessClient[] = [];

@@ -41,8 +41,6 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { saveItem } from '@/utils/storage/backend';
 import { nodeAfterFinishStep } from '@/backend/execution/flow/finishReentry';
 
-jest.setTimeout(30_000);
-
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
   return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;
 }

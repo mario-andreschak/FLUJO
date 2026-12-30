@@ -24,8 +24,6 @@ import { ChatsWithAis } from '../helpers/chatsWithAis';
 import { waitUntil } from '../helpers/waitFor';
 import { TEST_LOG_N } from './helpers';
 
-jest.setTimeout(60_000);
-
 const HOST = 'localhost:4200';
 const now = Date.now();
 const cookies = new Map<AccountUser, string>();

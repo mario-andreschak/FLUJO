@@ -109,5 +109,5 @@ describe('owned endurance fixture through the real SDK transport', () => {
       failures.push(...cleanup.flatMap(result => result.status === 'rejected' ? [result.reason] : []));
       if (!failed && failures.length) throw new AggregateError(failures, 'Owned SDK fixture cleanup failed');
     }
-  }, 30_000);
+  });
 });

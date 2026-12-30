@@ -78,8 +78,6 @@ jest.mock('@/backend/services/enduringAgents/compactRuntime', () => {
   return { ...actual, getActivityRetentionPolicy: jest.fn(actual.getActivityRetentionPolicy) };
 });
 
-jest.setTimeout(120_000);
-
 const actualStore = jest.requireActual<typeof import('@/backend/services/enduringAgents/store')>(
   '@/backend/services/enduringAgents/store',
 );

@@ -11,7 +11,7 @@ import { Result } from '../errors';
 import { createToolError } from '../errorFactory';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { shownAppOf } from './appsOfCalls';
-import { appsOfNow, liveSessionToolIdentities } from './liveToolIdentities';
+import { appsOfNow, liveSessionToolIdentities, resumedLinkedAppServer } from './liveToolIdentities';
 import { decodeToolName, isToolOfferedInStep, toolOfNow } from './toolNamespace';
 import OpenAI from 'openai';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
@@ -745,7 +745,12 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           throw new Error(`Invalid tool name format: ${name}`);
         }
 
-        const freshness = await toolOfNow(name, decodedForUi, mcpService, input.executionExtensionContext ? undefined : appsOfNow({ conversationId, signal }));
+        const resumedServer = input.executionExtensionContext
+          ? undefined
+          : await resumedLinkedAppServer(decodedForUi.server, decodedForUi.tool, { toolCallId: id, conversationId, runId });
+        const freshness = resumedServer
+          ? { ok: true as const, tool: { ...decodedForUi, server: resumedServer } }
+          : await toolOfNow(name, decodedForUi, mcpService, input.executionExtensionContext ? undefined : appsOfNow({ conversationId, signal }));
         if (!freshness.ok) {
           log.warn(`Rejecting stale/invalid tool call ${name}: ${freshness.reason}`);
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });

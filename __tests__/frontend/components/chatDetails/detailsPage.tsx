@@ -13,7 +13,6 @@ export const CHAT = 'a';
 
 /** The parts are loaded when somebody opens them, and the first time that takes as long as compiling them. */
 configure({ asyncUtilTimeout: 30_000 });
-jest.setTimeout(60_000);
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 

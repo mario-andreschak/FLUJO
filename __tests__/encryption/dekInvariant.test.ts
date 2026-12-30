@@ -6,7 +6,6 @@ import { StorageKey } from '@/shared/types/storage';
 import type { EncryptionMetadata } from '@/utils/encryption/format';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 
-jest.setTimeout(60_000);
 let root: string;
 let previousDataDir: string | undefined;
 

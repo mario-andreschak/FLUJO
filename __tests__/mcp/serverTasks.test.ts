@@ -197,7 +197,7 @@ describe('durable MCP server Tasks', () => {
     expect(statuses.every(task => task.status === 'working')).toBe(true);
     gate.resolve({ ok: true });
     for (const task of created) expect((await waitFor(task.taskId, 'completed')).result).toEqual({ ok: true });
-  }, 120_000);
+  });
   it('keeps a result of any size', async () => {
     const text = 'result '.repeat(100_000);
     const rows = Array.from({ length: 20_000 }, (_, index) => ({ index }));
@@ -435,7 +435,7 @@ describe('durable MCP server Tasks', () => {
     for (const id of ids) await inWorkspace(() => store.cancel(auth, 'tasks-workspace', id));
     await aborted;
     expect((await waitFor(ids[0], 'cancelled')).status).toBe('cancelled');
-  }, 20000);
+  });
   it('retains and fails an actual crashed child handle without silently replaying its callback', async () => {
     const { child, ids } = await startChild(1);
     expect((await waitFor(ids[0], 'working')).status).toBe('working');
@@ -444,5 +444,5 @@ describe('durable MCP server Tasks', () => {
     expect(interrupted.error?.message).toBe('TASK_INTERRUPTED');
     store = new ServerTaskStore({ directory: root, now: () => now });
     expect(await inWorkspace(() => store.get(auth, 'tasks-workspace', ids[0]))).toEqual(interrupted);
-  }, 20000);
+  });
 });

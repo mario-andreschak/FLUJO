@@ -377,7 +377,7 @@ describe('the team view', () => {
       expect(now).not.toBe(before);
       expect(document.activeElement).toBe(now);
       expect(now.selectionStart).toBe(2);
-    }, 15_000);
+    });
 
     it('sends nothing when nothing was changed, also in a text that ends with a new line', async () => {
       const [first, ...others] = teamView().tasks;
@@ -401,7 +401,7 @@ describe('the team view', () => {
       await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', acceptance: 'Readers understand it.' }]));
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', acceptance: 'Readers can follow it.' }));
-    }, 15_000);
+    });
 
     it('keeps Undo until it worked', async () => {
       await openBoard(withJob());
@@ -551,7 +551,7 @@ describe('the team view', () => {
       await changeBoard(teamView({ tasks: [{ ...first, status: 'review', column: 'review' }, ...others] }));
       await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy(), newLook);
       expect((screen.getByLabelText('Tell the lead about this') as HTMLTextAreaElement).value).toBe('Shorter');
-    }, 15_000);
+    });
   });
 
   it('reads its history once, page by page, and after that only what is new, when the team changed', async () => {

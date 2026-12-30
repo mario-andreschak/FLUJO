@@ -56,7 +56,6 @@ jest.mock('@/backend/services/runResources/boundToolResult', () => ({
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: async () => null }));
 
-jest.setTimeout(120_000);
 const TOOL = 'files__write';
 let model: Awaited<ReturnType<typeof startStandInModel>>;
 let place: Awaited<ReturnType<typeof prepareStandInHome>>;
@@ -180,7 +179,7 @@ it('a Codex program that is missing fails the turn with the real error and gives
   await expect(new CodexAdapter().createCompletion(input({}))).rejects.toThrow('ENOENT');
   await waitForCalls(mockReleaseExecutable);
   expect(mockReleaseExecutable).toHaveBeenCalledTimes(1);
-}, 10_000);
+});
 
 /** A GitHub that accepts every connection and never answers, reached by any git
  * that reads the `.gitconfig` in `home`. */

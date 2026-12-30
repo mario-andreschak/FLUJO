@@ -18,10 +18,6 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 
-// The real crypto path runs PBKDF2 at 100k iterations, which is deliberately
-// slow; give generous headroom over the suite default.
-jest.setTimeout(60000);
-
 let tmpDir: string;
 
 type Encryption = typeof import('@/backend/services/model/encryption');

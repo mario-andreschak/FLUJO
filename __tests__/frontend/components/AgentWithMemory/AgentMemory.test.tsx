@@ -10,9 +10,6 @@ jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation
 jest.mock('next/link', () => jest.requireActual('./addressBar').linkModule);
 jest.mock('@/frontend/components/shared/AllowanceBar', () => ({ __esModule: true, default: () => null }));
 
-/** Finding a button by its name goes through a hundred notes with all their buttons each time. */
-jest.setTimeout(60_000);
-
 beforeEach(() => { jest.restoreAllMocks(); });
 
 function serveNotes(memoryItems: MemoryItem[], coreMemoryItemIds: string[] = []): FakeServer {

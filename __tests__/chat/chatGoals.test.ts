@@ -54,8 +54,6 @@ import { goOnAfterRestart } from '@/backend/services/pendingInputs/goOnAfterRest
 import { pausedUntil } from '@/backend/execution/flow/pendingInputs';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(90_000);
-
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
   return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;
 }

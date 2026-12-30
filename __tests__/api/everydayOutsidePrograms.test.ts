@@ -18,10 +18,11 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { StorageKey } from '@/shared/types/storage';
+import { createChatStore, messagesAtTheEnd } from '@/frontend/chat/store';
+import { filesOf, mediaOf, textOf } from '@/frontend/chat/talk/messageContent';
+import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
-
-jest.setTimeout(120_000);
 
 const ONE_PIXEL_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const SAMPLE_PDF_B64 = readFileSync(path.join(__dirname, '..', 'fixtures', 'chat-attachments', 'sample.pdf')).toString('base64');
@@ -1127,6 +1128,96 @@ describe('sending pictures and files across outside client libraries and preserv
         });
         expect(res.content[0]).toMatchObject({ type: 'text', text: 'Done.' });
         expect(flujo.ai.told.some(t => t.includes('MSG_FILE_WORDS_303') && t.includes('PLAIN_DOC_CONTENT_303'))).toBe(true);
+      },
+    },
+    {
+      name: 'Responses and Messages turns with a web-address-only picture can be corrected on the page and keep the picture',
+      run: async () => {
+        const respImageUrl = 'https://images.example.test/gallery/sunrise-42';
+        const msgImageUrl = 'https://images.example.test/gallery/harbor-99';
+
+        await openAiClient().responses.create({
+          model: 'flow-Agent',
+          input: [{
+            role: 'user',
+            content: [
+              { type: 'input_text', text: 'RESP_URL_IMG_BEFORE_701' },
+              { type: 'input_image', image_url: respImageUrl },
+            ],
+          }],
+        });
+
+        await anthropicClient().messages.create({
+          model: 'flow-Agent',
+          max_tokens: 128,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: 'MSG_URL_IMG_BEFORE_702' },
+              { type: 'image', source: { type: 'url', url: msgImageUrl } },
+            ],
+          }],
+        });
+
+        const listed = await flujo.api().list({ limit: 50 });
+        const respConvId = listed.rows.find(c => c.title.includes('RESP_URL_IMG_BEFORE_701'))?.id;
+        const msgConvId = listed.rows.find(c => c.title.includes('MSG_URL_IMG_BEFORE_702'))?.id;
+        expect(respConvId).toBeTruthy();
+        expect(msgConvId).toBeTruthy();
+
+        const device = new StandInDevice();
+        const store = createChatStore(flujo.api(), device.storage());
+        for (const [convId, imageUrl, afterFirst, afterSecond] of [
+          [respConvId!, respImageUrl, 'RESP_URL_IMG_AFTER_701', 'RESP_URL_IMG_AGAIN_701'],
+          [msgConvId!, msgImageUrl, 'MSG_URL_IMG_AFTER_702', 'MSG_URL_IMG_AGAIN_702'],
+        ] as const) {
+          const opened = await flujo.api().openChat(convId, {});
+          const userMsg = opened.messages.find(m => m.role === 'user')!;
+          expect(mediaOf(userMsg)).toEqual([{ type: 'image', url: imageUrl }]);
+
+          const versionOne = await store.sendCorrected(convId, userMsg.id, {
+            text: afterFirst,
+            mentions: {},
+            files: filesOf(userMsg),
+            skills: userMsg.skills,
+          });
+          await flujo.rest();
+
+          await waitUntil(async () => {
+            const failed = messagesAtTheEnd(store.getState().chats.get(versionOne)).find(m => m.state === 'failed');
+            if (failed) throw new Error(failed.why ?? failed.problem?.detail ?? failed.problem?.key ?? 'send failed');
+            const snap = await flujo.api().openChat(versionOne, {});
+            return snap.messages.some(m => m.role === 'user' && textOf(m) === afterFirst)
+              && snap.messages.some(m => m.role === 'assistant');
+          }, { waitingFor: `corrected message ${afterFirst} to be answered` });
+
+          const snapOne = await flujo.api().openChat(versionOne, {});
+          const correctedOne = snapOne.messages.find(m => m.role === 'user' && textOf(m) === afterFirst)!;
+          expect(mediaOf(correctedOne)).toEqual([{ type: 'image', url: imageUrl }]);
+          expect(correctedOne.media?.[0]?.resourceUri).toBeUndefined();
+          expect(flujo.ai.told.some(t => t.includes(afterFirst) && t.includes(imageUrl))).toBe(true);
+
+          const versionTwo = await store.sendCorrected(versionOne, correctedOne.id, {
+            text: afterSecond,
+            mentions: {},
+            files: filesOf(correctedOne),
+            skills: correctedOne.skills,
+          });
+          await flujo.rest();
+
+          await waitUntil(async () => {
+            const failed = messagesAtTheEnd(store.getState().chats.get(versionTwo)).find(m => m.state === 'failed');
+            if (failed) throw new Error(failed.why ?? failed.problem?.detail ?? failed.problem?.key ?? 'send failed');
+            const snap = await flujo.api().openChat(versionTwo, {});
+            return snap.messages.some(m => m.role === 'user' && textOf(m) === afterSecond)
+              && snap.messages.some(m => m.role === 'assistant');
+          }, { waitingFor: `second corrected message ${afterSecond} to be answered` });
+
+          const snapTwo = await flujo.api().openChat(versionTwo, {});
+          const correctedTwo = snapTwo.messages.find(m => m.role === 'user' && textOf(m) === afterSecond)!;
+          expect(mediaOf(correctedTwo)).toEqual([{ type: 'image', url: imageUrl }]);
+          expect(flujo.ai.told.some(t => t.includes(afterSecond) && t.includes(imageUrl))).toBe(true);
+        }
       },
     },
     {

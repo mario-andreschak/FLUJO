@@ -6,6 +6,10 @@ jest.mock('@/backend/services/mcp/isolation', () => ({
 
 // The person of a request comes from its sign-in, which has tests of its own.
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
+jest.mock('@/backend/services/fleet/client', () => ({
+  ...jest.requireActual('@/backend/services/fleet/client'),
+  fleetFetch: async () => Response.json({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'done' }] } }),
+}));
 
 import fs from 'node:fs/promises';
 import os from 'node:os';

@@ -18,6 +18,7 @@ import { getConversationStates } from './conversationStateRegistry';
 import { pushStepNotice } from './flujoControlMessage';
 import { resultsInChat } from './grownChat';
 import { persistConversationAtRest, persistConversationState } from './persistConversationState';
+import { offeredFunctionCallName } from './handlers/toolNamespace';
 import { markOwnRun } from './runOwner';
 import type { SharedState } from './types';
 
@@ -477,8 +478,13 @@ export function shownStatus(state: Omit<SharedState, 'messages'>): SharedState['
 export function continueAnsweredChat(state: SharedState): void {
   if (!hasAllAnswers(state)) return;
   const answered = new Set(state.messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : []));
-  const goOn = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : [])
-    .filter(({ id }) => (state.helperCalls?.[id] || state.callsElsewhere?.includes(id)) && !answered.has(id)) as OpenAI.ChatCompletionMessageFunctionToolCall[];
+  const goOn = state.messages.flatMap((message) => message.role === 'assistant' ? (message.tool_calls ?? []).flatMap((call) => {
+    if (call.type !== 'function' || answered.has(call.id) || !(state.helperCalls?.[call.id] || state.callsElsewhere?.includes(call.id))) return [];
+    const name = state.offeredToolNames?.includes(call.function.name)
+      ? call.function.name
+      : offeredFunctionCallName(state.toolNameMap, call.function.name, message.mcpToolCalls?.[call.id]);
+    return [name === call.function.name ? call : { ...call, function: { ...call.function, name } }];
+  }) : []);
   state.pendingInputs = undefined;
   state.callsElsewhere = undefined;
   state.debugPendingToolCalls = goOn.length > 0 ? goOn : undefined;

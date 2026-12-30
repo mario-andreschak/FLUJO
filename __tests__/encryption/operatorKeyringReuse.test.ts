@@ -11,7 +11,6 @@ jest.mock('@/utils/encryption/format', () => {
   return { ...actual, unwrapKeyring: jest.fn(actual.unwrapKeyring) };
 });
 
-jest.setTimeout(60_000);
 let root: string;
 let secretFile: string;
 let saved: Record<string, string | undefined>;

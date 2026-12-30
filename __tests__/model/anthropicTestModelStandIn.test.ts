@@ -15,8 +15,6 @@ import { testModelConnection } from '@/backend/services/model/testConnection';
 import { fetchModelsFromProvider } from '@/backend/services/model/provider';
 import type { Model } from '@/shared/types/model/model';
 
-jest.setTimeout(60_000);
-
 type StandIn = Awaited<ReturnType<typeof startAnthropicStandIn>>;
 const KEY = 'flujo-stand-in-api-key';
 let standIn: StandIn;

@@ -18,7 +18,8 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
   return fleetRoute('Relaying a tool server call to another machine', async () => {
     const { machineId, server } = await params;
     checkMachineId(machineId);
-    const path = relayMcpPath(server);
+    const { search } = new URL(request.url, 'http://fleet.invalid');
+    const path = `${relayMcpPath(server)}${search}`;
     await assertRelayTokenHeld(request, machineId, { kind: 'tool-server', server });
     return relay(machineId, request, path);
   });
