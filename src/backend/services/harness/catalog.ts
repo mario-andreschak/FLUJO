@@ -4,7 +4,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { HarnessTarget } from '@/shared/types/harnessIntegration';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { distinctFlowNames } from '@/utils/shared/distinctNames';
-import { harnessTargetId } from './targets';
+import { harnessTargetId, harnessTargetPrompt } from './targets';
 
 export interface HarnessTargetOption { id: string; label: string; target: HarnessTarget; prompt: string; modelId?: string; /** Tools of apps the agent has, as `app::tool`. */ tools: string[] }
 export async function harnessTargetOptions(): Promise<HarnessTargetOption[]> {
@@ -13,10 +13,10 @@ export async function harnessTargetOptions(): Promise<HarnessTargetOption[]> {
     const tools = flow.nodes.flatMap(({ type, data: { properties } }) => type === 'mcp' && typeof properties?.boundServer === 'string' && Array.isArray(properties.enabledTools)
       ? properties.enabledTools.map(tool => `${properties.boundServer}::${tool}`) : []);
     for (const node of flow.nodes) {
-      if (node.type !== 'process' || typeof node.data.properties?.promptTemplate !== 'string') continue;
+      if (node.type !== 'process') continue;
       const complete = { ...target, nodeId: node.id } as HarnessTarget;
       options.push({ id: harnessTargetId(complete), label: `${prefix} / ${node.data.label}`, target: complete,
-        prompt: node.data.properties.promptTemplate, tools, modelId: typeof node.data.properties.boundModel === 'string' ? node.data.properties.boundModel : undefined });
+        prompt: harnessTargetPrompt(flow, node.id), tools, modelId: typeof node.data.properties?.boundModel === 'string' ? node.data.properties.boundModel : undefined });
     }
   };
   const flows = agentsToChoose(await flowService.loadFlows());

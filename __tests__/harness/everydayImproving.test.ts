@@ -1,0 +1,598 @@
+/**
+ * @jest-environment ./jest.environment.jsdom.cjs
+ * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
+ */
+/**
+ * What a person does on an ordinary day in "Improve agents" (/harness and the Improve tab
+ * of an agent): the page's own code in jsdom against the real FLUJO server, real routes,
+ * real runs, real apps, real files and restarts — only the AI is played.
+ */
+import '../../jest.setup.jsdom';
+import React from 'react';
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
+import type { ChatSetup, FileReference, SendMessage } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
+import type { Model } from '@/shared/types/model';
+import { StorageKey } from '@/shared/types/storage';
+import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
+import { RealChatServer } from '../helpers/realChatServer';
+import { stubMatchMedia } from '../helpers/scrollStub';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.mock('react', () => {
+  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts();
+  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
+});
+jest.mock('react-dom', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??= jest.requireActual('react-dom')
+));
+jest.mock('react-dom/client', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDomClient ??= jest.requireActual('react-dom/client')
+));
+jest.mock('react/jsx-runtime', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??= jest.requireActual('react/jsx-runtime')
+));
+jest.mock('undici', () => {
+  const actual = jest.requireActual('undici');
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
+  return {
+    ...actual,
+    fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
+      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
+      const { dispatcher: _dispatcher, ...rest } = init;
+      return ng.fetch(input, rest);
+    },
+  };
+});
+jest.mock('openai', () => {
+  const actual = jest.requireActual('openai');
+  class ServerOpenAIInJsdom extends actual.default {
+    constructor(opts: Record<string, unknown> = {}) {
+      super({ dangerouslyAllowBrowser: true, ...opts });
+    }
+  }
+  return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
+});
+jest.mock('next/navigation', () => {
+  const listeners = new Set<() => void>();
+  let installed = false;
+  const ensureInstalled = () => {
+    if (installed || typeof window === 'undefined') return;
+    installed = true;
+    const tell = () => listeners.forEach(listener => listener());
+    window.addEventListener('popstate', tell);
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const real = window.history[name].bind(window.history);
+      window.history[name] = (...args: Parameters<History['pushState']>) => {
+        real(...args);
+        tell();
+      };
+    }
+  };
+  return {
+    useRouter: () => {
+      ensureInstalled();
+      return {
+        push: (address: string) => window.history.pushState(null, '', address),
+        replace: (address: string) => window.history.replaceState(null, '', address),
+        back: () => window.history.back(),
+        refresh: () => undefined,
+        prefetch: async () => undefined,
+      };
+    },
+    usePathname: () => {
+      ensureInstalled();
+      const { useSyncExternalStore } = require('react') as typeof import('react');
+      return useSyncExternalStore(
+        listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+        () => window.location.pathname,
+      );
+    },
+    useSearchParams: () => {
+      ensureInstalled();
+      const { useMemo, useSyncExternalStore } = require('react') as typeof import('react');
+      const search = useSyncExternalStore(
+        listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+        () => window.location.search,
+      );
+      return useMemo(() => new URLSearchParams(search), [search]);
+    },
+  };
+});
+
+configure({ defaultHidden: true, asyncUtilTimeout: 15_000 });
+jest.setTimeout(180_000);
+
+const h = React.createElement;
+
+export interface AiQuestion {
+  model: string;
+  stream: boolean;
+  system: string;
+  user: string;
+  raw: string;
+  tools: string[];
+  toolMessages: Array<{ tool_call_id?: string; content: string }>;
+  messages: Array<{ role: string; content?: unknown; tool_calls?: unknown[]; tool_call_id?: string }>;
+}
+
+export interface AiReply {
+  say?: string;
+  calls?: Array<{ name: string; args: Record<string, unknown> }>;
+  status?: number;
+  headers?: Record<string, string>;
+  hold?: Promise<void>;
+}
+
+class SmartPlayedAi {
+  readonly asked: AiQuestion[] = [];
+  decide: ((question: AiQuestion) => AiReply | Promise<AiReply> | undefined) | undefined;
+  private server!: Server;
+  baseUrl = '';
+
+  async start(): Promise<string> {
+    this.server = createServer((req, res) => {
+      void this.handle(req, res).catch(() => res.destroy());
+    });
+    await new Promise<void>(resolve => this.server.listen(0, '127.0.0.1', resolve));
+    this.baseUrl = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}/v1`;
+    return this.baseUrl;
+  }
+
+  async close(): Promise<void> {
+    this.server.closeAllConnections();
+    await new Promise<void>(resolve => this.server.close(() => resolve()));
+  }
+
+  reset(): void {
+    this.decide = undefined;
+  }
+
+  private improvedPrompt(parentPrompt: string): string {
+    const marker = '\n\nHandoff conditions:\n';
+    const idx = parentPrompt.indexOf(marker);
+    if (idx >= 0) {
+      const head = parentPrompt.slice(0, idx).trim();
+      const tail = parentPrompt.slice(idx);
+      return `${head ? `${head}\n` : ''}Always say please.${tail}`;
+    }
+    if (parentPrompt.includes('${')) return `Always say please. ${parentPrompt}`.trim();
+    return 'Always say please.';
+  }
+
+  private defaultReply(question: AiQuestion): AiReply {
+    if (question.raw.includes(CHAT_NAME_INSTRUCTION)) return { say: 'Named by its AI' };
+    if (question.system.includes("You improve an agent's authored operational instructions")) {
+      let parentPrompt = '';
+      try {
+        const parsed = JSON.parse(question.user) as { parent?: { prompt?: string } };
+        parentPrompt = parsed.parent?.prompt ?? '';
+      } catch {
+        parentPrompt = '';
+      }
+      return { say: JSON.stringify({ prompt: this.improvedPrompt(parentPrompt), rationale: 'Add explicit polite closing.' }) };
+    }
+    if (question.system.startsWith('Extract one reusable lesson')) {
+      return { say: JSON.stringify({ lesson: 'Explicitly ask for polite closings when helpful.' }) };
+    }
+    if (question.system.startsWith('You are a fixed evaluation instrument.')) {
+      let output = '';
+      try {
+        output = String((JSON.parse(question.user) as { output?: string }).output ?? '');
+      } catch {
+        output = question.user;
+      }
+      const polite = output.toLowerCase().includes('please');
+      return {
+        say: JSON.stringify({
+          quality: polite ? 4 : 2,
+          compliant: true,
+          explanation: polite ? 'Complete and polite.' : 'Missing polite closing.',
+        }),
+      };
+    }
+    const onward = question.tools.find(name => name.startsWith('handoff_to_') && !name.startsWith('handoff_to_finish'));
+    if (onward && !question.toolMessages.length) {
+      return { calls: [{ name: onward, args: {} }] };
+    }
+    return { say: question.system.includes('Always say please.') ? 'Here is your answer, please.' : 'Here is your answer.' };
+  }
+
+  private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk as Buffer));
+    const rawBody = Buffer.concat(chunks).toString('utf8');
+    const body = JSON.parse(rawBody) as {
+      model?: string;
+      stream?: boolean;
+      messages?: AiQuestion['messages'];
+      tools?: Array<{ function?: { name?: string } }>;
+    };
+    const messages = body.messages ?? [];
+    const textOfRole = (role: string) =>
+      messages
+        .filter(m => m.role === role)
+        .map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')))
+        .join('\n');
+    const question: AiQuestion = {
+      model: body.model ?? 'played',
+      stream: body.stream === true,
+      system: textOfRole('system'),
+      user: textOfRole('user'),
+      raw: JSON.stringify(messages),
+      tools: (body.tools ?? []).map(t => t.function?.name ?? '').filter(Boolean),
+      toolMessages: messages
+        .filter(m => m.role === 'tool')
+        .map(m => ({ tool_call_id: m.tool_call_id, content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '') })),
+      messages,
+    };
+    if (!question.raw.includes(CHAT_NAME_INSTRUCTION)) this.asked.push(question);
+    const chosen = (await this.decide?.(question)) ?? this.defaultReply(question);
+    if (chosen.hold) await chosen.hold;
+    const status = chosen.status ?? 200;
+    if (status !== 200) {
+      response.writeHead(status, { 'Content-Type': 'application/json', ...chosen.headers });
+      response.end(JSON.stringify({ error: { message: chosen.say ?? `HTTP ${status}`, type: 'error' } }));
+      return;
+    }
+    const turn = this.asked.length;
+    const toolCalls = chosen.calls?.map((call, idx) => ({
+      id: `call_${turn}_${idx}`,
+      index: idx,
+      type: 'function',
+      function: { name: call.name, arguments: JSON.stringify(call.args) },
+    }));
+    const finishReason = toolCalls ? 'tool_calls' : 'stop';
+    const message = {
+      role: 'assistant',
+      content: toolCalls ? null : (chosen.say ?? ''),
+      ...(toolCalls ? { tool_calls: toolCalls } : {}),
+    };
+    const base = { id: `ans_${turn}`, created: 1, model: question.model };
+    if (!question.stream) {
+      response.writeHead(200, { 'Content-Type': 'application/json', ...chosen.headers });
+      response.end(
+        JSON.stringify({
+          ...base,
+          object: 'chat.completion',
+          choices: [{ index: 0, finish_reason: finishReason, message }],
+          usage: { prompt_tokens: 10, completion_tokens: 8, total_tokens: 18 },
+        }),
+      );
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream', ...chosen.headers });
+    response.write(`data: ${JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [{ index: 0, delta: message, finish_reason: null }] })}\n\n`);
+    response.write(`data: ${JSON.stringify({ ...base, object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: finishReason }] })}\n\n`);
+    response.end('data: [DONE]\n\n');
+  }
+}
+
+let flujo: RealChatServer;
+let ai: SmartPlayedAi;
+let restoreMedia: (() => void) | undefined;
+let seq = 0;
+const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
+
+const PLAYED_MODEL: Model = {
+  id: 'played',
+  name: 'played',
+  provider: 'openai',
+  adapter: 'openai',
+  ApiKey: 'played',
+};
+
+function flowSvc() {
+  return (require('@/frontend/services/flow') as typeof import('@/frontend/services/flow')).flowService;
+}
+
+function deletionsSvc() {
+  return (require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions')).deletionsService;
+}
+
+async function harnessAtRest(): Promise<void> {
+  await flujo.rest();
+  const driver = () => flujo.part<typeof import('@/backend/services/harness/driver')>('backend/services/harness/driver');
+  const runStore = () => flujo.part<typeof import('@/backend/services/harness/runStore')>('backend/services/harness/runStore');
+  await waitUntil(
+    async () => {
+      const openIds = await runStore().openHarnessRunIds();
+      return openIds.every(id => driver().drivenHarnessRun(id) === undefined);
+    },
+    { waitingFor: 'open harness drivers to settle' },
+  );
+  const dispatcher = () =>
+    flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
+      'backend/services/enduringAgents/personaDispatcher',
+    );
+  await waitUntil(
+    async () =>
+      (await dispatcher().listPersonaFlowDispatches()).every(
+        ({ state }) => state !== 'queued' && state !== 'running',
+      ),
+    { waitingFor: 'the agents with memory to finish' },
+  );
+  await flujo
+    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
+      'backend/services/enduringAgents/behaviorMaintenance',
+    )
+    .reconcileBehaviorMaintenanceRuns();
+  await flujo.rest();
+}
+
+async function restartFlujo(): Promise<void> {
+  cleanup();
+  await flujo.restart();
+  flowSvc().forgetFlows();
+  flujo.part<typeof import('@/backend/services/harness/worker')>('backend/services/harness/worker').startHarnessWorker();
+  await flujo.part<typeof import('@/backend/services/harness/driver')>('backend/services/harness/driver').resumeHarnessRuns();
+}
+
+async function talkOf(chatId: string): Promise<string[]> {
+  const snap = await flujo.api().openChat(chatId, { limit: 500 });
+  return snap.messages.map(({ role, content, flujoNotice }) =>
+    flujoNotice ?? `${role}: ${typeof content === 'string' ? content : JSON.stringify(content ?? '')}`,
+  );
+}
+
+async function waitForAssistant(chatId: string, expectedSubstring: string): Promise<void> {
+  await waitUntil(
+    async () => (await talkOf(chatId)).some(line => line.startsWith('assistant: ') && line.includes(expectedSubstring)),
+    { waitingFor: `assistant to say "${expectedSubstring}" in ${chatId}` },
+  );
+}
+
+interface MountedView {
+  container: HTMLElement;
+  unmount: () => void;
+  reload: (address?: string) => Promise<MountedView>;
+  restartAndReload: (address?: string) => Promise<MountedView>;
+}
+
+async function mountImprovePage(address = '/harness', step?: { flowId: string; nodeId: string }): Promise<MountedView> {
+  window.history.replaceState(null, '', address);
+  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
+  const ImproveAgents = (require('@/frontend/components/HarnessLab') as typeof import('@/frontend/components/HarnessLab')).default;
+
+  let view!: ReturnType<typeof render>;
+  await act(async () => {
+    view = render(
+      h(
+        I18nProvider,
+        null,
+        h(ThemeProvider, { theme: createAppTheme('light') }, h(LookOnly, null, h(ImproveAgents, step ?? {}))),
+      ),
+    );
+  });
+
+  const close = () => view.unmount();
+  return {
+    container: view.container,
+    unmount: close,
+    async reload(nextAddress) {
+      const target = nextAddress ?? `${window.location.pathname}${window.location.search}`;
+      close();
+      return mountImprovePage(target, step);
+    },
+    async restartAndReload(nextAddress) {
+      const target = nextAddress ?? `${window.location.pathname}${window.location.search}`;
+      close();
+      await restartFlujo();
+      return mountImprovePage(target, step);
+    },
+  };
+}
+
+async function mountAgentsPage(address = '/flows'): Promise<MountedView> {
+  window.history.replaceState(null, '', address);
+  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const { AskFlujoProvider } = require('@/frontend/contexts/AskFlujoContext') as typeof import('@/frontend/contexts/AskFlujoContext');
+  const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
+  const { SetupServicesContext, createSetupServices } = require('@/frontend/chat/setup/services') as typeof import('@/frontend/chat/setup/services');
+  const AgentsPage = (require('@/frontend/components/Agents/AgentsPage') as typeof import('@/frontend/components/Agents/AgentsPage')).default;
+
+  let view!: ReturnType<typeof render>;
+  await act(async () => {
+    view = render(
+      h(
+        I18nProvider,
+        null,
+        h(
+          ThemeProvider,
+          { theme: createAppTheme('light') },
+          h(
+            AskFlujoProvider,
+            null,
+            h(
+              SetupServicesContext.Provider,
+              { value: { ...createSetupServices(), subscriptions: async () => [] } },
+              h(LookOnly, null, h(AgentsPage)),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
+
+  const close = () => view.unmount();
+  return {
+    container: view.container,
+    unmount: close,
+    async reload(nextAddress) {
+      const target = nextAddress ?? `${window.location.pathname}${window.location.search}`;
+      close();
+      return mountAgentsPage(target);
+    },
+    async restartAndReload(nextAddress) {
+      const target = nextAddress ?? `${window.location.pathname}${window.location.search}`;
+      close();
+      await restartFlujo();
+      return mountAgentsPage(target);
+    },
+  };
+}
+
+beforeAll(async () => {
+  global.IntersectionObserver = class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  } as unknown as typeof IntersectionObserver;
+  global.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  } as unknown as typeof ResizeObserver;
+  Element.prototype.scrollIntoView = () => undefined;
+  window.scrollTo = () => undefined;
+  restoreMedia = stubMatchMedia(query => query.includes('min-width'));
+
+  ai = new SmartPlayedAi();
+  const baseUrl = await ai.start();
+
+  flujo = await RealChatServer.start();
+  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } =
+    require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
+  const { ensureTestRole } =
+    require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+  await unlockPrivateFixtureInCurrentWorkspace();
+  flujo.passphrase = passphrase;
+  await ensureTestRole();
+
+  const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  const models = await loadItem<Model[]>(StorageKey.MODELS, []);
+  await saveItem(
+    StorageKey.MODELS,
+    models.map(m => (m.id === 'played' ? { ...m, baseUrl } : m)),
+  );
+});
+
+afterEach(async () => {
+  cleanup();
+  window.localStorage.clear();
+  ai.reset();
+  flujo.ai.thinks = false;
+  flujo.ai.refusesWith = undefined;
+  flujo.ai.finishAll();
+  await harnessAtRest();
+});
+
+afterAll(async () => {
+  cleanup();
+  restoreMedia?.();
+  await flujo.close();
+  await ai.close();
+});
+
+interface EverydayRow {
+  what: string;
+  state: string;
+  run: () => Promise<void>;
+}
+
+const rows: EverydayRow[] = [
+  {
+    what: 'opens Improve on an agent with empty instructions, makes examples from chats, puts the better version to use, chats, goes back to empty instructions, and restarts',
+    state: 'new agent whose step has empty instructions',
+    run: async () => {
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const blank = newAgent('Blank Shop Helper', {
+        name: 'Answer',
+        model: PLAYED_MODEL,
+        instructions: '',
+      });
+      const stepId = blank.nodes.find(n => n.data.type === 'process')!.id;
+      expect((await flowSvc().addFlow(blank)).success).toBe(true);
+
+      const setup: ChatSetup = {
+        answerer: { kind: 'agent', id: blank.id, name: blank.name },
+        apps: [],
+        level: 'never',
+      };
+      for (const [idx, text] of ['When does the shop open?', 'Do you deliver on Sunday?'].entries()) {
+        const chatId = nextId('blank-chat');
+        await flujo.api().sendMessage(chatId, {
+          clientId: `blank-msg-${idx}`,
+          text,
+          when: 'now',
+          setup,
+        } satisfies SendMessage);
+        await waitForAssistant(chatId, 'Here is your answer.');
+      }
+      await flujo.rest();
+
+      // Open the Improve tab on the agent's own page
+      const page = await mountAgentsPage(`/flows?flow=${encodeURIComponent(blank.id)}&mode=edit&tab=improve`);
+      const makeBtn = await screen.findByRole('button', { name: 'Make examples from my last chats' });
+      await act(async () => { fireEvent.click(makeBtn); });
+
+      await waitUntil(
+        () => screen.queryAllByRole('textbox', { name: 'What is asked' }).length === 2,
+        { waitingFor: 'two chat examples to fill the form' },
+      );
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start the test' })); });
+      const useBtn = await screen.findByRole('button', { name: 'Use the better version' });
+      await act(async () => { fireEvent.click(useBtn); });
+      await waitUntil(
+        () => Boolean(screen.queryByText(/The agent has the better version/)),
+        { waitingFor: 'the better version to be active' },
+      );
+
+      // Chat with the agent and confirm the improved instructions are used
+      const improvedChat = nextId('blank-improved-chat');
+      await flujo.api().sendMessage(improvedChat, {
+        clientId: 'blank-improved-msg',
+        text: 'What are your hours today?',
+        when: 'now',
+        setup,
+      });
+      await waitForAssistant(improvedChat, 'Here is your answer, please.');
+
+      // Go back to the original empty instructions and survive a restart
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Go back to these instructions' })); });
+      await waitUntil(
+        async () => {
+          const current = await flowSvc().readFlow(blank.id);
+          const prompt = current?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate ?? '';
+          return prompt === '';
+        },
+        { waitingFor: 'the agent to return to empty instructions' },
+      );
+
+      page.unmount();
+      await restartFlujo();
+      const reloaded = await mountImprovePage(`/harness?flowId=${encodeURIComponent(blank.id)}`);
+      expect(await screen.findByRole('combobox', { name: 'Agent and step' })).toHaveTextContent('Blank Shop Helper / Answer');
+
+      const backChat = nextId('blank-back-chat');
+      await flujo.api().sendMessage(backChat, {
+        clientId: 'blank-back-msg',
+        text: 'Are you back to plain answers?',
+        when: 'now',
+        setup,
+      });
+      await waitForAssistant(backChat, 'Here is your answer.');
+      const lastReply = (await talkOf(backChat)).at(-1)!;
+      expect(lastReply).not.toContain('please');
+      reloaded.unmount();
+    },
+  },
+];
+
+describe('everyday work in Improve agents', () => {
+  it.each(rows)('$what ($state)', async ({ run }) => {
+    await run();
+  });
+});
