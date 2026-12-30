@@ -80,7 +80,7 @@ async function writeUnindexedChat(id: string, at: number, more: Partial<SharedSt
 
 async function clearBuiltList() {
   await fs.rm(flujo.inDb('conversation-index.json'), { force: true });
-  await fs.rm(flujo.inDb('conversation-summaries'), { recursive: true, force: true });
+  await fs.rm(flujo.inDb('conversation-summaries'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await fs.rm(flujo.inDb('last_choices.json'), { force: true });
   const memory = globalThis as Record<string, unknown>;
   (memory.__flujoConversationIndexes as Map<string, unknown> | undefined)?.clear();
