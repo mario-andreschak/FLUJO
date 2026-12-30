@@ -5,6 +5,7 @@ import { contentDigest, type VerificationGate } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
 import type { WindowsProgram } from '../../../../bin/process-tree.mjs';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 import { approvalLevelNow, approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { findParentStep } from '@/backend/execution/flow/helperAgents/helperFlow';
@@ -213,6 +214,7 @@ export class TeamGates {
     const { taskId, candidate } = due.task;
     const work: TestWork = { gate: due.gate, state: 'waiting', outdated: new AbortController() };
     this.busy.set(candidate!.id, work);
+    tellChange('teams');
     try {
       await this.settle(due, work);
     } catch (error) {
@@ -220,6 +222,7 @@ export class TeamGates {
       return;
     } finally {
       this.busy.delete(candidate!.id);
+      tellChange('teams');
     }
     this.look();
   }
@@ -285,10 +288,12 @@ export class TeamGates {
     }
     if (due.asks && !this.answers?.[key]?.answer && !await this.wasStarted(key)) {
       work.state = 'asking';
+      tellChange('teams');
       await this.ask(due, work.outdated.signal);
       return;
     }
     work.state = 'running';
+    tellChange('teams');
     let state: RunState | undefined;
     let problem: string | undefined;
     try {

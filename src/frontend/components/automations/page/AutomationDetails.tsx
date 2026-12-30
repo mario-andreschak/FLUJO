@@ -28,7 +28,7 @@ function useRules(names: PageNames) {
   return (execution: PlannedExecution): string[] => {
     const gate = automationAiGate(execution);
     const tell = tellOf(execution);
-    const { overlapStrategy = 'queue', startRestriction, superExclusive, emergency, approvalPolicy = 'auto', workFolder, given } = execution;
+    const { trigger, overlapStrategy = 'queue', startRestriction, superExclusive, emergency, approvalPolicy = 'auto', workFolder, given } = execution;
     return [
       ...(workFolder ? [t('automations.rule.folder', { folder: folderName(workFolder) })] : []),
       ...(given?.apps ? [t('automations.rule.apps', { apps: formatList(given.apps.map(({ server }) => names.app(server))) })] : []),
@@ -36,7 +36,7 @@ function useRules(names: PageNames) {
       ...(gate ? [t('automations.rule.condition', { condition: gate.condition })] : []),
       ...(approvalPolicy === 'auto' ? [] : [t(`automations.rule.asks.${approvalPolicy}`)]),
       ...(tell === 'always' ? [] : [t(`automations.rule.tell.${tell}`)]),
-      ...(overlapStrategy === 'queue' ? [] : [t(`automations.rule.overlap.${overlapStrategy}`)]),
+      ...(overlapStrategy === 'queue' ? [] : [t(overlapStrategy === 'skip' && trigger.type === 'file-watch' ? 'automations.rule.overlap.skipFiles' : `automations.rule.overlap.${overlapStrategy}`)]),
       ...(startRestriction === 'exclusive' ? [t('automations.rule.alone')] : []),
       ...(superExclusive ? [t('automations.rule.holdsOthers')] : []),
       ...(emergency ? [t('automations.rule.stopsChats')] : []),

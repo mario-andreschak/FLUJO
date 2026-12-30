@@ -11,6 +11,7 @@ interface Options {
   /** The least time between two reads. */
   apartMs?: number;
   enabled?: boolean;
+  workspace?: string;
 }
 
 /**
@@ -18,10 +19,10 @@ interface Options {
  * after one of the topics changed. When it fails or answers `false` it runs again a little later.
  * Without topics it runs until it worked once.
  */
-export function useUpToDate(topics: readonly ChangeTopic[], read: () => unknown, { of, apartMs = 2_000, enabled = true }: Options = {}): void {
+export function useUpToDate(topics: readonly ChangeTopic[], read: () => unknown, { of, apartMs = 2_000, enabled = true, workspace }: Options = {}): void {
   const latest = useLatest({ topics, read });
   useEffect(() => {
     if (!enabled) return undefined;
-    return keepUpToDate(() => latest.current.topics, () => latest.current.read(), apartMs);
-  }, [of, apartMs, enabled, latest]);
+    return keepUpToDate(() => latest.current.topics, () => latest.current.read(), apartMs, workspace);
+  }, [of, apartMs, enabled, workspace, latest]);
 }

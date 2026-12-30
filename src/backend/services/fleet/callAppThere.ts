@@ -332,6 +332,10 @@ export async function callAppThere(input: CallAppThereInput): Promise<{ result: 
 
         const kept = response.headers.get(FLEET_APP_CALL_HEADER) === FLEET_APP_CALL_KEPT;
         if (kept) wasKept = true;
+        if (body === undefined && !kept && (response.ok || response.status === 405 || response.status === 404)) {
+          await response.body?.cancel().catch(() => undefined);
+          throw unfinishedRun('cut-off', machine);
+        }
 
         if (!response.ok) {
           if (response.status === 423) {
@@ -339,9 +343,6 @@ export async function callAppThere(input: CallAppThereInput): Promise<{ result: 
             throw new FleetModelError(locked.message, { code: 'locked', machineId: machine.id, machineName: machine.name }, 423, 'LOCKED', body !== undefined, locked.problem);
           }
           const { said, code } = await refusalOf(response);
-          if (body === undefined && !kept && (response.status === 405 || response.status === 404)) {
-            throw unfinishedRun('cut-off', machine);
-          }
           if (code === 'fleet_cut_off') {
             await acknowledgeTaken(machine.id, basePath, callId);
             throw unfinishedRun('cut-off', machine);
