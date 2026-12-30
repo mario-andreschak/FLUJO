@@ -965,8 +965,8 @@ return { a, b, piped, remaining: budget.remaining() <= budget.total };`,
         const digest = (matter as { options?: { digest?: string } }).options?.digest;
         const beforeDeployCalls = flujo.ai.told.length;
         await flujo.api().answerMatter(matter.id, { action: 'approve', ...(digest ? { digest } : {}) });
+        await waitUntil(async () => (await open(askChat)).row.status === 'completed', { waitingFor: 'the approved step to finish' });
         await flujo.rest();
-        expect((await open(askChat)).row.status).toBe('completed');
         expect(flujo.ai.told.slice(beforeDeployCalls).filter(t => t.includes(`Deploy approved ${tag}.`))).toHaveLength(1);
 
         await page.markSeen(askChat);
