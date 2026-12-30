@@ -543,7 +543,7 @@ async function ensureLabApp(): Promise<void> {
     '    pending.set(elicitId, reply => {',
     "      send({ id, result: { content: [{ type: 'text', text: JSON.stringify(reply.result ?? reply.error) }] } });",
     '    });',
-    "    send({ id, method: 'elicitation/create', params: {",
+    "    send({ id: elicitId, method: 'elicitation/create', params: {",
     "      mode: 'form', message: 'Enter shipping city',",
     "      requestedSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },",
     '    } });',
@@ -812,7 +812,7 @@ const rows: EverydayRow[] = [
         name: 'Check Clauses',
         model: PLAYED_MODEL,
         instructions: 'Find the requested clause and archive code.',
-        apps: [{ name: 'labapp', tools: ['big_output'] }],
+        apps: [{ server: 'labapp', name: 'labapp', tools: ['big_output'] }],
       });
       expect((await flowSvc().addFlow(inspector)).success).toBe(true);
 
@@ -1030,6 +1030,110 @@ const rows: EverydayRow[] = [
       pPage = await pPage.restartAndReload(`/harness?personaId=${encodeURIComponent(persona.id)}`);
       await screen.findByText(/Instructions 3 · Changed by you/);
       pPage.unmount();
+    },
+  },
+  {
+    what: 'runs a test with real app tools where one tool asks a form and another tool runs before the AI plan runs out, pauses in Needs you across a restart, and goes on',
+    state: 'agent bound to a real app with an elicitation form tool and a side-effect counter tool',
+    run: async () => {
+      await ensureLabApp();
+      await fs.writeFile(labAppCounterFile, '0', 'utf8');
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+
+      const shipping = newAgent('Shipping Helper', {
+        name: 'Ship',
+        model: PLAYED_MODEL,
+        instructions: 'Process shipping requests.',
+        apps: [{ server: 'labapp', name: 'labapp', tools: ['ask_form', 'count_call'] }],
+      });
+      expect((await flowSvc().addFlow(shipping)).success).toBe(true);
+
+      let failedAfterRealTool = false;
+      ai.decide = question => {
+        if (
+          question.system.includes("You improve an agent's authored operational instructions")
+          || question.system.startsWith('Extract one reusable lesson')
+          || question.system.startsWith('You are a fixed evaluation instrument.')
+          || question.raw.includes(CHAT_NAME_INSTRUCTION)
+        ) {
+          return undefined;
+        }
+        const askFormTool = question.tools.find(t => t.includes('ask_form'));
+        const countTool = question.tools.find(t => t.includes('count_call'));
+        const polite = question.system.includes('Always say please.') ? ' please.' : '.';
+        if (question.user.includes('Ship parcel needing city form')) {
+          if (!question.toolMessages.length && askFormTool) {
+            return { calls: [{ name: askFormTool, args: {} }] };
+          }
+          const toolReply = question.toolMessages.at(-1)?.content ?? '';
+          return { say: `Form outcome ${toolReply}${polite}` };
+        }
+        if (question.user.includes('Count parcel dispatch')) {
+          if (!question.toolMessages.length && countTool) {
+            return { calls: [{ name: countTool, args: {} }] };
+          }
+          if (!failedAfterRealTool) {
+            failedAfterRealTool = true;
+            return {
+              status: 429,
+              headers: { 'retry-after': '120' },
+              say: 'Usage limit reached for this billing window',
+            };
+          }
+          const toolReply = question.toolMessages.at(-1)?.content ?? '';
+          return { say: `Dispatched ${toolReply}${polite}` };
+        }
+        return undefined;
+      };
+
+      let page = await mountImprovePage(`/harness?flowId=${encodeURIComponent(shipping.id)}`);
+      const addEx = await screen.findByRole('button', { name: 'Add an example' });
+      await act(async () => { fireEvent.click(addEx); });
+      await act(async () => { fireEvent.click(addEx); });
+      const inputs = screen.getAllByRole('textbox', { name: 'What is asked' });
+      fireEvent.change(inputs[0]!, { target: { value: 'Ship parcel needing city form' } });
+      fireEvent.change(inputs[1]!, { target: { value: 'Count parcel dispatch' } });
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'More settings' })); });
+      const realToolsCombo = await screen.findByRole('combobox', { name: 'Tools that really run in this test' });
+      fireEvent.keyDown(realToolsCombo, { key: 'ArrowDown' });
+      const optAsk = await screen.findByRole('option', { name: /ask_form/ });
+      await act(async () => { fireEvent.click(optAsk); });
+      fireEvent.keyDown(realToolsCombo, { key: 'ArrowDown' });
+      const optCount = await screen.findByRole('option', { name: /count_call/ });
+      await act(async () => { fireEvent.click(optCount); });
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start the test' })); });
+
+      await screen.findByText(/A try was cut off after a tool of this test may really have run/);
+      expect(Number(await fs.readFile(labAppCounterFile, 'utf8'))).toBe(1);
+
+      // Restart FLUJO while paused in Needs you: the pause and warning must survive the restart
+      page = await page.restartAndReload(`/harness?flowId=${encodeURIComponent(shipping.id)}`);
+      const runRow = await screen.findByRole('button', { name: /Shipping Helper \/ Ship.*Needs you/ });
+      await act(async () => { fireEvent.click(runRow); });
+      await screen.findByText(/A try was cut off after a tool of this test may really have run/);
+
+      const goOnBtn = screen.getByRole('button', { name: 'Go on' });
+      await act(async () => { fireEvent.click(goOnBtn); });
+
+      const useBtn = await screen.findByRole('button', { name: 'Use the better version' });
+      expect(Number(await fs.readFile(labAppCounterFile, 'utf8'))).toBeGreaterThanOrEqual(2);
+
+      // Expand the form example to confirm elicitation cancelled cleanly instead of hanging
+      const formFold = screen.getAllByRole('button').find(b => b.textContent?.includes('Ship parcel needing city form'))!;
+      await act(async () => { fireEvent.click(formFold); });
+      await waitUntil(() => Boolean(page.container.textContent?.includes('"action":"cancel"')), {
+        waitingFor: 'expanded example to show auto-cancelled form elicitation result',
+        timeoutMs: 15_000,
+      });
+
+      await act(async () => { fireEvent.click(useBtn); });
+      await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
+        waitingFor: 'Shipping Helper better version to be active',
+        timeoutMs: 15_000,
+      });
+      page.unmount();
     },
   },
 ];
