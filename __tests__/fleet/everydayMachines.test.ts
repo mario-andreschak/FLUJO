@@ -1496,7 +1496,7 @@ const rows: Row[] = [
           );
           stopFleetRuntime();
           await mcpService.disconnectAll('this computer closes');
-          resetKeptAppCallsMemory();
+          await resetKeptAppCallsMemory();
         });
 
         clockOffsetMs += 60_000;

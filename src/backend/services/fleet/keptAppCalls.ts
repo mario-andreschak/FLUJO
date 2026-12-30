@@ -98,14 +98,17 @@ const createState = (): KeptAppCallsState => ({
 
 const state = (): KeptAppCallsState => installState<KeptAppCallsState>('keptAppCalls', createState);
 
-export function resetKeptAppCallsMemory(): void {
+export async function resetKeptAppCallsMemory(): Promise<void> {
   const current = state();
-  for (const entry of current.unsaved.values()) entry.stop.abort();
   current.generation = randomUUID();
+  const inFlight = [...current.running.values()];
+  for (const live of inFlight) live.abort.abort(new Error('Reset kept app calls memory'));
+  for (const entry of current.unsaved.values()) entry.stop.abort();
   current.starting.clear();
   current.running.clear();
   current.unsaved.clear();
   current.stopped.clear();
+  await Promise.allSettled(inFlight.map(live => live.settled));
 }
 
 const directory = () => path.join(getWorkspaceDataDir(), 'kept-app-calls');
@@ -468,6 +471,7 @@ async function startOrFollowKeptAppCall(input: {
       return { kind: 'response', response: jsonError(409, 'request_stopped', 'The machine that asked has stopped this call.') };
     }
 
+    const generation = current.generation;
     const releaseHold = holdServers([serverName], 'mcp-proxy');
     const abort = new AbortController();
     const progress: KeptAppProgress[] = [];
@@ -497,6 +501,7 @@ async function startOrFollowKeptAppCall(input: {
         releaseHold();
       }
 
+      if (current.generation !== generation) return null;
       const wasStopped = current.stopped.has(key) || abort.signal.aborted;
       const hadListener = listeners.size > 0;
       if (wasStopped) {

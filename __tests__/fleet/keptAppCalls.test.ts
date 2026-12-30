@@ -449,8 +449,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  for (const ctrl of [...openStreams]) ctrl.abort();
+  openStreams.clear();
+  for (const release of frozenChunks.splice(0)) release();
+  await office.run(() => resetKeptAppCallsMemory());
   setFleetTransportForTests(undefined);
   setPairingTransportForTests(undefined);
+  await home.run(() => runWithWorkspace(WORKSPACE, () => mcpService.disconnectAll('test teardown')));
   await office.run(() => runWithWorkspace(WORKSPACE, () => mcpService.disconnectAll('test teardown')));
   loopbackServer.closeAllConnections();
   await new Promise<void>(resolve => loopbackServer.close(() => resolve()));
