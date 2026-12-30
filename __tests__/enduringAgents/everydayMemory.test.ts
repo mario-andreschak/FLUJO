@@ -43,6 +43,7 @@ const quietHour = (new Date().getHours() + 12) % 24;
 const dailyAtQuietHour = { type: 'schedule' as const, cron: `0 ${quietHour} * * *` };
 
 let flujo: RealChatServer;
+let prevFlujoBaseUrl: string | undefined;
 let seq = 0;
 const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
 
@@ -202,7 +203,9 @@ async function cleanupAutomations(ids: readonly string[]): Promise<void> {
 }
 
 beforeAll(async () => {
+  prevFlujoBaseUrl = process.env.FLUJO_BASE_URL;
   flujo = await RealChatServer.start();
+  process.env.FLUJO_BASE_URL = flujo.address;
   const { passphrase, unlockPrivateFixtureInCurrentWorkspace } =
     require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
   await unlockPrivateFixtureInCurrentWorkspace();
@@ -221,6 +224,8 @@ afterEach(async () => {
 afterAll(async () => {
   await (globalThis as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
   await flujo.close();
+  if (prevFlujoBaseUrl === undefined) delete process.env.FLUJO_BASE_URL;
+  else process.env.FLUJO_BASE_URL = prevFlujoBaseUrl;
 });
 
 interface EverydayMemoryRow {
@@ -529,6 +534,136 @@ const rows: EverydayMemoryRow[] = [
       await restartFlujo();
       const notes = await personasService.notes(persona.id, '');
       expect(notes.groups.remembered.notes.some(n => n.note.content.includes('invoice 409 is paid in full'))).toBe(true);
+    },
+  },
+  {
+    what: 'discovers, explains, and calls an agent with memory from another agent step with its memory intact and never hints "<Name> Core" on typos',
+    state: 'coordinator agent calling an agent with memory across a restart',
+    run: async () => {
+      const role = await rolesService.create({
+        name: nextId('Board Archivist'),
+        prompt: 'Answer questions from your memory.',
+      });
+      const { persona } = await personasService.create({
+        name: 'Rosa',
+        mission: 'Know where board documents live.',
+        roleVersionId: role.currentVersionId,
+        idempotencyKey: nextId('rosa-step-key'),
+        initialMemories: [{ content: 'The quarterly board deck lives in folder Q4-Board.' }],
+      });
+
+      // Coordinator agent bound to the built-in flujo MCP server
+      const coordinator = newAgent('Coordinator', {
+        name: 'Delegate',
+        model: PLAYED_MODEL,
+        instructions: 'Find and ask the right specialist.',
+        apps: [
+          {
+            server: 'flujo',
+            name: 'FLUJO',
+            tools: ['discover_capabilities', 'explain_flow', 'execute_flow'],
+          },
+        ],
+      });
+      expect((await flowService.addFlow(coordinator)).success).toBe(true);
+
+      const chatId = nextId('coord-chat');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'coord-1',
+        text: 'Ask Rosa where the board deck is coord-ask-1',
+        when: 'after',
+        setup: { answerer: { kind: 'agent', id: coordinator.id, name: coordinator.name }, apps: [], level: 'never' },
+      });
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('coord-ask-1'), {
+        waitingFor: 'Coordinator to receive coord-1',
+      });
+      await flujo.ai.goOn('coord-ask-1', [
+        {
+          name: encodedTool('flujo', 'discover_capabilities'),
+          args: { query: 'Rosa', kinds: ['flow'] },
+        },
+      ]);
+
+      await waitUntil(() => flujo.ai.isThinkingAbout(persona.id), {
+        waitingFor: 'Coordinator to receive Rosa from discover_capabilities',
+      });
+      await flujo.ai.goOn(persona.id, [
+        {
+          name: encodedTool('flujo', 'explain_flow'),
+          args: { flow: 'Rosa' },
+        },
+      ]);
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('# Rosa'), {
+        waitingFor: 'Coordinator to receive explain_flow output for Rosa without Core suffix',
+      });
+      expect(flujo.ai.told.at(-1)!).not.toContain('Rosa Core');
+
+      // Typo check: calling execute_flow with "Rosx" never leaks "Rosa Core"
+      await flujo.ai.goOn('# Rosa', [
+        {
+          name: encodedTool('flujo', 'execute_flow'),
+          args: { flow: 'Rosx', input: 'Where is the board deck?' },
+        },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('No flow named or with id'), {
+        waitingFor: 'Coordinator to receive typo refusal',
+      });
+      expect(flujo.ai.told.at(-1)!).not.toContain('Rosa Core');
+
+      // Real call: execute_flow({ flow: 'Rosa', input: ... }) runs Rosa WITH her memory!
+      await flujo.ai.goOn('No flow named or with id', [
+        {
+          name: encodedTool('flujo', 'execute_flow'),
+          args: { flow: 'Rosa', input: 'Where is the board deck rosa-inner-q1?' },
+        },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('rosa-inner-q1'), {
+        waitingFor: 'Rosa to run with her memory via execute_flow',
+      });
+      const rosaHeard = flujo.ai.told.find(t => t.includes('rosa-inner-q1'))!;
+      expect(rosaHeard).toContain('The quarterly board deck lives in folder Q4-Board.');
+      await flujo.ai.goOn('rosa-inner-q1', 'It is in folder Q4-Board.');
+
+      await waitUntil(() => flujo.ai.isThinkingAbout('It is in folder Q4-Board.'), {
+        waitingFor: 'Coordinator to receive Rosa answer',
+      });
+      await flujo.ai.goOn('It is in folder Q4-Board.', 'Rosa says: folder Q4-Board.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+      await waitForAssistant(chatId, 'Rosa says: folder Q4-Board.');
+
+      // Survives restart and works by Persona id too
+      await restartFlujo();
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'coord-2',
+        text: 'Confirm with Rosa again coord-ask-2',
+        when: 'after',
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('coord-ask-2'), {
+        waitingFor: 'Coordinator after restart',
+      });
+      await flujo.ai.goOn('coord-ask-2', [
+        {
+          name: encodedTool('flujo', 'execute_flow'),
+          args: { flow: persona.id, input: 'Confirm deck folder rosa-inner-q2' },
+        },
+      ]);
+      await waitUntil(() => flujo.ai.isThinkingAbout('rosa-inner-q2'), {
+        waitingFor: 'Rosa after restart via execute_flow',
+      });
+      expect(flujo.ai.told.find(t => t.includes('rosa-inner-q2'))!).toContain('Q4-Board');
+      await flujo.ai.goOn('rosa-inner-q2', 'Confirmed: Q4-Board.');
+      await waitUntil(() => flujo.ai.isThinkingAbout('Confirmed: Q4-Board.'), {
+        waitingFor: 'Coordinator final turn after restart',
+      });
+      await flujo.ai.goOn('Confirmed: Q4-Board.', 'Confirmed by Rosa: Q4-Board.');
+      flujo.ai.finishAll();
+      await personasAtRest();
+      await waitForAssistant(chatId, 'Confirmed by Rosa: Q4-Board.');
     },
   },
 ];

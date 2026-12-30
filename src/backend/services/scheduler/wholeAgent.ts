@@ -48,14 +48,14 @@ export async function concernsAgentWithMemory(work: Partial<PlannedExecution> | 
 }
 
 /** An agent as a person knows it, with the saved agent that does its main work. */
-export interface OwnAgent { id: string; name: string; apiName?: string; flow?: Flow }
+export interface OwnAgent { id: string; name: string; apiName?: string; flow?: Flow; isPersona?: true; mission?: string }
 
 /** The agents a name or an id means. A part of an agent with memory means the whole agent. */
 export async function ownAgentsMeantBy(ref: string): Promise<OwnAgent[]> {
   const [{ flowService }, { listPersonas }] = await services();
   const [flows, withMemory] = await Promise.all([flowService.loadFlows(), listPersonas()]);
-  const whole = new Map(withMemory.map(({ id, name, composition }): [string, OwnAgent] =>
-    [id, { id, name, flow: flows.find(flow => flow.id === composition?.coreFlowRef) }]));
+  const whole = new Map(withMemory.map(({ id, name, mission, composition }): [string, OwnAgent] =>
+    [id, { id, name, mission, isPersona: true, flow: flows.find(flow => flow.id === composition?.coreFlowRef) }]));
   const agents = flows.map((flow): OwnAgent => ({ id: flow.id, name: flow.name, apiName: flow.apiName, flow }));
   return uniqBy(flowsMeantBy(ref, [...agents, ...whole.values()])
     .map(agent => whole.get(agent.flow?.personaOwnership?.personaId ?? '') ?? agent), 'id');
