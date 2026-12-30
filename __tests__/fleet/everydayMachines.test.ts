@@ -437,6 +437,11 @@ async function stopAllFleetRuntimes(): Promise<void> {
   }
   stopRuntime();
 }
+const realNow = Date.now.bind(Date);
+let clockAheadMs = 0;
+function letTimePass(ms: number): void {
+  clockAheadMs += ms;
+}
 async function restartHome(): Promise<void> {
   await stopAllFleetRuntimes();
   globalThis.fetch = baseFetch;
@@ -448,6 +453,7 @@ async function restartHome(): Promise<void> {
 }
 
 beforeAll(async () => {
+  jest.spyOn(Date, 'now').mockImplementation(() => realNow() + clockAheadMs);
   process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
   const http = require('node:http') as typeof import('node:http');
   officeAi = installAiReplies(new PlayedAi());
@@ -1472,49 +1478,42 @@ const rows: Row[] = [
 
       await wait(async () => (await linesIn(runsA)).length === 1, 'Office bash app to start task A');
 
-      const realNow = Date.now.bind(Date);
-      let clockOffsetMs = 0;
-      const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffsetMs);
-      try {
-        networkState.officeDown = true;
-        networkState.breakOpenOfficeStreams();
+      networkState.officeDown = true;
+      networkState.breakOpenOfficeStreams();
 
-        await wait(async () => {
-          const opened = await home.api().openChat(chatA, { limit: 20 });
-          return opened.run?.waitsFor === 'machine';
-        }, 'Home chat A to report waiting for Office');
+      await wait(async () => {
+        const opened = await home.api().openChat(chatA, { limit: 20 });
+        return opened.run?.waitsFor === 'machine';
+      }, 'Home chat A to report waiting for Office');
 
-        clockOffsetMs += 90_000;
-        await fsp.writeFile(releaseA, 'go\n', 'utf8');
-        await wait(async () => (await keptFilesOnOffice()).length === 1, 'Office to persist finished answer A while line is gone');
+      letTimePass(90_000);
+      await fsp.writeFile(releaseA, 'go\n', 'utf8');
+      await wait(async () => (await keptFilesOnOffice()).length === 1, 'Office to persist finished answer A while line is gone');
 
-        await office.run(async () => {
-          const { stopFleetRuntime } = home.part<typeof import('@/backend/services/fleet/runtime')>(
-            'backend/services/fleet/runtime',
-          );
-          const { mcpService } = home.part<typeof import('@/backend/services/mcp')>('backend/services/mcp');
-          const { resetKeptAppCallsMemory } = home.part<typeof import('@/backend/services/fleet/keptAppCalls')>(
-            'backend/services/fleet/keptAppCalls',
-          );
-          stopFleetRuntime();
-          await mcpService.disconnectAll('this computer closes');
-          await resetKeptAppCallsMemory();
-        });
+      await office.run(async () => {
+        const { stopFleetRuntime } = home.part<typeof import('@/backend/services/fleet/runtime')>(
+          'backend/services/fleet/runtime',
+        );
+        const { mcpService } = home.part<typeof import('@/backend/services/mcp')>('backend/services/mcp');
+        const { resetKeptAppCallsMemory } = home.part<typeof import('@/backend/services/fleet/keptAppCalls')>(
+          'backend/services/fleet/keptAppCalls',
+        );
+        stopFleetRuntime();
+        await mcpService.disconnectAll('this computer closes');
+        await resetKeptAppCallsMemory();
+      });
 
-        clockOffsetMs += 60_000;
-        await office.run(async () => {
-          const { sweepAllKeptAppCalls } = home.part<typeof import('@/backend/services/fleet/keptAppCalls')>(
-            'backend/services/fleet/keptAppCalls',
-          );
-          await sweepAllKeptAppCalls();
-        });
-        expect((await keptFilesOnOffice()).length).toBe(1);
+      letTimePass(60_000);
+      await office.run(async () => {
+        const { sweepAllKeptAppCalls } = home.part<typeof import('@/backend/services/fleet/keptAppCalls')>(
+          'backend/services/fleet/keptAppCalls',
+        );
+        await sweepAllKeptAppCalls();
+      });
+      expect((await keptFilesOnOffice()).length).toBe(1);
 
-        networkState.officeDown = false;
-        await home.rest();
-      } finally {
-        nowSpy.mockRestore();
-      }
+      networkState.officeDown = false;
+      await home.rest();
 
       const talkA = (await home.api().messages(chatA, { limit: 30 })).messages.map(textOf).join('\n');
       expect(talkA).toContain('Home received OFFICE_APP_SURVIVED_LINE_GONE from Office.');
@@ -1526,28 +1525,25 @@ const rows: Row[] = [
       const runsB = path.join(officeProjectsRoot, nextId('runs-b') + '.txt');
       const releaseB = path.join(officeProjectsRoot, nextId('release-b') + '.txt');
       const taskB = await gatedNodeCommand(runsB, releaseB, 'OFFICE_APP_AFTER_HOME_RESTART');
-      const installHomeRepliesForB = () => {
-        homeAi.reply(
-          turn => turn.includes('Run long task B across Home restart') && !turn.includes('OFFICE_APP_AFTER_HOME_RESTART'),
-          (_turn, tools) => ({
-            calls: [
-              {
-                name: toolNamed(tools, 'run'),
-                args: {
-                  command: taskB,
-                  cwd: officeProjectsRoot,
-                  yieldAfter: -1,
-                },
+      homeAi.reply(
+        turn => turn.includes('Run long task B across Home restart') && !turn.includes('OFFICE_APP_AFTER_HOME_RESTART'),
+        (_turn, tools) => ({
+          calls: [
+            {
+              name: toolNamed(tools, 'run'),
+              args: {
+                command: taskB,
+                cwd: officeProjectsRoot,
+                yieldAfter: -1,
               },
-            ],
-          }),
-        );
-        homeAi.reply(
-          turn => turn.includes('OFFICE_APP_AFTER_HOME_RESTART'),
-          'Home resumed and received OFFICE_APP_AFTER_HOME_RESTART.',
-        );
-      };
-      installHomeRepliesForB();
+            },
+          ],
+        }),
+      );
+      homeAi.reply(
+        turn => turn.includes('OFFICE_APP_AFTER_HOME_RESTART'),
+        'Home resumed and received OFFICE_APP_AFTER_HOME_RESTART.',
+      );
 
       const chatB = nextId('fleet-app-home-restart');
       await home.api().sendMessage(chatB, {
@@ -1568,7 +1564,6 @@ const rows: Row[] = [
       await wait(async () => (await keptFilesOnOffice()).length === 1, 'Office to persist finished answer B');
 
       await restartHome();
-      installHomeRepliesForB();
       networkState.officeDown = false;
       await home.rest();
 
