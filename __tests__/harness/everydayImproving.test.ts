@@ -1136,6 +1136,94 @@ const rows: EverydayRow[] = [
       page.unmount();
     },
   },
+  {
+    what: 'writes a stand-in tool answer by hand for an agent using all tools of an app and for an agent with memory granted an app, runs both without calling the app, and puts the better versions to use',
+    state: 'saved agent with unrestricted app tools and agent with memory granted an app',
+    run: async () => {
+      await ensureLabApp();
+      await fs.writeFile(labAppCounterFile, '0', 'utf8');
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const { personasService } = require('@/frontend/services/personas') as typeof import('@/frontend/services/personas');
+      const { rolesService } = require('@/frontend/services/roles') as typeof import('@/frontend/services/roles');
+
+      // 1) Saved agent where enabledTools is omitted (all tools of labapp enabled)
+      const warehouse = newAgent('Warehouse Counter', {
+        name: 'Check Stock',
+        model: PLAYED_MODEL,
+        instructions: 'Report warehouse count.',
+        apps: [{ server: 'labapp', name: 'labapp' }],
+      });
+      expect((await flowSvc().addFlow(warehouse)).success).toBe(true);
+
+      // 2) Agent with memory granted labapp in appRefs
+      const role = await rolesService.create({ name: 'Auditor', prompt: 'Audit counts.' });
+      const { persona } = await personasService.create({
+        name: 'Vera',
+        mission: 'Audit warehouse counts',
+        roleVersionId: role.currentVersionId,
+        appRefs: ['labapp'],
+        idempotencyKey: nextId('vera-tools'),
+      });
+
+      ai.decide = question => {
+        if (
+          question.system.includes("You improve an agent's authored operational instructions")
+          || question.system.startsWith('Extract one reusable lesson')
+          || question.system.startsWith('You are a fixed evaluation instrument.')
+          || question.raw.includes(CHAT_NAME_INSTRUCTION)
+        ) {
+          return undefined;
+        }
+        const countTool = question.tools.find(t => t.includes('count_call'));
+        const polite = question.system.includes('Always say please.') ? ' please.' : '.';
+        if (question.user.includes('How many crates are in stock?')) {
+          if (!question.toolMessages.length && countTool) {
+            return { calls: [{ name: countTool, args: {} }] };
+          }
+          return { say: `Stock is ${question.toolMessages.at(-1)?.content ?? 'unknown'}${polite}` };
+        }
+        return undefined;
+      };
+
+      for (const url of [
+        `/harness?flowId=${encodeURIComponent(warehouse.id)}`,
+        `/harness?personaId=${encodeURIComponent(persona.id)}`,
+      ]) {
+        const page = await mountImprovePage(url);
+        const addEx = await screen.findByRole('button', { name: 'Add an example' });
+        await act(async () => { fireEvent.click(addEx); });
+        fireEvent.change(screen.getByRole('textbox', { name: 'What is asked' }), {
+          target: { value: 'How many crates are in stock?' },
+        });
+
+        const addAnswerSelect = await screen.findByRole('combobox', { name: 'Write the answer of a tool' });
+        fireEvent.mouseDown(addAnswerSelect);
+        const countOption = await screen.findByRole('option', { name: /count_call/ });
+        await act(async () => { fireEvent.click(countOption); });
+
+        const answerBox = await screen.findByRole('textbox', { name: /Answer of .*count_call/ });
+        fireEvent.change(answerBox, { target: { value: 'stand-in-42' } });
+
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start the test' })); });
+        const useBtn = await screen.findByRole('button', { name: 'Use the better version' });
+        expect(await fs.readFile(labAppCounterFile, 'utf8')).toBe('0');
+
+        const exFold = screen.getAllByRole('button').find(b => b.textContent?.includes('How many crates are in stock?'))!;
+        await act(async () => { fireEvent.click(exFold); });
+        await waitUntil(() => Boolean(page.container.textContent?.includes('Stock is stand-in-42 please.')), {
+          waitingFor: 'expanded example to show stand-in-42 answer',
+          timeoutMs: 15_000,
+        });
+
+        await act(async () => { fireEvent.click(useBtn); });
+        await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
+          waitingFor: 'better version to be active',
+          timeoutMs: 15_000,
+        });
+        page.unmount();
+      }
+    },
+  },
 ];
 
 describe('everyday work in Improve agents', () => {
