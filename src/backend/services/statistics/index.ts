@@ -439,9 +439,21 @@ export async function credentialFingerprint(credential: string | undefined | nul
 }
 
 export function classifyStatisticsError(value: unknown): StatisticsErrorClass {
-  const { code, type } = (typeof value === 'object' && value !== null ? value : {}) as { code?: unknown; type?: unknown };
-  const byCode = statisticsErrorClassOf(`${code ?? type ?? ''} ${value instanceof Error ? value.name : ''}`);
-  return byCode === 'unknown' && code != null && type != null ? statisticsErrorClassOf(String(type)) : byCode;
+  const { code, type, status, statusCode } = (typeof value === 'object' && value !== null ? value : {}) as {
+    code?: unknown;
+    type?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+  };
+  const httpStatus = typeof status === 'number' ? status : typeof statusCode === 'number' ? statusCode : undefined;
+  const byCode = statisticsErrorClassOf(`${code ?? type ?? ''} ${httpStatus ?? ''} ${value instanceof Error ? value.name : ''}`);
+  if (byCode !== 'unknown') return byCode;
+  if (code != null && type != null) {
+    const byType = statisticsErrorClassOf(String(type));
+    if (byType !== 'unknown') return byType;
+  }
+  if (httpStatus !== undefined && httpStatus >= 500) return 'provider';
+  return 'unknown';
 }
 
 function statisticsErrorClassOf(raw: string): StatisticsErrorClass {

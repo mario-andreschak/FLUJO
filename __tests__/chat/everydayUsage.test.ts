@@ -198,6 +198,7 @@ interface ScriptedReply {
   status?: number;
   errorMessage?: string;
   errorCode?: string;
+  omitErrorCode?: boolean;
   text?: string | null;
   finishReason?: 'stop' | 'length' | 'tool_calls';
   toolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
@@ -324,13 +325,18 @@ class MeteredAiServer {
     });
 
     if (status !== 200) {
-      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.writeHead(status, {
+        'Content-Type': 'application/json',
+        ...(status === 429 ? { 'Retry-After': '0' } : {}),
+      });
       res.end(JSON.stringify({
-        error: {
-          message: rule?.errorMessage ?? `HTTP ${status} provider error`,
-          type: status === 429 ? 'rate_limit_error' : 'server_error',
-          code: rule?.errorCode ?? (status === 429 ? 'rate_limit_exceeded' : 'server_error'),
-        },
+        error: rule?.omitErrorCode
+          ? { message: rule.errorMessage ?? `HTTP ${status} provider error` }
+          : {
+              message: rule?.errorMessage ?? `HTTP ${status} provider error`,
+              type: status === 429 ? 'rate_limit_error' : 'server_error',
+              code: rule?.errorCode ?? (status === 429 ? 'rate_limit_exceeded' : 'server_error'),
+            },
       }));
       return;
     }
@@ -2331,6 +2337,221 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
       expect(lastMonthReversed).toEqual({ name: 'days', from: '2026-11-01', to: '2026-11-30' });
       const lastMonthNy = await queryTz(lastMonthReversed.from, lastMonthReversed.to, 'America/New_York', crossModelId);
       expect(lastMonthNy.summary.usage.totalTokens).toBe(500);
+    },
+  },
+  {
+    what: 'chats with a silent AI, a local AI on this computer, an unpriced AI, a retried 429 and empty-reply AI, a cut-off answer, and a stopped chat, comparing Chat Details and Usage across a restart',
+    state: 'silent provider omitting usage, Ollama local model, unpriced API model, transient HTTP 429 without error code + empty-answer steering retry, max-tokens cut-off answer, and user-cancelled turn',
+    run: async () => {
+      const tag = nextId('provider-states');
+      const createdModelIds: string[] = [];
+
+      try {
+        const silentModel = await addModel({
+          id: nextId('silent-ai'),
+          name: 'silent-gpt',
+          displayName: `Silent AI ${tag}`,
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl: meteredAi.urlFor('silent'),
+        });
+        createdModelIds.push(silentModel.id);
+
+        const localModel = await addModel({
+          id: nextId('local-ollama'),
+          name: 'llama3.2:latest',
+          displayName: `Local Llama ${tag}`,
+          provider: 'ollama',
+          adapter: 'openai',
+          ApiKey: '',
+          baseUrl: meteredAi.urlFor('ollama'),
+        });
+        createdModelIds.push(localModel.id);
+
+        const unpricedModel = await addModel({
+          id: nextId('unpriced-ai'),
+          name: 'unpriced-gpt',
+          displayName: `Unpriced API ${tag}`,
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl: meteredAi.urlFor('unpriced'),
+        });
+        createdModelIds.push(unpricedModel.id);
+
+        const flakyModel = await addModel({
+          id: nextId('flaky-ai'),
+          name: 'flaky-gpt',
+          displayName: `Flaky Meter ${tag}`,
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl: meteredAi.urlFor('priced'),
+        });
+        createdModelIds.push(flakyModel.id);
+
+        // 1. Silent AI (says no numbers): Chat Details & Usage both report "not reported", never 0!
+        const silentChat = nextId('silent-chat');
+        await flujo.api().sendMessage(silentChat, {
+          clientId: 'sil-1',
+          text: `ask-silent-${tag}`,
+          when: 'now',
+          setup: aiSetup(silentModel),
+        });
+        await flujo.rest();
+
+        const silentConv = await chatService.getConversation(silentChat, { messageLimit: 5 });
+        expect(silentConv.usage?.totalTokens).toBe(0);
+        expect(silentConv.usage?.unreportedCalls).toBe(1);
+        expect(summarizeTokenMeter(silentConv.usage!).processedTotalTokens).toBe(0);
+
+        // 2. Local Ollama AI on this computer (billing: 'local', cost: undefined) & unpriced API AI (billing: 'api', cost: undefined)
+        meteredAi.when({
+          match: `ask-local-${tag}`,
+          once: true,
+          text: `Local answer ${tag}`,
+          usage: { promptTokens: 90, completionTokens: 30, totalTokens: 120, costUsd: 0.99 },
+        });
+        await flujo.api().sendMessage(nextId('local-chat'), {
+          clientId: 'loc-1',
+          text: `ask-local-${tag}`,
+          when: 'now',
+          setup: aiSetup(localModel),
+        });
+
+        meteredAi.when({
+          match: `ask-unpriced-${tag}`,
+          once: true,
+          text: `Unpriced answer ${tag}`,
+          usage: { promptTokens: 80, completionTokens: 25, totalTokens: 105, costUsd: 0.88 },
+        });
+        await flujo.api().sendMessage(nextId('unpriced-chat'), {
+          clientId: 'unp-1',
+          text: `ask-unpriced-${tag}`,
+          when: 'now',
+          setup: aiSetup(unpricedModel),
+        });
+        await flujo.rest();
+
+        // 3. Request tried again: 3x HTTP 429 (without error.code/error.type, exhausting SDK internal retries so FLUJO's retry loop observes HTTP 429!) + empty answer nudged (empty_reply_retry) -> 200!
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          meteredAi.when({
+            match: `retry-me-${tag}`,
+            once: true,
+            status: 429,
+            omitErrorCode: true,
+            errorMessage: 'Too many requests right now',
+          });
+        }
+        meteredAi.when({
+          match: `retry-me-${tag}`,
+          once: true,
+          text: '',
+          usage: { promptTokens: 40, completionTokens: 0, totalTokens: 40, costUsd: 0.02 },
+        });
+        meteredAi.when({
+          match: `retry-me-${tag}`,
+          once: true,
+          text: `Recovered after 429 and empty nudge ${tag}`,
+          usage: { promptTokens: 110, completionTokens: 30, totalTokens: 140, costUsd: 0.07 },
+        });
+        const retryChat = nextId('retry-chat');
+        await flujo.api().sendMessage(retryChat, {
+          clientId: 'ret-1',
+          text: `retry-me-${tag}`,
+          when: 'now',
+          setup: aiSetup(flakyModel),
+        });
+        await flujo.rest();
+
+        const retryConv = await chatService.getConversation(retryChat, { messageLimit: 10 });
+        expect(retryConv.messages.some(m => m.role === 'assistant' && textOf(m).includes('Recovered after 429'))).toBe(true);
+
+        // Cut-off answer (finish_reason: 'length')
+        meteredAi.when({
+          match: `cutoff-me-${tag}`,
+          once: true,
+          text: `Half of an essay that hit max_tokens ${tag}`,
+          finishReason: 'length',
+          usage: { promptTokens: 70, completionTokens: 50, totalTokens: 120, costUsd: 0.06 },
+        });
+        const cutoffChat = nextId('cutoff-chat');
+        await flujo.api().sendMessage(cutoffChat, {
+          clientId: 'cut-1',
+          text: `cutoff-me-${tag}`,
+          when: 'now',
+          setup: aiSetup(flakyModel),
+        });
+        await flujo.rest();
+
+        const cutoffConv = await chatService.getConversation(cutoffChat, { messageLimit: 10 });
+        const cutoffMsg = cutoffConv.messages.find(m => m.role === 'assistant');
+        expect(cutoffMsg?.cutOff).toBe('length');
+        expect(cutoffConv.usage?.totalTokens).toBe(120);
+
+        // 4. Stopped chat (cancelled): increments cancelled without lowering workedShare!
+        const stopChatId = nextId('stop-chat');
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(stopChatId, {
+          clientId: 'stp-1',
+          text: `stop-me-${tag}`,
+          when: 'after',
+          setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [], level: 'never' },
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout(`stop-me-${tag}`), {
+          waitingFor: 'played AI to start thinking before stop',
+          timeoutMs: 15_000,
+        });
+        await flujo.api().stopChat(stopChatId, { messages: ['stp-1'] });
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        await flujo.rest();
+        await flushStatistics();
+
+        await restartFlujo();
+
+        const today = todayIn(ownTimeZone());
+        const usage = await statisticsService.getUsage(
+          { from: today, to: today },
+          'models',
+          { field: 'tokens', direction: 'desc' },
+        );
+        const silentRow = usage.rows.find(r => r.id === silentModel.id)!;
+        expect(silentRow).toBeDefined();
+        expect(silentRow.usage.totalTokens).toBe(0);
+        expect(silentRow.usage.unreportedCalls).toBeGreaterThanOrEqual(1);
+        expect(isNotReported(silentRow.usage)).toBe(true);
+
+        const localRow = usage.rows.find(r => r.id === localModel.id)!;
+        expect(localRow.billing).toBe('local');
+        expect(localRow.cost).toBeUndefined();
+        expect(localRow.usage.totalTokens).toBeGreaterThanOrEqual(120);
+
+        const unpricedRow = usage.rows.find(r => r.id === unpricedModel.id)!;
+        expect(unpricedRow.billing).toBe('api');
+        expect(unpricedRow.cost).toBeUndefined();
+        expect(unpricedRow.usage.totalTokens).toBeGreaterThanOrEqual(105);
+
+        const flakyStats = await statisticsService.get(
+          { range: { from: today, to: today }, modelIds: [flakyModel.id] },
+          ['models'],
+        );
+        expect(flakyStats.summary.providerErrors).toBeGreaterThanOrEqual(1);
+        expect(flakyStats.summary.errorClasses.rate_limit).toBeGreaterThanOrEqual(1);
+        expect(flakyStats.summary.steering.empty_reply_retry).toBeGreaterThanOrEqual(1);
+
+        const overallStats = await statisticsService.get({ range: { from: today, to: today } }, []);
+        expect(overallStats.summary.cancelled).toBeGreaterThanOrEqual(1);
+        expect(workedShare(overallStats.summary)).toBe(
+          overallStats.summary.successes
+            / (overallStats.summary.successes + overallStats.summary.errors + overallStats.summary.capped),
+        );
+      } finally {
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        for (const id of createdModelIds) await modelService.deleteModel(id).catch(() => undefined);
+        for (const entry of await trashService.list('model').catch(() => [])) {
+          await trashService.deleteForGood(entry.id).catch(() => undefined);
+        }
+      }
     },
   },
 ];
