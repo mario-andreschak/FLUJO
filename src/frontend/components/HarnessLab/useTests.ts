@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useInOrder } from '@/frontend/hooks/useInOrder';
 import { flowService } from '@/frontend/services/flow';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { HarnessInput, HarnessInputDraft, HarnessRun, HarnessRunPage, HarnessRunRow, HarnessRunView } from '@/shared/types/harness';
@@ -57,13 +58,19 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   const shownDraft = draft && option && draft.basePrompt !== option.prompt ? { ...draft, basePrompt: option.prompt } : draft;
   const isBegun = shownDraft !== undefined && !isEqual(shownDraft, newDraft(option, models));
 
-  const loadProfiles = useCallback((signal?: AbortSignal) =>
-    harnessRequest<{ targets: TargetOption[]; profiles: ProfileView[] }>(workspace, '/profiles', { signal }).then(data => {
-      setTargets(data.targets); setProfiles(data.profiles);
+  const askForProfiles = useInOrder(), askForRuns = useInOrder();
+
+  const loadProfiles = useCallback((signal?: AbortSignal) => {
+    const isUpToDate = askForProfiles();
+    return harnessRequest<{ targets: TargetOption[]; profiles: ProfileView[] }>(workspace, '/profiles', { signal }).then(data => {
+      if (isUpToDate()) { setTargets(data.targets); setProfiles(data.profiles); }
       return data;
-    }), [workspace]);
-  const loadRuns = useCallback((signal?: AbortSignal) =>
-    harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, onlyOf.current ? `?${new URLSearchParams({ profileId: onlyOf.current })}` : '', { signal }).then(data => {
+    });
+  }, [workspace, askForProfiles]);
+  const loadRuns = useCallback((signal?: AbortSignal) => {
+    const isUpToDate = askForRuns();
+    return harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, onlyOf.current ? `?${new URLSearchParams({ profileId: onlyOf.current })}` : '', { signal }).then(data => {
+      if (!isUpToDate()) return data;
       setModels(data.models);
       // The newest page comes first again; pages that were asked for stay below it.
       const last = data.runs.at(-1);
@@ -73,7 +80,8 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
       if (data.next === null) older.current = false;
       setNext(current => data.next === null ? null : older.current ? current : data.next);
       return data;
-    }), [workspace]);
+    });
+  }, [workspace, askForRuns]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -171,7 +179,8 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   });
   const remove = ({ id, name }: { id: string; name: string }) => perform(async () => {
     const { trashId } = await harnessRequest<{ trashId?: string }>(workspace, `/${id}`, { method: 'DELETE' });
-    setRuns(shown => shown.filter(row => row.id !== id));
+    const isUpToDate = askForRuns();
+    if (isUpToDate()) setRuns(shown => shown.filter(row => row.id !== id));
     setRun(shown => shown?.id === id ? undefined : shown);
     if (trashId) setDeleted(shown => [...shown, { trashId, name }]);
   });
