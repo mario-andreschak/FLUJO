@@ -139,6 +139,20 @@ const MEMBER_RESTORE_ORDER: Record<string, number> = {
 };
 const memberOrder = (kind: string): number => MEMBER_RESTORE_ORDER[kind] ?? 4;
 
+function flowCallsFlow(caller: unknown, targetId: unknown): boolean {
+  if (typeof targetId !== 'string' || !targetId || !caller || typeof caller !== 'object') return false;
+  const nodes = (caller as { nodes?: unknown }).nodes;
+  if (!Array.isArray(nodes)) return false;
+  return nodes.some((node) => {
+    const props = (node as { data?: { properties?: Record<string, unknown> } })?.data?.properties;
+    if (!props) return false;
+    return props.subflowId === targetId
+      || props.subFlowId === targetId
+      || props.flowId === targetId
+      || (Array.isArray(props.parallelSubflowIds) && props.parallelSubflowIds.includes(targetId));
+  });
+}
+
 /**
  * Everything that was deleted with an entry, for example the agents of a package, and then the entry itself. Members
  * were deleted a moment before it, so their time is over a moment earlier: they still count for as long as it does.
@@ -147,7 +161,17 @@ export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<Sto
   if (!KINDS_WITH_MEMBERS.has(item.kind)) return [item];
   const members = (await readTrashItems<T>({ now: 0 }))
     .filter(({ parentId }) => parentId === item.id)
-    .sort((left, right) => memberOrder(left.kind) - memberOrder(right.kind) || right.deletedAt - left.deletedAt);
+    .sort((left, right) => {
+      const orderDiff = memberOrder(left.kind) - memberOrder(right.kind);
+      if (orderDiff !== 0) return orderDiff;
+      if (left.kind === 'flow') {
+        const leftId = (left.payload as { id?: unknown })?.id;
+        const rightId = (right.payload as { id?: unknown })?.id;
+        if (flowCallsFlow(left.payload, rightId) && !flowCallsFlow(right.payload, leftId)) return 1;
+        if (flowCallsFlow(right.payload, leftId) && !flowCallsFlow(left.payload, rightId)) return -1;
+      }
+      return right.deletedAt - left.deletedAt;
+    });
   return [...members, item];
 }
 

@@ -706,6 +706,10 @@ afterAll(async () => {
     }).catch(() => undefined);
     await realFetch(`/api/workspaces/deleted/${encodeURIComponent(ws)}`, { method: 'DELETE' }).catch(() => undefined);
   }
+  await flujo
+    .part<typeof import('@/backend/init')>('backend/init')
+    .shutdownBackendServices('test-close')
+    .catch(() => undefined);
   await flujo.close();
   await directory.close();
   remoteAppServer.closeAllConnections();
@@ -1357,6 +1361,234 @@ const ROWS: FurtherSharingRow[] = [
         expect((await flowSvc().readFlows()).some(f => f.name === 'Desk Helper')).toBe(false);
         expect((await modelSvc().loadModels()).some(m => m.displayName === 'Shared Writer')).toBe(false);
         expect(((await mcpSvc().loadServerConfigs()) as MCPServerConfig[]).some(c => c.name === 'shared-desk')).toBe(false);
+
+        page.unmount();
+      });
+    },
+  },
+  {
+    what: 'deletes a package while its agent is working in a chat without breaking the run, installs a newer version meanwhile, and restores the deleted package from Recently deleted after a restart with its own helper, app and automation wired together',
+    run: async () => {
+      const authorWs = await createWorkspace(nextId('Live Suite Author'));
+      const ws = await createWorkspace(nextId('Live Restore FLUJO'));
+      const baseUrl = await playedBaseUrl();
+
+      let suiteV1!: FlujoPackage;
+      let suiteV2!: FlujoPackage;
+
+      await withWorkspace(authorWs, async () => {
+        await modelSvc().addModel({
+          id: 'live-ai',
+          name: 'played',
+          displayName: 'Live Writer',
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-live-author',
+        } as Model);
+        await mcpSvc().createServerConfig({
+          name: 'live-desk',
+          transport: 'streamable',
+          serverUrl: remoteAppUrl,
+          source: { type: 'remote' },
+          headers: { Authorization: 'Bearer live-author-secret' },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+        await flowSvc().addFlow({
+          id: 'triage',
+          name: 'Live Triage',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'live-ai', promptTemplate: 'Triage V1.' }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+        await flowSvc().addFlow({
+          id: 'lead',
+          name: 'Live Lead',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('mcp-l', 'mcp', { boundServer: 'live-desk', enabledTools: 'all' }),
+            mkNode('work', 'process', { boundModel: 'live-ai', promptTemplate: 'Lead V1.' }),
+            mkNode('sub', 'subflow', { name: 'Triage', subflowId: 'triage' }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'mcp-l', target: 'work', data: { edgeType: 'mcp' } },
+            { id: 'e3', source: 'work', target: 'sub', data: { edgeType: 'standard' } },
+          ],
+        } as unknown as Flow);
+        const autoRes = await plannedSvc().create({
+          name: 'Live Hourly',
+          flowId: 'lead',
+          prompt: 'Hourly V1',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 * * * *' },
+        });
+        const sel = {
+          flowIds: ['lead'],
+          modelIds: ['live-ai'],
+          mcpServerNames: ['live-desk'],
+          plannedExecutionIds: [autoRes.execution!.id],
+        };
+        const built1 = await packageSvc().build(sel, { id: 'pkg-live-suite', name: 'Live Suite', version: '1.0.0' });
+        expect(built1.ok).toBe(true);
+        suiteV1 = JSON.parse(built1.json!) as FlujoPackage;
+
+        const triageOld = (await flowSvc().getFlow('triage'))!;
+        await flowSvc().saveChanges(triageOld, {
+          ...triageOld,
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'live-ai', promptTemplate: 'Triage V2.' }),
+          ],
+        } as unknown as Flow);
+        const leadOld = (await flowSvc().getFlow('lead'))!;
+        await flowSvc().saveChanges(leadOld, {
+          ...leadOld,
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('mcp-l', 'mcp', { boundServer: 'live-desk', enabledTools: 'all' }),
+            mkNode('work', 'process', { boundModel: 'live-ai', promptTemplate: 'Lead V2.' }),
+            mkNode('sub', 'subflow', { name: 'Triage', subflowId: 'triage' }),
+          ],
+        } as unknown as Flow);
+        await plannedSvc().update(autoRes.execution!.id, { prompt: 'Hourly V2' });
+        const built2 = await packageSvc().build(sel, { id: 'pkg-live-suite', name: 'Live Suite', version: '2.0.0' });
+        expect(built2.ok).toBe(true);
+        suiteV2 = JSON.parse(built2.json!) as FlujoPackage;
+      });
+
+      directory.seedPackage('ops', suiteV1);
+
+      await withWorkspace(ws, async () => {
+        expect((await registrySvc().saveSettings(directory.url)).success).toBe(true);
+        let page = await mountAgentsPage('/flows?new=package');
+
+        // 1) Install Live Suite 1.0.0 with a live key
+        fireEvent.click(await screen.findByText('Live Suite'));
+        const installV1Btn = await screen.findByRole('button', { name: 'Install' });
+        for (const input of Array.from(document.querySelectorAll('input[type="password"]')) as HTMLInputElement[]) {
+          fireEvent.change(input, { target: { value: 'Bearer key-from-first-install' } });
+        }
+        fireEvent.click(installV1Btn);
+        expect(await screen.findByText(/Live Suite is installed\./)).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // Customize both Live Lead and Live Triage locally before deleting
+        const flowsV1 = await flowSvc().readFlows();
+        const leadV1 = flowsV1.find(f => f.name === 'Live Lead')!;
+        const triageV1 = flowsV1.find(f => f.name === 'Live Triage')!;
+        await flowSvc().saveChanges(triageV1, {
+          ...triageV1,
+          nodes: triageV1.nodes.map(n =>
+            n.id === 'work' ? { ...n, data: { ...n.data, properties: { ...n.data.properties, promptTemplate: 'My Custom Triage V1.' } } } : n,
+          ),
+        });
+        await flowSvc().saveChanges(leadV1, {
+          ...leadV1,
+          nodes: leadV1.nodes.map(n =>
+            n.id === 'work' ? { ...n, data: { ...n.data, properties: { ...n.data.properties, promptTemplate: 'My Custom Lead V1.' } } } : n,
+          ),
+        });
+
+        // 2) Start an active chat with Live Lead and keep the AI thinking while deleting the package!
+        const runningChatId = nextId('running-while-deleted');
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(runningChatId, {
+          clientId: 'run1',
+          text: 'Urgent live ticket while deleting',
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: leadV1.id, name: leadV1.name }, apps: [], level: 'never' },
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Urgent live ticket while deleting'), {
+          waitingFor: 'Live Lead to start running before package uninstall',
+        });
+
+        // Delete Live Suite from InstalledPackages while the chat is actively running!
+        fireEvent.click(await screen.findByRole('button', { name: 'More for Live Suite' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+        expect(await screen.findByText('Nothing from the directory is installed yet.')).toBeInTheDocument();
+
+        // The running chat finishes cleanly with the copy it started with!
+        await flujo.ai.goOn('Urgent live ticket while deleting', 'Finished while package was removed.');
+        await flujo.rest();
+        const snap = await flujo.api().openChat(runningChatId, { limit: 50 });
+        expect(snap.messages.some(m => m.role === 'assistant' && m.content?.includes('Finished while package was removed.'))).toBe(true);
+
+        // 3) Meanwhile, 2.0.0 is published and installed WITHOUT entering a key!
+        directory.seedPackage('ops', suiteV2);
+        page = await page.reload('/flows?new=package');
+        fireEvent.click(await screen.findByText('Live Suite'));
+        const installV2Btn = await screen.findByRole('button', { name: 'Install' });
+        for (const input of Array.from(document.querySelectorAll('input[type="password"]')) as HTMLInputElement[]) {
+          if (input.labels?.[0]?.textContent?.includes('Live Writer')) {
+            fireEvent.change(input, { target: { value: 'sk-v2-model-key' } });
+          }
+        }
+        fireEvent.click(installV2Btn);
+        expect(await screen.findByText(/Live Suite is installed\./)).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+        page.unmount();
+
+        // 4) Restart FLUJO, open Recently deleted on /flows?new=package, and click Restore on the deleted 1.0.0 Live Suite!
+        await restartFlujo();
+      });
+
+      await withWorkspace(ws, async () => {
+        const page = await mountAgentsPage('/flows?new=package');
+        fireEvent.click(await screen.findByRole('button', { name: 'Recently deleted' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+        await waitUntil(async () => (await flowSvc().readFlows()).filter(f => f.name === 'Live Lead').length === 2, {
+          waitingFor: 'restored Live Lead to appear beside newly installed Live Lead',
+        });
+
+        const allFlows = await flowSvc().readFlows();
+        const restoredLead = allFlows.find(f => JSON.stringify(f.nodes).includes('My Custom Lead V1.'))!;
+        const restoredTriage = allFlows.find(f => JSON.stringify(f.nodes).includes('My Custom Triage V1.'))!;
+        expect(restoredLead).toBeDefined();
+        expect(restoredTriage).toBeDefined();
+
+        // Restored automation Hourly V1 points to restoredLead (not V2's lead)!
+        const restoredAuto = (await listAutomations()).find(a => a.prompt === 'Hourly V1')!;
+        expect(restoredAuto).toBeDefined();
+        expect(restoredAuto.flowId).toBe(restoredLead.id);
+
+        // Run a real chat on restoredLead -> must use restored app (with Bearer key-from-first-install) AND restoredTriage!
+        const restoredServerName =
+          (restoredLead.nodes.find(n => n.type === 'mcp')?.data?.properties?.boundServer as string) ?? 'live-desk';
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const deskTool = encodeToolName(restoredServerName, 'check_weather');
+
+        const restoredChatId = nextId('restored-beside-new');
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(restoredChatId, {
+          clientId: 'res1',
+          text: 'Check ticket on restored v1',
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: restoredLead.id, name: restoredLead.name }, apps: [], level: 'never' },
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Check ticket on restored v1'), {
+          waitingFor: 'restored Live Lead to ask AI',
+        });
+        expect(lastAiHeard()).toContain('My Custom Lead V1.');
+        await flujo.ai.goOn('Check ticket on restored v1', [{ name: deskTool, args: { city: 'Zurich' } }]);
+        await flujo.ai.goOn('Check ticket on restored v1', [{ name: 'handoff_to_sub', args: {} }]);
+        await waitUntil(() => flujo.ai.isThinkingAbout('My Custom Triage V1.'), {
+          waitingFor: 'restored Live Lead to hand off to restored Live Triage (not V2 Triage)',
+        });
+        flujo.ai.finishAll();
+        await flujo.rest();
+
+        expect(remoteAppCalls).toEqual([
+          expect.objectContaining({
+            auth: 'Bearer key-from-first-install',
+            args: { city: 'Zurich' },
+          }),
+        ]);
 
         page.unmount();
       });
