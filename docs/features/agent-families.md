@@ -27,7 +27,7 @@ helpers). The child's own to-do list starts with those items, and the child can 
 to-do list switch is off. One item of the parent's list follows the child, and the parent sees its list too, also
 without the switch:
 
-- the live checklist under the chat shows, for example, "Research the market (2 of 4 done by researcher)";
+- the live checklist in **Details → Progress** shows, for example, "Research the market · researcher: 2 of 4 done";
 - the item is ticked once the child finished everything;
 - items the child left open come back with its result ("Unfinished checklist items: …"), so the parent can pick them up.
 
