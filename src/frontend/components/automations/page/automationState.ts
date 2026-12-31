@@ -133,10 +133,11 @@ export function automationState(entry: PlannedExecutionListEntry, now: number, w
   });
 
   const asking = runs.find(({ asks }) => asks);
+  const inDebugger = asking?.pausedInDebugger || (asking?.runId === lastRun?.runId && lastRun?.pausedInDebugger);
   if (asking && isSwitchedOn(execution, now) && !isPaused) return {
     state: 'needs-you',
     text: t('automations.state.needsYou'),
-    detail: joined(t('automations.state.asksFirst'), waiting),
+    detail: joined(t(inDebugger ? 'automations.state.inDebugger' : 'automations.state.asksFirst'), waiting),
     ...next,
     ...(asking.conversationId ? { fix: { label: t('automations.run.openChat'), href: magicLinkPath({ kind: 'conversation', id: asking.conversationId }) } } : {}),
   };
