@@ -374,7 +374,12 @@ function armRetentionSweep(): void {
   }
   if (!global.__flujo_deletion_cron) {
     const sweepDeletions = () => sweepEveryWorkspace('deletion', async () => {
-      if (process.env.FLUJO_OWNER_AUTH_FILE !== undefined || await isEncryptionLocked()) return { resumed: 0 };
+      if (isWorkerMode() || process.env.FLUJO_OWNER_AUTH_FILE !== undefined || await isEncryptionLocked()) return { resumed: 0 };
+      const [{ getExposureMode }, { loadAccountsState }] = await Promise.all([
+        import('@/utils/http/exposureMode'),
+        import('@/backend/services/accounts/store'),
+      ]);
+      if (getExposureMode() !== 'localhost' || (await loadAccountsState()).mode !== 'off') return { resumed: 0 };
       const [{ resumeInterruptedDeletions }, { localHandsOfWorkspace }] = await Promise.all([
         import('@/backend/services/trash/deletions'),
         import('@/app/api/deletions/addresses'),

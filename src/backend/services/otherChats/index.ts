@@ -65,22 +65,26 @@ interface JournalStep {
   unknown?: number;
 }
 
+function applyStep(job: StoredJob, step: JournalStep): void {
+  job.done += 1;
+  if (step.came) job.came.push(step.came);
+  job.alreadyHere += step.alreadyHere ?? 0;
+  job.damaged += step.damaged ?? 0;
+  if (step.notRead) job.notRead.push(step.notRead);
+  job.unknown += step.unknown ?? 0;
+}
+
 async function openStepSaver(job: StoredJob) {
   const journal = journalOf(job);
-  const journaled = await readJournal<JournalStep>(journal);
+  const read = await readJournal<JournalStep>(journal);
+  const journaled = read.length === 0 && job.done > 0
+    ? Array.from({ length: job.done }, (_, index): JournalStep => ({ index }))
+    : read;
   await fs.writeFile(journal, asLines(journaled), { mode: 0o600 });
   const doneIndices = new Set<number>();
   journaled.forEach((step, pos) => doneIndices.add(step.index ?? pos));
-  for (let i = 0; i < job.done; i += 1) doneIndices.add(i);
   const unsaved = journaled.slice(job.done);
-  for (const step of unsaved) {
-    job.done += 1;
-    if (step.came) job.came.push(step.came);
-    job.alreadyHere += step.alreadyHere ?? 0;
-    job.damaged += step.damaged ?? 0;
-    if (step.notRead) job.notRead.push(step.notRead);
-    job.unknown += step.unknown ?? 0;
-  }
+  for (const step of unsaved) applyStep(job, step);
   if (unsaved.length > 0) await jobs.save(job);
   let saved = Date.now();
   let dirty = false;
@@ -89,9 +93,9 @@ async function openStepSaver(job: StoredJob) {
     doneIndices,
     step(entry: JournalStep): Promise<void> {
       const next = writing.then(async () => {
-        job.done += 1;
-        job.title = undefined;
         await fs.appendFile(journal, asLines([entry]));
+        applyStep(job, entry);
+        job.title = undefined;
         if (Date.now() - saved < SAVE_EVERY_MS) {
           dirty = true;
           return;
@@ -128,20 +132,15 @@ async function bringOne(
     const brought = await bringIn(source, { signal, folders, setups, reading });
     if (!brought) return {};
     const { chat, title, came } = brought;
-    const step: JournalStep = came === 'nothing'
+    return came === 'nothing'
       ? { alreadyHere: 1, ...(reading.damaged ? { damaged: reading.damaged } : {}) }
       : { came: { chat, title, isNew: came === 'new' }, ...(reading.damaged ? { damaged: reading.damaged } : {}) };
-    if (step.alreadyHere) job.alreadyHere += 1;
-    if (step.came) job.came.push(step.came);
-    job.damaged += reading.damaged;
-    return step;
   } catch (error) {
+    if (isDiskFull(error)) job.roomToCome = Math.max(job.roomToCome, source.bytes);
     if (signal.aborted || isDiskFull(error)) throw error;
     log.warn('A chat of another app could not be brought in', { app: source.app, version: source.version, error });
     const reason: NotReadReason = error instanceof UnknownFormatError ? 'format' : 'unreadable';
-    const failed: NotRead = { title: source.title, reason, app: source.app, version: source.version };
-    job.notRead.push(failed);
-    return { notRead: failed };
+    return { notRead: { title: source.title, reason, app: source.app, version: source.version } };
   } finally {
     clearInterval(watch);
   }
@@ -165,14 +164,9 @@ async function bringChosen(job: StoredJob, chosen: Array<{ id: string; title: st
       if (saver.doneIndices.has(index)) continue;
       const { id, title } = chosen[index];
       const source = sources.get(id);
-      let entry: JournalStep;
-      if (source) {
-        entry = await bringOne(job, source, folders, setups, signal, bytes => { job.progress = Math.min(1, (read + bytes) / total); });
-      } else {
-        const gone: NotRead = { title, reason: 'gone' };
-        job.notRead.push(gone);
-        entry = { notRead: gone };
-      }
+      const entry: JournalStep = source
+        ? await bringOne(job, source, folders, setups, signal, bytes => { job.progress = Math.min(1, (read + bytes) / total); })
+        : { notRead: { title, reason: 'gone' } };
       read += source?.bytes ?? 0;
       job.progress = read / total;
       await saver.step({ index, ...entry });
@@ -251,17 +245,20 @@ async function bringFromFile(job: StoredJob, uploadId: string, signal: AbortSign
     const setups = setupsOfChats();
     const stream = opened.chats();
     let at = 0;
-    let pulling = Promise.resolve();
-    const pullNext = () => new Promise<{ index: number; source?: ChatSource; progress: number } | undefined>((resolve, reject) => {
-      pulling = pulling.then(async () => {
+    let pulling = Promise.resolve<{ index: number; source?: ChatSource; progress: number } | undefined>(undefined);
+    const pullNext = () => {
+      const next = pulling.catch(() => undefined).then(async () => {
         for (;;) {
-          const next = await stream.next();
-          if (next.done) return resolve(undefined);
+          signal.throwIfAborted();
+          const item = await stream.next();
+          if (item.done) return undefined;
           const index = at++;
-          if (!saver.doneIndices.has(index)) return resolve({ index, ...next.value });
+          if (!saver.doneIndices.has(index)) return { index, ...item.value };
         }
-      }, reject);
-    });
+      });
+      pulling = next;
+      return next;
+    };
     try {
       const outcomes = await Promise.allSettled(Array.from({ length: FILES_AT_ONCE_WHEN_SOMEBODY_WAITS }, async () => {
         for (;;) {
@@ -270,13 +267,10 @@ async function bringFromFile(job: StoredJob, uploadId: string, signal: AbortSign
           if (!item) return;
           signal.throwIfAborted();
           job.progress = Math.max(job.progress, item.progress);
-          if (item.source) {
-            const entry = await bringOne(job, item.source, folders, setups, signal, () => undefined);
-            await saver.step({ index: item.index, ...entry });
-          } else {
-            job.unknown += 1;
-            await saver.step({ index: item.index, unknown: 1 });
-          }
+          const entry: JournalStep = item.source
+            ? await bringOne(job, item.source, folders, setups, signal, () => undefined)
+            : { unknown: 1 };
+          await saver.step({ index: item.index, ...entry });
         }
       }));
       const failed = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected');

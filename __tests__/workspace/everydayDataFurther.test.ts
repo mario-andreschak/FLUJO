@@ -14,6 +14,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
+import { v5 as uuidv5 } from 'uuid';
 import { act, cleanup, configure, fireEvent, render, within } from '@testing-library/react';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
 import { BACKUP_PARTS } from '@/frontend/components/Settings/BackupParts';
@@ -213,20 +214,6 @@ async function apiJson<T>(workspace: string, route: string, method = 'GET', body
   });
   const parsed = res.status === 204 ? (undefined as T) : ((await res.json()) as T);
   return { status: res.status, body: parsed };
-}
-
-export async function waitForBackupJob(
-  workspace: string,
-  id: string,
-  predicate: (job: BackupJob) => boolean,
-): Promise<BackupJob> {
-  let found: BackupJob | undefined;
-  await waitUntil(async () => {
-    const { body } = await apiJson<{ backups: BackupJob[] }>(workspace, '/api/backups');
-    found = body.backups.find(b => b.id === id);
-    return found !== undefined && predicate(found);
-  }, { waitingFor: `backup job ${id} in ${workspace}` });
-  return found!;
 }
 
 async function makeWorkspace(title: string): Promise<string> {
@@ -622,7 +609,7 @@ const rows: DataRow[] = [
             !appsNow.some(s => s.name === 'batch-app-1' || s.name === 'batch-app-2') &&
             !flowsNow.some(f => f.id === agent1.id || f.id === agent2.id)
           );
-        }, { waitingFor: 'interrupted batch deletion to resume and finish all 8 items after restart' });
+        }, { waitingFor: 'interrupted batch deletion to resume and finish all 8 items after restart', timeoutMs: 12_000 });
 
         // 5) Now start Undo of that batch deletion while holding the model catalog turn so Undo pauses midway,
         //    then restart FLUJO again and reload the page — Undo must resume and bring ALL 8 items back!
@@ -1025,7 +1012,7 @@ const rows: DataRow[] = [
         const restoresSectionAfter = document.getElementById('restore') as HTMLElement;
         const undoBtns = await waitUntil(
           () => within(restoresSectionAfter).queryAllByRole('button', { name: pageWords('ui.undo') }).length >= 2,
-          { waitingFor: 'selective-apps.zip restore row to show its Undo button on the Settings page' },
+          { waitingFor: 'selective-apps.zip restore row to show its Undo button on the Settings page', timeoutMs: 12_000 },
         ).then(() => within(restoresSectionAfter).getAllByRole('button', { name: pageWords('ui.undo') }));
 
         // Newest restore is first (index 0 = selective-apps.zip).
@@ -1518,9 +1505,35 @@ const rows: DataRow[] = [
         const partialZip = new JSZip();
         partialZip.file(
           'conversations.json',
-          JSON.stringify(Array.from({ length: 1_200 }, (_, idx) => makeChatGptEntry(`partial-gpt-${idx}`, `Partial Export ${idx}`))),
+          JSON.stringify(Array.from({ length: 35 }, (_, idx) => makeChatGptEntry(`partial-gpt-${idx}`, `Partial Export ${idx}`))),
         );
         const partialBytes = await partialZip.generateAsync({ type: 'uint8array' });
+
+        let releasePartialHold!: () => void;
+        const partialHold = new Promise<void>(resolve => { releasePartialHold = resolve; });
+        const heldPartialLocks: Promise<unknown>[] = [];
+        {
+          const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const { withConversationExecutionLock } = flujo.part<typeof import('@/backend/execution/flow/conversationExecutionLock')>(
+            'backend/execution/flow/conversationExecutionLock',
+          );
+          let readyCount = 0;
+          let allEntered!: () => void;
+          const allReady = new Promise<void>(resolve => { allEntered = resolve; });
+          for (let idx = 20; idx < 35; idx += 1) {
+            const heldChatId = uuidv5(`chatgpt partial-gpt-${idx}  1`, 'b1f0f0d4-6c1e-4b6f-9a55-3f6a3d0c7e21');
+            heldPartialLocks.push(
+              runWithWorkspace(importWs, () =>
+                withConversationExecutionLock(heldChatId, async () => {
+                  readyCount += 1;
+                  if (readyCount === 15) allEntered();
+                  await partialHold;
+                }),
+              ),
+            );
+          }
+          await allReady;
+        }
 
         const secondInput = await waitForSheetFileInput();
         act(() => {
@@ -1535,27 +1548,26 @@ const rows: DataRow[] = [
           ).body;
           return (
             now.imports[0]?.fileName === 'partial-chatgpt.zip' &&
-            now.imports[0].came.length > 0 &&
-            (Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('settings.backup.stop') })) ||
-              now.imports[0].state === 'finished')
+            now.imports[0].state === 'running' &&
+            now.imports[0].came.length === 20 &&
+            Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('settings.backup.stop') }))
           );
-        }, { waitingFor: 'partial-chatgpt.zip import to make progress and show Stop button in BringInSheet', timeoutMs: 20_000 });
+        }, { waitingFor: 'partial-chatgpt.zip import to import first 20 chats and show Stop button in BringInSheet', timeoutMs: 20_000 });
 
-        const stopBtn = within(sheetDialog()).queryByRole('button', { name: pageWords('settings.backup.stop') });
-        if (stopBtn) await clickButton(stopBtn);
+        await clickButton(within(sheetDialog()).getByRole('button', { name: pageWords('settings.backup.stop') }));
+        releasePartialHold();
+        await Promise.all(heldPartialLocks);
 
         const takeBackBtn = await waitUntil(
           async () => {
             const now = (
-              await apiJson<{ imports: Array<{ fileName?: string; state: string }> }>(importWs, '/api/chat-imports')
+              await apiJson<{ imports: Array<{ fileName?: string; state: string; came: unknown[] }> }>(importWs, '/api/chat-imports')
             ).body;
-            return (
-              now.imports[0]?.fileName === 'partial-chatgpt.zip' &&
-              now.imports[0]?.state === 'finished' &&
-              Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('bringIn.takeBack') }))
-            );
+            if (now.imports[0]?.fileName !== 'partial-chatgpt.zip' || now.imports[0]?.state !== 'finished') return false;
+            expect(now.imports[0].came).toHaveLength(20);
+            return Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('bringIn.takeBack') }));
           },
-          { waitingFor: 'stopped/finished partial import in BringInSheet to offer Take back button', timeoutMs: 20_000 },
+          { waitingFor: 'stopped partial import in BringInSheet to offer Take back button', timeoutMs: 20_000 },
         ).then(() => within(sheetDialog()).getByRole('button', { name: pageWords('bringIn.takeBack') }));
         await clickButton(takeBackBtn);
 
@@ -2386,37 +2398,47 @@ const rows: DataRow[] = [
           { waitingFor: 'ChooseFolder to place data into <nonEmptyParent>/FLUJO beside other files', timeoutMs: 10_000 },
         );
 
-        // 2) Start moving to stoppedDest and stop it (if still copying) or verify stop route cleans up when cancelled!
+        // 2) Start moving to stoppedDest and click the real Stop button on DataFolderSettings while copying is under way!
         await changeInput(pathInput, stoppedDest);
         const takeAlongBtn1 = await waitUntil(
           () => Boolean(within(sheet).queryByRole('button', { name: pageWords('dataFolder.takeAlong') })),
           { waitingFor: 'Take my data along button for stoppedDest', timeoutMs: 10_000 },
         ).then(() => within(sheet).getByRole('button', { name: pageWords('dataFolder.takeAlong') }));
 
-        // Add a batch of files in originalDataDir/workspaces so takeAlong copy runs across multiple files and Stop cancels mid-copy!
         const bulkScratchDir = path.join(originalDataDir, 'workspaces', moveTestWs, 'db', 'scratch-copy-load');
         await fs.mkdir(bulkScratchDir, { recursive: true });
-        await Promise.all(
-          Array.from({ length: 150 }, (_, idx) =>
-            fs.writeFile(path.join(bulkScratchDir, `blob-${idx}.bin`), Buffer.alloc(16 * 1024, idx % 251)),
-          ),
-        );
+        const heldCopyFile = path.join(bulkScratchDir, 'hold-copy.bin');
+        await fs.writeFile(heldCopyFile, Buffer.alloc(16 * 1024, 7));
+
+        let releaseCopy!: () => void;
+        const copyHeld = new Promise<void>(resolve => { releaseCopy = resolve; });
+        let copyEntered = false;
+        const realCopyFile = fs.copyFile.bind(fs);
+        const copySpy = jest.spyOn(fs, 'copyFile').mockImplementation(async (src, dest, mode) => {
+          if (String(src).endsWith('hold-copy.bin') && !copyEntered) {
+            copyEntered = true;
+            await copyHeld;
+          }
+          return realCopyFile(src, dest, mode);
+        });
 
         await clickButton(takeAlongBtn1);
-        expect((await apiJson(moveTestWs, '/api/data-folder', 'POST', { action: 'stop' })).status).toBe(200);
-        await waitUntil(async () => {
-          const news = (await apiJson<{ moving?: unknown }>(moveTestWs, '/api/data-folder')).body;
-          return !news.moving;
-        }, { waitingFor: 'stopped data-folder move to settle', timeoutMs: 15_000 });
-        await removeWithRetry(bulkScratchDir).catch(() => undefined);
+        const stopMoveBtn = await waitUntil(
+          () => copyEntered && Boolean(within(view.container).queryByRole('button', { name: pageWords('dataFolder.stop') })),
+          { waitingFor: 'DataFolderSettings to show Stop button while takeAlong copy is in progress', timeoutMs: 15_000 },
+        ).then(() => within(view.container).getByRole('button', { name: pageWords('dataFolder.stop') }));
+        await clickButton(stopMoveBtn);
+        releaseCopy();
+        copySpy.mockRestore();
 
-        // Reset any saved FLUJO_DATA_DIR in case fast disk finished right before stop arrived, then perform the full move to movedDest!
-        {
-          const { saveRuntimeValue } = flujo.part<typeof import('@/backend/services/runtimeEnvironment')>('backend/services/runtimeEnvironment');
-          const { writeLastStart, readLastStart } = require('../../bin/start-values.mjs') as typeof import('../../bin/start-values.mjs');
-          await saveRuntimeValue('FLUJO_DATA_DIR', '');
-          await writeLastStart(runtimeEnvDir, { ...(await readLastStart(runtimeEnvDir)), take: undefined });
-        }
+        await waitUntil(async () => {
+          const news = (await apiJson<{ moving?: unknown; isWaiting: boolean }>(moveTestWs, '/api/data-folder')).body;
+          if (news.moving) return false;
+          expect(news.isWaiting).toBe(false);
+          return true;
+        }, { waitingFor: 'stopped data-folder move to cancel and clean up without scheduling a move', timeoutMs: 15_000 });
+        expect(await fs.readdir(stoppedDest)).toEqual([]);
+        await removeWithRetry(bulkScratchDir).catch(() => undefined);
 
         // 3) Move data folder via DataFolderSettings UI to movedDest ("Take my data along"), then restart FLUJO through real whereToStart()!
         view = await view.reload('/settings?section=dataFolder');
