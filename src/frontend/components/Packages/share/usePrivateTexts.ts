@@ -34,15 +34,19 @@ function locationStillIn(location: string, before: PackageSelection | undefined,
   const match = /^(flow|model|plannedExecution):([^.]+)\./.exec(location);
   if (!match) return true;
   const [, kind, id] = match;
-  if (kind === 'plannedExecution') return now.plannedExecutionIds.includes(id);
+  if (kind === 'plannedExecution') return (now.plannedExecutionIds ?? []).includes(id);
   if (kind === 'flow') {
-    return before.flowIds.includes(id)
-      ? now.flowIds.includes(id)
-      : before.flowIds.every(flowId => now.flowIds.includes(flowId));
+    const beforeFlows = before.flowIds ?? [];
+    const nowFlows = now.flowIds ?? [];
+    return beforeFlows.includes(id)
+      ? nowFlows.includes(id)
+      : beforeFlows.every(flowId => nowFlows.includes(flowId));
   }
-  return before.modelIds.includes(id)
-    ? now.modelIds.includes(id)
-    : before.modelIds.every(modelId => now.modelIds.includes(modelId));
+  const beforeModels = before.modelIds ?? [];
+  const nowModels = now.modelIds ?? [];
+  return beforeModels.includes(id)
+    ? nowModels.includes(id)
+    : beforeModels.every(modelId => nowModels.includes(modelId));
 }
 
 interface Found {

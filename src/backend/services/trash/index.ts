@@ -181,7 +181,7 @@ export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<Sto
  */
 export function restoreTrashItem<T>(
   id: string,
-  restore: (payload: T, entry: TrashEntry) => Promise<void>,
+  restore: (payload: T, entry: TrashEntry) => Promise<unknown>,
 ): Promise<TrashEntry | null> {
   return inTrashTurn(id, async () => {
     const item = await loadTrashItem<T>(id);

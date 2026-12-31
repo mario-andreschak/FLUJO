@@ -80,11 +80,12 @@ function remapRestoredFlow(
             changed = true;
           }
         }
-        if (Array.isArray(patched.parallelSubflowIds)) {
-          const mapped = patched.parallelSubflowIds.map((id: unknown) =>
+        const parallelIds = patched.parallelSubflowIds;
+        if (Array.isArray(parallelIds)) {
+          const mapped = parallelIds.map((id: unknown) =>
             typeof id === 'string' && flows.has(id) ? flows.get(id)! : id,
           );
-          if (mapped.some((id, idx) => id !== patched.parallelSubflowIds![idx])) {
+          if (mapped.some((id, idx) => id !== parallelIds[idx])) {
             patched.parallelSubflowIds = mapped;
             changed = true;
           }
@@ -117,10 +118,16 @@ function remapRestoredAutomation(
   });
   let trigger = automation.trigger;
   if (trigger.type === 'mcp-poll') {
+    const evaluate =
+      trigger.evaluate.mode === 'flow-gate' && flows.has(trigger.evaluate.flowId)
+        ? { ...trigger.evaluate, flowId: flows.get(trigger.evaluate.flowId)! }
+        : trigger.evaluate.mode === 'llm-gate' && trigger.evaluate.modelId && models.has(trigger.evaluate.modelId)
+          ? { ...trigger.evaluate, modelId: models.get(trigger.evaluate.modelId)!.id }
+          : trigger.evaluate;
     trigger = {
       ...trigger,
       ...(servers.has(trigger.serverName) ? { serverName: servers.get(trigger.serverName)! } : {}),
-      evaluate: remapGate(trigger.evaluate),
+      evaluate,
     };
   } else if (trigger.type === 'mcp-event' && servers.has(trigger.serverName)) {
     trigger = { ...trigger, serverName: servers.get(trigger.serverName)! };

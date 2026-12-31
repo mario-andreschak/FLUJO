@@ -134,7 +134,6 @@ let remoteAppServer: Server;
 let remoteAppUrl = '';
 const remoteAppCalls: Array<{ auth?: string; region?: string; args?: unknown }> = [];
 let lastDownloadedBlob: Blob | undefined;
-const createdWorkspaces: string[] = [];
 let seq = 0;
 const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
 
@@ -571,7 +570,6 @@ async function createWorkspace(title: string): Promise<string> {
   });
   expect(res.status).toBe(201);
   const body = (await res.json()) as { workspace: { name: string } };
-  createdWorkspaces.push(body.workspace.name);
   return body.workspace.name;
 }
 
@@ -718,14 +716,6 @@ afterEach(async () => {
 afterAll(async () => {
   cleanup();
   restoreMedia?.();
-  for (const ws of createdWorkspaces) {
-    await realFetch('/api/workspaces', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: ws }),
-    }).catch(() => undefined);
-    await realFetch(`/api/workspaces/deleted/${encodeURIComponent(ws)}`, { method: 'DELETE' }).catch(() => undefined);
-  }
   await flujo.close();
   await directory.close();
   remoteAppServer.closeAllConnections();
@@ -738,6 +728,239 @@ interface FurtherSharingRow {
 }
 
 const ROWS: FurtherSharingRow[] = [
+  {
+    what: 'recovers when the directory is offline or fails once, paginates 45 packages even as new ones arrive, previews and installs from the directory on the page, runs in chat after a transient AI failure, and survives reload and restart',
+    run: async () => {
+      const authorWs = await createWorkspace(nextId('Directory Author'));
+      const buyerWs = await createWorkspace(nextId('Directory Buyer'));
+      const baseUrl = await playedBaseUrl();
+
+      let weatherManifest!: FlujoPackage;
+
+      await withWorkspace(authorWs, async () => {
+        await modelSvc().addModel({
+          id: 'weather-ai',
+          name: 'played',
+          displayName: 'Weather AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-weather-author-key-111',
+        } as Model);
+        await mcpSvc().createServerConfig({
+          name: 'weather-desk',
+          transport: 'streamable',
+          serverUrl: `${remoteAppUrl}?requireAuth=1`,
+          source: { type: 'remote' },
+          headers: {
+            Authorization: { value: 'Bearer author-secret-weather', metadata: { isSecret: true } },
+            'X-Region': '${global:WEATHER_REGION}',
+          },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+        await flowSvc().addFlow({
+          id: 'weather-helper',
+          name: 'Weather Helper',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'weather-ai', promptTemplate: 'Helper checks forecast details.' }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+        await flowSvc().addFlow({
+          id: 'weather-main',
+          name: 'Weather Concierge',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('mcp-w', 'mcp', { boundServer: 'weather-desk', enabledTools: 'all' }),
+            mkNode('work', 'process', {
+              boundModel: 'weather-ai',
+              promptTemplate: 'Forecast for ${global:WEATHER_REGION} using weather-desk.',
+            }),
+            mkNode('sub', 'subflow', { name: 'Helper', subflowId: 'weather-helper' }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'mcp-w', target: 'work', data: { edgeType: 'mcp' } },
+            { id: 'e3', source: 'work', target: 'sub', data: { edgeType: 'standard' } },
+          ],
+        } as unknown as Flow);
+        const morningAuto = await plannedSvc().create({
+          name: 'Morning Forecast',
+          flowId: 'weather-main',
+          prompt: 'Send morning forecast',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 7 * * *' },
+        });
+        const built = await packageSvc().build(
+          {
+            flowIds: ['weather-main'],
+            modelIds: ['weather-ai'],
+            mcpServerNames: ['weather-desk'],
+            plannedExecutionIds: [morningAuto.execution!.id],
+          },
+          {
+            id: 'pkg-weather-desk',
+            name: 'Weather Desk',
+            version: '1.0.0',
+            description: 'Regional weather concierge with helper and morning schedule',
+            tags: ['weather', 'forecast'],
+          },
+        );
+        expect(built.ok).toBe(true);
+        weatherManifest = JSON.parse(built.json!) as FlujoPackage;
+      });
+
+      // Seed 44 filler packages + Weather Desk (45 total -> 3 pages of 20)
+      for (let i = 1; i <= 44; i += 1) {
+        directory.seedPackage('catalog', {
+          ...weatherManifest,
+          name: `Catalog Pack ${String(i).padStart(2, '0')}`,
+          description: `Catalog entry ${i}`,
+          tags: ['catalog'],
+        });
+      }
+      directory.seedPackage('meteo', weatherManifest);
+
+      await withWorkspace(buyerWs, async () => {
+        expect((await registrySvc().saveSettings(directory.url)).success).toBe(true);
+        await modelSvc().addModel({
+          id: 'buyer-local-ai',
+          name: 'played',
+          displayName: 'Buyer Local AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-buyer-local-111',
+        } as Model);
+
+        // 1) Start with no internet -> FindPackages shows failure and "Try again"; next attempt gets a 502 once; third succeeds!
+        directory.offline = true;
+        let page = await mountAgentsPage('/flows?new=package');
+        try {
+          const retryOffline = await screen.findByRole('button', { name: 'Try again' });
+          directory.offline = false;
+          directory.failNextSearchStatus = 502;
+          fireEvent.click(retryOffline);
+
+          // Wait for the 502 failure to settle and click Try again once more -> loads page 1 of 45!
+          await waitUntil(() => directory.failNextSearchStatus === null, {
+            waitingFor: 'directory 502 failure to be consumed',
+          });
+          const retry502 = await screen.findByRole('button', { name: 'Try again' });
+          fireEvent.click(retry502);
+
+          expect(await screen.findByText('Catalog Pack 01')).toBeInTheDocument();
+          expect(screen.queryByText('Weather Desk')).toBeNull();
+
+          // Paginate with "Show more" while a brand-new package arrives in the directory -> no duplicates or crashes!
+          const showMore1 = await screen.findByRole('button', { name: 'Show more' });
+          directory.seedPackage('fresh', {
+            ...weatherManifest,
+            name: 'Fresh Arrival Pack',
+            description: 'Published while browsing',
+            tags: ['fresh'],
+          });
+          fireEvent.click(showMore1);
+          expect(await screen.findByText('Catalog Pack 25')).toBeInTheDocument();
+
+          // Filter via search box -> finds Weather Desk immediately!
+          const searchInput = screen.getByRole('searchbox', { name: /Search/i });
+          fireEvent.change(searchInput, { target: { value: 'Weather Desk' } });
+          fireEvent.click(await screen.findByText('Weather Desk'));
+
+          // Inspect preview details on PackageInstallWizard (agents, app, automation folds), map AI, enter app secret & shared value!
+          expect(await screen.findByText('Install Weather Desk')).toBeInTheDocument();
+          fireEvent.click(await screen.findByRole('button', { name: '2 agents' }));
+          expect(await screen.findByRole('button', { name: 'Weather Concierge' })).toBeInTheDocument();
+          fireEvent.click(screen.getByRole('button', { name: '1 app' }));
+          expect((await screen.findAllByText(/weather-desk/)).length).toBeGreaterThanOrEqual(2);
+          fireEvent.click(screen.getByRole('button', { name: '1 automation' }));
+          expect(await screen.findByText(/Morning Forecast/)).toBeInTheDocument();
+
+          fireEvent.mouseDown(await screen.findByRole('combobox', { name: /Instead of Weather AI/ }));
+          fireEvent.click(await screen.findByRole('option', { name: 'Buyer Local AI' }));
+          fireEvent.change(screen.getByLabelText(/AUTHORIZATION.*weather-desk/i), {
+            target: { value: 'Bearer buyer-live-weather-token' },
+          });
+          fireEvent.change(screen.getByLabelText('WEATHER_REGION'), { target: { value: 'nordics' } });
+
+          fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+          expect(await screen.findByText(/Weather Desk is installed\./)).toBeInTheDocument();
+          expect(screen.getByText(/Morning Forecast · switched off/)).toBeInTheDocument();
+          fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+          // Reload the page -> InstalledPackages shows Weather Desk version 1.0.0!
+          page = await page.reload('/flows?new=package');
+          expect((await screen.findAllByText('Weather Desk')).length).toBeGreaterThanOrEqual(1);
+          expect(screen.getByText(/version 1\.0\.0/i)).toBeInTheDocument();
+
+          // Use Weather Concierge in a real chat at once: first AI call fails once, second succeeds and calls weather-desk + helper!
+          const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+            'backend/execution/flow/handlers/toolNamespace',
+          );
+          const weatherTool = encodeToolName('weather-desk', 'check_weather');
+          const concierge = (await flowSvc().readFlows()).find(f => f.name === 'Weather Concierge')!;
+
+          const failedChatId = nextId('weather-transient-fail');
+          flujo.ai.refusesWith = '500 Upstream provider hiccup';
+          await flujo.api().sendMessage(failedChatId, {
+            clientId: 'wf1',
+            text: 'Forecast Oslo first try',
+            when: 'now',
+            setup: { answerer: { kind: 'agent', id: concierge.id, name: concierge.name }, apps: [], level: 'never' },
+          });
+          await flujo.rest();
+
+          const okChatId = nextId('weather-succeeds');
+          flujo.ai.thinks = true;
+          await flujo.api().sendMessage(okChatId, {
+            clientId: 'wo1',
+            text: 'Forecast Oslo second try',
+            when: 'now',
+            setup: { answerer: { kind: 'agent', id: concierge.id, name: concierge.name }, apps: [], level: 'never' },
+          });
+          await waitUntil(() => flujo.ai.isThinkingAbout('Forecast Oslo second try'), {
+            waitingFor: 'Weather Concierge to reach PlayedAi on second try',
+          });
+          expect(lastAiHeard()).toContain('Forecast for nordics using weather-desk.');
+          await flujo.ai.goOn('Forecast Oslo second try', [{ name: weatherTool, args: { city: 'Oslo' } }]);
+          await flujo.ai.goOn('Forecast Oslo second try', [{ name: 'handoff_to_sub', args: {} }]);
+          await waitUntil(() => flujo.ai.isThinkingAbout('Helper checks forecast details.'), {
+            waitingFor: 'Weather Helper subflow to run',
+          });
+          flujo.ai.finishAll();
+          await flujo.rest();
+
+          expect(remoteAppCalls).toHaveLength(1);
+          expect(remoteAppCalls[0]).toEqual({
+            auth: 'Bearer buyer-live-weather-token',
+            region: 'nordics',
+            args: { city: 'Oslo' },
+          });
+        } finally {
+          page.unmount();
+        }
+
+        // Restart FLUJO and reload the page -> package, agent, helper, app auth and shared value all persist!
+        await restartFlujo();
+      });
+
+      await withWorkspace(buyerWs, async () => {
+        const afterRestart = await mountAgentsPage('/flows?new=package');
+        try {
+          expect((await screen.findAllByText('Weather Desk')).length).toBeGreaterThanOrEqual(1);
+          expect(screen.getByText(/version 1\.0\.0/i)).toBeInTheDocument();
+          expect((await flowSvc().readFlows()).map(f => f.name)).toEqual(
+            expect.arrayContaining(['Weather Concierge', 'Weather Helper']),
+          );
+        } finally {
+          afterRestart.unmount();
+        }
+      });
+    },
+  },
   {
     what: 'shares across over a thousand items in PackageWizard, preserves private texts, excluded keys and value descriptions when going back or re-opening an earlier file, publishes with account confirmation and silent token refresh, and takes own package out of the directory',
     run: async () => {
@@ -758,6 +981,7 @@ const ROWS: FurtherSharingRow[] = [
           provider: 'openai',
           adapter: 'openai',
           baseUrl,
+          ApiKey: '',
         }));
         bulkModels.unshift({
           id: 'ops-ai',
@@ -919,7 +1143,9 @@ const ROWS: FurtherSharingRow[] = [
 
         // Delete Ops Old Helper and rename ops-desk -> ops-desk-live locally, then re-open the 1.0.0 file in PackageWizard!
         const { deletionsService } = require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions');
-        for await (const _ of deletionsService.delete(nextId('del-helper'), [{ kind: 'agent', id: 'ops-old-helper' }])) {
+        for await (const _ of deletionsService.delete(nextId('del-helper'), [
+          { kind: 'agent', id: 'ops-old-helper', name: 'Ops Old Helper' },
+        ])) {
           // consume deletion stream
         }
         flowSvc().forgetFlows();
@@ -962,7 +1188,7 @@ const ROWS: FurtherSharingRow[] = [
         expect(window.location.search).not.toContain('registry_oauth');
         expect(await screen.findByText('Ops Lead Suite')).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole('button', { name: 'More for Ops Lead Suite' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'More for Ops Lead Suite' }));
         fireEvent.click(await screen.findByRole('menuitem', { name: 'Take it out of the directory' }));
         expect(await screen.findByText(/Ops Lead Suite disappears from the directory for everyone/)).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -1531,7 +1757,9 @@ const ROWS: FurtherSharingRow[] = [
         await flujo.ai.goOn('Urgent live ticket while deleting', 'Finished while package was removed.');
         await flujo.rest();
         const snap = await flujo.api().openChat(runningChatId, { limit: 50 });
-        expect(snap.messages.some(m => m.role === 'assistant' && m.content?.includes('Finished while package was removed.'))).toBe(true);
+        expect(
+          snap.messages.some(m => m.role === 'assistant' && JSON.stringify(m.content).includes('Finished while package was removed.')),
+        ).toBe(true);
 
         // 3) Meanwhile, 2.0.0 is published and installed WITHOUT entering a key!
         directory.seedPackage('ops', suiteV2);
@@ -1716,7 +1944,7 @@ const ROWS: FurtherSharingRow[] = [
         } as Model);
 
         expect((await registrySvc().saveSettings(directory.url)).success).toBe(true);
-        let page = await mountAgentsPage('/flows?new=package');
+        const page = await mountAgentsPage('/flows?new=package');
 
         fireEvent.click(await screen.findByText('Desk Support Pack'));
         expect(await screen.findByRole('button', { name: 'Install' })).toBeInTheDocument();
@@ -2144,7 +2372,9 @@ const ROWS: FurtherSharingRow[] = [
 
         // Meanwhile, somebody deleted Legacy Helper and renamed legacy-desk -> legacy-desk-custom!
         const { deletionsService } = require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions');
-        for await (const _ of deletionsService.delete(nextId('del-legacy-helper'), [{ kind: 'agent', id: helperFlowId }])) {
+        for await (const _ of deletionsService.delete(nextId('del-legacy-helper'), [
+          { kind: 'agent', id: helperFlowId, name: 'Legacy Helper' },
+        ])) {
           // consume deletion stream
         }
         await mcpSvc().updateServerConfig('legacy-desk', { name: 'legacy-desk-custom' } as Partial<MCPServerConfig>);
