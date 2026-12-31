@@ -120,7 +120,7 @@ export async function mainCheckVerdict(github, head) {
  * Whether a full check (verify-full.yml) on main or on a release tag proves the commit `sha`: green or red, else open. Only
  * a check of a commit that `sha` contains counts, the newest one that decides, for PROOF_LASTS_MS or as long as only
  * versions were raised since. A Mac GitHub never provided does not hold a release up, also while the check asks for it
- * again; any other machine it did not provide proves nothing. `going` is a check on main newer than the one that decided, `ended` the newest one that is over.
+ * again; any other machine it did not provide proves nothing. `sameCode` says that only versions were raised since. `going` is a check on main newer than the one that decided, `ended` the newest one that is over.
  */
 export async function fullCheckVerdict(github, sha) {
   const at = github.now();
@@ -135,12 +135,12 @@ export async function fullCheckVerdict(github, sha) {
       if (isMainFullCheck(item)) break;
       continue;
     }
-    if (await passed(github, item)) return { state: 'green', run: item, going, ended, alerts: await alertsLook(github, item) };
+    if (await passed(github, item)) return { state: 'green', run: item, sameCode, going, ended, alerts: await alertsLook(github, item) };
     if (item.conclusion === 'success') continue;
     const { real, missing } = await whatFailed(github, item, 'verify-full.yml');
     if (real) return { state: 'red', run: item, why: real, going, ended };
     const macs = isActive(item) ? await onlyMacsLeft(github, item) : missing?.every(isMac) && missing;
-    if (macs) return { state: 'green', run: item, going, ended, missing: macs, alerts: await alertsLook(github, item) };
+    if (macs) return { state: 'green', run: item, sameCode, going, ended, missing: macs, alerts: await alertsLook(github, item) };
     if (isActive(item) && isMainFullCheck(item)) going ??= item;
   }
   return { state: 'open', going, ended };
@@ -148,6 +148,15 @@ export async function fullCheckVerdict(github, sha) {
 
 /** fullCheckVerdict of one commit for a caller that only wants the answer: the release run and the release supervisor. */
 export const readFullCheck = ({ run, sha, repository = RELEASE_REPOSITORY, wait = sleep, now = Date.now }) => fullCheckVerdict(reader({ run, repository, wait, now }), sha);
+
+/** A test of main's check that a full check passed with the same code met something that passes by, so it gets the one second try of a glitch. */
+export const forgiveWhatFullCheckPassed = (readFailure, readProof) => async (options) => {
+  const failure = await readFailure(options);
+  if (failure.glitch || failure.undecided) return failure;
+  const full = await readProof().catch(() => undefined);
+  if (full?.state !== 'green' || !full.sameCode) return failure;
+  return { ...failure, glitch: true, summary: `${failure.summary}; a full check passed the same tests with the same code` };
+};
 
 async function startFullCheck(github) {
   const { write, repository, wait = sleep, now } = github;
