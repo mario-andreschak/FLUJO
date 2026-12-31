@@ -1,6 +1,7 @@
+import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import {
-  getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, withWorkspaceRuntimeLock, type RuntimeProcessIdentity,
+  isRuntimeProcessIdentityAlive, withWorkspaceRuntimeLock, type RuntimeProcessIdentity,
 } from '@/backend/services/enduringAgents/runtimeLock';
 import takeWhile from 'lodash/takeWhile';
 import { refusalOf, type Refusal } from '@/shared/refusal';
@@ -154,9 +155,6 @@ async function forgetOldOnes(): Promise<void> {
   }
 }
 
-const currentWorker = async (): Promise<RuntimeProcessIdentity> =>
-  globalThis.__flujoRunOwner ?? await getRuntimeProcessIdentity();
-
 const isAtWorkElsewhere = async ({ worker }: Saved, here: RuntimeProcessIdentity): Promise<boolean> =>
   Boolean(worker && worker.processInstanceId !== here.processInstanceId && await isRuntimeProcessIdentityAlive(worker));
 
@@ -166,7 +164,7 @@ async function open(id: string, things: readonly ThingToDelete[], hands: Hands, 
   const opened = known ?? Promise.all([
     loadCollectionItem<Saved | undefined>(StorageKey.DELETIONS, id, undefined)
       .catch((error: unknown) => void log.warn('Could not read how far a deletion was.', error)),
-    currentWorker(),
+    learnRunOwner(),
   ]).then(([saved, worker]): Work => ({
     id, things, done: 0, isDone: false, deleted: [], kept: [], through: [], agents: [], startedAt: Date.now(), by: currentAccountPrincipal()?.userId,
     ...saved, ...(saved && !saved.through ? fromTheStart(saved) : {}), worker, isResumed: Boolean(saved), ended: Promise.resolve(),
@@ -179,7 +177,7 @@ async function open(id: string, things: readonly ThingToDelete[], hands: Hands, 
     on.isResumed = false;
   }
   if (!known || isUndoneNow) {
-    on.worker = await currentWorker();
+    on.worker = await learnRunOwner();
     if (!isOver(on)) await save(on);
     goOn(on, hands);
   }
@@ -199,7 +197,7 @@ export async function undoDeletion(id: string, hands: Hands): Promise<void> {
 
 async function resumeSavedFor(by: string | undefined, hands: Hands): Promise<{ resumed: number; elsewhere: Deletion[] }> {
   const works = worksHere();
-  const worker = await currentWorker();
+  const worker = await learnRunOwner();
   const candidates: Saved[] = [];
   const elsewhere: Deletion[] = [];
   for (const saved of await listCollectionItems<Saved>(StorageKey.DELETIONS)) {

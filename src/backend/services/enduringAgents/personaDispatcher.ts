@@ -136,6 +136,7 @@ import {
 
 import {
   PersonaBusyError,
+  PersonaRuntimeNotFoundError,
   PersonaRuntimeUnavailableError,
   acknowledgePersonaActivityDelivery,
   assertPersonaActivityLease,
@@ -3918,8 +3919,8 @@ export class PersonaFlowDispatcher {
           this.wakeWhenFree(personaId, expiresAt);
           return;
         }
-        // Turned off or paused: what is asked of it waits, and turning it on starts this again.
-        if (!(error instanceof PersonaRuntimeUnavailableError)) throw error;
+        // Turned off or paused: what is asked of it waits, and turning it on starts this again. Deleted: nothing is left to begin.
+        if (!(error instanceof PersonaRuntimeUnavailableError || error instanceof PersonaRuntimeNotFoundError)) throw error;
         claim = null;
       }
       if (!claim) {
@@ -4083,8 +4084,8 @@ export class PersonaFlowDispatcher {
     }).catch((error) => {
       log.warn('Failed to reconcile Behavior maintenance lifecycle:', error);
     });
-    const pumps = [...personas].map((personaId) => this.pump(personaId));
-    if (options.waitForIdle !== false) await Promise.all(pumps);
+    if (options.waitForIdle === false) for (const personaId of personas) this.startSubmittedPump(personaId);
+    else await Promise.all([...personas].map((personaId) => this.pump(personaId)));
   }
 
   async quiesce(personaId: string): Promise<void> {
