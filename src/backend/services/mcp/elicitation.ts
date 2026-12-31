@@ -32,7 +32,6 @@ import { vetElicitationUrl } from '@/shared/utils/elicitationUrl';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { isParkAbortSignal } from '@/backend/execution/flow/cancellation';
 import { askingChatOf, savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '@/backend/execution/flow/pendingInputs';
-import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 
 const log = createLogger('backend/services/mcp/elicitation');
 
@@ -146,7 +145,7 @@ async function askPerson(
   if (options.expectedConversationId !== undefined && ctx?.conversationId !== options.expectedConversationId) return { action: 'cancel' };
   const call = toolCallInFlight(serverName);
   const state = (call && liveRunState(call)) ?? (ctx && liveRunState(ctx));
-  const conversationId = getHarnessExecution() ? undefined : state ? askingChatOf(state) : call?.conversationId ?? ctx?.conversationId;
+  const conversationId = state ? askingChatOf(state) : call?.conversationId ?? ctx?.conversationId;
   if (!conversationId) {
     // Outside a run (for example a test call from the server settings) there
     // is no conversation to show the request in.
