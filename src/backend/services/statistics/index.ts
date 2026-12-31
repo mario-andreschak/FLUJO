@@ -87,25 +87,26 @@ function preparedStatisticsEvent(event: StatisticsEvent): StatisticsEvent | unde
 }
 
 async function ensureTrailingNewline(target: string): Promise<{ prefix: string; size: number }> {
-  const stat = await fs.stat(target).catch((error: NodeJS.ErrnoException) => {
+  const handle = await fs.open(target, 'r').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return undefined;
     throw error;
   });
-  if (!stat || stat.size === 0) {
+  if (!handle) {
     alignedRecordSizes.set(target, 0);
     return { prefix: '', size: 0 };
   }
-  if (alignedRecordSizes.get(target) === stat.size) return { prefix: '', size: stat.size };
-  const handle = await fs.open(target, 'r');
   try {
-    const tail = Buffer.alloc(1);
-    const { bytesRead } = await handle.read(tail, 0, 1, stat.size - 1);
-    if (bytesRead === 1 && tail[0] !== 0x0a) {
-      alignedRecordSizes.delete(target);
-      return { prefix: '\n', size: stat.size };
+    const { size } = await handle.stat();
+    if (size > 0 && alignedRecordSizes.get(target) !== size) {
+      const tail = Buffer.alloc(1);
+      const { bytesRead } = await handle.read(tail, 0, 1, size - 1);
+      if (bytesRead === 1 && tail[0] !== 0x0a) {
+        alignedRecordSizes.delete(target);
+        return { prefix: '\n', size };
+      }
     }
-    alignedRecordSizes.set(target, stat.size);
-    return { prefix: '', size: stat.size };
+    alignedRecordSizes.set(target, size);
+    return { prefix: '', size };
   } finally {
     await handle.close();
   }

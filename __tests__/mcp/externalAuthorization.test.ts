@@ -17,10 +17,11 @@ import { followWorkspaceChanges } from "@/utils/workspaceChanges";
 
 function fakeClient(
   serverName: string,
-  request: (input: {
-    method: string;
-    params?: Record<string, unknown>;
-  }) => Promise<unknown>,
+  request: (
+    input: { method: string; params?: Record<string, unknown> },
+    schema: unknown,
+    options: { signal?: AbortSignal },
+  ) => Promise<unknown>,
 ): Client {
   const client = {
     getServerCapabilities: () => ({
@@ -365,6 +366,10 @@ describe("MCP external authorization extension", () => {
             lateResult.push(late?.action);
             return { authorizationId: "old", state: "authorization_required" };
           }
+          await captureExternalAuthorizationElicitation("correlation-server", {
+            mode: "url",
+            url: "https://new.example/authorize",
+          });
           return { authorizationId: "new", state: "authorization_required" };
         }
         return {
@@ -384,13 +389,12 @@ describe("MCP external authorization extension", () => {
     expect(
       cancelExternalAuthorization("correlation-server", oldPrompt.sessionId),
     ).toBe(true);
-    await expect(
-      prepareExternalAuthorization(client, "correlation-server", "new"),
-    ).rejects.toThrow("still closing");
-
-    releaseOldStart();
+    const next = prepareExternalAuthorization(client, "correlation-server", "new");
     await new Promise<void>((resolve) => setImmediate(resolve));
+    releaseOldStart();
+    expect((await next).url).toBe("https://new.example/authorize");
     expect(lateResult).toEqual(["cancel"]);
+    cancelExternalAuthorization("correlation-server");
   });
 
   it("keeps a pre-elicitation cancellation as a tombstone until start settles", async () => {
@@ -420,6 +424,10 @@ describe("MCP external authorization extension", () => {
             lateActions.push(result?.action);
             return { authorizationId: "old", state: "authorization_required" };
           }
+          await captureExternalAuthorizationElicitation("pre-elicitation-cancel-server", {
+            mode: "url",
+            url: "https://new.example/authorize",
+          });
           return { authorizationId: "new", state: "authorization_required" };
         }
         return {
@@ -440,18 +448,13 @@ describe("MCP external authorization extension", () => {
     expect(cancelExternalAuthorization("pre-elicitation-cancel-server")).toBe(
       true,
     );
-    await expect(
-      prepareExternalAuthorization(
-        client,
-        "pre-elicitation-cancel-server",
-        "new",
-      ),
-    ).rejects.toThrow("still closing");
-
+    const next = prepareExternalAuthorization(client, "pre-elicitation-cancel-server", "new");
+    await new Promise<void>((resolve) => setImmediate(resolve));
     releaseLateElicitation();
     expect(await oldOutcome).toBeInstanceOf(Error);
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect((await next).url).toBe("https://new.example/authorize");
     expect(lateActions).toEqual(["cancel"]);
+    cancelExternalAuthorization("pre-elicitation-cancel-server");
   });
 
   it("keeps a malformed elicitation tombstoned until its start settles", async () => {
@@ -480,6 +483,10 @@ describe("MCP external authorization extension", () => {
             lateActions.push(late?.action);
             return { authorizationId: "old", state: "authorization_required" };
           }
+          await captureExternalAuthorizationElicitation("malformed-correlation-server", {
+            mode: "url",
+            url: "https://new.example/authorize",
+          });
           return { authorizationId: "new", state: "authorization_required" };
         }
         return {
@@ -498,16 +505,52 @@ describe("MCP external authorization extension", () => {
         "old",
       ),
     ).rejects.toThrow("malformed authorization URL");
-    await expect(
-      prepareExternalAuthorization(
-        client,
-        "malformed-correlation-server",
-        "new",
-      ),
-    ).rejects.toThrow("still closing");
-
-    releaseOldStart();
+    const next = prepareExternalAuthorization(client, "malformed-correlation-server", "new");
     await new Promise<void>((resolve) => setImmediate(resolve));
+    releaseOldStart();
+    expect((await next).url).toBe("https://new.example/authorize");
     expect(lateActions).toEqual(["cancel"]);
+    cancelExternalAuthorization("malformed-correlation-server");
+  });
+
+  const mailSignIn = (server: string, afterItsAnswer: (start: number, signal?: AbortSignal) => Promise<unknown>) => {
+    let starts = 0;
+    return fakeClient(server, async ({ method }, _schema, { signal }) => {
+      if (!method.endsWith("/start")) return { authorizations: [{ id: "mail", label: "Mail", state: "authorization_required" }] };
+      const start = ++starts;
+      await captureExternalAuthorizationElicitation(server, { mode: "url", url: `https://accounts.example/${start}` });
+      await afterItsAnswer(start, signal);
+      return { authorizationId: "mail", state: "authorization_required" };
+    });
+  };
+  const aMomentLater = () => new Promise((resolve) => setImmediate(resolve));
+
+  it.each([
+    ["cancelled", cancelExternalAuthorization],
+    ["declined", declineExternalAuthorization],
+    ["confirmed", confirmExternalAuthorization],
+  ])("starts again at the first click after the last sign-in was %s", async (what, answer) => {
+    const server = `again-after-${what}`;
+    const client = mailSignIn(server, aMomentLater);
+    const first = await prepareExternalAuthorization(client, server, "mail");
+    answer(server, first.sessionId);
+    expect((await prepareExternalAuthorization(client, server, "mail")).url).toBe("https://accounts.example/2");
+    cancelExternalAuthorization(server);
+  });
+
+  it("gives the sign-in to the window that asked last when two ask at once", async () => {
+    const client = mailSignIn("two-windows", aMomentLater);
+    const asked = await Promise.allSettled([1, 2].map(() => prepareExternalAuthorization(client, "two-windows", "mail")));
+    expect(asked.map(({ status }) => status)).toEqual(["rejected", "fulfilled"]);
+    cancelExternalAuthorization("two-windows");
+  });
+
+  it("breaks off an earlier sign-in that the app leaves open", async () => {
+    const client = mailSignIn("leaves-it-open", (start, signal) => start > 1 ? aMomentLater() : new Promise((_resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(new Error("broken off")), { once: true });
+    }));
+    await prepareExternalAuthorization(client, "leaves-it-open", "mail");
+    expect((await prepareExternalAuthorization(client, "leaves-it-open", "mail")).url).toBe("https://accounts.example/2");
+    cancelExternalAuthorization("leaves-it-open");
   });
 });
