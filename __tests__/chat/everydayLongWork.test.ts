@@ -192,9 +192,19 @@ const rows: EverydayRow[] = [
 
       // Now between goal rounds on againChat, person clicks Go back to g1-v3:
       // No background goal turn may hijack the reverted chat or break Undo!
-      const preview = await flujo.api().previewGoBack(againChat, 'g1-v3');
       const opId = randomUUID();
-      await flujo.api().goBack(againChat, 'g1-v3', preview.previewId, 'chat-only', opId);
+      const goBackBetweenRounds = async (): Promise<void> => {
+        try {
+          const preview = await flujo.api().previewGoBack(againChat, 'g1-v3');
+          await flujo.api().goBack(againChat, 'g1-v3', preview.previewId, 'chat-only', opId);
+        } catch (error) {
+          if ((error as { status?: number }).status !== 409) throw error;
+          await flujo.ai.goOn(`All tests pass for ${tag}`, 'The next round had begun already.');
+          await waitUntil(async () => (await open(againChat)).row.status === 'completed', { waitingFor: 'the round that had begun already' });
+          await goBackBetweenRounds();
+        }
+      };
+      await goBackBetweenRounds();
       await flujo.part<typeof import('@/backend/services/chatGoals/chatGoalRuntime')>(
         'backend/services/chatGoals/chatGoalRuntime',
       ).sweepChatGoals(Date.now() + 120_000);

@@ -30,7 +30,7 @@ jest.mock('@/backend/services/mcp/isolation', () => {
 // A guarded dispatch re-checks fresh workload authority, and on Windows every
 // check starts native permission checks: 22-28 s per case on a busy PC on its
 // own, and up to twice that beside another worker.
-const DISPATCH_CASE_MS = 120_000;
+const DISPATCH_CASE_MS = 180_000;
 // Cancel early enough that cleanup still finishes in time.
 const DISPATCH_CLEANUP_MS = 15_000;
 

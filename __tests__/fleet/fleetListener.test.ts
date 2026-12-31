@@ -10,6 +10,8 @@ import { PULL_HEADER, PullSessions, pullingFetch } from '@/backend/services/flee
 import { FRAMED_MARK, PROBLEM_MARK, PROTOCOL_ANSWER_HEADERS, RPC_MARK, UNDELIVERED_MARK } from '@/backend/services/fleet/wire';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 /** Headers a protocol route of FLUJO answers with on purpose, for the caller to read. */
 const PROTOCOL_ANSWER_ONES: Array<[string, string]> = [
   ['content-type', 'application/json'], ['cache-control', 'no-store'], ['x-accel-buffering', 'no'],
@@ -282,10 +284,10 @@ describe('protocol-only listener', () => {
     try {
       const leaving = new AbortController();
       const call = fetch(`http://127.0.0.1:${quiet.port}/api/fleet/protocol/card`, { signal: leaving.signal });
-      await waitUntil(() => arrived === 1, { waitingFor: 'the call to reach FLUJO', timeoutMs: 10_000 });
+      await waitUntil(() => arrived === 1, { waitingFor: 'the call to reach FLUJO' });
       leaving.abort();
       await expect(call).rejects.toThrow();
-      await waitUntil(() => open === 0, { waitingFor: 'the listener to drop its call to FLUJO', timeoutMs: 10_000 });
+      await waitUntil(() => open === 0, { waitingFor: 'the listener to drop its call to FLUJO' });
       expect(failures).toEqual([]);
     } finally {
       await quiet.close();
@@ -480,7 +482,7 @@ describe('reading streams through a tunnel that holds every answer', () => {
     const reader = response.body!.getReader();
     await reader.read();
     await reader.cancel();
-    await waitUntil(() => closedEarly > before, { waitingFor: 'this FLUJO to see the answer stopped', timeoutMs: 5_000 });
+    await waitUntil(() => closedEarly > before, { waitingFor: 'this FLUJO to see the answer stopped' });
     expect(closedEarly).toBe(before + 1);
     expect(listener.pulls.size).toBe(0);
     release();

@@ -147,7 +147,7 @@ async function codeOf(work: Promise<unknown>): Promise<string> {
   return 'OK';
 }
 
-const until = (check: () => boolean, what: string): Promise<void> => waitUntil(check, { waitingFor: what, timeoutMs: 5000 });
+const until = (check: () => boolean, what: string): Promise<void> => waitUntil(check, { waitingFor: what });
 
 beforeAll(async () => {
   process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
@@ -281,7 +281,7 @@ describe('signed calls', () => {
   it('says PEER_UNREACHABLE with when it was last seen when no route reaches the machine', async () => {
     offline.add(ADDRESS.b);
     try {
-      const error = await a.run(() => fleetJson(ids.b, '/v1/models', { timeoutMs: 2000 })).catch((caught: unknown) => caught);
+      const error = await a.run(() => fleetJson(ids.b, '/v1/models')).catch((caught: unknown) => caught);
       expect((error as FleetError).problem.code).toBe('PEER_UNREACHABLE');
       expect((error as FleetError).problem.detail).toMatch(/Last seen \d{4}-/);
     } finally {
@@ -426,7 +426,7 @@ describe('reverse inbox', () => {
     const models = await b.run(() => fleetJson<{ data: Array<{ id: string }> }>(ids.s, '/v1/models'));
     expect(models.data[0].id).toBe(`model-on-${ids.s}`);
     const screens = () => loopbackCalls.filter(call => call.machine === ids.s && call.path === '/api/env').length;
-    const error = await b.run(() => fleetJson(ids.s, '/api/env', { timeoutMs: 3000 })).catch((caught: unknown) => caught);
+    const error = await b.run(() => fleetJson(ids.s, '/api/env')).catch((caught: unknown) => caught);
     expect((error as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', message: expect.stringContaining('only travel over an encrypted route') });
     expect((error as FleetError).problem.action).toContain('Tailscale on both of them (in the same tailnet), or a Cloudflare tunnel');
     expect(screens()).toBe(0);
@@ -453,7 +453,7 @@ describe('reverse inbox', () => {
       ]);
       expect(await s.run(() => reconsiderInboxes())).toEqual([ids.b]);
       await until(() => b.run(() => hasOpenInbox(ids.s, { encrypted: true })), 'the encrypted inbox of s on b');
-      const answered = await b.run(() => fleetFetch(ids.s, '/api/env', { timeoutMs: 3000 }));
+      const answered = await b.run(() => fleetFetch(ids.s, '/api/env'));
       expect(answered.status).toBe(404);
       expect(loopbackCalls.at(-1)).toMatchObject({ machine: ids.s, path: '/api/env' });
       const onTheLine = calls.slice(2).filter(call => call.path === INBOX_PATH || call.path === REPLY_PATH);
@@ -534,6 +534,7 @@ describe('relay', () => {
   });
 
   it('waits for the answer through a relay as long as the caller does, not a fixed five minutes', async () => {
+    // eslint-disable-next-line flujo/test-waits-without-times -- passing the caller's own timeoutMs through the relay is what is tested here
     const body = JSON.stringify({ id: randomUUID(), method: 'GET', path: '/v1/models?hang=1', headers: {}, relayTo: ids.c, timeoutMs: 300 });
     const headers = await a.run(() => signFleetRequest({ method: 'POST', path: RPC_PATH, to: ids.c, body }));
     const started = Date.now();
@@ -645,7 +646,7 @@ describe('relays and proxies', () => {
     await a.run(() => mutateLinks(links => ({ links: [plainRelay, ...links], result: undefined })));
     for (const address of [ADDRESS.b, B_AT_HOME, B_AT_HOME_ENCRYPTED]) offline.add(address);
     try {
-      const error = await a.run(() => fleetJson(ids.b, '/api/env', { timeoutMs: 3000 })).catch((caught: unknown) => caught);
+      const error = await a.run(() => fleetJson(ids.b, '/api/env')).catch((caught: unknown) => caught);
       expect((error as FleetError).problem.code).toBe('PEER_UNREACHABLE');
       expect((error as FleetError).problem.message).toContain('cannot be reached right now');
     } finally {
@@ -681,7 +682,7 @@ describe('relays and proxies', () => {
     await b.run(() => mutateLinks(links => ({ links: [...links, away], result: undefined })));
     b.run(() => setAdvertisedPower({ mode: 'sleep-when-idle', idleMinutes: 30 }));
     try {
-      const error = await b.run(() => fleetJson(away.machineId, '/v1/models', { timeoutMs: 3000 })).catch((caught: unknown) => caught);
+      const error = await b.run(() => fleetJson(away.machineId, '/v1/models')).catch((caught: unknown) => caught);
       expect((error as FleetError).problem.code).toBe('PEER_UNREACHABLE');
       expect((error as FleetError).problem.action).toContain('only while it uses this one, because this machine sleeps when idle');
     } finally {
@@ -776,7 +777,7 @@ describe('connecting a disconnected machine again', () => {
     await b.run(() => unlink(ids.a));
     expect(await a.run(() => reconsiderInboxes())).toContain(ids.b);
     await b.run(() => connectAgain(ids.a));
-    await waitUntil(async () => Boolean(await a.run(() => getLink(ids.b))), { waitingFor: 'a to hear that b wants it back', timeoutMs: 15_000 });
+    await waitUntil(async () => Boolean(await a.run(() => getLink(ids.b))), { waitingFor: 'a to hear that b wants it back' });
     stopFleetRuntime();
     expect(await between()).toEqual(before);
   });

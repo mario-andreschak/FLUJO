@@ -410,17 +410,21 @@ test('with the keyboard alone: past the column to the page, and into the menu an
 
 test('the tour can be followed with the keyboard, also where the column is behind the menu button', async ({ page }) => {
   await open(page, '/docs');
-  await page.getByRole('button', { name: 'Start the tour' }).click();
+  await page.getByRole('button', { name: 'Start the tour' }).focus();
+  await page.keyboard.press('Enter');
   const next = page.getByRole('button', { name: 'Next', exact: true });
   await expect(page).toHaveURL(`${environment.baseURL}/`);
-  await expect(page.getByText('Your AI models are always here')).toBeVisible();
-  await next.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Your AI models are always here' })).toBeVisible();
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(`${environment.baseURL}/models`);
-  await next.press('Shift+Tab');
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   const back = page.getByRole('button', { name: 'Back', exact: true });
   await expect(back).toBeFocused();
-  await back.press('Enter');
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(`${environment.baseURL}/`);
+  await expect(next).toBeFocused();
 });
 
 const openApp = async within => {

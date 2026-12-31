@@ -4,6 +4,8 @@ import {
   type PersonaProcessClient,
 } from './personaProcessBoundaryHarness';
 
+jest.setTimeout(180_000);
+
 it('recovers a killed authoring lock owner, erases private copies and rejects a stale editor in another process', async () => {
   const environment = await createPersonaProcessEnvironment('owned-flow-process');
   const clients: PersonaProcessClient[] = [];
@@ -21,14 +23,14 @@ it('recovers a killed authoring lock owner, erases private copies and rejects a 
     await writer.request({ type: 'captureGateEnter', mode: 'flow', token: 'held-authoring' });
     let finished = false;
     const sleepsBefore = (await reader.request<{ count: number }>({ type: 'lockWaitSleeps' })).count;
-    const deleting = reader.request({ type: 'deletePersona', personaId, previewToken: preview.previewToken }, 60_000)
+    const deleting = reader.request({ type: 'deletePersona', personaId, previewToken: preview.previewToken })
       .finally(() => { finished = true; });
     // The reader sleeps between attempts at the lock the writer holds; a
     // deletion that ignored the lock would finish instead.
     await Promise.race([deleting, waitFor(
       () => reader.request<{ count: number }>({ type: 'lockWaitSleeps' }),
       (sleeps) => sleeps.count > sleepsBefore,
-      { timeoutMs: 60_000, description: 'the deletion to wait for the held authoring lock' },
+      { description: 'the deletion to wait for the held authoring lock' },
     )]);
     expect(finished).toBe(false);
     expect(await writer.request({ type: 'captureGateStatus', token: 'held-authoring' })).toMatchObject({ held: true });

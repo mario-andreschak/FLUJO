@@ -6,7 +6,7 @@ import { attemptJobs, readGitHub } from './github-run-watch.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { RELEASE_REPOSITORY } from './release-github.mjs';
 import { runReleaseCommand } from './npm-release.mjs';
-import { failedText, provenText, readFullCheck, VERSION_COMMIT } from './release-readiness.mjs';
+import { failedText, forgiveWhatFullCheckPassed, provenText, readFullCheck, VERSION_COMMIT } from './release-readiness.mjs';
 
 /**
  * The first jobs of a release run (publish-npm.yml), so a release that cannot pass ends in minutes (#1823):
@@ -61,11 +61,12 @@ export async function requireGreenMain({ run, sha, wait, log = console.log }) {
     onlyVersionCommits = ['ahead', 'identical'].includes(compare.status) && (compare.commits ?? []).every((commit) => VERSION_COMMIT.test(commit.commit?.message ?? ''));
   }
   const { exact, earlier } = checkToJudge({ runs, sha, onlyVersionCommitsSince: () => onlyVersionCommits });
+  const readFailure = forgiveWhatFullCheckPassed(readAttemptFailure, () => readFullCheck({ run, sha, wait }));
   const judge = async (item, which) => {
     if (!item) return;
     const jobs = await attemptJobs({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, wait });
     if (!jobs.some((job) => FAILED.includes(job.conclusion))) return;
-    const failure = await readAttemptFailure({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, jobs, wait });
+    const failure = await readFailure({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, jobs, wait });
     if (failure.glitch) return log(`::warning::${which} ${runUrl(item.id)} failed only on a passing glitch (${failure.summary}); the main check gate reruns it once.`);
     if (failure.undecided) return log(`::warning::Why ${which} ${runUrl(item.id)} failed could not be read (${failure.summary}); the main check gate reads it again.`);
     const red = failure.jobs.filter((job) => !job.glitch);

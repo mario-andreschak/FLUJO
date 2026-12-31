@@ -5,6 +5,8 @@ import {
   type PersonaProcessClient, type PersonaProcessEnvironment,
 } from './personaProcessBoundaryHarness';
 
+jest.setTimeout(180_000);
+
 let environment: PersonaProcessEnvironment;
 let clients: PersonaProcessClient[];
 beforeEach(async () => { environment = await createPersonaProcessEnvironment('recovery-crash'); clients = []; });
@@ -16,33 +18,33 @@ afterEach(async () => {
 it.each(['file_written', 'before_publish', 'published'] as const)('recovers a real process kill at %s without publishing partial work or replaying old authority', async (checkpoint) => {
   const writer = await startPersonaProcess(environment); clients.push(writer);
   const created = await writer.request<{ persona: { id: string } }>({ type: 'createPersona', name: 'Crash recovery actor', idempotencyKey: 'create', coreFlowRef: 'recovery_core' });
-  const captured = await writer.request<{ archive: string }>({ type: 'captureRecovery' }, 30_000);
+  const captured = await writer.request<{ archive: string }>({ type: 'captureRecovery' });
   const destination = `${environment.workspaceId}-restored`;
   // Attach rejection immediately: the deliberate kill must reject the pending
   // response, not become an unhandled rejection while the test inspects disk.
-  const pending = writer.request({ type: 'restoreRecovery', archive: captured.archive, destination, holdAt: checkpoint }, 60_000)
+  const pending = writer.request({ type: 'restoreRecovery', archive: captured.archive, destination, holdAt: checkpoint })
     .then(() => 'unexpected completion', () => 'process exited');
   await waitFor(
     () => writer.request<{ checkpoint?: string }>({ type: 'recoveryCheckpoint' }),
     (state) => state.checkpoint === checkpoint,
-    { timeoutMs: 30_000, description: `the restore to reach ${checkpoint}` },
+    { description: `the restore to reach ${checkpoint}` },
   );
   const workspaceRoot = path.join(environment.dataDir, 'workspaces');
   expect((await fs.readdir(workspaceRoot)).includes(destination)).toBe(checkpoint === 'published');
   const unfinished = async () => (await fs.readdir(workspaceRoot)).filter((name) => name.startsWith('.persona-restore-'));
   const reader = await startPersonaProcess(environment); clients.push(reader);
-  await reader.request({ type: 'removeAbandonedRecoveries' }, 30_000);
+  await reader.request({ type: 'removeAbandonedRecoveries' });
   expect(await unfinished()).toHaveLength(checkpoint === 'published' ? 0 : 1);
   const exit = await writer.kill();
   expect(exit.code !== 0 || exit.signal !== null).toBe(true);
   expect(await pending).toBe('process exited');
-  await reader.request({ type: 'removeAbandonedRecoveries' }, 30_000);
+  await reader.request({ type: 'removeAbandonedRecoveries' });
   expect(await unfinished()).toEqual([]);
-  const restored = await reader.request<{ kept: string[] }>({ type: 'restoreRecovery', archive: captured.archive, destination }, 30_000);
+  const restored = await reader.request<{ kept: string[] }>({ type: 'restoreRecovery', archive: captured.archive, destination });
   expect(restored.kept).toHaveLength(checkpoint === 'published' ? 1 : 0);
   const recoveredPersona = JSON.parse(await fs.readFile(path.join(workspaceRoot, destination, 'db/personas', `${created.persona.id}.json`), 'utf8'));
   expect(recoveredPersona).toMatchObject({ lifecycleState: 'disabled', autonomyLevel: 'locked' });
   expect(await fs.readFile(path.join(workspaceRoot, destination, 'db/persona-recovery/source.zip'))).toEqual(Buffer.from(captured.archive, 'base64'));
-  expect((await reader.request<{ archive: string }>({ type: 'captureRecovery' }, 30_000)).archive).not.toBe('');
-  expect((await reader.request<{ kept: string[] }>({ type: 'restoreRecovery', archive: captured.archive, destination }, 30_000)).kept).toEqual(['Crash recovery actor']);
+  expect((await reader.request<{ archive: string }>({ type: 'captureRecovery' })).archive).not.toBe('');
+  expect((await reader.request<{ kept: string[] }>({ type: 'restoreRecovery', archive: captured.archive, destination })).kept).toEqual(['Crash recovery actor']);
 });

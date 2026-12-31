@@ -1,7 +1,7 @@
 /** Whoever answers in a chat works towards its goal: an agent with memory, and always the one who was chosen last. */
 import { listPersonaFlowDispatches, listPersonas, deletePersona, createPersonaFromRole, PersonaDeletionConflictError, previewPersonaDeletion, pumpPersonaFlowDispatches } from '@/backend/services/enduringAgents';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
+import { acquireWorkspaceRunBarrier, heldBackWaiters } from '@/backend/execution/flow/runBarrier';
 import { stopChat } from '@/backend/execution/flow/stopChat';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { checkChatGoal, holdChatGoal, resumeChatGoal, scheduleChatGoalCheck, setChatGoal } from '@/backend/services/chatGoals/chatGoalRuntime';
@@ -54,7 +54,7 @@ async function goalIs(chat: string, wanted: (goal: ChatGoal) => boolean, waiting
   await waitUntil(async () => {
     goal = await loadChatGoal(chat);
     return goal !== null && wanted(goal);
-  }, { timeoutMs: 60_000, waitingFor }).catch((error) => { throw new Error(`${(error as Error).message}: ${JSON.stringify(goal)}`); });
+  }, { waitingFor }).catch((error) => { throw new Error(`${(error as Error).message}: ${JSON.stringify(goal)}`); });
   return goal!;
 }
 const isReached = (chat: string) => goalIs(chat, ({ state }) => state === 'achieved', 'the goal to be reached');
@@ -151,11 +151,15 @@ it('waits for an automation that works alone, and gives the turn to whoever was 
   await newChat('chosen-late', ai('one'));
   reachesIt();
   const release = acquireWorkspaceRunBarrier('night');
-  await setChatGoal('chosen-late', 'Do it');
-  await expect(waitUntil(() => goalTurns().length > 0, { timeoutMs: 1_500, waitingFor: 'a turn' })).rejects.toThrow();
-  expect(await loadChatGoal('chosen-late')).toMatchObject({ state: 'active', rounds: 0, failedRounds: 0 });
-  await chats.setup('chosen-late', { answerer: ai('two') });
-  release();
+  try {
+    await setChatGoal('chosen-late', 'Do it');
+    await waitUntil(() => heldBackWaiters() === 1, { waitingFor: 'the goal turn to wait for the automation' });
+    expect(goalTurns()).toEqual([]);
+    expect(await loadChatGoal('chosen-late')).toMatchObject({ state: 'active', rounds: 0, failedRounds: 0 });
+    await chats.setup('chosen-late', { answerer: ai('two') });
+  } finally {
+    release();
+  }
   await isReached('chosen-late');
   expect(goalTurns()).toEqual(['two 1']);
 });
@@ -170,7 +174,7 @@ it('says that its agent is gone, and goes on once somebody else is chosen', asyn
       if (error instanceof PersonaDeletionConflictError) return false;
       throw error;
     });
-  }, { timeoutMs: 60_000, waitingFor: 'the agent with memory to be deleted' });
+  }, { waitingFor: 'the agent with memory to be deleted' });
   await setChatGoal('without-ann', 'Go on');
   expect((await goalIs('without-ann', ({ state }) => state === 'paused', 'the goal to say why it rests')).pause?.reason).toBe('nobody');
 

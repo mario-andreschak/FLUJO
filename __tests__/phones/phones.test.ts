@@ -54,7 +54,7 @@ const asks = (id: string, askedAt = Date.now()) => chat(id, {
   pendingInputs: [{ askedBy: { kind: 'model' }, id: `question-${id}`, kind: 'question', toolCallId: 'c', askedAt, text: 'A secret question?', questions: [] }],
 } as unknown as Partial<SharedState>);
 const seen = (id: string) => changeConversationMarks([{ id, marks: { seenAt: Date.now() + 1 } }]);
-const until = (count: number) => waitUntil(() => sent.length >= count, { waitingFor: `${count} messages`, timeoutMs: 20_000 });
+const until = (count: number) => waitUntil(() => sent.length >= count, { waitingFor: `${count} messages` });
 const sentTo = (to: string) => sent.filter((one) => one.to === to).map(({ message }) => message);
 const texts = () => sent.map(({ message }) => message.notification ? `${message.notification.title}: ${message.notification.body}` : `close ${message.close}`);
 /** As after a new start: nothing but the files is known. */
@@ -298,7 +298,7 @@ it('forgets a phone its maker reports gone, and one that is turned off', async (
   await firstLook();
   globalThis.fetch = (async (to: string) => new Response(null, { status: to === GOOGLE ? 410 : 201 })) as typeof fetch;
   await asks('a');
-  await waitUntil(async () => (await phonesView(EVERYBODY)).phones.length === 1, { waitingFor: 'the phone to leave', timeoutMs: 10_000 });
+  await waitUntil(async () => (await phonesView(EVERYBODY)).phones.length === 1, { waitingFor: 'the phone to leave' });
   expect((await phonesView(EVERYBODY)).phones[0].id).toBe(apple);
   await removePhone(apple, 'somebody-else');
   expect((await phonesView(EVERYBODY)).phones).toHaveLength(1);
@@ -360,5 +360,5 @@ it('lets a person sign out while the list of phones cannot be changed, and takes
     return session === 'mine';
   });
   isBroken = false;
-  await waitUntil(async () => (await phonesView(EVERYBODY)).phones.length === 0, { waitingFor: 'the phone to be forgotten', timeoutMs: 15_000 });
+  await waitUntil(async () => (await phonesView(EVERYBODY)).phones.length === 0, { waitingFor: 'the phone to be forgotten' });
 });

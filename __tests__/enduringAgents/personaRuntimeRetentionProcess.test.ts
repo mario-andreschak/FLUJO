@@ -125,12 +125,12 @@ describe('Persona history cleanup across real process crashes and restarts', () 
     const original = await second.request<Records>({ type: 'retentionRecords', personaId: persona.id });
     expect(compacted(original.mailboxItems)).toHaveLength(0);
 
-    const cutOff = second.request({ type: 'retentionSweep', now: later + 1_000, holdAfterWrites: 1 }, 120_000)
+    const cutOff = second.request({ type: 'retentionSweep', now: later + 1_000, holdAfterWrites: 1 })
       .catch(() => undefined);
     await waitFor(
       () => second.request<{ writes: number }>({ type: 'retentionCheckpoint' }),
       (checkpoint) => checkpoint.writes === 1,
-      { timeoutMs: 60_000, description: 'the first cleanup write' },
+      { description: 'the first cleanup write' },
     );
     const exit = await second.kill();
     expect(exit.code !== null || exit.signal !== null).toBe(true);

@@ -16,10 +16,8 @@ import {
   type PersonaProcessEnvironment,
 } from './personaProcessBoundaryHarness';
 
-// Several tests spawn two children in sequence, and each spawn has its own
-// readiness budget (READINESS_TIMEOUT_MS, 60 s by default). The per-test budget
-// has to be able to accommodate that, otherwise a slow runner fails the test
-// before the harness can report *why* the child was slow (issue #457).
+// Several tests spawn two children in sequence, and each child transpiles the
+// enduringAgents dependency graph on startup (issue #457).
 jest.setTimeout(180_000);
 
 interface CreatedPersona {

@@ -20,7 +20,9 @@ const now = performance.now.bind(performance);
 
 let finishedTests = 0;
 try {
+  beforeEach(() => { finishedTests++; });
   afterEach(() => { finishedTests++; });
+  afterAll(() => { finishedTests++; });
 } catch {
   // Imported while a test runs (a lazy require): Jest refuses new hooks then,
   // and the test's own timeout still bounds the wait.
@@ -41,7 +43,7 @@ function assertRealTimers() {
 }
 
 export interface WaitOptions {
-  /** Give up after this long, for waits outside a test (afterAll) or longer than the test needs. Slow checks hardly count. */
+  /** Give up after this long, where a time limit itself is what a test checks. Slow checks hardly count. */
   timeoutMs?: number;
   /** What is being waited for, for the error message. */
   waitingFor?: string;

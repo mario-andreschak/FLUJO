@@ -111,7 +111,7 @@ it('leaves no trace of itself when it is deleted, and the chat goes on', async (
       if (error instanceof PersonaDeletionConflictError) return false;
       throw error;
     });
-  }, { timeoutMs: 60_000, waitingFor: 'the agent with memory to be deleted' });
+  }, { waitingFor: 'the agent with memory to be deleted' });
   await waiting('left');
   const data = process.env.FLUJO_DATA_DIR!;
   const files = (await fs.readdir(data, { recursive: true, withFileTypes: true }))

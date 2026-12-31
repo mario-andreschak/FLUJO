@@ -42,7 +42,8 @@ afterEach(async () => {
 function options(mode = 'normal', signal = new AbortController().signal) {
   return { executable: process.execPath, args: ['-e', fixture, path.join(root, 'wire'), mode],
     runtime: { home: root, workingDirectory: root, env: { ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot! } : {}) } },
-    signal, timeoutMs: 1000, expectedAccountId: 'synthetic-account' };
+    // eslint-disable-next-line flujo/test-waits-without-times -- readOwnedCodexAllowance requires a numeric timeoutMs up to 30_000
+    signal, timeoutMs: 30_000, expectedAccountId: 'synthetic-account' };
 }
 /** Resolve once the fixture child has received the quota request. */
 const quotaRequested = () => waitUntil(async () => (await fs.readFile(path.join(root, 'wire'), 'utf8').catch(() => '')).includes('account/rateLimits/read'),
@@ -83,13 +84,14 @@ test.each(['api', 'changed'])('refuses %s account evidence and drains process cl
 });
 
 test('an unanswered quota request reaches its original bounded timeout and closes the owned child', async () => {
-  await expect(readOwnedCodexAllowance(options('silent'))).rejects.toThrow('unavailable');
+  // eslint-disable-next-line flujo/test-waits-without-times -- reaching the bounded quota timeout is what is tested here
+  await expect(readOwnedCodexAllowance({ ...options('silent'), timeoutMs: 200 })).rejects.toThrow('unavailable');
   await assertClosed();
 });
 
 test('abort while quota read awaits closes child without a model request', async () => {
   const controller = new AbortController();
-  const pending = readOwnedCodexAllowance({ ...options('silent', controller.signal), timeoutMs: 5000 });
+  const pending = readOwnedCodexAllowance(options('silent', controller.signal));
   pending.catch(() => {});
   await quotaRequested();
   controller.abort();
@@ -118,7 +120,7 @@ test('production wrapper binds opaque login revision and closes its synthetic ch
     expect(input.executable).toBe(process.execPath);
     return start({ ...input, executable: process.execPath, args: options().args });
   });
-  const result = await collectCodexAllowance({ timeoutMs: 5000 });
+  const result = await collectCodexAllowance();
   expect(result.accountKey).toMatch(/^[a-f0-9]{64}$/);
   expect(JSON.stringify(result)).not.toMatch(/synthetic-account|synthetic-only|never-export/);
   expect(result.snapshot.windows[0].remainingPercent).toBe(75);
@@ -140,7 +142,7 @@ test('production wrapper refuses observations after authoritative login changes'
   jest.mocked(readCodexAuthForTransfer).mockResolvedValueOnce(Buffer.from('{"tokens":{"account_id":"synthetic-account"},"revision":1}'));
   const start = jest.requireActual('@/backend/services/model/adapters/codexAppServerProcess').startOwnedCodexAppServer as typeof ownedTransport.startOwnedCodexAppServer;
   jest.mocked(ownedTransport.startOwnedCodexAppServer).mockImplementation(input => start({ ...input, executable: process.execPath, args: options().args }));
-  await expect(collectCodexAllowance({ timeoutMs: 5000 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
+  await expect(collectCodexAllowance()).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
   expect(mockRelease).toHaveBeenCalledTimes(1);
   await assertClosed();
 });
@@ -153,6 +155,7 @@ test('deadline drains uncancellable preparation and never spawns after it expire
   jest.mocked(prepareCodexRuntimeEnvironment).mockImplementation(async () => { await preparing; return options().runtime; });
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   try {
+    // eslint-disable-next-line flujo/test-waits-without-times -- draining preparation after timeoutMs expires is what is tested here
     const pending = expect(collectCodexAllowance({ timeoutMs: 10 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
     await waitForCalls(jest.mocked(prepareCodexRuntimeEnvironment));
     await jest.advanceTimersByTimeAsync(10);
@@ -175,14 +178,14 @@ test('allowance uses the ordinary managed executable lease and releases it after
     expect(input.args).toEqual(['app-server', '--listen', 'stdio://']);
     return start({ ...input, executable: process.execPath, args: options().args });
   });
-  expect((await collectCodexAllowance({ timeoutMs: 5000 })).snapshot.windows[0].remainingPercent).toBe(75);
+  expect((await collectCodexAllowance()).snapshot.windows[0].remainingPercent).toBe(75);
   expect(mockRelease).toHaveBeenCalledTimes(1);
 });
 
 test('failed transport admission still releases the ordinary lease and redacts its error', async () => {
   syntheticLogin();
   jest.mocked(ownedTransport.startOwnedCodexAppServer).mockRejectedValue(new Error('private-path-details'));
-  await expect(collectCodexAllowance({ timeoutMs: 5000 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
+  await expect(collectCodexAllowance()).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
   expect(mockRelease).toHaveBeenCalledTimes(1);
 });
 
@@ -196,6 +199,7 @@ test('deadline drains noncancellable lease acquisition, releases it and never sp
   });
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   try {
+    // eslint-disable-next-line flujo/test-waits-without-times -- draining lease acquisition after timeoutMs expires is what is tested here
     const pending = expect(collectCodexAllowance({ timeoutMs: 10 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
     await waitForCalls(jest.mocked(acquireOrdinaryCodexExecutable));
     await jest.advanceTimersByTimeAsync(10);
@@ -213,7 +217,7 @@ test('abort during quota observation closes the owned child before releasing its
   mockRelease.mockImplementation(async () => { await assertClosed(); });
   const start = jest.requireActual('@/backend/services/model/adapters/codexAppServerProcess').startOwnedCodexAppServer as typeof ownedTransport.startOwnedCodexAppServer;
   jest.mocked(ownedTransport.startOwnedCodexAppServer).mockImplementation(input => start({ ...input, executable: process.execPath, args: options('silent').args }));
-  const pending = expect(collectCodexAllowance({ signal: controller.signal, timeoutMs: 5000 })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
+  const pending = expect(collectCodexAllowance({ signal: controller.signal })).rejects.toThrow('CODEX_ALLOWANCE_UNAVAILABLE');
   await quotaRequested();
   controller.abort(); await pending;
   expect(mockRelease).toHaveBeenCalledTimes(1);

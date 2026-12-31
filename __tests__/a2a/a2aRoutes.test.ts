@@ -11,6 +11,8 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { waitUntil } from '../helpers/waitFor';
 import { makeLocalRequest } from '../utils/localRequest';
 
+jest.setTimeout(180_000);
+
 const runFlowMock = jest.fn<Promise<FlowRunResult>, [FlowRunInput]>();
 const loadConversationStateMock = jest.fn<Promise<SharedState | undefined>, [string]>();
 const mockSaveCollectionItem = jest.fn();
@@ -471,7 +473,7 @@ describe('A2A server and connected outside agents', () => {
     const decoder = new TextDecoder();
     expect(decoder.decode((await reader.read()).value)).toContain('"state":"working"');
     await reader.cancel('the connection broke');
-    await waitUntil(() => Boolean(runSignal), { timeoutMs: 5_000, waitingFor: 'the run to start' });
+    await waitUntil(() => Boolean(runSignal), { waitingFor: 'the run to start' });
     expect(runSignal?.aborted).toBe(false);
 
     const back = await rpc('tasks/resubscribe', { id: 'task-leaves' });

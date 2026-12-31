@@ -396,15 +396,15 @@ async function mountPage(options: { chatId?: string | null; address?: string; de
 const messageField = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
 const detailsPanel = () => document.querySelector<HTMLElement>('#chat-details:not([hidden])');
 
-const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 10_000) =>
-  waitUntil(reached, { waitingFor, timeoutMs });
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
+  waitUntil(reached, { waitingFor });
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs = 10_000): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string): Promise<T> {
   let latest: T | null | undefined | false;
   await waitUntil(() => {
     latest = find();
     return Boolean(latest);
-  }, { waitingFor, timeoutMs });
+  }, { waitingFor });
   return latest as T;
 }
 
@@ -604,7 +604,6 @@ return { first, second };`,
             return btn && !btn.hasAttribute('disabled') ? btn : null;
           },
           'enabled Go on button on stopped WorkflowCard',
-          4_000,
         );
         await clickButton(goOnCard);
         await until(() => flujo.ai.isThinkingAbout(`card-gather-${tag}`), 'Gatherer resumed from WorkflowCard Go on');
@@ -623,7 +622,6 @@ return { first, second };`,
             return btn && !btn.hasAttribute('disabled') ? btn : null;
           },
           'enabled Go on button on failed WorkflowCard',
-          4_000,
         );
         await clickButton(goOnFailedCard);
         await until(() => flujo.ai.isThinkingAbout(`card-verify-${tag}`), 'Verifier resumed from failed WorkflowCard Go on without rerunning Gatherer');
@@ -730,7 +728,7 @@ return { good, bad, built, shipped };`,
         page = await page.restartAndReload(chat);
 
         // After restart, FinalShip must resume WITHOUT re-running ExpensiveBuild!
-        await until(() => flujo.ai.isThinkingAbout(`final-ship-${tag}`), 'FinalShip resumed after restart', 6_000);
+        await until(() => flujo.ai.isThinkingAbout(`final-ship-${tag}`), 'FinalShip resumed after restart');
         expect(flujo.ai.told.filter(t => t.includes(`expensive-build-${tag}`)).length).toBe(1);
 
         await flujo.ai.goOn(`final-ship-${tag}`, `shipped-done-${tag}`);
@@ -835,7 +833,7 @@ return { good, bad, built, shipped };`,
         page = await page.restartAndReload(chat);
 
         // After restart (goOnAfterRestart: true), parent resumes waiting for EndpointScanner and HelperA goes on by itself!
-        await until(() => flujo.ai.isThinkingAbout(`helperA-scan-${tag}`), 'HelperA resumed after restart', 6_000);
+        await until(() => flujo.ai.isThinkingAbout(`helperA-scan-${tag}`), 'HelperA resumed after restart');
         await flujo.ai.goOn(`helperA-scan-${tag}`, `EndpointsVerified_${tag}`);
         await until(() => flujo.ai.isThinkingAbout(`EndpointsVerified_${tag}`), 'HelperA result delivered to resumed parent');
         await flujo.ai.goOn(`EndpointsVerified_${tag}`, `Parent received scan ${tag}.`);
@@ -968,7 +966,6 @@ return { good, bad, built, shipped };`,
         await until(
           () => flujo.ai.isThinkingAbout('<folded-turns>'),
           'interrupted /compact <folded-turns> resumed after restart instead of being lost',
-          6_000,
         );
         await flujo.ai.goOn('<folded-turns>', `Summary: Standing rule DAY1_RULE_${tag} keep every audit row.`);
 
@@ -1655,7 +1652,7 @@ return { good, bad, built, shipped };`,
         const updatedBefore = win2.getState().rows.get(oldChat)!.updatedAt;
         flujo.ai.thinks = true;
         await sendFromBox(`Year-2 follow-up ${tag}`);
-        await until(() => flujo.ai.isThinkingAbout(`Year-2 follow-up ${tag}`), '3,001st turn reached AI on server', 30_000);
+        await until(() => flujo.ai.isThinkingAbout(`Year-2 follow-up ${tag}`), '3,001st turn reached AI on server');
         await flujo.ai.goOn(`Year-2 follow-up ${tag}`, `Year-2 reply ${tag}.`);
         flujo.ai.thinks = false;
         await flujo.rest();

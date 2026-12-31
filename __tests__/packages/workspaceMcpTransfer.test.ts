@@ -14,9 +14,6 @@ import { trustedHostMcpApprovalAsync } from '@/backend/services/security/trusted
 import { executionApprovalFailure } from '@/backend/services/mcp/executionApproval';
 
 let mockWorkspace = '';
-// Tests that copy, fingerprint and start the real bundled filesystem server take
-// up to 15 s on a busy Windows machine, every check included.
-const REAL_BUNDLED_SERVER_TIMEOUT_MS = 30_000;
 const mockConfigStorage = new Map<StorageKey, unknown>();
 const mockPreparedConfigs = new Map<string, MCPServerConfig>();
 jest.mock('@/utils/storage/backend', () => ({
@@ -415,7 +412,7 @@ it('lets a fresh bundled server wait for owner approval with a clear reason', as
   } finally {
     for (const [name, value] of saved) if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
-}, REAL_BUNDLED_SERVER_TIMEOUT_MS);
+});
 
 it('pins an unchanged workspace package and rejects source edits instead of silently discarding them', async () => {
   await ensureShippedWorkspacePackages(mockWorkspace, undefined, ['filesystem']);
@@ -472,7 +469,7 @@ it('preserves genuine bundled approval on retry and refuses a revoked grant with
     expect(connect).not.toHaveBeenCalled();
     expect(await loadServerConfigs()).toEqual(loaded);
   } finally { owner.restore(); }
-}, REAL_BUNDLED_SERVER_TIMEOUT_MS);
+});
 
 it('starts the rebuilt bundled filesystem process and reads/writes only the target workspace', async () => {
   const sourceRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-transfer-source-'));
@@ -519,4 +516,4 @@ it('starts the rebuilt bundled filesystem process and reads/writes only the targ
       try { owner.restore(); } finally { await fs.rm(sourceRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
     }
   }
-}, REAL_BUNDLED_SERVER_TIMEOUT_MS);
+});

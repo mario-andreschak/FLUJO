@@ -189,7 +189,7 @@ jobs:
     needs: [preflight, proof]
     runs-on: ubuntu-latest
     # The gate waits for main's check on this commit. It refuses as soon as a job of it fails for a real reason, and
-    # reruns failed jobs once, only for a passing glitch (#1659, #1823).
+    # reruns failed jobs once, only for a passing glitch or a test a full check passed with the same code (#1659, #1823).
     timeout-minutes: 300
     permissions:
       contents: read

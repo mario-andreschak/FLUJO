@@ -98,7 +98,7 @@ describe('group F7, run for real', () => {
           source: 'chat', requireApproval: false, userTurn: true });
         const set = await setChatGoal(conversationId, item.goal!);
         expect('goal' in set && set.goal?.state).toBe('active');
-        await waitUntil(async () => (await getChatGoal(conversationId))?.state !== 'active', { timeoutMs: 120_000, waitingFor: `the goal of ${item.id} to end` });
+        await waitUntil(async () => (await getChatGoal(conversationId))?.state !== 'active', { waitingFor: `the goal of ${item.id} to end` });
         const goal = await getChatGoal(conversationId);
         const state = await loadConversationState(conversationId);
         observation = { ...f7.observeConversation(state?.messages ?? []),

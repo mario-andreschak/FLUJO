@@ -47,7 +47,7 @@ jest.mock('openai', () => {
   return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
 });
 
-jest.setTimeout(60_000);
+jest.setTimeout(180_000);
 
 describe('UltrateamTeamView live event stream', () => {
   let flujo: RealChatServer;
@@ -186,7 +186,6 @@ describe('UltrateamTeamView live event stream', () => {
       });
 
       await waitUntil(() => Boolean(screen.queryByText('Main workspace team') && screen.queryByText('Other workspace team')), {
-        timeoutMs: 8_000,
         waitingFor: 'both team views to render initial state',
       });
 
@@ -197,7 +196,7 @@ describe('UltrateamTeamView live event stream', () => {
           openedStreams.some(({ url }) => url.includes('workspace=default-workspace'))
           && openedStreams.some(({ url }) => url.includes('workspace=other-workspace'))
           && projectNotifications >= 1,
-        { timeoutMs: 8_000, waitingFor: 'event streams for both workspaces to connect' },
+        { waitingFor: 'event streams for both workspaces to connect' },
       );
 
       const countTeamReads = (id: string) =>
@@ -230,7 +229,7 @@ describe('UltrateamTeamView live event stream', () => {
       }
       await waitUntil(
         () => openedStreams.filter(({ url }) => url.includes('workspace=default-workspace')).length > defaultBeforeDrop.length,
-        { timeoutMs: 8_000, waitingFor: 'explicit default-workspace stream to reconnect to default-workspace after window switched to other-workspace' },
+        { waitingFor: 'explicit default-workspace stream to reconnect to default-workspace after window switched to other-workspace' },
       );
       await ultrateam().addUltrateamTask(teamId, { name: 'builder', text: 'Task after workspace switch' });
       await waitUntil(

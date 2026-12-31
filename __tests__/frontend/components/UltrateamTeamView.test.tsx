@@ -233,7 +233,6 @@ describe('the team view', () => {
       render(<UltrateamTeamView teamId={TEAM} />);
       await screen.findByText('Write part one');
     };
-    const newLook = { timeout: 8000 };
 
     it('adds a task for a builder', async () => {
       await openBoard(teamView({ tasks: [job('doing'), ...teamView().tasks] as UltrateamView['tasks'] }));
@@ -371,7 +370,7 @@ describe('the team view', () => {
       fireEvent.mouseUp(before);
       const [first, ...others] = teamView().tasks;
       await changeBoard(withJob([{ ...first, status: 'review', column: 'review' }, ...others]));
-      await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy(), newLook);
+      await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy());
       const now = textOf(screen.getByRole('form', { name: 'Change the text' }));
       expect(now.value).toBe('A long new text');
       expect(now).not.toBe(before);
@@ -394,7 +393,7 @@ describe('the team view', () => {
       await choose('Write part one', 'Change the text');
       const [first, ...others] = teamView().tasks;
       await changeBoard(withJob([{ ...first, title: 'Newer text of the lead', problem: 'Newer text of the lead' }, ...others]));
-      expect(await screen.findByText('Newer text of the lead', {}, newLook)).toBeTruthy();
+      expect(await screen.findByText('Newer text of the lead')).toBeTruthy();
       const form = screen.getByRole('form', { name: 'Change the text' });
       fireEvent.change(within(form).getByLabelText('Done when'), { target: { value: 'Readers understand it.' } });
       fireEvent.submit(form);
@@ -549,7 +548,7 @@ describe('the team view', () => {
       fireEvent.change(await screen.findByLabelText('Tell the lead about this'), { target: { value: 'Shorter' } });
       const [first, ...others] = teamView().tasks;
       await changeBoard(teamView({ tasks: [{ ...first, status: 'review', column: 'review' }, ...others] }));
-      await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy(), newLook);
+      await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy());
       expect((screen.getByLabelText('Tell the lead about this') as HTMLTextAreaElement).value).toBe('Shorter');
     });
   });
