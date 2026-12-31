@@ -61,7 +61,7 @@ export function usePrivateTexts(selection: PackageSelection, importedNames: read
   const look = (how: Partial<LookOptions> & { modelIdentifier?: string } = {}) =>
     looking.run(() => getPackageService().deriveSecrets(selection, { ...options, ...how }), result => {
       if (newest.current !== selection) return;
-      setLast(now => ({ of: selection, warnings: result.warnings ?? [], proposals: join(result.proposals, now?.of === selection ? now.proposals : []) }));
+      setLast(now => ({ of: selection, warnings: result.warnings ?? [], proposals: join(result.proposals, now?.proposals ?? []) }));
     });
 
   return {

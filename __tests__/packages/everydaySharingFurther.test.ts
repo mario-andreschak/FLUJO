@@ -1,0 +1,967 @@
+/**
+ * @jest-environment ./jest.environment.jsdom.cjs
+ * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
+ */
+/**
+ * Second-round everyday combinations for packages and the directory:
+ * the real pages and sheets in jsdom against the real FLUJO server, a stand-in
+ * package directory, real MCP apps, two windows, reloads, restarts, slow or
+ * failing directory and AI, year-old records, and over a thousand items.
+ */
+import '../../jest.setup.jsdom';
+import React from 'react';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ChatSetup } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
+import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { Model } from '@/shared/types/model';
+import type { FlujoPackage } from '@/shared/types/package/package';
+import type { RegistryPackageDetail, RegistryPackageSummary } from '@/shared/types/package/registry';
+import type { PlannedExecution } from '@/shared/types/plannedExecution';
+import { RealChatServer } from '../helpers/realChatServer';
+import { stubMatchMedia } from '../helpers/scrollStub';
+import { waitUntil } from '../helpers/waitFor';
+
+jest.mock('react', () => {
+  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts('Blob', 'File');
+  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??=
+    jest.requireActual('react');
+});
+jest.mock('react-dom', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??=
+    jest.requireActual('react-dom')
+));
+jest.mock('react-dom/client', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDomClient ??=
+    jest.requireActual('react-dom/client')
+));
+jest.mock('react/jsx-runtime', () => (
+  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??=
+    jest.requireActual('react/jsx-runtime')
+));
+jest.mock('undici', () => {
+  const actual = jest.requireActual('undici');
+  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
+  return {
+    ...actual,
+    fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
+      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
+      const { dispatcher: _dispatcher, ...rest } = init;
+      return ng.fetch(input, rest);
+    },
+  };
+});
+jest.mock('openai', () => {
+  const actual = jest.requireActual('openai');
+  class ServerOpenAIInJsdom extends actual.default {
+    constructor(opts: Record<string, unknown> = {}) {
+      super({ dangerouslyAllowBrowser: true, ...opts });
+    }
+  }
+  return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
+});
+jest.mock('next/navigation', () => {
+  const pinnedReact =
+    ((((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>)
+      .react as typeof React) ?? jest.requireActual('react');
+  const listeners = new Set<() => void>();
+  let installed = false;
+  const ensureInstalled = () => {
+    if (installed || typeof window === 'undefined') return;
+    installed = true;
+    const tell = () => listeners.forEach(listener => listener());
+    window.addEventListener('popstate', tell);
+    for (const name of ['pushState', 'replaceState'] as const) {
+      const real = window.history[name].bind(window.history);
+      window.history[name] = (...args: Parameters<History['pushState']>) => {
+        real(...args);
+        tell();
+      };
+    }
+  };
+  return {
+    useRouter: () => {
+      ensureInstalled();
+      return {
+        push: (address: string) => window.history.pushState(null, '', address),
+        replace: (address: string) => window.history.replaceState(null, '', address),
+        back: () => window.history.back(),
+        refresh: () => undefined,
+        prefetch: async () => undefined,
+      };
+    },
+    usePathname: () => {
+      ensureInstalled();
+      return pinnedReact.useSyncExternalStore(
+        listener => {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        () => window.location.pathname,
+      );
+    },
+    useSearchParams: () => {
+      ensureInstalled();
+      const search = pinnedReact.useSyncExternalStore(
+        listener => {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        () => window.location.search,
+      );
+      return pinnedReact.useMemo(() => new URLSearchParams(search), [search]);
+    },
+  };
+});
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+
+configure({ defaultHidden: true, asyncUtilTimeout: 30_000 });
+jest.setTimeout(180_000);
+
+const h = React.createElement;
+
+let flujo: RealChatServer;
+let realFetch: typeof fetch;
+let restoreMedia: (() => void) | undefined;
+let remoteAppServer: Server;
+let remoteAppUrl = '';
+const remoteAppCalls: Array<{ auth?: string; region?: string; args?: unknown }> = [];
+let lastDownloadedBlob: Blob | undefined;
+const createdWorkspaces: string[] = [];
+let seq = 0;
+const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
+
+interface DirectoryStoredPackage {
+  summary: RegistryPackageSummary;
+  versions: Map<string, FlujoPackage>;
+}
+
+interface DirectoryAccount {
+  email: string;
+  password: string;
+  handle: string;
+  confirmed: boolean;
+}
+
+class StandInDirectory {
+  server!: Server;
+  url = '';
+  offline = false;
+  failNextSearchStatus: number | null = null;
+  packages = new Map<string, DirectoryStoredPackage>();
+  accounts = new Map<string, DirectoryAccount>();
+  accessTokens = new Map<string, string>();
+  refreshTokens = new Map<string, string>();
+  tokenCounter = 0;
+
+  reset(): void {
+    this.offline = false;
+    this.failNextSearchStatus = null;
+    this.packages.clear();
+    this.accounts.clear();
+    this.accessTokens.clear();
+    this.refreshTokens.clear();
+  }
+
+  seedPackage(handle: string, manifest: FlujoPackage, downloads = 12): string {
+    const cleanHandle = handle.replace(/^@/, '');
+    const slug = manifest.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'pkg';
+    const id = `${cleanHandle}/${slug}`;
+    const now = '2026-12-01T12:00:00.000Z';
+    const existing = this.packages.get(id);
+    const versions = existing?.versions ?? new Map<string, FlujoPackage>();
+    versions.set(manifest.version, manifest);
+    this.packages.set(id, {
+      summary: {
+        id,
+        handle: `@${cleanHandle}`,
+        name: manifest.name,
+        description: manifest.description ?? '',
+        tags: manifest.tags ?? [],
+        downloads,
+        latestVersion: manifest.version,
+        createdAt: existing?.summary.createdAt ?? now,
+        updatedAt: now,
+      },
+      versions,
+    });
+    return id;
+  }
+
+  issueTokens(email: string): { accessToken: string; refreshToken: string } {
+    const accessToken = `dir-access-${(this.tokenCounter += 1)}`;
+    const refreshToken = `dir-refresh-${this.tokenCounter}`;
+    this.accessTokens.set(accessToken, email);
+    this.refreshTokens.set(refreshToken, email);
+    return { accessToken, refreshToken };
+  }
+
+  async start(): Promise<void> {
+    this.server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+      if (this.offline) {
+        req.socket.destroy();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const parsedUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+      const pathname = parsedUrl.pathname;
+      const send = (status: number, body: unknown) => {
+        res.writeHead(status, { 'Content-Type': 'application/json', Connection: 'close' });
+        res.end(JSON.stringify(body));
+      };
+
+      if (req.method === 'GET' && pathname === '/v1/packages') {
+        if (this.failNextSearchStatus !== null) {
+          const code = this.failNextSearchStatus;
+          this.failNextSearchStatus = null;
+          send(code, { error: 'Directory temporarily overloaded' });
+          return;
+        }
+        const q = (parsedUrl.searchParams.get('q') ?? '').trim().toLowerCase();
+        const tag = (parsedUrl.searchParams.get('tag') ?? '').trim().toLowerCase();
+        const page = Math.max(1, Number(parsedUrl.searchParams.get('page') ?? '1') || 1);
+        const pageSize = Math.max(1, Number(parsedUrl.searchParams.get('pageSize') ?? '20') || 20);
+        const all = [...this.packages.values()]
+          .map(entry => entry.summary)
+          .filter(item => {
+            if (tag && !item.tags.some(t => t.toLowerCase() === tag)) return false;
+            if (!q) return true;
+            return [item.name, item.description, item.id, item.handle, ...item.tags]
+              .join(' ')
+              .toLowerCase()
+              .includes(q);
+          });
+        const start = (page - 1) * pageSize;
+        send(200, {
+          items: all.slice(start, start + pageSize),
+          page,
+          pageSize,
+          total: all.length,
+        });
+        return;
+      }
+
+      const manifestMatch = /^\/v1\/packages\/([^/]+)\/versions\/([^/]+)\/manifest$/.exec(pathname);
+      if (req.method === 'GET' && manifestMatch) {
+        const id = decodeURIComponent(manifestMatch[1]!);
+        const ver = decodeURIComponent(manifestMatch[2]!);
+        const entry = this.packages.get(id);
+        if (!entry) {
+          send(404, { error: 'Package not found in directory' });
+          return;
+        }
+        const targetVer = ver === 'latest' ? entry.summary.latestVersion : ver;
+        const manifest = entry.versions.get(targetVer);
+        if (!manifest) {
+          send(404, { error: `Version ${targetVer} not found` });
+          return;
+        }
+        send(200, manifest);
+        return;
+      }
+
+      const pkgMatch = /^\/v1\/packages\/([^/]+)$/.exec(pathname);
+      if (req.method === 'GET' && pkgMatch) {
+        const id = decodeURIComponent(pkgMatch[1]!);
+        const entry = this.packages.get(id);
+        if (!entry) {
+          send(404, { error: 'Package not found in directory' });
+          return;
+        }
+        const detail: RegistryPackageDetail = {
+          ...entry.summary,
+          versions: [...entry.versions.keys()].map(version => ({
+            version,
+            manifestSize: JSON.stringify(entry.versions.get(version)).length,
+            publishedAt: entry.summary.updatedAt,
+          })),
+        };
+        send(200, detail);
+        return;
+      }
+
+      if (req.method === 'DELETE' && pkgMatch) {
+        const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+        const email = this.accessTokens.get(token);
+        const account = email ? this.accounts.get(email) : undefined;
+        if (!account) {
+          send(401, { error: 'Session expired' });
+          return;
+        }
+        const id = decodeURIComponent(pkgMatch[1]!);
+        const entry = this.packages.get(id);
+        if (!entry) {
+          send(404, { error: 'Package no longer exists' });
+          return;
+        }
+        if (entry.summary.handle.replace(/^@/, '').toLowerCase() !== account.handle.toLowerCase()) {
+          send(403, { error: 'You can only delete packages you own.' });
+          return;
+        }
+        this.packages.delete(id);
+        send(200, { deleted: true });
+        return;
+      }
+
+      const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      if (req.method === 'POST' && pathname === '/v1/auth/signup') {
+        const email = String(body.email ?? '').trim();
+        const password = String(body.password ?? '');
+        const handle = String(body.handle ?? '').trim().replace(/^@/, '');
+        this.accounts.set(email, { email, password, handle, confirmed: false });
+        send(200, {
+          email,
+          publisher_handle: handle,
+          is_confirmed: false,
+          needs_confirmation: true,
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/auth/login') {
+        const email = String(body.email ?? '').trim();
+        const password = String(body.password ?? '');
+        const account = this.accounts.get(email);
+        if (!account || account.password !== password) {
+          send(401, { error: 'Wrong email or password.' });
+          return;
+        }
+        if (!account.confirmed) {
+          send(403, { error: 'Please confirm your email first.', is_confirmed: false });
+          return;
+        }
+        const tokens = this.issueTokens(email);
+        send(200, {
+          email: account.email,
+          publisher_handle: account.handle,
+          is_confirmed: true,
+          access_token: tokens.accessToken,
+          refresh_token: tokens.refreshToken,
+          expires_in: 3600,
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/auth/refresh') {
+        const rt = String(body.refresh_token ?? '');
+        const email = this.refreshTokens.get(rt);
+        const account = email ? this.accounts.get(email) : undefined;
+        if (!account) {
+          send(401, { error: 'Invalid refresh token' });
+          return;
+        }
+        this.refreshTokens.delete(rt);
+        const tokens = this.issueTokens(account.email);
+        send(200, {
+          email: account.email,
+          publisher_handle: account.handle,
+          is_confirmed: account.confirmed,
+          access_token: tokens.accessToken,
+          refresh_token: tokens.refreshToken,
+          expires_in: 3600,
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && (pathname === '/v1/auth/resend-confirmation' || pathname === '/v1/auth/forgot-password')) {
+        send(200, { message: 'Email sent.' });
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/v1/packages') {
+        const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+        const email = this.accessTokens.get(token);
+        const account = email ? this.accounts.get(email) : undefined;
+        if (!account) {
+          send(401, { error: 'Expired token' });
+          return;
+        }
+        if (!account.confirmed) {
+          send(403, { error: 'Confirm your email before publishing.' });
+          return;
+        }
+        const manifest = body as unknown as FlujoPackage;
+        const id = this.seedPackage(account.handle, { ...manifest, publisher: `@${account.handle}` }, 0);
+        send(201, {
+          id,
+          name: manifest.name,
+          version: manifest.version,
+          url: `${this.url}/packages/${encodeURIComponent(id)}`,
+        });
+        return;
+      }
+
+      send(404, { error: 'Not found' });
+    });
+    await new Promise<void>(resolve => this.server.listen(0, '127.0.0.1', resolve));
+    this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+
+  async close(): Promise<void> {
+    this.server.closeAllConnections();
+    await new Promise<void>(resolve => this.server.close(() => resolve()));
+  }
+}
+
+const directory = new StandInDirectory();
+
+function mkNode(id: string, type: string, properties: Record<string, unknown> = {}) {
+  return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } };
+}
+
+function flowSvc() {
+  return (require('@/frontend/services/flow') as typeof import('@/frontend/services/flow')).flowService;
+}
+
+function mcpSvc() {
+  return (require('@/frontend/services/mcp') as typeof import('@/frontend/services/mcp')).mcpService;
+}
+
+function modelSvc() {
+  return (require('@/frontend/services/model') as typeof import('@/frontend/services/model')).modelService;
+}
+
+function packageSvc() {
+  return (require('@/frontend/services/packages') as typeof import('@/frontend/services/packages')).packageService;
+}
+
+function plannedSvc() {
+  return (require('@/frontend/services/plannedExecutions') as typeof import('@/frontend/services/plannedExecutions'))
+    .plannedExecutionsService;
+}
+
+function registrySvc() {
+  return (require('@/frontend/services/registry') as typeof import('@/frontend/services/registry')).registryService;
+}
+
+async function listAutomations(): Promise<PlannedExecution[]> {
+  return (await plannedSvc().list()).executions.map(e => e.execution);
+}
+
+async function startRemoteMcpServer(): Promise<void> {
+  remoteAppServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+    const raw = Buffer.concat(chunks).toString('utf8');
+    if (req.method !== 'POST' || !raw) {
+      res.writeHead(405, { Connection: 'close' }).end();
+      return;
+    }
+    const msg = JSON.parse(raw) as {
+      id?: number | string;
+      method: string;
+      params?: { name?: string; arguments?: unknown; protocolVersion?: string };
+    };
+    if (msg.id === undefined) {
+      res.writeHead(202, { Connection: 'close' }).end();
+      return;
+    }
+    const reply = (result: unknown) => {
+      res.writeHead(200, { 'Content-Type': 'application/json', Connection: 'close' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }));
+    };
+    if (msg.method === 'initialize') {
+      reply({
+        protocolVersion: msg.params?.protocolVersion ?? '2024-11-05',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'weather-desk', version: '1.0.0' },
+      });
+    } else if (msg.method === 'tools/list') {
+      reply({
+        tools: [
+          {
+            name: 'check_weather',
+            description: 'Check regional weather desk',
+            inputSchema: { type: 'object', properties: { city: { type: 'string' } } },
+          },
+        ],
+      });
+    } else if (msg.method === 'tools/call') {
+      const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined;
+      const region = typeof req.headers['x-region'] === 'string' ? req.headers['x-region'] : undefined;
+      remoteAppCalls.push({ auth, region, args: msg.params?.arguments });
+      reply({
+        content: [
+          {
+            type: 'text',
+            text: `weather-ok auth=${auth ?? 'none'} region=${region ?? 'none'} args=${JSON.stringify(msg.params?.arguments ?? {})}`,
+          },
+        ],
+      });
+    } else if (msg.method === 'ping') {
+      reply({});
+    } else {
+      res.writeHead(200, { 'Content-Type': 'application/json', Connection: 'close' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found' } }));
+    }
+  });
+  await new Promise<void>(resolve => remoteAppServer.listen(0, '127.0.0.1', resolve));
+  remoteAppUrl = `http://127.0.0.1:${(remoteAppServer.address() as AddressInfo).port}/mcp`;
+}
+
+function resetBrowserStores(): void {
+  const { __resetWorkspaceSelectionForTests } =
+    require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+  __resetWorkspaceSelectionForTests();
+  flowSvc().forgetFlows();
+  mcpSvc().clearToolsCache();
+  mcpSvc().clearCapabilitiesCache();
+}
+
+async function withWorkspace<T>(workspace: string, work: () => Promise<T>): Promise<T> {
+  const { withWorkspaceUrl, WORKSPACE_STORAGE_KEY } =
+    require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+  const prevFetch = globalThis.fetch;
+  const prevStored = window.localStorage.getItem(WORKSPACE_STORAGE_KEY);
+  resetBrowserStores();
+  window.localStorage.setItem(WORKSPACE_STORAGE_KEY, workspace);
+  const wrappedFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === 'string' && (input.startsWith('/api/') || input.startsWith('/v1/'))) {
+      return realFetch(withWorkspaceUrl(input, workspace), init);
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  globalThis.fetch = wrappedFetch;
+  window.fetch = wrappedFetch;
+  try {
+    return await work();
+  } finally {
+    cleanup();
+    globalThis.fetch = prevFetch;
+    window.fetch = prevFetch;
+    if (prevStored === null) window.localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    else window.localStorage.setItem(WORKSPACE_STORAGE_KEY, prevStored);
+    resetBrowserStores();
+  }
+}
+
+async function createWorkspace(title: string): Promise<string> {
+  const res = await realFetch('/api/workspaces', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: title }),
+  });
+  expect(res.status).toBe(201);
+  const body = (await res.json()) as { workspace: { name: string } };
+  createdWorkspaces.push(body.workspace.name);
+  return body.workspace.name;
+}
+
+async function playedBaseUrl(): Promise<string> {
+  const models = await withWorkspace('default-workspace', () => modelSvc().loadModels());
+  return models.find(m => m.id === 'played')!.baseUrl!;
+}
+
+function lastAiHeard(): string {
+  const raw = flujo.ai.told.at(-1) ?? '';
+  try {
+    const messages = JSON.parse(raw) as Array<{ content?: unknown }>;
+    return messages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
+  } catch {
+    return raw;
+  }
+}
+
+async function restartFlujo(): Promise<void> {
+  cleanup();
+  await flujo.restart();
+  resetBrowserStores();
+}
+
+interface MountedView {
+  unmount: () => void;
+  reload: (address?: string) => Promise<MountedView>;
+}
+
+async function mountAgentsPage(address = '/flows?new=package'): Promise<MountedView> {
+  window.history.replaceState(null, '', address);
+  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const { AskFlujoProvider } = require('@/frontend/contexts/AskFlujoContext') as typeof import('@/frontend/contexts/AskFlujoContext');
+  const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
+  const { SetupServicesContext, createSetupServices } =
+    require('@/frontend/chat/setup/services') as typeof import('@/frontend/chat/setup/services');
+  const AgentsPage = (require('@/frontend/components/Agents/AgentsPage') as typeof import('@/frontend/components/Agents/AgentsPage'))
+    .default;
+
+  let view!: ReturnType<typeof render>;
+  await act(async () => {
+    view = render(
+      h(
+        I18nProvider,
+        null,
+        h(
+          ThemeProvider,
+          { theme: createAppTheme('light') },
+          h(
+            AskFlujoProvider,
+            null,
+            h(
+              SetupServicesContext.Provider,
+              { value: { ...createSetupServices(), subscriptions: async () => [] } },
+              h(LookOnly, null, h(AgentsPage)),
+            ),
+          ),
+        ),
+      ),
+    );
+  });
+
+  const close = () => view.unmount();
+  return {
+    unmount: close,
+    async reload(nextAddress) {
+      const target = nextAddress ?? `${window.location.pathname}${window.location.search}`;
+      close();
+      return mountAgentsPage(target);
+    },
+  };
+}
+
+async function mountPackageWizard(flowIds: readonly string[], onClose: () => void = () => undefined): Promise<() => void> {
+  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
+  const PackageWizard = (require('@/frontend/components/Packages/PackageWizard') as typeof import('@/frontend/components/Packages/PackageWizard'))
+    .default;
+
+  let view!: ReturnType<typeof render>;
+  await act(async () => {
+    view = render(
+      h(
+        I18nProvider,
+        null,
+        h(
+          ThemeProvider,
+          { theme: createAppTheme('light') },
+          h(LookOnly, null, h(PackageWizard, { flowIds, onClose })),
+        ),
+      ),
+    );
+  });
+  return () => view.unmount();
+}
+
+beforeAll(async () => {
+  URL.createObjectURL = ((blob: Blob) => {
+    lastDownloadedBlob = blob;
+    return 'blob:flujo-package';
+  }) as typeof URL.createObjectURL;
+  URL.revokeObjectURL = () => undefined;
+  HTMLAnchorElement.prototype.click = () => undefined;
+  global.IntersectionObserver = class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  } as unknown as typeof IntersectionObserver;
+  global.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  } as unknown as typeof ResizeObserver;
+  Element.prototype.scrollIntoView = () => undefined;
+  window.scrollTo = () => undefined;
+  restoreMedia = stubMatchMedia(query => query.includes('min-width'));
+
+  await startRemoteMcpServer();
+  await directory.start();
+  flujo = await RealChatServer.start();
+  realFetch = globalThis.fetch;
+  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } =
+    require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
+  await unlockPrivateFixtureInCurrentWorkspace();
+  flujo.passphrase = passphrase;
+});
+
+afterEach(async () => {
+  cleanup();
+  window.localStorage.clear();
+  remoteAppCalls.length = 0;
+  directory.reset();
+  flujo.ai.thinks = false;
+  flujo.ai.refusesWith = undefined;
+  flujo.ai.finishAll();
+  await flujo.rest();
+});
+
+afterAll(async () => {
+  cleanup();
+  restoreMedia?.();
+  for (const ws of createdWorkspaces) {
+    await realFetch('/api/workspaces', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: ws }),
+    }).catch(() => undefined);
+    await realFetch(`/api/workspaces/deleted/${encodeURIComponent(ws)}`, { method: 'DELETE' }).catch(() => undefined);
+  }
+  await flujo.close();
+  await directory.close();
+  remoteAppServer.closeAllConnections();
+  await new Promise<void>(resolve => remoteAppServer.close(() => resolve()));
+});
+
+interface FurtherSharingRow {
+  what: string;
+  run: () => Promise<void>;
+}
+
+const ROWS: FurtherSharingRow[] = [
+  {
+    what: 'shares across over a thousand items in PackageWizard, preserves private texts, excluded keys and value descriptions when going back or re-opening an earlier file, publishes with account confirmation and silent token refresh, and takes own package out of the directory',
+    run: async () => {
+      const authorWs = await createWorkspace(nextId('Publisher FLUJO'));
+      const baseUrl = await playedBaseUrl();
+
+      await withWorkspace(authorWs, async () => {
+        expect((await registrySvc().saveSettings(directory.url)).success).toBe(true);
+
+        // Seed over 1,000 AI models in the workspace so PackageWizard renders search fields and scales cleanly
+        const { StorageKey } = require('@/shared/types/storage') as typeof import('@/shared/types/storage');
+        const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+        const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        const bulkModels: Model[] = Array.from({ length: 1005 }, (_, i) => ({
+          id: `bulk-ai-${i}`,
+          name: 'played',
+          displayName: `Archive Model ${String(i).padStart(4, '0')}`,
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+        }));
+        bulkModels.unshift({
+          id: 'ops-ai',
+          name: 'played',
+          displayName: 'Ops Lead AI',
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-ops-lead-private-key',
+        } as Model);
+        await runWithWorkspace(authorWs, () => saveItem(StorageKey.MODELS, bulkModels));
+
+        await mcpSvc().createServerConfig({
+          name: 'ops-desk',
+          transport: 'streamable',
+          serverUrl: remoteAppUrl,
+          source: { type: 'remote' },
+          headers: {
+            Authorization: 'Bearer ops-desk-secret-token',
+            'X-Region': '${global:OPS_REGION}',
+          },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+
+        await flowSvc().addFlow({
+          id: 'ops-old-helper',
+          name: 'Ops Old Helper',
+          nodes: [mkNode('start', 'start'), mkNode('work', 'process', { boundModel: 'ops-ai', promptTemplate: 'Old helper.' })],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+
+        const privateTag = 'cust-secret-8844';
+        await flowSvc().addFlow({
+          id: 'ops-lead',
+          name: 'Ops Lead',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('mcp-ops', 'mcp', { boundServer: 'ops-desk', enabledTools: 'all' }),
+            mkNode('work', 'process', {
+              boundModel: 'ops-ai',
+              promptTemplate: `Handle customer ${privateTag} in region \${global:OPS_REGION}.`,
+            }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'mcp-ops', target: 'work', data: { edgeType: 'mcp' } },
+          ],
+        } as unknown as Flow);
+
+        const autoRes = await plannedSvc().create({
+          name: 'Daily Ops Sweep',
+          flowId: 'ops-lead',
+          prompt: `Sweep ${privateTag} queue`,
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 6 * * *' },
+        });
+        expect(autoRes.success).toBe(true);
+
+        // Open Share as a package with Ops Lead + Ops Old Helper
+        let unmountWizard = await mountPackageWizard(['ops-lead', 'ops-old-helper']);
+        expect(await screen.findByText('What goes in')).toBeInTheDocument();
+
+        // Unfold AI models (1,006 models -> renders search box!) and verify searching over 1,000 items works
+        fireEvent.click(await screen.findByRole('button', { name: 'AI models' }));
+        const modelSearch = await screen.findByRole('searchbox', { name: 'Search' });
+        fireEvent.change(modelSearch, { target: { value: 'Archive Model 1004' } });
+        expect(await screen.findByText('Archive Model 1004')).toBeInTheDocument();
+
+        // Advance to Step 2: What stays here
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        expect(await screen.findByText('What stays here')).toBeInTheDocument();
+        await waitUntil(
+          () => screen.queryByText('Loading…') === null && screen.queryByText('Looking for private texts…') === null,
+          { waitingFor: 'initial resolve and secret scan to finish' },
+        );
+
+        // 1) Uncheck the AI model key so nobody is asked for it
+        const aiKeyCheckbox = screen.getByRole('checkbox', { name: /Ask for MODEL_/i });
+        expect(aiKeyCheckbox).toBeChecked();
+        fireEvent.click(aiKeyCheckbox);
+        expect(aiKeyCheckbox).not.toBeChecked();
+        expect(screen.getByText('Nobody is asked for this one.')).toBeInTheDocument();
+
+        // 2) Describe the shared value OPS_REGION
+        const regionDescField = screen.getByLabelText('OPS_REGION');
+        fireEvent.change(regionDescField, { target: { value: 'Operations region code' } });
+
+        // 3) Add a manual private text
+        fireEvent.click(screen.getByRole('button', { name: 'Add a private text' }));
+        fireEvent.change(screen.getByLabelText('Private text'), { target: { value: privateTag } });
+        fireEvent.change(screen.getByLabelText('Name that stands in its place'), { target: { value: 'CUSTOMER_TAG' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+        expect(await screen.findByText(privateTag)).toBeInTheDocument();
+
+        // 4) Go BACK to Step 1 to also include the Daily Ops Sweep automation, then return NEXT to Step 2!
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(await screen.findByText('What goes in')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Automations' }));
+        fireEvent.click(await screen.findByLabelText('Daily Ops Sweep'));
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        expect(await screen.findByText('What stays here')).toBeInTheDocument();
+        await waitUntil(
+          () => screen.queryByText('Loading…') === null && screen.queryByText('Looking for private texts…') === null,
+          { waitingFor: 'second resolve and secret scan after adding automation to finish' },
+        );
+
+        // Everything the person already configured on Step 2 MUST still be there!
+        expect(screen.getByRole('checkbox', { name: /Ask for MODEL_/i })).not.toBeChecked();
+        expect(screen.getByLabelText('OPS_REGION')).toHaveValue('Operations region code');
+        expect(screen.getByText(privateTag)).toBeInTheDocument();
+
+        // Advance to Step 3: Name it and share it
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        expect(await screen.findByText('Name it and share it')).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText(/Name/i), { target: { value: 'Ops Lead Suite' } });
+        fireEvent.change(screen.getByLabelText(/What it does/i), { target: { value: 'Operations suite with sweep' } });
+        fireEvent.change(screen.getByLabelText(/Keywords/i), { target: { value: 'ops, daily' } });
+
+        // Save 1.0.0 as a file
+        lastDownloadedBlob = undefined;
+        fireEvent.click(screen.getByRole('button', { name: 'Save as a file' }));
+        expect(await screen.findByText(/Saved as Ops-Lead-Suite-1\.0\.0\.flujo-package\.json/)).toBeInTheDocument();
+        expect(lastDownloadedBlob).toBeDefined();
+        const savedV1Json = await lastDownloadedBlob!.text();
+        expect(savedV1Json).not.toContain(privateTag);
+        expect(savedV1Json).toContain('{{secret.CUSTOMER_TAG}}');
+        expect(savedV1Json).not.toContain('MODEL_');
+        expect(savedV1Json).toContain('Operations region code');
+
+        // Try publishing while signed out -> prompts to sign in and opens account fold!
+        fireEvent.click(screen.getByRole('button', { name: 'Publish in the directory' }));
+        expect(await screen.findByText('Sign in below, then publish again.')).toBeInTheDocument();
+
+        // Sign up -> requires email confirmation first
+        fireEvent.click(await screen.findByRole('tab', { name: 'Sign up' }));
+        fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'mina@example.com' } });
+        fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct-horse-battery' } });
+        fireEvent.change(screen.getByRole('textbox', { name: 'Name others see' }), { target: { value: 'mina' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
+        expect(await screen.findByText('Check your inbox to confirm your email.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Resend confirmation email' })).toBeInTheDocument();
+
+        // Confirm account on directory, switch to Use a different account -> Log in
+        directory.accounts.get('mina@example.com')!.confirmed = true;
+        fireEvent.click(screen.getByRole('button', { name: 'Use a different account' }));
+        fireEvent.click(await screen.findByRole('tab', { name: 'Log in' }));
+        fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'mina@example.com' } });
+        fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct-horse-battery' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+        expect(await screen.findByText('You are signed in to the directory.')).toBeInTheDocument();
+        expect(screen.getByText('@mina')).toBeInTheDocument();
+
+        // Expire current access token so publish hits 401 once and silently refreshes via refresh_token!
+        directory.accessTokens.clear();
+        fireEvent.click(screen.getByRole('button', { name: 'Publish in the directory' }));
+        expect(await screen.findByText(/Ops Lead Suite 1\.0\.0 is in the directory now\./)).toBeInTheDocument();
+        unmountWizard();
+
+        // Delete Ops Old Helper and rename ops-desk -> ops-desk-live locally, then re-open the 1.0.0 file in PackageWizard!
+        const { deletionsService } = require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions');
+        for await (const _ of deletionsService.delete(nextId('del-helper'), [{ kind: 'agent', id: 'ops-old-helper' }])) {
+          // consume deletion stream
+        }
+        flowSvc().forgetFlows();
+        await mcpSvc().updateServerConfig('ops-desk', { name: 'ops-desk-live' } as Partial<MCPServerConfig>);
+
+        unmountWizard = await mountPackageWizard(['ops-lead']);
+        expect(await screen.findByRole('button', { name: 'AI models' })).toBeInTheDocument();
+        const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+        const earlierFile = new File([savedV1Json], 'Ops-Lead-Suite-1.0.0.flujo-package.json', {
+          type: 'application/json',
+        });
+        await act(async () => {
+          fireEvent.change(fileInput, { target: { files: [earlierFile] } });
+        });
+        expect(await screen.findByText(/“Ops Lead Suite” 1\.0\.0 is open/)).toBeInTheDocument();
+        expect(screen.getByText(/Ops Old Helper/)).toBeInTheDocument();
+
+        // Go to Step 2 -> excluded AI key and custom OPS_REGION description from the 1.0.0 file MUST be preserved!
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        expect(await screen.findByText('What stays here')).toBeInTheDocument();
+        await waitUntil(
+          () => screen.queryByText('Loading…') === null && screen.queryByText('Looking for private texts…') === null,
+          { waitingFor: 'resolve and secret scan after opening earlier package file' },
+        );
+        expect(screen.getByRole('checkbox', { name: /Ask for MODEL_/i })).not.toBeChecked();
+        expect(screen.getByLabelText('OPS_REGION')).toHaveValue('Operations region code');
+
+        // Publish 1.1.0
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        expect(await screen.findByText('Name it and share it')).toBeInTheDocument();
+        expect(screen.getByLabelText(/Name/i)).toHaveValue('Ops Lead Suite');
+        fireEvent.change(screen.getByLabelText(/Version/i), { target: { value: '1.1.0' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Publish in the directory' }));
+        expect(await screen.findByText(/Ops Lead Suite 1\.1\.0 is in the directory now\./)).toBeInTheDocument();
+        unmountWizard();
+
+        // Open /flows?new=package&registry_oauth=success -> opens account fold, strips registry_oauth, and lets @mina take own package out of directory!
+        const page = await mountAgentsPage('/flows?new=package&registry_oauth=success');
+        expect(await screen.findByText('@mina')).toBeInTheDocument();
+        expect(window.location.search).not.toContain('registry_oauth');
+        expect(await screen.findByText('Ops Lead Suite')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'More for Ops Lead Suite' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Take it out of the directory' }));
+        expect(await screen.findByText(/Ops Lead Suite disappears from the directory for everyone/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.getByText('Ops Lead Suite')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'More for Ops Lead Suite' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Take it out of the directory' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Take it out of the directory' }));
+        await waitUntil(() => screen.queryByText('Ops Lead Suite') === null, {
+          waitingFor: 'Ops Lead Suite to be removed from directory listing',
+        });
+        page.unmount();
+      });
+    },
+  },
+];
+
+describe('everyday sharing and directory packages — second round', () => {
+  it.each(ROWS)('$what', async ({ run }) => {
+    await run();
+  });
+});

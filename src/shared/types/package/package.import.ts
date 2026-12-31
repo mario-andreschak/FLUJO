@@ -51,6 +51,8 @@ export interface WizardDraft {
    * appears here, reproducing the previous export's redaction choices.
    */
   secretNames: string[];
+  globalDescriptions: Record<string, string>;
+  excludedSecrets: string[];
   /** Entities the manifest referenced that no longer exist on this host. */
   missing: Array<{ type: 'flow' | 'model' | 'mcpServer' | 'plannedExecution'; label: string }>;
 }
@@ -71,6 +73,7 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
   const renamedSecrets = new Map<string, string>();
 
   const missing: WizardDraft['missing'] = [];
+  const excludedSecrets: string[] = [];
   const selection: ImportedSelection = {
     flowIds: [],
     modelIds: [],
@@ -86,8 +89,13 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
   }
   for (const model of pkg.models ?? []) {
     if (!model?.id) continue;
-    if (liveModels.has(model.id)) selection.modelIds.push(model.id);
-    else missing.push({ type: 'model', label: model.displayName || model.name || model.id });
+    if (liveModels.has(model.id)) {
+      selection.modelIds.push(model.id);
+      if (model.apiKeyRef?.kind === 'none') {
+        const name = toProposalSecretName('MODEL', model.displayName || model.name || model.id);
+        if (!excludedSecrets.includes(name)) excludedSecrets.push(name);
+      }
+    } else missing.push({ type: 'model', label: model.displayName || model.name || model.id });
   }
   for (const server of pkg.mcpServers ?? []) {
     if (!server?.name) continue;
@@ -96,9 +104,12 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
       : appCalled(namedServers, server.name)?.name;
     if (live && liveServers.has(live)) {
       if (!selection.mcpServerNames.includes(live)) selection.mcpServerNames.push(live);
-      if (live !== server.name) {
-        for (const decl of [...(server.envDeclarations ?? []), ...(server.headerDeclarations ?? [])]) {
-          if (decl.secretRef) renamedSecrets.set(decl.secretRef, toProposalSecretName('MCP', `${live}_${decl.name}`));
+      for (const decl of [...(server.envDeclarations ?? []), ...(server.headerDeclarations ?? [])]) {
+        if (live !== server.name && decl.secretRef) {
+          renamedSecrets.set(decl.secretRef, toProposalSecretName('MCP', `${live}_${decl.name}`));
+        } else if (decl.isSecret && !decl.secretRef && !decl.globalVar && !decl.globalTemplate) {
+          const name = toProposalSecretName('MCP', `${live}_${decl.name}`);
+          if (!excludedSecrets.includes(name)) excludedSecrets.push(name);
         }
       }
     } else {
@@ -121,6 +132,12 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
       tags: pkg.tags ? [...pkg.tags] : [],
     },
     secretNames: (pkg.secrets ?? []).map((s) => renamedSecrets.get(s.name) ?? s.name).filter(Boolean),
+    globalDescriptions: Object.fromEntries(
+      (pkg.globals ?? [])
+        .filter((g) => typeof g.description === 'string' && g.description.trim() !== '')
+        .map((g) => [g.name, g.description!]),
+    ),
+    excludedSecrets,
     missing,
   };
 }
