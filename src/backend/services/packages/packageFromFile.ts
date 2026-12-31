@@ -2,6 +2,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { FlujoPackage } from '@/shared/types/package/package';
 import { loadItem } from '@/utils/storage/backend';
 import type { InstallPackageInput, PackageInstallsFile } from './installPackage';
+import { deterministicExecutionId } from './packageFlowIdentity';
 
 const readRecords = () => loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
 
@@ -25,9 +26,12 @@ export async function withNameOfItsOwn(manifest: FlujoPackage): Promise<FlujoPac
   const records = await readRecords();
   const isItsOwn = (name: string) => {
     if (!Object.hasOwn(records, name)) return true;
-    const { flows = {}, models = {}, servers = [] } = records[name].entities ?? {};
+    const { entities, modelMappings = {} } = records[name];
+    const { flows = {}, models = {}, servers = [], plannedExecutions = [] } = entities ?? {};
     if (manifest.flows.length > 0) return manifest.flows.some(({ flow }) => Object.hasOwn(flows, flow.id));
-    return manifest.models.some((model) => Object.hasOwn(models, model.displayName || model.name)) || manifest.mcpServers.some((app) => servers.includes(app.name));
+    return manifest.models.some((model) => Object.hasOwn(models, model.displayName || model.name) || Object.hasOwn(modelMappings, model.id))
+      || manifest.mcpServers.some((app) => servers.includes(app.name))
+      || manifest.plannedExecutions.some((pe) => plannedExecutions.includes(deterministicExecutionId(name, pe.name)));
   };
   let name = manifest.name;
   for (let number = 2; !isItsOwn(name); number += 1) name = `${manifest.name} ${number}`;

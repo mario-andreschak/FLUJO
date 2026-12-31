@@ -958,6 +958,217 @@ const ROWS: FurtherSharingRow[] = [
       });
     },
   },
+  {
+    what: 'drops several package files on AgentsPage one after the other, updates a direct-AI automation file without duplicating it while numbering a different author’s same-name file accurately, and handles newer-FLUJO unknown settings and schema versions',
+    run: async () => {
+      const authorOneWs = await createWorkspace(nextId('File Author 1'));
+      const authorTwoWs = await createWorkspace(nextId('File Author 2'));
+      const targetWs = await createWorkspace(nextId('File Drop Target'));
+      const baseUrl = await playedBaseUrl();
+
+      let briefingV1Json = '';
+      let briefingV2Json = '';
+      let teamHelperOneJson = '';
+      let teamHelperTwoJson = '';
+      let newerFlujoJson = '';
+
+      await withWorkspace(authorOneWs, async () => {
+        await modelSvc().addModel({
+          id: 'briefing-ai',
+          name: 'played',
+          displayName: 'Briefing AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+        } as Model);
+        await mcpSvc().createServerConfig({
+          name: 'briefing-desk',
+          transport: 'streamable',
+          serverUrl: remoteAppUrl,
+          source: { type: 'remote' },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+
+        const directAuto = await plannedSvc().create({
+          name: 'Evening Briefing',
+          flowId: '',
+          modelId: 'briefing-ai',
+          given: { instructions: 'Briefing instructions v1.', apps: [] },
+          prompt: 'Summarize evening v1.',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 19 * * *' },
+        });
+        expect(directAuto.success).toBe(true);
+        const autoId = directAuto.execution!.id;
+
+        const builtBriefing1 = await packageSvc().build(
+          { flowIds: [], modelIds: ['briefing-ai'], mcpServerNames: [], plannedExecutionIds: [autoId] },
+          { id: 'pkg-evening-briefing', name: 'Evening Briefing Pack', version: '1.0.0' },
+        );
+        expect(builtBriefing1.ok).toBe(true);
+        briefingV1Json = builtBriefing1.json!;
+
+        await plannedSvc().update(autoId, { prompt: 'Summarize evening v2.' });
+        const builtBriefing2 = await packageSvc().build(
+          { flowIds: [], modelIds: ['briefing-ai'], mcpServerNames: [], plannedExecutionIds: [autoId] },
+          { id: 'pkg-evening-briefing', name: 'Evening Briefing Pack', version: '1.1.0' },
+        );
+        expect(builtBriefing2.ok).toBe(true);
+        briefingV2Json = builtBriefing2.json!;
+
+        await flowSvc().addFlow({
+          id: 'author-one-helper',
+          name: 'Team Helper',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'briefing-ai', promptTemplate: 'Author one team helper.' }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+        const builtHelper1 = await packageSvc().build(
+          { flowIds: ['author-one-helper'], modelIds: ['briefing-ai'], mcpServerNames: [], plannedExecutionIds: [] },
+          { id: 'pkg-team-1', name: 'Team Helper', version: '1.0.0' },
+        );
+        expect(builtHelper1.ok).toBe(true);
+        teamHelperOneJson = builtHelper1.json!;
+
+        const builtForNewer = await packageSvc().build(
+          {
+            flowIds: ['author-one-helper'],
+            modelIds: ['briefing-ai'],
+            mcpServerNames: ['briefing-desk'],
+            plannedExecutionIds: [],
+          },
+          { id: 'pkg-newer-settings', name: 'Future Ready Pack', version: '1.0.0' },
+        );
+        expect(builtForNewer.ok).toBe(true);
+        const parsedNewer = JSON.parse(builtForNewer.json!) as Record<string, unknown>;
+        parsedNewer.models = (parsedNewer.models as Array<Record<string, unknown>>).map(m => ({
+          ...m,
+          telepathy: true,
+        }));
+        parsedNewer.modelExtras = {
+          'briefing-ai': { futureQuantumRouting: 'fast' },
+        };
+        parsedNewer.mcpServers = (parsedNewer.mcpServers as Array<Record<string, unknown>>).map(s => ({
+          ...s,
+          futureTransportHint: 'quic',
+        }));
+        newerFlujoJson = JSON.stringify(parsedNewer);
+      });
+
+      await withWorkspace(authorTwoWs, async () => {
+        await modelSvc().addModel({
+          id: 'other-ai',
+          name: 'played',
+          displayName: 'Other AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+        } as Model);
+        await flowSvc().addFlow({
+          id: 'author-two-different-helper',
+          name: 'Team Helper',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'other-ai', promptTemplate: 'Author two completely different helper.' }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+        const builtHelper2 = await packageSvc().build(
+          { flowIds: ['author-two-different-helper'], modelIds: ['other-ai'], mcpServerNames: [], plannedExecutionIds: [] },
+          { id: 'pkg-team-2', name: 'Team Helper', version: '1.0.0' },
+        );
+        expect(builtHelper2.ok).toBe(true);
+        teamHelperTwoJson = builtHelper2.json!;
+      });
+
+      const dropFiles = async (files: File[]) => {
+        const dropEvent = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+          dataTransfer: { types: ['Files'], files },
+        });
+        await act(async () => {
+          window.dispatchEvent(dropEvent);
+        });
+      };
+
+      await withWorkspace(targetWs, async () => {
+        await modelSvc().addModel({
+          id: 'receiver-ai',
+          name: 'played',
+          displayName: 'Receiver Local AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-receiver',
+        } as Model);
+
+        const page = await mountAgentsPage('/flows');
+
+        // 1) Drop TWO package files at once onto AgentsPage -> shown one after the other!
+        await dropFiles([
+          new File([briefingV1Json], 'Evening-Briefing-1.0.0.flujo-package.json', { type: 'application/json' }),
+          new File([teamHelperOneJson], 'Team-Helper-1.0.0.flujo-package.json', { type: 'application/json' }),
+        ]);
+
+        expect(await screen.findByText('Install Evening Briefing Pack')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
+        expect(await screen.findByText(/Evening Briefing Pack is installed\./)).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // Closing the first automatically opens the second dropped file!
+        expect(await screen.findByText('Install Team Helper')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
+        expect(await screen.findByText('Team Helper is installed.')).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // 2) Drop 1.1.0 of Evening Briefing Pack (direct-AI automation, flows: [], mapped to local AI!)
+        //    -> MUST recognize it as an update of Evening Briefing Pack (NOT duplicate as "Evening Briefing Pack 2")!
+        await dropFiles([
+          new File([briefingV2Json], 'Evening-Briefing-1.1.0.flujo-package.json', { type: 'application/json' }),
+        ]);
+        expect(await screen.findByText('Update Evening Briefing Pack')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+        expect(await screen.findByText(/Evening Briefing Pack is installed\./)).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        const automationsAfterBriefingUpdate = (await listAutomations()).filter(a => a.name === 'Evening Briefing');
+        expect(automationsAfterBriefingUpdate).toHaveLength(1);
+        expect(automationsAfterBriefingUpdate[0]!.prompt).toBe('Summarize evening v2.');
+
+        // 3) Drop Author 2's different "Team Helper" file -> numbered as "Team Helper 2", and the wizard shows "Team Helper 2"!
+        await dropFiles([
+          new File([teamHelperTwoJson], 'Team-Helper-other.flujo-package.json', { type: 'application/json' }),
+        ]);
+        expect(await screen.findByText('Install Team Helper 2')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
+        expect(await screen.findByText('Team Helper 2 is installed.')).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // 4) Drop a file from a newer FLUJO with unknown settings on models, modelExtras and mcpServers -> names Briefing AI (2 settings) and briefing-desk (1 setting)!
+        await dropFiles([
+          new File([newerFlujoJson], 'Future-Ready-1.0.0.flujo-package.json', { type: 'application/json' }),
+        ]);
+        expect(await screen.findByText('Install Future Ready Pack')).toBeInTheDocument();
+        expect(await screen.findByText('Briefing AI: 2 settings')).toBeInTheDocument();
+        expect(screen.getByText('briefing-desk: 1 setting')).toBeInTheDocument();
+        expect(screen.queryByText(/The package itself:/)).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+        expect(await screen.findByText('Future Ready Pack is installed.')).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // 5) Drop a file with schemaVersion 2 -> refuses cleanly and tells the person to update FLUJO!
+        const schemaV2 = JSON.stringify({ ...(JSON.parse(teamHelperOneJson) as object), schemaVersion: 2 });
+        await dropFiles([new File([schemaV2], 'Too-New.flujo-package.json', { type: 'application/json' })]);
+        expect(
+          await screen.findByText('This package was made with a newer FLUJO. Update FLUJO, then open it again.'),
+        ).toBeInTheDocument();
+
+        page.unmount();
+      });
+    },
+  },
 ];
 
 describe('everyday sharing and directory packages — second round', () => {
