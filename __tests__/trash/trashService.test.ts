@@ -170,3 +170,98 @@ it('deletes one item for good', async () => {
   expect(await deleteTrashItemForGood(id)).toBe(false);
   expect(await deleteTrashItemForGood('../../models')).toBe(false);
 });
+
+it('restores package members in dependency order across multi-step subflow chains, fallback policy models and chained automations', async () => {
+  const parent = await put('pkg', 2000);
+  await putInTrash(
+    {
+      kind: 'model',
+      itemId: 'policy-m',
+      label: 'Policy',
+      payload: { model: { id: 'policy-m', fallbackPolicy: { modelIds: ['primary-m'] } }, position: 0 },
+      parentId: parent.id,
+    },
+    { now: 1500 },
+  );
+  await putInTrash(
+    {
+      kind: 'model',
+      itemId: 'primary-m',
+      label: 'Primary',
+      payload: { model: { id: 'primary-m' }, position: 1 },
+      parentId: parent.id,
+    },
+    { now: 1400 },
+  );
+  await putInTrash(
+    {
+      kind: 'flow',
+      itemId: 'lead',
+      label: 'Lead',
+      payload: {
+        id: 'lead',
+        nodes: [{ id: 's1', type: 'subflow', data: { type: 'subflow', properties: { subflowId: 'coordinator' } } }],
+      },
+      parentId: parent.id,
+    },
+    { now: 1500 },
+  );
+  await putInTrash(
+    {
+      kind: 'flow',
+      itemId: 'worker',
+      label: 'Worker',
+      payload: { id: 'worker', nodes: [] },
+      parentId: parent.id,
+    },
+    { now: 1500 },
+  );
+  await putInTrash(
+    {
+      kind: 'flow',
+      itemId: 'coordinator',
+      label: 'Coordinator',
+      payload: {
+        id: 'coordinator',
+        nodes: [{ id: 's2', type: 'subflow', data: { type: 'subflow', properties: { subflowId: 'worker' } } }],
+      },
+      parentId: parent.id,
+    },
+    { now: 1500 },
+  );
+  await putInTrash(
+    {
+      kind: 'automation',
+      itemId: 'starter-auto',
+      label: 'Starter',
+      payload: { id: 'starter-auto', trigger: { type: 'schedule', cron: '0 * * * *' } },
+      parentId: parent.id,
+    },
+    { now: 1500 },
+  );
+  await putInTrash(
+    {
+      kind: 'automation',
+      itemId: 'listener-auto',
+      label: 'Listener',
+      payload: { id: 'listener-auto', trigger: { type: 'flow-event', source: { executionId: 'starter-auto' } } },
+      parentId: parent.id,
+    },
+    { now: 1600 },
+  );
+
+  const restored: string[] = [];
+  await restoreTrashItem(parent.id, async (_payload, entry) => {
+    restored.push(entry.itemId);
+  });
+  expect(restored).toEqual([
+    'primary-m',
+    'policy-m',
+    'worker',
+    'coordinator',
+    'lead',
+    'starter-auto',
+    'listener-auto',
+    'pkg',
+  ]);
+});

@@ -1,3 +1,5 @@
+import { mcpService } from '@/backend/services/mcp';
+import { appCalled } from '@/backend/services/mcp/appNames';
 import { StorageKey } from '@/shared/types/storage';
 import type { FlujoPackage } from '@/shared/types/package/package';
 import { loadItem } from '@/utils/storage/backend';
@@ -24,13 +26,18 @@ export async function manifestOfFile({ manifest, packageName = '' }: InstallPack
  */
 export async function withNameOfItsOwn(manifest: FlujoPackage): Promise<FlujoPackage> {
   const records = await readRecords();
+  const configs = manifest.flows.length === 0 && manifest.mcpServers.length > 0
+    ? await mcpService.loadServerConfigs().catch(() => [])
+    : [];
+  const allApps = Array.isArray(configs) ? configs : [];
   const isItsOwn = (name: string) => {
     if (!Object.hasOwn(records, name)) return true;
     const { entities, modelMappings = {} } = records[name];
     const { flows = {}, models = {}, servers = [], plannedExecutions = [] } = entities ?? {};
     if (manifest.flows.length > 0) return manifest.flows.some(({ flow }) => Object.hasOwn(flows, flow.id));
+    const broughtApps = allApps.filter((app) => servers.includes(app.name));
     return manifest.models.some((model) => Object.hasOwn(models, model.displayName || model.name) || Object.hasOwn(modelMappings, model.id))
-      || manifest.mcpServers.some((app) => servers.includes(app.name))
+      || manifest.mcpServers.some((app) => servers.includes(app.name) || Boolean(appCalled(broughtApps, app.name)))
       || manifest.plannedExecutions.some((pe) => plannedExecutions.includes(deterministicExecutionId(name, pe.name)));
   };
   let name = manifest.name;

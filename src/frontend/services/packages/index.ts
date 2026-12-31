@@ -155,7 +155,11 @@ class PackageService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(change),
     });
-    return { needsKey: (await answerOf<{ needsKey?: boolean }>(response)).needsKey ?? false };
+    const needsKey = (await answerOf<{ needsKey?: boolean }>(response)).needsKey ?? false;
+    if (change.type === 'model' && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
+    }
+    return { needsKey };
   }
 
   /** Build the package manifest; returns the structured build result. */

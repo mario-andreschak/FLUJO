@@ -4,6 +4,7 @@ import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
 import { StorageKey } from '@/shared/types/storage';
 import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
+import { subflowStepTargets } from '@/utils/shared/whereUsed';
 import { tellChange } from '@/utils/workspaceChanges';
 import {
   deleteCollectionItem,
@@ -139,18 +140,37 @@ const MEMBER_RESTORE_ORDER: Record<string, number> = {
 };
 const memberOrder = (kind: string): number => MEMBER_RESTORE_ORDER[kind] ?? 4;
 
-function flowCallsFlow(caller: unknown, targetId: unknown): boolean {
-  if (typeof targetId !== 'string' || !targetId || !caller || typeof caller !== 'object') return false;
-  const nodes = (caller as { nodes?: unknown }).nodes;
-  if (!Array.isArray(nodes)) return false;
-  return nodes.some((node) => {
-    const props = (node as { data?: { properties?: Record<string, unknown> } })?.data?.properties;
-    if (!props) return false;
-    return props.subflowId === targetId
-      || props.subFlowId === targetId
-      || props.flowId === targetId
-      || (Array.isArray(props.parallelSubflowIds) && props.parallelSubflowIds.includes(targetId));
-  });
+function memberOwnId(member: StoredTrashItem): string {
+  const payload = member.payload as Record<string, unknown> | null | undefined;
+  if (member.kind === 'model') {
+    const id = (payload?.model as { id?: unknown } | undefined)?.id;
+    return typeof id === 'string' && id ? id : member.itemId;
+  }
+  const id = payload?.id;
+  return typeof id === 'string' && id ? id : member.itemId;
+}
+
+function memberDependencies(member: StoredTrashItem): string[] {
+  const payload = member.payload as Record<string, unknown> | null | undefined;
+  if (!payload || typeof payload !== 'object') return [];
+  if (member.kind === 'flow') {
+    const nodes = payload.nodes;
+    return Array.isArray(nodes) ? nodes.flatMap((node) => subflowStepTargets(node)) : [];
+  }
+  if (member.kind === 'model') {
+    const model = payload.model as { standInId?: unknown; fallbackPolicy?: { modelIds?: unknown } } | undefined;
+    const policyIds = Array.isArray(model?.fallbackPolicy?.modelIds)
+      ? model.fallbackPolicy.modelIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [];
+    const standIn = typeof model?.standInId === 'string' && model.standInId ? [model.standInId] : [];
+    return [...policyIds, ...standIn];
+  }
+  if (member.kind === 'automation') {
+    const trigger = payload.trigger as { type?: unknown; source?: { executionId?: unknown } } | undefined;
+    const sourceId = trigger?.type === 'flow-event' ? trigger.source?.executionId : undefined;
+    return typeof sourceId === 'string' && sourceId ? [sourceId] : [];
+  }
+  return [];
 }
 
 /**
@@ -159,20 +179,23 @@ function flowCallsFlow(caller: unknown, targetId: unknown): boolean {
  */
 export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<StoredTrashItem<T>[]> {
   if (!KINDS_WITH_MEMBERS.has(item.kind)) return [item];
-  const members = (await readTrashItems<T>({ now: 0 }))
+  const sorted = (await readTrashItems<T>({ now: 0 }))
     .filter(({ parentId }) => parentId === item.id)
-    .sort((left, right) => {
-      const orderDiff = memberOrder(left.kind) - memberOrder(right.kind);
-      if (orderDiff !== 0) return orderDiff;
-      if (left.kind === 'flow') {
-        const leftId = (left.payload as { id?: unknown })?.id;
-        const rightId = (right.payload as { id?: unknown })?.id;
-        if (flowCallsFlow(left.payload, rightId) && !flowCallsFlow(right.payload, leftId)) return 1;
-        if (flowCallsFlow(right.payload, leftId) && !flowCallsFlow(left.payload, rightId)) return -1;
-      }
-      return right.deletedAt - left.deletedAt;
-    });
-  return [...members, item];
+    .sort((left, right) => memberOrder(left.kind) - memberOrder(right.kind) || right.deletedAt - left.deletedAt);
+  const byKey = new Map(sorted.map((member) => [`${member.kind}:${memberOwnId(member)}`, member]));
+  const ordered: StoredTrashItem<T>[] = [];
+  const seen = new Set<StoredTrashItem<T>>();
+  const visit = (member: StoredTrashItem<T>): void => {
+    if (seen.has(member)) return;
+    seen.add(member);
+    for (const depId of memberDependencies(member)) {
+      const dep = byKey.get(`${member.kind}:${depId}`);
+      if (dep && dep !== member) visit(dep);
+    }
+    ordered.push(member);
+  };
+  for (const member of sorted) visit(member);
+  return [...ordered, item];
 }
 
 /**

@@ -90,6 +90,31 @@ describe('packageToWizardDraft', () => {
     expect(draft.metadata).toEqual({ name: 'Bare', version: '0.1.0', description: '', tags: [] });
     expect(draft.missing).toEqual([]);
   });
+
+  it('preserves global descriptions and excluded entity secrets with trailing dots or hyphens', () => {
+    const pkg: FlujoPackage = {
+      schemaVersion: 1,
+      id: 'pkg-3',
+      name: 'Excluded secrets',
+      version: '1.0.0',
+      globals: [{ name: 'OPS_REGION', description: 'Operations region', required: true }],
+      secrets: [],
+      models: [{ id: 'model-1', name: 'claude', displayName: 'Claude 3.5 -', apiKeyRef: { kind: 'none' } }],
+      mcpServers: [
+        {
+          name: 'server-a',
+          transport: 'streamable',
+          installOrigin: { sourceType: 'remote', url: 'https://example.com/mcp' },
+          envDeclarations: [{ name: 'API_TOKEN.', isSecret: true }],
+        },
+      ],
+      flows: [],
+      plannedExecutions: [],
+    };
+    const draft = packageToWizardDraft(pkg, available);
+    expect(draft.globalDescriptions).toEqual({ OPS_REGION: 'Operations region' });
+    expect(draft.excludedSecrets).toEqual(['MODEL_CLAUDE_3.5_-', 'MCP_SERVER-A_API_TOKEN.']);
+  });
 });
 
 describe('parseImportedPackage', () => {

@@ -7,6 +7,7 @@ import { modelService } from '@/backend/services/model';
 import type { DeletedModel } from '@/backend/services/model/catalogAdmission';
 import { shiftPackageAppNames } from '@/backend/services/packages/installRecords';
 import { restoreInstalledPackage, type DeletedPackage } from '@/backend/services/packages/installPackage';
+import { partKey } from '@/backend/services/packages/keepChanges';
 import { withPackageOperation } from '@/backend/services/packages/packageOperations';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import type { ClearedStarts } from '@/backend/services/scheduler/startLine';
@@ -33,6 +34,7 @@ import type { Ticket } from '@/shared/types/ticket';
 import { createLogger } from '@/utils/logger';
 import { agentWithAppNames } from '@/utils/shared/appNamesInAgent';
 import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
+import { subflowStepTargets } from '@/utils/shared/whereUsed';
 import { loadTrashItem, restoreTrashItem, type TrashEntry } from './index';
 
 const log = createLogger('backend/services/trash/entityRestore');
@@ -76,12 +78,9 @@ function remapRestoredFlow(
         if (!props) return node;
         const patched = { ...props };
         let changed = false;
-        for (const key of ['subflowId', 'subFlowId', 'flowId'] as const) {
-          const val = patched[key];
-          if (typeof val === 'string' && flows.has(val)) {
-            patched[key] = flows.get(val);
-            changed = true;
-          }
+        if (typeof patched.subflowId === 'string' && flows.has(patched.subflowId)) {
+          patched.subflowId = flows.get(patched.subflowId);
+          changed = true;
         }
         const parallelIds = patched.parallelSubflowIds;
         if (Array.isArray(parallelIds)) {
@@ -167,6 +166,27 @@ function remapRestoredAutomation(
   };
 }
 
+function remapRestoredModel(
+  deleted: DeletedModel,
+  models: ReadonlyMap<string, { id: string; name: string }>,
+): DeletedModel {
+  if (models.size === 0 || !deleted?.model) return deleted;
+  const { model } = deleted;
+  const standInId = model.standInId && models.get(model.standInId)?.id;
+  const policyIds = model.fallbackPolicy?.modelIds;
+  const nextPolicyIds = policyIds?.map((id) => models.get(id)?.id ?? id);
+  const policyChanged = nextPolicyIds?.some((id, idx) => id !== policyIds![idx]);
+  if (!standInId && !policyChanged) return deleted;
+  return {
+    ...deleted,
+    model: {
+      ...model,
+      ...(standInId ? { standInId } : {}),
+      ...(policyChanged ? { fallbackPolicy: { ...model.fallbackPolicy!, modelIds: nextPolicyIds! } } : {}),
+    },
+  };
+}
+
 function remapRestoredPackage(
   record: DeletedPackage,
   flows: ReadonlyMap<string, string>,
@@ -177,22 +197,59 @@ function remapRestoredPackage(
   if (flows.size === 0 && models.size === 0 && servers.size === 0 && automations.size === 0) return record;
   const next = structuredClone(record);
   if (servers.size > 0) shiftPackageAppNames(next, servers);
+  const partKeys = new Map<string, string>();
   if (flows.size > 0 && next.entities?.flows) {
     next.entities.flows = Object.fromEntries(
       Object.entries(next.entities.flows).map(([localId, id]) => [localId, flows.get(id) ?? id]),
     );
     if (next.created?.flows) next.created.flows = next.created.flows.map((id) => flows.get(id) ?? id);
+    if (next.agentsSavedAt) {
+      next.agentsSavedAt = Object.fromEntries(
+        Object.entries(next.agentsSavedAt).map(([id, at]) => [flows.get(id) ?? id, at]),
+      );
+    }
+    for (const [before, now] of flows) {
+      partKeys.set(partKey({ type: 'flow', id: before }), partKey({ type: 'flow', id: now }));
+    }
   }
-  if (models.size > 0 && next.entities?.models) {
-    next.entities.models = Object.fromEntries(
-      Object.entries(next.entities.models).map(([name, id]) => [name, models.get(id)?.id ?? id]),
-    );
+  if (models.size > 0) {
+    if (next.entities?.models) {
+      next.entities.models = Object.fromEntries(
+        Object.entries(next.entities.models).map(([name, id]) => [name, models.get(id)?.id ?? id]),
+      );
+    }
     if (next.created?.models) next.created.models = next.created.models.map((id) => models.get(id)?.id ?? id);
+    if (next.modelMappings) {
+      next.modelMappings = Object.fromEntries(
+        Object.entries(next.modelMappings).map(([localId, id]) => [localId, models.get(id)?.id ?? id]),
+      );
+    }
+    for (const [before, { id: now }] of models) {
+      partKeys.set(partKey({ type: 'model', id: before }), partKey({ type: 'model', id: now }));
+    }
   }
   if (automations.size > 0 && next.entities?.plannedExecutions) {
     next.entities.plannedExecutions = next.entities.plannedExecutions.map((id) => automations.get(id) ?? id);
     if (next.created?.plannedExecutions) {
       next.created.plannedExecutions = next.created.plannedExecutions.map((id) => automations.get(id) ?? id);
+    }
+    for (const [before, now] of automations) {
+      partKeys.set(partKey({ type: 'plannedExecution', id: before }), partKey({ type: 'plannedExecution', id: now }));
+    }
+  }
+  if (partKeys.size > 0) {
+    const keyNow = (key: string) => partKeys.get(key) ?? key;
+    if (next.packaged) {
+      next.packaged = Object.fromEntries(Object.entries(next.packaged).map(([key, val]) => [keyNow(key), val]));
+    }
+    if (next.kept) {
+      next.kept = Object.fromEntries(Object.entries(next.kept).map(([key, val]) => [keyNow(key), val]));
+    }
+    if (next.summary?.kept) {
+      next.summary.kept = next.summary.kept.map((item) => {
+        const mapped = item.type === 'model' ? models.get(item.id)?.id : item.type === 'plannedExecution' ? automations.get(item.id) : undefined;
+        return mapped ? { ...item, id: mapped } : item;
+      });
     }
   }
   return next;
@@ -202,6 +259,7 @@ function bringBack(id: string): Promise<TrashEntry | null> {
   const models = new Map<string, { id: string; name: string }>();
   const servers = new Map<string, string>();
   const flows = new Map<string, string>();
+  const restoredFlows: string[] = [];
   const automations = new Map<string, string>();
   const shared = async (kind: SharedItemKind, restored: Promise<string>) => {
     const itemId = await restored;
@@ -230,7 +288,21 @@ function bringBack(id: string): Promise<TrashEntry | null> {
         kind,
         agentAsNow(deleted, deletedAt).then(async (named) => {
           const now = await flowService.restoreFlow(remapRestoredFlow(named, flows, models, servers), entry);
-          if (deleted?.id && now && now !== deleted.id) flows.set(deleted.id, now);
+          restoredFlows.push(now);
+          if (deleted?.id && now && now !== deleted.id) {
+            flows.set(deleted.id, now);
+            if (typeof flowService.getFlow === 'function' && typeof flowService.updateStoredFlow === 'function') {
+              const stepMap = new Map([[deleted.id, now]]);
+              for (const flowId of restoredFlows) {
+                const current = await flowService.getFlow(flowId);
+                if (current?.nodes.some((node) => subflowStepTargets(node).includes(deleted.id))) {
+                  await flowService.updateStoredFlow(flowId, (saved) =>
+                    remapRestoredFlow(saved, stepMap, new Map(), new Map()),
+                  );
+                }
+              }
+            }
+          }
           return now;
         }),
       );
@@ -249,7 +321,7 @@ function bringBack(id: string): Promise<TrashEntry | null> {
       const deleted = payload as DeletedModel;
       return shared(
         kind,
-        modelService.restoreModel(deleted).then((now) => {
+        modelService.restoreModel(remapRestoredModel(deleted, models)).then((now) => {
           if (deleted?.model?.id && now && now !== deleted.model.id) {
             models.set(deleted.model.id, { id: now, name: deleted.model.name });
           }

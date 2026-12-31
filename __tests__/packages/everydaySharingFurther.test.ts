@@ -1214,6 +1214,8 @@ const ROWS: FurtherSharingRow[] = [
 
       let briefingV1Json = '';
       let briefingV2Json = '';
+      let appOnlyV1Json = '';
+      let appOnlyV2Json = '';
       let teamHelperOneJson = '';
       let teamHelperTwoJson = '';
       let newerFlujoJson = '';
@@ -1302,6 +1304,19 @@ const ROWS: FurtherSharingRow[] = [
           futureTransportHint: 'quic',
         }));
         newerFlujoJson = JSON.stringify(parsedNewer);
+
+        const builtAppOnly1 = await packageSvc().build(
+          { flowIds: [], modelIds: [], mcpServerNames: ['briefing-desk'], plannedExecutionIds: [] },
+          { id: 'pkg-briefing-app', name: 'Briefing App Only', version: '1.0.0' },
+        );
+        expect(builtAppOnly1.ok).toBe(true);
+        appOnlyV1Json = builtAppOnly1.json!;
+        const builtAppOnly2 = await packageSvc().build(
+          { flowIds: [], modelIds: [], mcpServerNames: ['briefing-desk'], plannedExecutionIds: [] },
+          { id: 'pkg-briefing-app', name: 'Briefing App Only', version: '1.1.0' },
+        );
+        expect(builtAppOnly2.ok).toBe(true);
+        appOnlyV2Json = builtAppOnly2.json!;
       });
 
       await withWorkspace(authorTwoWs, async () => {
@@ -1402,6 +1417,20 @@ const ROWS: FurtherSharingRow[] = [
         expect(screen.queryByText(/The package itself:/)).not.toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Install' }));
         expect(await screen.findByText('Future Ready Pack is installed.')).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // 4b) Install an app-only package file, rename its app locally, then drop 1.1.0 -> updates in place instead of duplicating!
+        await mcpSvc().deleteServerConfig('briefing-desk');
+        await dropFiles([new File([appOnlyV1Json], 'Briefing-App-1.0.0.flujo-package.json', { type: 'application/json' })]);
+        expect(await screen.findByText('Install Briefing App Only')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
+        expect(await screen.findByText('Briefing App Only is installed.')).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+        await mcpSvc().updateServerConfig('briefing-desk', { name: 'briefing-desk-local' } as Partial<MCPServerConfig>);
+        await dropFiles([new File([appOnlyV2Json], 'Briefing-App-1.1.0.flujo-package.json', { type: 'application/json' })]);
+        expect(await screen.findByText('Update Briefing App Only')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+        expect(await screen.findByText('Briefing App Only is installed.')).toBeInTheDocument();
         fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
 
         // 5) Drop a file with schemaVersion 2 -> refuses cleanly and tells the person to update FLUJO!
@@ -1638,13 +1667,26 @@ const ROWS: FurtherSharingRow[] = [
           autoApprove: [],
         } as unknown as MCPServerConfig);
         await flowSvc().addFlow({
+          id: 'specialist',
+          name: 'Live Specialist',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'live-ai', promptTemplate: 'Specialist V1.' }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+        await flowSvc().addFlow({
           id: 'triage',
           name: 'Live Triage',
           nodes: [
             mkNode('start', 'start'),
             mkNode('work', 'process', { boundModel: 'live-ai', promptTemplate: 'Triage V1.' }),
+            mkNode('sub-spec', 'subflow', { name: 'Specialist', subflowId: 'specialist' }),
           ],
-          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'work', target: 'sub-spec', data: { edgeType: 'standard' } },
+          ],
         } as unknown as Flow);
         await flowSvc().addFlow({
           id: 'lead',
@@ -1668,22 +1710,42 @@ const ROWS: FurtherSharingRow[] = [
           enabled: true,
           trigger: { type: 'schedule', cron: '0 * * * *' },
         });
+        const followupRes = await plannedSvc().create({
+          name: 'Live Followup',
+          flowId: 'triage',
+          prompt: 'Followup V1',
+          enabled: true,
+          trigger: {
+            type: 'flow-event',
+            source: { executionId: autoRes.execution!.id },
+            on: ['completed'],
+          },
+        });
         const sel = {
           flowIds: ['lead'],
           modelIds: ['live-ai'],
           mcpServerNames: ['live-desk'],
-          plannedExecutionIds: [autoRes.execution!.id],
+          plannedExecutionIds: [autoRes.execution!.id, followupRes.execution!.id],
         };
         const built1 = await packageSvc().build(sel, { id: 'pkg-live-suite', name: 'Live Suite', version: '1.0.0' });
         expect(built1.ok).toBe(true);
         suiteV1 = JSON.parse(built1.json!) as FlujoPackage;
 
+        const specOld = (await flowSvc().getFlow('specialist'))!;
+        await flowSvc().saveChanges(specOld, {
+          ...specOld,
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'live-ai', promptTemplate: 'Specialist V2.' }),
+          ],
+        } as unknown as Flow);
         const triageOld = (await flowSvc().getFlow('triage'))!;
         await flowSvc().saveChanges(triageOld, {
           ...triageOld,
           nodes: [
             mkNode('start', 'start'),
             mkNode('work', 'process', { boundModel: 'live-ai', promptTemplate: 'Triage V2.' }),
+            mkNode('sub-spec', 'subflow', { name: 'Specialist', subflowId: 'specialist' }),
           ],
         } as unknown as Flow);
         const leadOld = (await flowSvc().getFlow('lead'))!;
@@ -1697,6 +1759,7 @@ const ROWS: FurtherSharingRow[] = [
           ],
         } as unknown as Flow);
         await plannedSvc().update(autoRes.execution!.id, { prompt: 'Hourly V2' });
+        await plannedSvc().update(followupRes.execution!.id, { prompt: 'Followup V2' });
         const built2 = await packageSvc().build(sel, { id: 'pkg-live-suite', name: 'Live Suite', version: '2.0.0' });
         expect(built2.ok).toBe(true);
         suiteV2 = JSON.parse(built2.json!) as FlujoPackage;
@@ -1794,10 +1857,17 @@ const ROWS: FurtherSharingRow[] = [
         expect(restoredLead).toBeDefined();
         expect(restoredTriage).toBeDefined();
 
-        // Restored automation Hourly V1 points to restoredLead (not V2's lead)!
-        const restoredAuto = (await listAutomations()).find(a => a.prompt === 'Hourly V1')!;
+        // Restored automations Hourly V1 and Followup V1 point to restoredLead, restoredTriage and each other!
+        const allAutos = await listAutomations();
+        const restoredAuto = allAutos.find(a => a.prompt === 'Hourly V1')!;
+        const restoredFollowup = allAutos.find(a => a.prompt === 'Followup V1')!;
         expect(restoredAuto).toBeDefined();
         expect(restoredAuto.flowId).toBe(restoredLead.id);
+        expect(restoredFollowup).toBeDefined();
+        expect(restoredFollowup.flowId).toBe(restoredTriage.id);
+        expect(restoredFollowup.trigger.type === 'flow-event' && restoredFollowup.trigger.source.executionId).toBe(
+          restoredAuto.id,
+        );
 
         // Run a real chat on restoredLead -> must use restored app (with Bearer key-from-first-install) AND restoredTriage!
         const restoredServerName =
@@ -1823,6 +1893,10 @@ const ROWS: FurtherSharingRow[] = [
         await flujo.ai.goOn('Check ticket on restored v1', [{ name: 'handoff_to_sub', args: {} }]);
         await waitUntil(() => flujo.ai.isThinkingAbout('My Custom Triage V1.'), {
           waitingFor: 'restored Live Lead to hand off to restored Live Triage (not V2 Triage)',
+        });
+        await flujo.ai.goOn('My Custom Triage V1.', [{ name: 'handoff_to_sub-spec', args: {} }]);
+        await waitUntil(() => flujo.ai.isThinkingAbout('Specialist V1.'), {
+          waitingFor: 'restored Live Triage to hand off to restored Live Specialist (not V2 Specialist)',
         });
         flujo.ai.finishAll();
         await flujo.rest();
@@ -1979,6 +2053,7 @@ const ROWS: FurtherSharingRow[] = [
         expect(await screen.findByText(/Desk Support Pack is installed\. Some of it still needs you:/)).toBeInTheDocument();
         expect(screen.getByText(/ticket-desk · needs a key/)).toBeInTheDocument();
         expect(screen.getByText(/desk\.region/)).toBeInTheDocument();
+        expect(screen.queryByText(/writer\.tone/)).not.toBeInTheDocument();
 
         // Close wizard -> AppsOfPackage under Already installed shows ticket-desk needing its key!
         fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
@@ -2477,6 +2552,7 @@ const ROWS: FurtherSharingRow[] = [
       const targetWs = await createWorkspace(nextId('Broken App Target'));
       const baseUrl = await playedBaseUrl();
       const aiOnlySecret = 'Codename-Nebula-42';
+      const retiredModelSecret = 'Retired-Secret-88';
       const repoSlugSecret = 'acme-internal/billing-core';
 
       let exportedFile!: File;
@@ -2491,6 +2567,15 @@ const ROWS: FurtherSharingRow[] = [
           baseUrl,
           ApiKey: 'sk-scanner-key-1234',
         } as Model);
+        await modelSvc().addModel({
+          id: 'retired-ai',
+          name: 'played',
+          displayName: 'Retired AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+          promptTemplate: `Legacy instruction with ${retiredModelSecret}.`,
+        } as Model);
         await mcpSvc().createServerConfig({
           name: 'billing-app',
           transport: 'streamable',
@@ -2500,6 +2585,18 @@ const ROWS: FurtherSharingRow[] = [
           autoApprove: [],
         } as unknown as MCPServerConfig);
         await flowSvc().addFlow({
+          id: 'billing-helper',
+          name: 'Billing Helper',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', {
+              boundModel: 'scan-ai',
+              promptTemplate: `Helper coordinates ${aiOnlySecret} now`,
+            }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+        await flowSvc().addFlow({
           id: 'billing-agent',
           name: 'Billing Guard',
           nodes: [
@@ -2507,13 +2604,24 @@ const ROWS: FurtherSharingRow[] = [
             mkNode('mcp-b', 'mcp', { boundServer: 'billing-app', enabledTools: 'all' }),
             mkNode('work', 'process', {
               boundModel: 'scan-ai',
-              promptTemplate: `Coordinate ${aiOnlySecret} inside ${repoSlugSecret} now`,
+              promptTemplate: `Coordinate inside ${repoSlugSecret} now`,
             }),
+            mkNode('sub-h', 'subflow', { name: 'Billing Helper', subflowId: 'billing-helper' }),
           ],
           edges: [
             { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
             { id: 'e2', source: 'mcp-b', target: 'work', data: { edgeType: 'mcp' } },
+            { id: 'e3', source: 'work', target: 'sub-h', data: { edgeType: 'standard' } },
           ],
+        } as unknown as Flow);
+        await flowSvc().addFlow({
+          id: 'retired-agent',
+          name: 'Retired Guard',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'retired-ai', promptTemplate: 'Retired guard step.' }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
         } as unknown as Flow);
         await plannedSvc().create({
           name: 'Nightly Billing Check',
@@ -2523,7 +2631,7 @@ const ROWS: FurtherSharingRow[] = [
           trigger: { type: 'schedule', cron: '0 2 * * *' },
         });
 
-        const unmountWizard = await mountPackageWizard(['billing-agent']);
+        const unmountWizard = await mountPackageWizard(['billing-agent', 'retired-agent']);
         try {
           await screen.findByRole('button', { name: 'AI models' });
           fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -2551,6 +2659,7 @@ const ROWS: FurtherSharingRow[] = [
           const scanMsgs = JSON.parse(flujo.ai.told.at(-1)!) as Array<{ role: string; content: string }>;
           const slices = JSON.parse(scanMsgs.find(m => m.role === 'user')!.content) as Array<{ location: string; text: string }>;
           const sliceLoc = slices.find(s => s.text.includes(aiOnlySecret))!.location;
+          const retiredLoc = slices.find(s => s.text.includes(retiredModelSecret))!.location;
           await flujo.ai.goOn(
             aiOnlySecret,
             JSON.stringify([
@@ -2562,11 +2671,20 @@ const ROWS: FurtherSharingRow[] = [
                 suggestedDescription: 'Internal project codename',
                 rationale: 'Private project codename',
               },
+              {
+                location: retiredLoc,
+                excerpt: retiredModelSecret,
+                kind: 'other',
+                suggestedSecretName: 'RETIRED_MODEL_CODE',
+                suggestedDescription: 'Retired model secret',
+                rationale: 'Private retired model code',
+              },
             ]),
           );
           flujo.ai.thinks = false;
 
           expect(await screen.findByRole('checkbox', { name: aiOnlySecret })).toBeChecked();
+          expect(screen.getByRole('checkbox', { name: retiredModelSecret })).toBeChecked();
 
           // Now ALSO toggle "Also look for project names such as owner/project" in the same "Look more closely" panel!
           fireEvent.click(screen.getByRole('switch', { name: 'Also look for project names such as owner/project' }));
@@ -2579,20 +2697,23 @@ const ROWS: FurtherSharingRow[] = [
           expect(slugCheckbox).toBeChecked();
           expect(screen.getByRole('checkbox', { name: aiOnlySecret })).toBeChecked();
 
-          // Go Back to Step 1 to include Nightly Billing Check automation, then return to Step 2 -> BOTH secrets stay!
+          // Go Back to Step 1 to uncheck Retired Guard and include Nightly Billing Check automation, then return to Step 2
+          // -> auto-added Billing Helper's AI secret STAYS while removed Retired AI's AI secret is DROPPED!
           fireEvent.click(screen.getByRole('button', { name: 'Back' }));
           expect(await screen.findByText('What goes in')).toBeInTheDocument();
+          fireEvent.click(await screen.findByLabelText('Retired Guard'));
           fireEvent.click(await screen.findByRole('button', { name: 'Automations' }));
           fireEvent.click(await screen.findByLabelText('Nightly Billing Check'));
           fireEvent.click(screen.getByRole('button', { name: 'Next' }));
           await waitUntil(
             () => screen.queryByText('Loading…') === null && screen.queryByText('Looking for private texts…') === null,
-            { waitingFor: 'resolve and scan after adding automation to finish' },
+            { waitingFor: 'resolve and scan after changing selection to finish' },
           );
           expect(screen.getByRole('checkbox', { name: aiOnlySecret })).toBeChecked();
           expect(screen.getByRole('checkbox', { name: repoSlugSecret })).toBeChecked();
+          expect(screen.queryByRole('checkbox', { name: retiredModelSecret })).not.toBeInTheDocument();
 
-          // Step 3: export as file and verify neither private text appears anywhere in the exported JSON!
+          // Step 3: export as file and verify neither private text nor removed RETIRED_MODEL_CODE appears in the exported JSON!
           fireEvent.click(screen.getByRole('button', { name: 'Next' }));
           expect(await screen.findByText('Name it and share it')).toBeInTheDocument();
           fireEvent.change(screen.getByLabelText(/Name/i), { target: { value: 'Billing Guard Pack' } });
@@ -2602,6 +2723,7 @@ const ROWS: FurtherSharingRow[] = [
           const rawJson = await lastDownloadedBlob!.text();
           expect(rawJson).not.toContain(aiOnlySecret);
           expect(rawJson).not.toContain(repoSlugSecret);
+          expect(rawJson).not.toContain('RETIRED_MODEL_CODE');
           exportedFile = new File([rawJson], 'Billing-Guard-Pack-1.0.0.flujo-package.json', { type: 'application/json' });
         } finally {
           unmountWizard();
@@ -2703,10 +2825,13 @@ const ROWS: FurtherSharingRow[] = [
           await waitUntil(() => flujo.ai.isThinkingAbout('Use check_weather for Berlin.'), {
             waitingFor: 'Team Billing Guard to run in chat',
           });
-          expect(lastAiHeard()).toContain('Live-Falcon-99');
           expect(lastAiHeard()).toContain('live-org/billing-prod');
           await flujo.ai.goOn('Use check_weather for Berlin.', [{ name: billingTool, args: { city: 'Berlin' } }]);
-          await flujo.ai.goOn('Use check_weather for Berlin.', 'Billing weather checked.');
+          await flujo.ai.goOn('Use check_weather for Berlin.', [{ name: 'handoff_to_sub-h', args: {} }]);
+          await waitUntil(() => flujo.ai.isThinkingAbout('Helper coordinates Live-Falcon-99 now'), {
+            waitingFor: 'Team Billing Helper to run with resolved codename secret',
+          });
+          flujo.ai.finishAll();
           await flujo.rest();
           expect(remoteAppCalls).toHaveLength(1);
           expect(remoteAppCalls[0]?.args).toEqual({ city: 'Berlin' });

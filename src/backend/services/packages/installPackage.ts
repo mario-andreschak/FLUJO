@@ -334,11 +334,55 @@ function resolvePlaceholdersIn(value: unknown, secrets: Record<string, string>):
 // requiredGlobals (host `${global:VAR}` bindings the package expects)
 // ---------------------------------------------------------------------------
 
+function globalsOfValue(value: unknown, out: Set<string>): void {
+  const serialized = (() => {
+    try {
+      return JSON.stringify(value ?? '');
+    } catch {
+      return '';
+    }
+  })();
+  const re = /\$\{global:([A-Za-z0-9_.-]+)\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(serialized)) !== null) out.add(match[1]);
+}
+
 /** Which of `requiredGlobals` are NOT currently set as a host global env var. */
-async function computeMissingGlobals(manifest: Pick<FlujoPackage, 'requiredGlobals' | 'globals'>): Promise<string[]> {
+async function computeMissingGlobals(
+  manifest: FlujoPackage,
+  modelMappings?: Record<string, string>,
+): Promise<string[]> {
   const requiredGlobals = new Set(manifest.requiredGlobals ?? []);
   for (const global of manifest.globals ?? []) {
     if (global.required) requiredGlobals.add(global.name);
+  }
+  if (requiredGlobals.size === 0) return [];
+  const mappedIds = new Set(
+    Object.entries(modelMappings ?? {})
+      .filter(([, target]) => Boolean(target))
+      .map(([id]) => id),
+  );
+  if (mappedIds.size > 0) {
+    const mappedGlobals = new Set<string>();
+    const keptGlobals = new Set<string>();
+    for (const model of manifest.models ?? []) {
+      const bucket = mappedIds.has(model.id) ? mappedGlobals : keptGlobals;
+      if (model.apiKeyRef.kind === 'global') bucket.add(model.apiKeyRef.var);
+      globalsOfValue([model, manifest.modelExtras?.[model.id]], bucket);
+    }
+    if (mappedGlobals.size > 0) {
+      for (const server of manifest.mcpServers ?? []) {
+        for (const decl of [...server.envDeclarations, ...(server.headerDeclarations ?? [])]) {
+          if (decl.globalVar) keptGlobals.add(decl.globalVar);
+        }
+        globalsOfValue(server, keptGlobals);
+      }
+      globalsOfValue(manifest.flows, keptGlobals);
+      globalsOfValue(manifest.plannedExecutions, keptGlobals);
+      for (const name of mappedGlobals) {
+        if (!keptGlobals.has(name)) requiredGlobals.delete(name);
+      }
+    }
   }
   if (requiredGlobals.size === 0) return [];
   const stored = await loadItem<SharedValues>(StorageKey.GLOBAL_ENV_VARS, {});
@@ -757,7 +801,7 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
     disabled: [],
     servers: [],
     errors: [],
-    missingGlobals: await computeMissingGlobals(manifest),
+    missingGlobals: await computeMissingGlobals(manifest, input.modelMappings),
   };
 
   // Resolve {{secret.NAME}} placeholders in free-text content (prompts,
@@ -1284,49 +1328,104 @@ async function uninstallPackageInTurn(
   // so the user can retry. On errors, keep the record for a retry; what is
   // already deleted then stands in the trash by itself.
   if (!summary.hasErrors) {
-    const handedOverServers = (hasProvenance ? created!.servers : record.entities?.servers ?? [])
-      .filter((name) => shared.servers.has(name));
-    const handedOverModels = (created?.models ?? []).filter((id) => shared.models.has(id));
-    const trashedRecord: DeletedPackage =
-      created && (handedOverServers.length > 0 || handedOverModels.length > 0)
-        ? {
-            ...record,
-            created: {
-              ...created,
-              servers: created.servers.filter((name) => !shared.servers.has(name)),
-              models: created.models.filter((id) => !shared.models.has(id)),
-            },
-          }
-        : record;
-    await putInTrash<DeletedPackage>({ id: trashId, kind: 'package', itemId: packageName, label: packageName, payload: trashedRecord });
-    summary.deleted = { ...deleted, trashId };
+    const initialCreatedServers = new Set(hasProvenance ? created!.servers : record.entities?.servers ?? []);
+    const initialCreatedModels = new Set(created?.models ?? []);
+    let latestRecord: PackageInstallRecord = record;
+    const stillSharedServers = new Set<string>();
+    const stillSharedModels = new Set<string>();
+    const orphanedServers: string[] = [];
+    const orphanedModels: string[] = [];
     try {
       await changeInstallRecords((records) => {
+        latestRecord = records[packageName] ?? record;
         delete records[packageName];
         const remaining = Object.values(records);
-        for (const serverName of handedOverServers) {
-          if (remaining.some((other) => other.created?.servers.includes(serverName))) continue;
+        const ownedServersNow = latestRecord.created
+          ? latestRecord.created.servers
+          : latestRecord.entities?.servers ?? [];
+        const ownedModelsNow = latestRecord.created?.models ?? [];
+        const toCheckServers = ownedServersNow.filter(
+          (name) => shared.servers.has(name) || !initialCreatedServers.has(name),
+        );
+        const toCheckModels = ownedModelsNow.filter(
+          (id) => shared.models.has(id) || !initialCreatedModels.has(id),
+        );
+        for (const serverName of toCheckServers) {
+          if (remaining.some((other) => other.created?.servers.includes(serverName))) {
+            stillSharedServers.add(serverName);
+            continue;
+          }
           const nextOwner = remaining.find((other) => other.entities?.servers?.includes(serverName));
-          if (nextOwner?.created) nextOwner.created.servers.push(serverName);
+          if (nextOwner) {
+            stillSharedServers.add(serverName);
+            if (nextOwner.created) nextOwner.created.servers.push(serverName);
+          } else {
+            orphanedServers.push(serverName);
+          }
         }
-        for (const modelId of handedOverModels) {
-          if (remaining.some((other) => other.created?.models.includes(modelId))) continue;
+        for (const modelId of toCheckModels) {
+          if (remaining.some((other) => other.created?.models.includes(modelId))) {
+            stillSharedModels.add(modelId);
+            continue;
+          }
           const nextOwner = remaining.find((other) =>
             Object.values(other.entities?.models ?? {}).includes(modelId)
             || Object.values(other.modelMappings ?? {}).includes(modelId),
           );
-          if (nextOwner?.created) {
-            nextOwner.created.models.push(modelId);
-            if (!Object.values(nextOwner.entities?.models ?? {}).includes(modelId)) {
-              const label =
-                Object.entries(record.entities?.models ?? {}).find(([, id]) => id === modelId)?.[0] ?? modelId;
-              nextOwner.entities.models[label] = modelId;
+          if (nextOwner) {
+            stillSharedModels.add(modelId);
+            if (nextOwner.created) {
+              nextOwner.created.models.push(modelId);
+              if (!Object.values(nextOwner.entities?.models ?? {}).includes(modelId)) {
+                const label =
+                  Object.entries(latestRecord.entities?.models ?? {}).find(([, id]) => id === modelId)?.[0] ?? modelId;
+                nextOwner.entities.models[label] = modelId;
+              }
             }
+          } else {
+            orphanedModels.push(modelId);
           }
         }
       });
     } catch (err) {
       log.warn('uninstallPackage: failed to delete ledger entry', err);
+    }
+    for (const name of orphanedServers) {
+      summary.skipped = summary.skipped.filter(
+        (s) => !(s.kind === 'server' && (s.id === name && (s.reason === 'shared-with-package' || s.reason === 'adopted-not-created'))),
+      );
+      await runCheckedDelete({ kind: 'server', id: name }, async () => {
+        const currentUsage = await findMcpServerUsage(name);
+        if (!currentUsage) return { status: 'not-found' };
+        return deleteMcpServerAndMoveUses(name, null, editor, trashId);
+      });
+    }
+    for (const modelId of orphanedModels) {
+      const label = Object.entries(latestRecord.entities?.models ?? {}).find(([, id]) => id === modelId)?.[0];
+      summary.skipped = summary.skipped.filter(
+        (s) => !(s.kind === 'model' && s.id === modelId && (s.reason === 'shared-with-package' || s.reason === 'adopted-not-created')),
+      );
+      await runDelete({ kind: 'model', id: modelId, ...(label ? { label } : {}) }, () =>
+        modelService.deleteModel(modelId, trashId),
+      );
+    }
+    summary.hasErrors = summary.errors.length > 0;
+    summary.ok = !summary.hasErrors;
+    if (!summary.hasErrors) {
+      const latestCreated = latestRecord.created;
+      const trashedRecord: DeletedPackage =
+        latestCreated && (stillSharedServers.size > 0 || stillSharedModels.size > 0)
+          ? {
+              ...latestRecord,
+              created: {
+                ...latestCreated,
+                servers: latestCreated.servers.filter((name) => !stillSharedServers.has(name)),
+                models: latestCreated.models.filter((id) => !stillSharedModels.has(id)),
+              },
+            }
+          : latestRecord;
+      await putInTrash<DeletedPackage>({ id: trashId, kind: 'package', itemId: packageName, label: packageName, payload: trashedRecord });
+      summary.deleted = { ...deleted, trashId };
     }
   }
 

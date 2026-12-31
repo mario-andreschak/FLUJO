@@ -13,9 +13,18 @@
  * imports this directly in the browser.
  */
 import { appCalled, type NamedMcpApp } from '../mcp/mcp';
+import { IDENTIFIER_REGEX } from './constants';
 import type { FlujoPackage } from './package';
 import { readPackage, type PackageReadProblem } from './package.read';
-import { toProposalSecretName } from './secretProposal';
+
+function toEntitySecretName(prefix: string, raw: string): string {
+  const cleaned = `${prefix}_${raw}`
+    .toUpperCase()
+    .replace(/[^A-Z0-9_.-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const name = cleaned || `${prefix}_SECRET`;
+  return IDENTIFIER_REGEX.test(name) ? name : `${prefix}_SECRET`;
+}
 
 /** The entity ids/names that currently exist on this host. */
 export interface AvailableEntities {
@@ -70,6 +79,7 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
   const namedServers: readonly NamedMcpApp[] = available.mcpServers
     ?? available.mcpServerNames.map((name) => ({ name }));
   const livePlanned = new Set(available.plannedExecutionIds);
+  const declaredSecrets = new Set((pkg.secrets ?? []).map((s) => s.name));
   const renamedSecrets = new Map<string, string>();
 
   const missing: WizardDraft['missing'] = [];
@@ -92,8 +102,8 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
     if (liveModels.has(model.id)) {
       selection.modelIds.push(model.id);
       if (model.apiKeyRef?.kind === 'none') {
-        const name = toProposalSecretName('MODEL', model.displayName || model.name || model.id);
-        if (!excludedSecrets.includes(name)) excludedSecrets.push(name);
+        const name = toEntitySecretName('MODEL', model.displayName || model.name || model.id);
+        if (!declaredSecrets.has(name) && !excludedSecrets.includes(name)) excludedSecrets.push(name);
       }
     } else missing.push({ type: 'model', label: model.displayName || model.name || model.id });
   }
@@ -106,10 +116,10 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
       if (!selection.mcpServerNames.includes(live)) selection.mcpServerNames.push(live);
       for (const decl of [...(server.envDeclarations ?? []), ...(server.headerDeclarations ?? [])]) {
         if (live !== server.name && decl.secretRef) {
-          renamedSecrets.set(decl.secretRef, toProposalSecretName('MCP', `${live}_${decl.name}`));
+          renamedSecrets.set(decl.secretRef, toEntitySecretName('MCP', `${live}_${decl.name}`));
         } else if (decl.isSecret && !decl.secretRef && !decl.globalVar && !decl.globalTemplate) {
-          const name = toProposalSecretName('MCP', `${live}_${decl.name}`);
-          if (!excludedSecrets.includes(name)) excludedSecrets.push(name);
+          const name = toEntitySecretName('MCP', `${live}_${decl.name}`);
+          if (!declaredSecrets.has(name) && !excludedSecrets.includes(name)) excludedSecrets.push(name);
         }
       }
     } else {
