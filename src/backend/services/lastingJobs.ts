@@ -100,7 +100,7 @@ export class LastingJobs<Job extends LastingJob> {
 
   /** Works on it for the person who asked for it. One that is at work already is left alone. */
   async start(job: Job): Promise<void> {
-    job.worker = await getRuntimeProcessIdentity();
+    job.worker = globalThis.__flujoRunOwner ?? await getRuntimeProcessIdentity();
     const key = this.key(job.id);
     if (this.atWork.has(key)) return;
     const stop = new AbortController();
@@ -153,7 +153,7 @@ export class LastingJobs<Job extends LastingJob> {
     if (await isLocked()) return { resumed: 0 };
     if (!(await this.loadAll()).some(job => this.isLeft(job))) return { resumed: 0 };
     return withWorkspaceRuntimeLock(this.kind.folder, async () => {
-      const worker = await getRuntimeProcessIdentity();
+      const worker = globalThis.__flujoRunOwner ?? await getRuntimeProcessIdentity();
       let resumed = 0;
       for (const job of (await this.loadAll()).filter(item => this.isLeft(item))) {
         const isElsewhere = job.worker && job.worker.processInstanceId !== worker.processInstanceId && await isRuntimeProcessIdentityAlive(job.worker);

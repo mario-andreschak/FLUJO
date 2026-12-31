@@ -264,7 +264,7 @@ export async function startBackup(selections: string[], source?: BackupSource, {
     fileName: source && 'uploadId' in source ? source.fileName : source ? (await jobs.load(source.backupId))?.fileName ?? '' : `flujo-${isOfAgents({ selections }) ? 'agents-' : ''}backup-${stamp}.zip`,
     bytesDone: 0, bytesTotal: 0, leftOut: [], source, ...await whoAsks(),
     agents: source && isOfAgents({ selections }) ? { destination } : undefined, isLookedAt,
-    worker: await getRuntimeProcessIdentity(),
+    worker: globalThis.__flujoRunOwner ?? await getRuntimeProcessIdentity(),
   };
   await save(job);
   await jobs.start(job);

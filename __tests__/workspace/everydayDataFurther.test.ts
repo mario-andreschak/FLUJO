@@ -382,6 +382,13 @@ async function clickButton(element: HTMLElement): Promise<void> {
   });
 }
 
+async function changeInput(element: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+  await act(async () => {
+    element.focus();
+    fireEvent.change(element, { target: { value } });
+  });
+}
+
 beforeAll(async () => {
   configure({
     defaultHidden: true,
@@ -1100,6 +1107,619 @@ const rows: DataRow[] = [
         flujo.ai.thinks = false;
         await cleanupWorkspace(sourceWs);
         await cleanupWorkspace(targetWs);
+      }
+    },
+  },
+  {
+    what: 'prepares an agents-with-memory recovery archive on Settings, inspects and restores a kept archive into an existing workspace, and uploads the recovery file to inspect and restore into a brand-new workspace across restart',
+    state: 'Settings transfer section with enduring agents, kept-archive restore into workspace with existing persona, and uploaded recovery zip file inspect preview into brand-new destination workspace across restart',
+    async run() {
+      const sourceWs = await makeWorkspace(nextId('persona-rec-src'));
+      const existingDestWs = await makeWorkspace(nextId('persona-rec-existing'));
+      const uploaderWs = await makeWorkspace(nextId('persona-rec-uploader'));
+      const brandNewDestWs = nextId('persona-rec-brandnew');
+      try {
+        await seedWorkspaceDefaults(sourceWs);
+        await seedWorkspaceDefaults(existingDestWs);
+        await seedWorkspaceDefaults(uploaderWs);
+        const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+        const { ensureTestRole, TEST_ROLE_VERSION_ID } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+
+        await runWithWorkspace(sourceWs, () => ensureTestRole());
+        const createdSrc = await apiJson<{ persona: { id: string; name: string } }>(sourceWs, '/v1/personas', 'POST', {
+          name: 'Elena Archivist',
+          roleVersionId: TEST_ROLE_VERSION_ID,
+          idempotencyKey: `key-elena-${randomUUID()}`,
+          autonomyLevel: 'locked',
+        });
+        expect(createdSrc.status).toBe(201);
+
+        await runWithWorkspace(existingDestWs, () => ensureTestRole());
+        const createdExisting = await apiJson<{ persona: { id: string; name: string } }>(existingDestWs, '/v1/personas', 'POST', {
+          name: 'Marco Planner',
+          roleVersionId: TEST_ROLE_VERSION_ID,
+          idempotencyKey: `key-marco-${randomUUID()}`,
+          autonomyLevel: 'locked',
+        });
+        expect(createdExisting.status).toBe(201);
+
+        const downloads: string[] = [];
+        jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function recordDownload(this: HTMLAnchorElement) {
+          if (this.hasAttribute('download')) downloads.push(this.href);
+        });
+
+        const mountTransferSettings = (workspace: string) =>
+          mountInWorkspace(workspace, '/settings?section=transfer', () => {
+            const Settings = (require('@/frontend/components/Settings') as typeof import('@/frontend/components/Settings')).default;
+            return h(Settings);
+          });
+
+        // 1) Prepare recovery archive on Settings -> Transfer in sourceWs, download its .zip bytes, and restore from kept row into existingDestWs.
+        const srcTransfer = await mountTransferSettings(sourceWs);
+        const transferSection = await waitUntil(
+          () => document.getElementById('transfer'),
+          { waitingFor: 'Settings transfer section to mount' },
+        ).then(() => document.getElementById('transfer') as HTMLElement);
+
+        await clickButton(within(transferSection).getByRole('button', { name: pageWords('settings.personaRecovery.prepare') }));
+        await waitUntil(() => downloads.length === 1, { waitingFor: 'agents-with-memory recovery archive to finish and download' });
+
+        const jobsInSource = (await apiJson<{ backups: BackupJob[] }>(sourceWs, '/api/backups')).body.backups;
+        const recoveryBackup = jobsInSource.find(b => b.kind === 'backup' && b.state === 'finished' && b.selections.includes('agents'))!;
+        expect(recoveryBackup).toBeDefined();
+        const zipRes = await realFetch(withWorkspaceUrl(`/api/backups/${recoveryBackup.id}/file`, sourceWs));
+        expect(zipRes.status).toBe(200);
+        const recoveryBytes = new Uint8Array(await zipRes.arrayBuffer());
+        expect(recoveryBytes.byteLength).toBeGreaterThan(100);
+
+        const keptBringBackBtn = await waitUntil(
+          () => Boolean(within(transferSection).queryByRole('button', { name: pageWords('settings.backup.restoreAction') })),
+          { waitingFor: 'kept recovery archive row to show Bring it back button' },
+        ).then(() => within(transferSection).getByRole('button', { name: pageWords('settings.backup.restoreAction') }));
+        await clickButton(keptBringBackBtn);
+
+        const destInput1 = within(transferSection).getByLabelText(pageWords('settings.personaRecovery.destination')) as HTMLInputElement;
+        await changeInput(destInput1, existingDestWs);
+        await clickButton(within(transferSection).getByRole('button', { name: pageWords('settings.personaRecovery.inspect') }));
+
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'PersonaRecoverySettings preview dialog to open for kept archive',
+        });
+        const dialog1 = document.querySelector('[role="dialog"]') as HTMLElement;
+        expect(dialog1.textContent ?? '').toContain(existingDestWs);
+        expect(dialog1.textContent ?? '').toContain(pageWords('settings.personaRecovery.addsMissing'));
+        await clickButton(within(dialog1).getByRole('button', { name: pageWords('settings.personaRecovery.restore') }));
+
+        await waitUntil(async () => {
+          const personas = (await apiJson<Array<{ id: string; name: string; lifecycleState: string }>>(existingDestWs, '/v1/personas')).body;
+          return personas.some(p => p.name === 'Marco Planner') && personas.some(p => p.name === 'Elena Archivist');
+        }, { waitingFor: 'Elena Archivist to be recovered alongside Marco Planner in existingDestWs' });
+        srcTransfer.unmount();
+
+        // 2) Now mount Settings -> Transfer in uploaderWs, choose the downloaded .zip File, enter a brand-new destination workspace, and click Inspect!
+        const uploadTransfer = await mountTransferSettings(uploaderWs);
+        const uploadSection = await waitUntil(
+          () => document.getElementById('transfer'),
+          { waitingFor: 'Settings transfer section to mount in uploaderWs' },
+        ).then(() => document.getElementById('transfer') as HTMLElement);
+
+        const fileInput = uploadSection.querySelector('input[type="file"][accept=".zip,application/zip"]') as HTMLInputElement;
+        expect(fileInput).not.toBeNull();
+        await act(async () => {
+          fireEvent.change(fileInput, {
+            target: { files: [new File([recoveryBytes], 'elena-recovery.zip', { type: 'application/zip' })] },
+          });
+        });
+
+        const destInput2 = within(uploadSection).getByLabelText(pageWords('settings.personaRecovery.destination')) as HTMLInputElement;
+        await changeInput(destInput2, brandNewDestWs);
+        await clickButton(within(uploadSection).getByRole('button', { name: pageWords('settings.personaRecovery.inspect') }));
+
+        const rowInspectBtn = await waitUntil(
+          () => {
+            const btns = within(uploadSection).queryAllByRole('button', { name: pageWords('settings.personaRecovery.inspect') });
+            return btns.some(b => !(b as HTMLButtonElement).disabled);
+          },
+          { waitingFor: 'uploaded recovery archive row to enter review state with enabled Inspect button' },
+        ).then(() =>
+          within(uploadSection)
+            .getAllByRole('button', { name: pageWords('settings.personaRecovery.inspect') })
+            .find(b => !(b as HTMLButtonElement).disabled)!,
+        );
+        await clickButton(rowInspectBtn);
+
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'PersonaRecoverySettings Inspect preview dialog to open for uploaded recovery .zip file',
+        });
+        const dialog2 = document.querySelector('[role="dialog"]') as HTMLElement;
+        expect(dialog2.textContent ?? '').toContain(brandNewDestWs);
+        expect(dialog2.textContent ?? '').toContain(pageWords('settings.personaRecovery.frozen'));
+        await clickButton(within(dialog2).getByRole('button', { name: pageWords('settings.personaRecovery.restore') }));
+
+        await waitUntil(async () => {
+          const wsList = (await apiJson<{ workspaces: Array<{ name: string }> }>('default-workspace', '/api/workspaces')).body.workspaces;
+          if (!wsList.some(w => w.name === brandNewDestWs)) return false;
+          const personas = (await apiJson<Array<{ id: string; name: string; lifecycleState: string }>>(brandNewDestWs, '/v1/personas')).body;
+          return personas.some(p => p.name === 'Elena Archivist' && p.lifecycleState === 'disabled');
+        }, { waitingFor: 'brandNewDestWs to be created with frozen recovered persona Elena Archivist' });
+        uploadTransfer.unmount();
+
+        await restartFlujo();
+        const existingAfter = (await apiJson<Array<{ name: string; lifecycleState: string }>>(existingDestWs, '/v1/personas')).body;
+        expect(existingAfter.map(p => p.name)).toEqual(expect.arrayContaining(['Marco Planner', 'Elena Archivist']));
+        const brandNewAfter = (await apiJson<Array<{ name: string; lifecycleState: string }>>(brandNewDestWs, '/v1/personas')).body;
+        expect(brandNewAfter.some(p => p.name === 'Elena Archivist' && p.lifecycleState === 'disabled')).toBe(true);
+      } finally {
+        await cleanupWorkspace(sourceWs);
+        await cleanupWorkspace(existingDestWs);
+        await cleanupWorkspace(uploaderWs);
+        await cleanupWorkspace(brandNewDestWs);
+      }
+    },
+  },
+  {
+    what: 'brings in chats from a FLUJO backup across a mid-import restart without creating duplicate trashed copies, stops and takes back a partial export import, imports a 2,000-message file chat and multi-hundred-chat export into a 10,000-chat workspace, and continues it past a slow and failing AI',
+    state: 'Settings BringInSheet with FLUJO backup interrupted by restart, stopped partial export with Take back, 10,000-chat workspace receiving 250-chat export with 2,000-message file chat, umlauts, CJK, spaces, 200-letter title and unknown entry, and slow/once-failing AI continuation across restart',
+    async run() {
+      const backupSrcWs = await makeWorkspace(nextId('bringin-bkp-src'));
+      const importWs = await makeWorkspace(nextId('bringin-target'));
+      try {
+        await seedWorkspaceDefaults(backupSrcWs);
+        await seedWorkspaceDefaults(importWs);
+
+        const keptChatId = nextId('bringin-kept');
+        const deletedThenBroughtId = nextId('bringin-was-deleted');
+        const backupChatIds: string[] = [];
+
+        // Populate backupSrcWs with keptChatId, deletedThenBroughtId (with 2 attached files -> 2 run-resource entries), and 25 new chats.
+        const onePixelPng = Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          'base64',
+        );
+        await withWorkspaceFetch(backupSrcWs, async () => {
+          await flujo.api().sendMessage(keptChatId, {
+            clientId: 'bk-kept-1',
+            text: 'Original kept text in backup',
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.api().sendMessage(
+            deletedThenBroughtId,
+            {
+              clientId: 'bk-del-1',
+              text: 'Chat with two attached files from backup',
+              when: 'after',
+              setup: realSetup,
+            },
+            [
+              new File([onePixelPng], 'first-chart.png', { type: 'image/png' }),
+              new File([Buffer.from('quarterly notes utf8')], 'notes.txt', { type: 'text/plain' }),
+            ],
+          );
+          for (let i = 1; i <= 25; i += 1) {
+            const cid = nextId(`bringin-bchat-${String(i).padStart(2, '0')}`);
+            backupChatIds.push(cid);
+            await flujo.api().sendMessage(cid, {
+              clientId: `bk-c-${i}`,
+              text: `Backup batch conversation number ${i}`,
+              when: 'after',
+              setup: realSetup,
+            });
+          }
+          await flujo.rest();
+        });
+
+        const backupRes = await realFetch(withWorkspaceUrl('/api/backup', backupSrcWs), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ selections: ['chatHistory'] }),
+        });
+        expect(backupRes.status).toBe(200);
+        const rawBackupBytes = new Uint8Array(await backupRes.arrayBuffer());
+        const expandedBackupZip = await JSZip.loadAsync(rawBackupBytes);
+        const templateChatJson = JSON.parse(
+          await expandedBackupZip.file(`storage/conversations/${backupChatIds[0]}.json`)!.async('string'),
+        ) as Record<string, unknown>;
+        for (let extra = 1; extra <= 120; extra += 1) {
+          const extraId = nextId(`bringin-bextra-${String(extra).padStart(3, '0')}`);
+          backupChatIds.push(extraId);
+          expandedBackupZip.file(
+            `storage/conversations/${extraId}.json`,
+            JSON.stringify({ ...templateChatJson, conversationId: extraId, title: `Extra Backup Chat ${extra}` }),
+          );
+        }
+        const backupZipBytes = await expandedBackupZip.generateAsync({ type: 'uint8array' });
+
+        // In importWs: keptChatId already exists with a newer reply; deletedThenBroughtId existed, was deleted, and trash was emptied (0 deleted chats!).
+        await withWorkspaceFetch(importWs, async () => {
+          await flujo.api().sendMessage(keptChatId, {
+            clientId: 'imp-kept-1',
+            text: 'Newer local reply in importWs that must stay',
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.api().sendMessage(deletedThenBroughtId, {
+            clientId: 'imp-del-1',
+            text: 'Old local copy before deletion',
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.rest();
+        });
+        expect((await apiJson(importWs, '/v1/chat/conversations/delete', 'POST', { ids: [deletedThenBroughtId] })).status).toBe(200);
+        expect((await apiJson(importWs, '/v1/chat/conversations/delete', 'POST', { filter: { view: 'deleted' } })).status).toBe(200);
+
+        await withWorkspaceFetch(importWs, async () => {
+          expect((await flujo.api().list({ view: 'deleted' })).rows).toHaveLength(0);
+        });
+
+        // 1) Mount Settings (?section=bringIn) in importWs, open BringInSheet, upload the FLUJO backup .zip, and restart FLUJO mid-import!
+        const mountBringInSettings = () =>
+          mountInWorkspace(importWs, '/settings?section=bringIn', () => {
+            const Settings = (require('@/frontend/components/Settings') as typeof import('@/frontend/components/Settings')).default;
+            return h(Settings);
+          });
+
+        let settingsView = await mountBringInSettings();
+        const openSheetBtn = await waitUntil(
+          () => Boolean(within(settingsView.container).queryByRole('button', { name: pageWords('bringIn.choose') })),
+          { waitingFor: 'Settings bringIn section to show Bring in chats button', timeoutMs: 15_000 },
+        ).then(() => within(settingsView.container).getByRole('button', { name: pageWords('bringIn.choose') }));
+        await clickButton(openSheetBtn);
+
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'BringInSheet dialog to open',
+        });
+
+        const sheetDialog = () => document.querySelector('[role="dialog"]') as HTMLElement;
+        const waitForSheetFileInput = async () => {
+          await waitUntil(
+            () => Boolean(document.querySelector('[role="dialog"]') && within(sheetDialog()).queryByLabelText(pageWords('bringIn.fromFile'))),
+            { waitingFor: 'BringInSheet FromFile input to render after scanning local chats', timeoutMs: 15_000 },
+          );
+          return within(sheetDialog()).getByLabelText(pageWords('bringIn.fromFile')) as HTMLInputElement;
+        };
+
+        const firstInput = await waitForSheetFileInput();
+        act(() => {
+          fireEvent.change(firstInput, {
+            target: { files: [new File([backupZipBytes], 'flujo-chats-backup.zip', { type: 'application/zip' })] },
+          });
+        });
+
+        // Wait until several backup chats have landed on disk while the backup import is still running, then stop & restart!
+        await waitUntil(async () => {
+          const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const { listConversationIds } = flujo.part<typeof import('@/backend/execution/flow/conversationFiles')>('backend/execution/flow/conversationFiles');
+          const idsNow = await runWithWorkspace(importWs, () => listConversationIds());
+          return idsNow.length >= 4;
+        }, { waitingFor: 'first chats from FLUJO backup import to be written before restart', timeoutMs: 15_000 });
+
+        let countAtInterrupt = 0;
+        {
+          const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const { stopBringingIn } = flujo.part<typeof import('@/backend/services/otherChats')>('backend/services/otherChats');
+          const { listConversationIds } = flujo.part<typeof import('@/backend/execution/flow/conversationFiles')>('backend/execution/flow/conversationFiles');
+          await runWithWorkspace(importWs, () => stopBringingIn());
+          countAtInterrupt = (await runWithWorkspace(importWs, () => listConversationIds())).length;
+        }
+        expect(countAtInterrupt).toBeGreaterThanOrEqual(4);
+        expect(countAtInterrupt).toBeLessThan(147);
+        settingsView.unmount();
+
+        await restartFlujo();
+        {
+          const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const { resumeBringingIn } = flujo.part<typeof import('@/backend/services/otherChats')>('backend/services/otherChats');
+          await runWithWorkspace(importWs, () => resumeBringingIn());
+        }
+
+        settingsView = await mountBringInSettings();
+        await waitUntil(async () => {
+          const now = (await apiJson<{ imports: Array<{ state: string; came: Array<{ chat: string }>; alreadyHere: number }> }>(importWs, '/api/chat-imports')).body;
+          return now.imports[0]?.state === 'finished';
+        }, { waitingFor: 'resumed FLUJO backup chat import to finish after restart', timeoutMs: 20_000 });
+
+        const backupImportJob = (
+          await apiJson<{ imports: Array<{ id: string; state: string; came: Array<{ chat: string }>; alreadyHere: number }> }>(
+            importWs,
+            '/api/chat-imports',
+          )
+        ).body.imports[0];
+        expect(backupImportJob.alreadyHere).toBe(1);
+        expect(backupImportJob.came).toHaveLength(146);
+
+        await withWorkspaceFetch(importWs, async () => {
+          const keptSnap = await flujo.api().openChat(keptChatId, {});
+          expect(keptSnap.messages.some(m => String(m.content).includes('Newer local reply in importWs that must stay'))).toBe(true);
+          expect(keptSnap.messages.some(m => String(m.content).includes('Original kept text in backup'))).toBe(false);
+
+          const broughtDeletedSnap = await flujo.api().openChat(deletedThenBroughtId, {});
+          expect(broughtDeletedSnap.messages.some(m => String(m.content).includes('Chat with two attached files from backup'))).toBe(true);
+
+          // CRITICAL: Restarting mid-import must NOT push un-emptiable duplicate copies of newly imported chats into db/conversation-trash!
+          const deletedRows = (await flujo.api().list({ view: 'deleted' })).rows;
+          expect(deletedRows).toHaveLength(0);
+          const { runWithWorkspace, getWorkspaceDbDir } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const trashDirEntries = await runWithWorkspace(importWs, () =>
+            fs.readdir(path.join(getWorkspaceDbDir(), 'conversation-trash')).catch(() => []),
+          );
+          expect(trashDirEntries).toHaveLength(0);
+        });
+
+        // 2) Open BringInSheet on Settings, start importing a 400-chat export, click Stop mid-way, then click Take back!
+        const openSheetBtn2 = await waitUntil(
+          () => Boolean(within(settingsView.container).queryByRole('button', { name: pageWords('bringIn.choose') })),
+          { waitingFor: 'Settings bringIn button after reload', timeoutMs: 15_000 },
+        ).then(() => within(settingsView.container).getByRole('button', { name: pageWords('bringIn.choose') }));
+        await clickButton(openSheetBtn2);
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, { waitingFor: 'BringInSheet dialog to reopen' });
+
+        // Dismiss the finished backup import summary card on BringInSheet first, just as a person clicks "OK"/"Fine" before starting another import.
+        const fineBtn = await waitUntil(
+          () => Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('bringIn.fine') })),
+          { waitingFor: 'finished backup import card in BringInSheet to show Fine button', timeoutMs: 15_000 },
+        ).then(() => within(sheetDialog()).getByRole('button', { name: pageWords('bringIn.fine') }));
+        await clickButton(fineBtn);
+        await waitUntil(
+          () => !within(sheetDialog()).queryByRole('button', { name: pageWords('bringIn.takeBack') }),
+          { waitingFor: 'dismissed backup import card to clear from BringInSheet', timeoutMs: 15_000 },
+        );
+
+        const makeChatGptEntry = (id: string, title: string, turnPairs = 1, withAssets = false) => {
+          const mapping: Record<string, unknown> = {
+            root: { id: 'root', message: null, parent: null, children: ['m0'] },
+          };
+          let prev = 'root';
+          let last = 'm0';
+          const totalMessages = turnPairs * 2;
+          for (let m = 0; m < totalMessages; m += 1) {
+            const nodeId = `m${m}`;
+            const nextNode = m + 1 < totalMessages ? [`m${m + 1}`] : [];
+            const isUser = m % 2 === 0;
+            const parts =
+              withAssets && m === 0
+                ? [{ content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-abc123' }, `Turn ${m} of ${title}`]
+                : [`Turn ${m} of ${title}`];
+            const metadata =
+              withAssets && m === 0
+                ? { attachments: [{ id: 'file-abc123', name: 'diagram.png', mime_type: 'image/png' }, { id: 'file-missing', name: 'missing-spec.pdf' }] }
+                : {};
+            mapping[nodeId] = {
+              id: nodeId,
+              parent: prev,
+              children: nextNode,
+              message: {
+                id: nodeId,
+                author: { role: isUser ? 'user' : 'assistant' },
+                create_time: 1_710_000_000 + m,
+                content: { content_type: 'text', parts },
+                metadata,
+                recipient: 'all',
+              },
+            };
+            prev = nodeId;
+            last = nodeId;
+          }
+          return {
+            conversation_id: id,
+            title,
+            create_time: 1_710_000_000,
+            update_time: 1_710_000_000 + totalMessages,
+            current_node: last,
+            mapping,
+          };
+        };
+
+        const partialZip = new JSZip();
+        partialZip.file(
+          'conversations.json',
+          JSON.stringify(Array.from({ length: 1_200 }, (_, idx) => makeChatGptEntry(`partial-gpt-${idx}`, `Partial Export ${idx}`))),
+        );
+        const partialBytes = await partialZip.generateAsync({ type: 'uint8array' });
+
+        const secondInput = await waitForSheetFileInput();
+        act(() => {
+          fireEvent.change(secondInput, {
+            target: { files: [new File([partialBytes], 'partial-chatgpt.zip', { type: 'application/zip' })] },
+          });
+        });
+
+        await waitUntil(async () => {
+          const now = (
+            await apiJson<{ imports: Array<{ fileName?: string; state: string; came: unknown[] }> }>(importWs, '/api/chat-imports')
+          ).body;
+          return (
+            now.imports[0]?.fileName === 'partial-chatgpt.zip' &&
+            now.imports[0].came.length > 0 &&
+            (Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('settings.backup.stop') })) ||
+              now.imports[0].state === 'finished')
+          );
+        }, { waitingFor: 'partial-chatgpt.zip import to make progress and show Stop button in BringInSheet', timeoutMs: 20_000 });
+
+        const stopBtn = within(sheetDialog()).queryByRole('button', { name: pageWords('settings.backup.stop') });
+        if (stopBtn) await clickButton(stopBtn);
+
+        const takeBackBtn = await waitUntil(
+          async () => {
+            const now = (
+              await apiJson<{ imports: Array<{ fileName?: string; state: string }> }>(importWs, '/api/chat-imports')
+            ).body;
+            return (
+              now.imports[0]?.fileName === 'partial-chatgpt.zip' &&
+              now.imports[0]?.state === 'finished' &&
+              Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('bringIn.takeBack') }))
+            );
+          },
+          { waitingFor: 'stopped/finished partial import in BringInSheet to offer Take back button', timeoutMs: 20_000 },
+        ).then(() => within(sheetDialog()).getByRole('button', { name: pageWords('bringIn.takeBack') }));
+        await clickButton(takeBackBtn);
+
+        await waitUntil(async () => {
+          const now = (await apiJson<{ imports: unknown[] }>(importWs, '/api/chat-imports')).body;
+          if (now.imports.length !== 0) return false;
+          const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const { listConversationIds } = flujo.part<typeof import('@/backend/execution/flow/conversationFiles')>('backend/execution/flow/conversationFiles');
+          const activeIds = await runWithWorkspace(importWs, () => listConversationIds());
+          return activeIds.length === 147;
+        }, { waitingFor: 'Take back to move all partial-chatgpt chats to trash while keeping the 147 earlier chats', timeoutMs: 20_000 });
+
+        // Empty conversation trash, then populate importWs with 10,000 real conversations on disk so BringInSheet,
+        // chat listing, continuation, and restart all operate on a true 10,000+ chat workspace!
+        expect((await apiJson(importWs, '/v1/chat/conversations/delete', 'POST', { filter: { view: 'deleted' } })).status).toBe(200);
+        {
+          const { runWithWorkspace, getWorkspaceDbDir } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const { inParallel } = flujo.part<typeof import('@/utils/inParallel')>('utils/inParallel');
+          const convDir = await runWithWorkspace(importWs, async () => {
+            const dir = path.join(getWorkspaceDbDir(), 'conversations');
+            await fs.mkdir(dir, { recursive: true });
+            return dir;
+          });
+          const sampleRaw = await fs.readFile(path.join(convDir, `${keptChatId}.json`), 'utf8');
+          const sampleTemplate = JSON.parse(sampleRaw) as Record<string, unknown>;
+          const indices = Array.from({ length: 10_000 }, (_, idx) => idx);
+          await inParallel(
+            indices,
+            async idx => {
+              const sid = `scale-chat-${String(idx).padStart(5, '0')}`;
+              await fs.writeFile(
+                path.join(convDir, `${sid}.json`),
+                JSON.stringify({ ...sampleTemplate, conversationId: sid, title: `Scale Chat ${idx}`, updatedAt: 1_700_000_000 + idx }),
+              );
+            },
+            64,
+          );
+        }
+
+        // 3) Build a 250-chat ChatGPT .zip export into this 10,000-chat workspace including:
+        //    - a chat with 2,000 messages (1,000 turn pairs), attached diagram.png + missing-spec.pdf,
+        //    - titles with umlauts, Chinese characters, spaces, and 200 letters,
+        //    - 1 unknown/unrecognized JSON object in conversations-1.json!
+        const long200Title = `L${'o'.repeat(189)}ngTitleEnd`;
+        expect(long200Title.length).toBe(200);
+        const specialEntries = [
+          makeChatGptEntry('tenk-2000msg', 'Two Thousand Messages With Diagram', 1_000, true),
+          makeChatGptEntry('tenk-umlaut', 'Ümläut Pläne für München & Zürich'),
+          makeChatGptEntry('tenk-cjk', '中文百万对话记录与架构设计'),
+          makeChatGptEntry('tenk-spaces', '   Spaces   Around   Every   Word   '),
+          makeChatGptEntry('tenk-200chars', long200Title),
+        ];
+        const bulkLines: string[] = ['['];
+        for (let i = 0; i < specialEntries.length; i += 1) {
+          bulkLines.push(`${i > 0 ? ',' : ''}${JSON.stringify(specialEntries[i])}`);
+        }
+        for (let i = specialEntries.length; i < 250; i += 1) {
+          bulkLines.push(
+            `,{"conversation_id":"tenk-${i}","title":"Bulk Chat ${i}","create_time":1710000000,"update_time":1710000001,"current_node":"u1","mapping":{"root":{"id":"root","message":null,"parent":null,"children":["u1"]},"u1":{"id":"u1","parent":"root","children":[],"message":{"id":"u1","author":{"role":"user"},"create_time":1710000000,"content":{"content_type":"text","parts":["Hello ${i}"]},"metadata":{},"recipient":"all"}}}}`,
+          );
+        }
+        bulkLines.push(']');
+
+        const tenkZip = new JSZip();
+        tenkZip.file('conversations-0.json', bulkLines.join(''));
+        tenkZip.file('conversations-1.json', JSON.stringify([{ unknown_schema: true, broken: 'not a chat' }]));
+        tenkZip.file('file-abc123-diagram.png', onePixelPng);
+        const tenkBytes = await tenkZip.generateAsync({ type: 'uint8array' });
+
+        const thirdInput = await waitForSheetFileInput();
+        act(() => {
+          fireEvent.change(thirdInput, {
+            target: { files: [new File([tenkBytes], 'ten-thousand-chats.zip', { type: 'application/zip' })] },
+          });
+        });
+
+        let tenkJobCame: Array<{ chat: string; title: string; isNew: boolean }> = [];
+        await waitUntil(
+          async () => {
+            const now = (
+              await apiJson<{
+                imports: Array<{
+                  id: string;
+                  fileName?: string;
+                  state: string;
+                  came: Array<{ chat: string; title: string; isNew: boolean }>;
+                  notRead: Array<{ title: string; reason: string }>;
+                }>;
+              }>(importWs, '/api/chat-imports')
+            ).body;
+            const job = now.imports.find(j => j.fileName === 'ten-thousand-chats.zip');
+            if (job && (job.state === 'finished' || job.state === 'failed')) {
+              expect(job.state).toBe('finished');
+              expect(job.came).toHaveLength(250);
+              expect(job.notRead).toEqual([expect.objectContaining({ reason: 'format' })]);
+              tenkJobCame = job.came;
+              return true;
+            }
+            return false;
+          },
+          { waitingFor: '250-chat export with 2,000-message file chat into 10,000-chat workspace to complete', timeoutMs: 30_000 },
+        );
+
+        const bigChatId = tenkJobCame.find(c => c.title === 'Two Thousand Messages With Diagram')!.chat;
+        expect(bigChatId).toBeDefined();
+        expect(tenkJobCame.some(c => c.title === 'Ümläut Pläne für München & Zürich')).toBe(true);
+        expect(tenkJobCame.some(c => c.title === '中文百万对话记录与架构设计')).toBe(true);
+        expect(tenkJobCame.some(c => c.title === long200Title)).toBe(true);
+
+        settingsView.unmount();
+
+        // 4) Open the 2,000-message imported chat, verify its segmented 2,000 messages and paging, and continue it when the AI fails once then thinks slowly!
+        await withWorkspaceFetch(importWs, async () => {
+          const openedBig = await flujo.api().openChat(bigChatId, {});
+          expect(openedBig.before).toBeDefined();
+          expect(openedBig.messages.some(m => String(m.content).includes('Turn 1999 of Two Thousand Messages With Diagram'))).toBe(true);
+          const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const { loadConversationFileMetadata } = flujo.part<typeof import('@/backend/execution/flow/conversationFiles')>('backend/execution/flow/conversationFiles');
+          const metaBefore = await runWithWorkspace(importWs, () =>
+            loadConversationFileMetadata<{ messageSegments?: Array<{ count: number }> }>(bigChatId),
+          );
+          expect(metaBefore?.messageSegments?.reduce((sum, seg) => sum + seg.count, 0)).toBe(2_000);
+
+          flujo.ai.refusesWith = 'Temporary upstream overload';
+          await flujo.api().sendMessage(bigChatId, {
+            clientId: 'cont-fail-1',
+            text: 'First try after import that hits a provider error',
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.rest();
+
+          flujo.ai.thinks = true;
+          await flujo.api().sendMessage(bigChatId, {
+            clientId: 'cont-ok-2',
+            text: `continue-2000msg-${bigChatId}`,
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.ai.begin(`continue-2000msg-${bigChatId}`, 'Thinking carefully over 2,000 messages... ');
+          await flujo.ai.goOn(`continue-2000msg-${bigChatId}`, 'Continued 2,000-message imported chat successfully.');
+          flujo.ai.thinks = false;
+          await flujo.rest();
+        });
+
+        await restartFlujo();
+        await withWorkspaceFetch(importWs, async () => {
+          const afterRestartBig = await flujo.api().openChat(bigChatId, {});
+          expect(afterRestartBig.before).toBeDefined();
+          expect(
+            afterRestartBig.messages.some(m => String(m.content).includes('Continued 2,000-message imported chat successfully.')),
+          ).toBe(true);
+          const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+          const { listConversationIds, loadConversationFileMetadata } = flujo.part<typeof import('@/backend/execution/flow/conversationFiles')>('backend/execution/flow/conversationFiles');
+          const metaAfter = await runWithWorkspace(importWs, () =>
+            loadConversationFileMetadata<{ messageSegments?: Array<{ count: number }> }>(bigChatId),
+          );
+          expect((metaAfter?.messageSegments?.reduce((sum, seg) => sum + seg.count, 0) ?? 0)).toBeGreaterThanOrEqual(2_002);
+          const totalActive = await runWithWorkspace(importWs, () => listConversationIds());
+          expect(totalActive.length).toBe(10_397);
+          const listedAfterRestart = await flujo.api().list({});
+          expect(listedAfterRestart.rows.length).toBeGreaterThan(0);
+        });
+      } finally {
+        flujo.ai.thinks = false;
+        flujo.ai.refusesWith = undefined;
+        await cleanupWorkspace(backupSrcWs);
+        await cleanupWorkspace(importWs);
       }
     },
   },
