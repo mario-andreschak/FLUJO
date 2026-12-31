@@ -78,15 +78,25 @@ async function writeUnindexedChat(id: string, at: number, more: Partial<SharedSt
   await fs.utimes(file, at / 1000, at / 1000);
 }
 
-async function clearBuiltList() {
-  await fs.rm(flujo.inDb('conversation-index.json'), { force: true });
+async function removeSummaries() {
   await fs.rm(flujo.inDb('conversation-summaries'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await fs.rm(flujo.inDb('last_choices.json'), { force: true });
+}
+
+function forgetBuiltList() {
   const memory = globalThis as Record<string, unknown>;
   (memory.__flujoConversationIndexes as Map<string, unknown> | undefined)?.clear();
   (memory.__flujoConversationMarks as Map<string, unknown> | undefined)?.clear();
   (memory.__flujoMatterNews as Map<string, unknown> | undefined)?.clear();
   (memory.__flujoFirstLookAtChoices as Map<string, unknown> | undefined)?.clear();
+}
+
+async function clearBuiltList() {
+  await flujo.part<typeof import('@/backend/execution/flow/conversationIndex')>('backend/execution/flow/conversationIndex').listConversationSummaries();
+  await flujo.part<typeof import('@/utils/storage/folderIndex')>('utils/storage/folderIndex').saveIndexesNow();
+  await fs.rm(flujo.inDb('conversation-index.json'), { force: true });
+  await removeSummaries();
+  forgetBuiltList();
 }
 
 beforeEach(async () => {
@@ -415,8 +425,9 @@ describe('building the chat list while a page is open', () => {
     const olderIndex = savedIndex
       .replace(`"version":${CONVERSATION_SUMMARY_VERSION}`, `"version":${CONVERSATION_SUMMARY_VERSION - 1}`)
       .replace('"title":"Chat up-05"', '"title":"Old title up-05"');
-    await clearBuiltList();
+    await removeSummaries();
     await fs.writeFile(indexPath, olderIndex);
+    forgetBuiltList();
 
     const notified: string[] = [];
     const stopWatching = watchConversationIndex(id => notified.push(id));

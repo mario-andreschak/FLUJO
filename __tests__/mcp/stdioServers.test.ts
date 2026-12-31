@@ -322,10 +322,7 @@ describe('standalone stdio MCP packages', () => {
       expect(secondSessionId).toBeTruthy();
       expect(secondSessionId).not.toBe(sessionId);
 
-      const screenshot = await client.callTool({
-        name: 'browser_screenshot',
-        arguments: { timeoutMs: 60_000 },
-      });
+      const screenshot = await client.callTool({ name: 'browser_screenshot', arguments: {} });
       if (screenshot.isError) throw new Error(`browser_screenshot failed: ${JSON.stringify(screenshot.structuredContent)}`);
       const screenshotArtifact = screenshot.structuredContent as { path: string; artifactId: string };
       const screenshotPath = screenshotArtifact.path;
