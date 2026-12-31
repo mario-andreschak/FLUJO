@@ -179,6 +179,7 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined, opensAtFirs
   const part = parts.includes(device.part) ? device.part : 'progress';
   return useMemo(() => ({
     ...actions,
+    chatId,
     isOpen: hydrated && device.isOpen,
     width: device.width,
     isMeeting,
@@ -189,7 +190,7 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined, opensAtFirs
     shownApp: here.shownApp,
     goalText: here.goalText,
     call,
-  }), [actions, hydrated, device.isOpen, device.width, isMeeting, parts, part, here, call]);
+  }), [actions, chatId, hydrated, device.isOpen, device.width, isMeeting, parts, part, here, call]);
 }
 
 export type DetailsControls = ReturnType<typeof usePlace>;
@@ -208,6 +209,10 @@ export function DetailsProvider({ chatId, startsAt, opensAtFirst = false, childr
   children: ReactNode;
 }) {
   return <DetailsContext value={usePlace(chatId, startsAt, opensAtFirst)}>{children}</DetailsContext>;
+}
+
+export function useOptionalDetails(): DetailsControls | undefined {
+  return useContext(DetailsContext);
 }
 
 export function useDetails(): DetailsControls {

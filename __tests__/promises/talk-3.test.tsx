@@ -2,9 +2,12 @@
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]} */
 import '../../jest.setup.jsdom';
 import React from 'react';
+import { promises as fs } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChatStore } from '@/frontend/chat/store';
+import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { letTheBrowserMeasure } from '../helpers/browserParts';
@@ -46,14 +49,74 @@ jest.mock('openai', () => {
   }
   return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
 });
+interface PlayedBridge {
+  oninitialized?: () => void;
+  onupdatemodelcontext?: (params: unknown) => Promise<unknown>;
+}
+const liveBridges: PlayedBridge[] = [];
+
+jest.mock('@modelcontextprotocol/ext-apps/app-bridge', () => ({
+  AppBridge: class {
+    oninitialized?: () => void;
+    onupdatemodelcontext?: (params: unknown) => Promise<unknown>;
+    close = jest.fn(async () => undefined);
+    sendToolInput = jest.fn(async () => undefined);
+    sendToolResult = jest.fn(async () => undefined);
+    sendToolCancelled = jest.fn(async () => undefined);
+    sendSandboxResourceReady = jest.fn(async () => undefined);
+    sendHostContextChange = jest.fn(async () => undefined);
+    teardownResource = jest.fn(async () => undefined);
+    connect = jest.fn(async () => {
+      queueMicrotask(() => this.oninitialized?.());
+    });
+    getAppVersion = () => ({ name: 'studio', version: '1.0.0', title: 'Studio Board' });
+    getAppCapabilities = () => ({ availableDisplayModes: ['inline', 'pip', 'fullscreen'] });
+    constructor() { liveBridges.push(this); }
+  },
+  PostMessageTransport: class {},
+  buildAllowAttribute: () => '',
+  McpUiResourceCspSchema: { safeParse: () => ({ success: false }) },
+  McpUiResourcePermissionsSchema: { safeParse: () => ({ success: false }) },
+}));
 jest.mock('next/navigation', () => jest.requireActual('../frontend/components/chatList/navigation'));
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
 
+const STUDIO_APP_SOURCE = `
+import { createInterface } from 'node:readline';
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'studio', version: '1.0.0' } } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [{
+      name: 'show_board',
+      description: 'Open the studio board view',
+      inputSchema: { type: 'object', properties: { project: { type: 'string' } } },
+      _meta: { ui: { resourceUri: 'ui://studio/board' } },
+    }] } });
+  } else if (method === 'resources/list') {
+    send({ id, result: { resources: [{ uri: 'ui://studio/board', name: 'Studio Board', mimeType: 'text/html;profile=mcp-app' }] } });
+  } else if (method === 'resources/templates/list') {
+    send({ id, result: { resourceTemplates: [] } });
+  } else if (method === 'resources/read') {
+    send({ id, result: { contents: [{ uri: params?.uri, mimeType: 'text/html;profile=mcp-app', text: '<!doctype html><html><body>Studio Board UI</body></html>' }] } });
+  } else if (method === 'tools/call' && params?.name === 'show_board') {
+    send({ id, result: { content: [{ type: 'text', text: 'Opened board for ' + (params?.arguments?.project ?? 'default') }] } });
+  } else if (method === 'ping') {
+    send({ id, result: {} });
+  } else if (id !== undefined) {
+    send({ id, error: { code: -32601, message: 'Method not found' } });
+  }
+}).on('close', () => process.exit(0));
+`;
+
 let flujo: RealChatServer;
 let restoreMedia: (() => void) | undefined;
 let customNameReply: string | undefined;
+let iframeObserver: MutationObserver | undefined;
 
 interface MountedPage {
   store: ChatStore;
@@ -97,6 +160,34 @@ beforeAll(async () => {
   URL.createObjectURL = jest.fn(() => 'blob:flujo-test');
   URL.revokeObjectURL = jest.fn();
   flujo = await RealChatServer.start();
+  const studioFolder = flujo.inDb('..', 'mcp-servers', 'studio');
+  await fs.mkdir(studioFolder, { recursive: true });
+  const studioProgram = path.join(studioFolder, 'server.mjs');
+  await fs.writeFile(studioProgram, STUDIO_APP_SOURCE, 'utf8');
+  await flujo.withApps(apps => apps.updateServerConfig('studio', {
+    name: 'studio',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [studioProgram],
+    rootPath: studioFolder,
+    disabled: false,
+  } as unknown as MCPServerConfig, { add: true }));
+  const greeted = new WeakSet<HTMLIFrameElement>();
+  iframeObserver = new MutationObserver(() => {
+    for (const iframe of document.querySelectorAll('iframe')) {
+      if (!iframe.src || greeted.has(iframe)) continue;
+      greeted.add(iframe);
+      const origin = new URL(iframe.src).origin;
+      queueMicrotask(() => {
+        window.dispatchEvent(new MessageEvent('message', {
+          source: iframe.contentWindow,
+          origin,
+          data: { jsonrpc: '2.0', method: 'ui/notifications/sandbox-proxy-ready' },
+        }));
+      });
+    }
+  });
+  iframeObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
   const originalHear = flujo.ai.hear.bind(flujo.ai);
   flujo.ai.hear = async (request: IncomingMessage, response: ServerResponse) => {
     if (customNameReply !== undefined) {
@@ -124,12 +215,14 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  iframeObserver?.disconnect();
   cleanup();
   await flujo?.close();
 });
 
 beforeEach(() => {
   customNameReply = undefined;
+  liveBridges.length = 0;
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState(null, '', '/chat');
@@ -179,6 +272,57 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
         { waitingFor: 'the AI-generated chat name without text marks' },
       );
       expect(within(listRegion).getByText('Spring garden guide')).toBeTruthy();
+    },
+  ],
+  [
+    'An app view opens inside the talk at its step or large in Details Apps',
+    async () => {
+      const chatId = 'promise-app-view';
+      const { encodeToolName } = flujo.part<typeof import('@/shared/utils/toolNameForAi')>('shared/utils/toolNameForAi');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'c1',
+        text: 'show the studio board',
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [{ server: 'studio' }], level: 'never' },
+      });
+      await flujo.ai.goOn('show the studio board', [
+        { name: encodeToolName('studio', 'show_board'), args: { project: 'alpha' } },
+      ]);
+      await flujo.ai.goOn('Opened board for alpha', 'The board is ready.');
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      await mountPage(`/chat?conversation=${chatId}`);
+      await waitUntil(() => screen.queryByText('The board is ready.') !== null, { waitingFor: 'the talk to load' });
+      const openBtn = await waitUntil(
+        () => screen.queryByRole('button', { name: 'Open app' }) !== null,
+        { waitingFor: 'Open app button in the talk' },
+      ).then(() => screen.getByRole('button', { name: 'Open app' }));
+      await act(async () => { fireEvent.click(openBtn); });
+
+      await waitUntil(
+        () => screen.queryByRole('button', { name: 'Always allow' }) !== null
+          || screen.queryByRole('button', { name: 'Beside the chat' }) !== null,
+        { waitingFor: 'consent prompt or Beside the chat button' },
+      );
+      const allowBtn = screen.queryByRole('button', { name: 'Always allow' });
+      if (allowBtn) await act(async () => { fireEvent.click(allowBtn); });
+
+      await waitUntil(
+        () => screen.queryByRole('button', { name: 'Beside the chat' }) !== null,
+        { waitingFor: 'Beside the chat button on inline app view' },
+      );
+      expect(document.querySelector('[data-talk] iframe')).not.toBeNull();
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Beside the chat' })); });
+      await waitUntil(
+        () => screen.queryByRole('tab', { name: 'Apps', selected: true }) !== null,
+        { waitingFor: 'Details Apps tab to open' },
+      );
+      const details = screen.getByRole('complementary', { name: 'Details' });
+      await waitUntil(() => details.querySelector('iframe') !== null, { waitingFor: 'app view iframe inside Details Apps' });
+      expect(screen.getByRole('button', { name: 'Open app' })).toBeTruthy();
     },
   ],
 ];
