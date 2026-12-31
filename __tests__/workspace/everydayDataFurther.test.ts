@@ -1908,11 +1908,9 @@ const rows: DataRow[] = [
           () => Boolean(within(dialog()).queryByLabelText('Refactor Ümläut & 中文 Router')),
           { waitingFor: 'ChooseChats to return and show Refactor Ümläut & 中文 Router' },
         ).then(() => within(dialog()).getByLabelText('Refactor Ümläut & 中文 Router') as HTMLInputElement);
+        await waitUntil(() => !within(dialog()).queryByText(pageWords('bringIn.looking')), { waitingFor: 'all local sessions to be listed again' });
         if (!recentCheckbox.checked) await clickButton(recentCheckbox);
-        const bringRecentBtn = within(dialog())
-          .getAllByRole('button')
-          .find(b => (b.textContent ?? '').includes('1') && !(b as HTMLButtonElement).disabled)!;
-        await clickButton(bringRecentBtn);
+        await clickButton(within(dialog()).getByRole('button', { name: 'Bring in 1 chat' }));
 
         let importedRecentChatId = '';
         await waitUntil(async () => {
@@ -1989,10 +1987,7 @@ const rows: DataRow[] = [
         );
 
         // The grown chat is now recent (ticked automatically); click Bring in 1 chat to append only the new turns!
-        const growActBtn = within(dialog())
-          .getAllByRole('button')
-          .find(b => (b.textContent ?? '').includes('1') && !(b as HTMLButtonElement).disabled)!;
-        await clickButton(growActBtn);
+        await clickButton(within(dialog()).getByRole('button', { name: 'Bring in 1 chat' }));
 
         await waitUntil(async () => {
           const now = (
@@ -2571,6 +2566,73 @@ const rows: DataRow[] = [
         if (startCache) for (const k of Object.keys(startCache)) delete startCache[k];
         await restartFlujo();
         await cleanupWorkspace(moveTestWs);
+      }
+    },
+  },
+  {
+    what: 'puts an agent, an automation, an AI and an app back once, although their entries could not leave the Trash at first',
+    state: 'Their files in the Trash are in use while they come back, FLUJO starts again, and they are restored once more',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('Comes Back Once'));
+      try {
+        const played = await seedWorkspaceDefaults(ws);
+        const ai = { id: 'once-ai', name: 'played', displayName: 'Once AI', provider: 'openai', adapter: 'openai', baseUrl: played.baseUrl, ApiKey: '' };
+        expect((await apiJson(ws, '/api/model', 'POST', ai)).status).toBe(201);
+        const app = { name: 'once-app', transport: 'stdio', command: 'no-such-program', args: [], env: {}, disabled: true };
+        expect((await apiJson(ws, '/api/mcp/servers', 'POST', app)).status).toBe(201);
+        const agent = newAgent('Once Agent', { name: 'Write', model: played, instructions: 'Write.' });
+        let automation = '';
+        await withWorkspaceFetch(ws, async () => {
+          expect((await flowService.addFlow(agent)).success).toBe(true);
+          const created = await plannedExecutionsService.create(automationInputOf(
+            { ...automationDraftOf(), flowId: agent.id, prompt: 'Run once', trigger: { ...newStart('webhook'), type: 'webhook', token: `tok-${randomUUID()}` } },
+            'Once Nightly',
+          ));
+          automation = created.execution!.id;
+        });
+        const allOfThem = async () => ({
+          agents: (await apiJson<Array<{ name: string }>>(ws, '/api/flow')).body.map(({ name }) => name).filter(name => name.startsWith('Once')),
+          automations: (await apiJson<{ executions: Array<{ execution: { id: string } }> }>(ws, '/api/planned-executions')).body.executions.map(({ execution }) => execution.id),
+          ais: (await apiJson<Model[]>(ws, '/api/model')).body.map(({ displayName }) => displayName).filter(name => name?.startsWith('Once')),
+          apps: (await apiJson<Array<{ name: string }>>(ws, '/api/mcp/servers')).body.map(({ name }) => name).filter(name => name.startsWith('once')),
+        });
+        const oneOfEach = { agents: ['Once Agent'], automations: [automation], ais: ['Once AI'], apps: ['once-app'] };
+        expect(await allOfThem()).toEqual(oneOfEach);
+
+        const things: ThingToDelete[] = [
+          { kind: 'automation', id: automation, name: 'Once Nightly' },
+          { kind: 'agent', id: agent.id, name: agent.name },
+          { kind: 'ai', id: ai.id, name: ai.displayName },
+          { kind: 'app', id: app.name, name: app.name },
+        ];
+        await apiJson(ws, '/api/deletions', 'POST', { id: randomUUID(), things });
+        const inTrash = async () => (await apiJson<TrashEntry[]>(ws, '/api/trash')).body;
+        await waitUntil(async () => (await inTrash()).length === things.length, { waitingFor: 'the four things to be in the Trash' });
+        expect(await allOfThem()).toEqual({ agents: [], automations: [], ais: [], apps: [] });
+
+        const entries = await inTrash();
+        const restoreAll = async () => {
+          const answers: number[] = [];
+          for (const { id } of entries) answers.push((await apiJson(ws, `/api/trash/${id}/restore`, 'POST', {})).status);
+          return answers;
+        };
+        const remove = fs.unlink;
+        const inUse = jest.spyOn(fs, 'unlink').mockImplementation(async file => {
+          if (path.basename(path.dirname(String(file))) === 'trash') throw Object.assign(new Error('The file is in use'), { code: 'EBUSY' });
+          await remove(file);
+        });
+        try {
+          expect(await restoreAll()).toEqual([500, 500, 500, 500]);
+        } finally {
+          inUse.mockRestore();
+        }
+        expect(await allOfThem()).toEqual(oneOfEach);
+        await restartFlujo();
+        expect(await restoreAll()).toEqual([200, 200, 200, 200]);
+        expect(await allOfThem()).toEqual(oneOfEach);
+        expect(await inTrash()).toEqual([]);
+      } finally {
+        await cleanupWorkspace(ws);
       }
     },
   },
