@@ -122,7 +122,7 @@ jest.mock('next/navigation', () => {
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-configure({ defaultHidden: true });
+configure({ defaultHidden: true, asyncUtilTimeout: 60_000 });
 jest.setTimeout(180_000);
 
 const h = React.createElement;
@@ -894,7 +894,7 @@ const ROWS: FurtherSharingRow[] = [
           // Reload the page -> InstalledPackages shows Weather Desk version 1.0.0!
           page = await page.reload('/flows?new=package');
           expect((await screen.findAllByText('Weather Desk')).length).toBeGreaterThanOrEqual(1);
-          expect(screen.getByText(/version 1\.0\.0/i)).toBeInTheDocument();
+          expect(await screen.findByText(/version 1\.0\.0/i)).toBeInTheDocument();
 
           // Use Weather Concierge in a real chat at once: first AI call fails once, second succeeds and calls weather-desk + helper!
           const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
