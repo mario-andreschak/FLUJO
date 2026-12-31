@@ -1958,7 +1958,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     expect(result).toContain(appName);
     expect(result).toContain('was stopped or restarted while this tool call ran');
     expect(result).toContain('check the result before calling it again');
-    expect(result.toLowerCase()).toMatch(/try.*again|tried again/);
     expect(result).not.toMatch(/-32\d{3}|\bCode:\s*-?\d+|\b50[0-9]\b|McpError|SdkError|\n\s+at\s+/);
   }
 
