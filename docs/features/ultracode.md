@@ -6,13 +6,14 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
 
 ## Turning it on
 
-- **For one message:** type the word `ultracode` in your message. The word is highlighted in the message box. Only
-  messages a person types count; automations, `/v1` and other apps never switch it on.
+- **For one message:** choose "Add" → "Many helpers at once" or type the word `ultracode` in your message. The word is
+  highlighted in the message box. Only messages a person types count; automations, `/v1` and other apps never switch it on.
 - **For a chat:** `/ultracode on` keeps workflows on and lets the AI decide when one helps; `/ultracode off` switches
   them off again. `/status` says which.
-- **For an agent:** open the agent's AI step and pick "Ultracode": "Off" (the default for saved agents), "When asked"
-  (only when the person asks for a workflow or parallel helpers, or typed "ultracode") or "Always (the AI decides)".
-  A chat with an AI uses "When asked". In a FlowSpec this is the step field `ultracode`.
+- **For an agent:** open the agent's AI step and pick "Many helpers at once": "Never" (the default for saved agents),
+  "When I ask for it" (only when the person asks for a workflow or parallel helpers, or typed "ultracode", or chose
+  "Many helpers at once") or "Whenever it helps". A chat with an AI uses "When I ask for it". In a FlowSpec this is the
+  step field `ultracode`.
 
 ## What happens
 

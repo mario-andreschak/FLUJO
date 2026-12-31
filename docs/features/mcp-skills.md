@@ -32,17 +32,19 @@ takes at most a fiftieth of the AI's context window: long descriptions are
 shortened to fit, and skills whose names do not fit are counted and reached with
 `find`. No skill text is read until the agent calls the tool. Then FLUJO asks
 the person once per conversation and manifest digest ("Allow" / "Do not
-allow"), records the same approval the Skills tab records, reads every file of
+allow"), records the same approval as giving the skill to a chat on the app's
+page, reads every file of
 the skill through the size and SHA-256 verifier, and returns the text as a
 clearly marked untrusted-data tool result. A run nobody watches cannot approve a
 new skill; one already allowed in that conversation still loads.
 
-The server details dialog has a Skills tab. Discovery does not load or activate
-anything. **Use in the chat opened last** is a separate user action: the host
-records a workspace- and conversation-scoped approval for the exact server,
-normalized URI, and current manifest digest before verifying the content. The
-loaded bytes remain in browser session memory. The message box of that chat then
-offers those skills among its "/" commands; a chosen one goes with one message.
+On an app's page, "What it can do, one by one" lists its skills. Discovery does
+not load or activate anything. **Give it to the open chat** is a separate user
+action: the host records a workspace- and conversation-scoped approval for the
+exact server, normalized URI, and current manifest digest before verifying the
+content. The loaded bytes remain in browser session memory. The message box of
+that chat then offers those skills among its "/" commands (under "Skills"); a
+chosen one stands above the box and goes with one message.
 
 ## Validation and trust
 
