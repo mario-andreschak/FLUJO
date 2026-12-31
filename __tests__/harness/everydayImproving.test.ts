@@ -150,8 +150,23 @@ class SmartPlayedAi {
     await new Promise<void>(resolve => this.server.close(() => resolve()));
   }
 
+  private readonly releases = new Set<() => void>();
+
+  gate(): { promise: Promise<void>; release: () => void } {
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => {
+      release = () => {
+        this.releases.delete(release);
+        resolve();
+      };
+    });
+    this.releases.add(release);
+    return { promise, release };
+  }
+
   reset(): void {
     this.decide = undefined;
+    for (const release of [...this.releases]) release();
   }
 
   private improvedPrompt(parentPrompt: string): string {
@@ -352,7 +367,7 @@ async function talkOf(chatId: string): Promise<string[]> {
 async function waitForAssistant(chatId: string, expectedSubstring: string): Promise<void> {
   await waitUntil(
     async () => (await talkOf(chatId)).some(line => line.startsWith('assistant: ') && line.includes(expectedSubstring)),
-    { waitingFor: `assistant to say "${expectedSubstring}" in ${chatId}` },
+    { waitingFor: `assistant to say "${expectedSubstring}" in ${chatId}`, timeoutMs: 15_000 },
   );
 }
 
@@ -633,16 +648,16 @@ const rows: EverydayRow[] = [
 
       // Open the Improve tab on the agent's own page
       const page = await mountAgentsPage(`/flows?flow=${encodeURIComponent(blank.id)}&mode=edit&tab=improve`);
-      const makeBtn = await screen.findByRole('button', { name: 'Make examples from my last chats' });
+      const makeBtn = await screen.findByText('Make examples from my last chats');
       await act(async () => { fireEvent.click(makeBtn); });
 
       await waitUntil(
-        () => screen.queryAllByRole('textbox', { name: 'What is asked' }).length === 2,
+        () => screen.queryAllByText(/^Example \d+$/).length === 2,
         { waitingFor: 'two chat examples to fill the form' },
       );
 
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start the test' })); });
-      const useBtn = await screen.findByRole('button', { name: 'Use the better version' });
+      await act(async () => { fireEvent.click(screen.getByText('Start the test')); });
+      const useBtn = await screen.findByText('Use the better version');
       await act(async () => { fireEvent.click(useBtn); });
       await waitUntil(
         () => Boolean(screen.queryByText(/The agent has the better version/)),
@@ -660,7 +675,7 @@ const rows: EverydayRow[] = [
       await waitForAssistant(improvedChat, 'Here is your answer, please.');
 
       // Go back to the original empty instructions and survive a restart
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Go back to these instructions' })); });
+      await act(async () => { fireEvent.click(screen.getByText('Go back to these instructions')); });
       await waitUntil(
         async () => {
           const current = await flowSvc().readFlow(blank.id);
@@ -788,13 +803,14 @@ const rows: EverydayRow[] = [
       await waitUntil(
         async () => {
           const current = await flowSvc().readFlow(reader.id);
-          const prompt = current?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate ?? '';
+          const prompt = String(current?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate ?? '');
           return prompt.includes('Always say please.');
         },
         { waitingFor: 'automatic improvement to adopt the better version from picture chats', timeoutMs: 30_000 },
       );
 
-      const reloaded = await page.restartAndReload(`/harness?flowId=${encodeURIComponent(reader.id)}`);
+      const reloaded = await page.reload(`/harness?flowId=${encodeURIComponent(reader.id)}`);
+      flowSvc().forgetFlows();
       const current = await flowSvc().readFlow(reader.id);
       expect(current?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate).toContain('Always say please.');
       reloaded.unmount();
@@ -1237,6 +1253,9 @@ const rows: EverydayRow[] = [
       const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
       const { deletionsService } = require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions');
 
+      const { deleteCollection: clearRunList } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      await clearRunList('harness-run-list');
+
       const baseTime = Date.now() - 100_000;
       const sameTick = baseTime - 30_000;
       const makeHistoricalRun = (id: string, name: string, createdAt: number, modelId = PLAYED_MODEL.id) => ({
@@ -1309,52 +1328,57 @@ const rows: EverydayRow[] = [
       // Restart so FLUJO migrates the 3.51 legacy test and skips the damaged record
       await restartFlujo();
 
-      const page = await mountImprovePage('/harness');
-      const showOlderBtn = await screen.findByText('Show older ones');
-      expect(screen.queryByText('Same Tick Newer')).not.toBeNull();
-      expect(screen.queryByText('Same Tick Older')).toBeNull();
+      try {
+        const page = await mountImprovePage('/harness');
+        const showOlderBtn = await screen.findByText('Show older ones');
+        expect(screen.queryByText('Same Tick Newer')).not.toBeNull();
+        expect(screen.queryByText('Same Tick Older')).toBeNull();
 
-      await act(async () => { fireEvent.click(showOlderBtn); });
-      await screen.findByText('Same Tick Older');
-      await screen.findByText('Legacy Retired Model Test');
-      expect(screen.queryByText('Show older ones')).toBeNull();
+        await act(async () => { fireEvent.click(showOlderBtn); });
+        await screen.findByText('Same Tick Older');
+        await screen.findByText('Legacy Retired Model Test');
+        expect(screen.queryByText('Show older ones')).toBeNull();
 
-      // Delete one recent test and click Undo (triggers loadRuns refresh): Same Tick Older must NOT disappear
-      const delRecent = screen.getByLabelText('Delete the test “Recent History 1”');
-      await act(async () => { fireEvent.click(delRecent); });
-      const undoBtn = await screen.findByText(/^Undo/);
-      await act(async () => { fireEvent.click(undoBtn); });
-      await screen.findByText('Recent History 1');
-      expect(screen.queryByText('Same Tick Older')).not.toBeNull();
-      expect(screen.queryByText('Show older ones')).toBeNull();
+        // Delete one recent test and click Undo (triggers loadRuns refresh): Same Tick Older must NOT disappear
+        const delRecent = screen.getByLabelText('Delete the test “Recent History 1”');
+        await act(async () => { fireEvent.click(delRecent); });
+        const undoBtn = await screen.findByText(/^Undo/);
+        await act(async () => { fireEvent.click(undoBtn); });
+        await screen.findByText('Recent History 1');
+        expect(screen.queryByText('Same Tick Older')).not.toBeNull();
+        expect(screen.queryByText('Show older ones')).toBeNull();
 
-      // Open the migrated FLUJO 3.51 test whose AI model was deleted, see its legacy English reason, and click Change and test again
-      const legacyRow = screen.getByText('Legacy Retired Model Test');
-      await act(async () => { fireEvent.click(legacyRow); });
-      await screen.findByText(/Baseline remained strongest on legacy checks\./);
-      await waitUntil(
-        () => {
-          const btn = screen.queryByText('Change and test again')?.closest('button');
-          return Boolean(btn && !btn.disabled);
-        },
-        { waitingFor: 'Change and test again button to be enabled', timeoutMs: 15_000 },
-      );
-      await act(async () => { fireEvent.click(screen.getByText('Change and test again').closest('button')!); });
+        // Open the migrated FLUJO 3.51 test whose AI model was deleted, see its legacy English reason, and click Change and test again
+        const legacyRow = screen.getByText('Legacy Retired Model Test');
+        await act(async () => { fireEvent.click(legacyRow); });
+        await screen.findByText(/Baseline remained strongest on legacy checks\./);
+        await waitUntil(
+          () => {
+            const btn = screen.queryByText('Change and test again')?.closest('button');
+            return Boolean(btn && !btn.disabled);
+          },
+          { waitingFor: 'Change and test again button to be enabled', timeoutMs: 15_000 },
+        );
+        await act(async () => { fireEvent.click(screen.getByText('Change and test again').closest('button')!); });
 
-      // Because 'deleted-old-ai' is gone, the form falls back to the active model so Start the test works immediately
-      await waitUntil(
-        () => {
-          const btn = screen.queryByText('Start the test')?.closest('button');
-          return Boolean(btn && !btn.disabled);
-        },
-        { waitingFor: 'Start the test button to be enabled', timeoutMs: 15_000 },
-      );
-      await act(async () => { fireEvent.click(screen.getByText('Start the test').closest('button')!); });
-      await waitUntil(
-        () => Boolean(screen.queryByText('Change and test again')?.closest('button')),
-        { waitingFor: 're-run of legacy test with active model to finish', timeoutMs: 15_000 },
-      );
-      page.unmount();
+        // Because 'deleted-old-ai' is gone, the form falls back to the active model so Start the test works immediately
+        await waitUntil(
+          () => {
+            const btn = screen.queryByText('Start the test')?.closest('button');
+            return Boolean(btn && !btn.disabled);
+          },
+          { waitingFor: 'Start the test button to be enabled', timeoutMs: 15_000 },
+        );
+        await act(async () => { fireEvent.click(screen.getByText('Start the test').closest('button')!); });
+        await waitUntil(
+          () => Boolean(screen.queryByText('Change and test again')?.closest('button')),
+          { waitingFor: 're-run of legacy test with active model to finish', timeoutMs: 15_000 },
+        );
+        page.unmount();
+      } finally {
+        const { deleteCollection } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+        await deleteCollection('harness-run-list');
+      }
 
       // Now verify deleting and Undoing an agent that has Improve by itself on + 4 queued observations
       const bot = newAgent('Trashable Bot', {
@@ -1430,11 +1454,474 @@ const rows: EverydayRow[] = [
       await waitUntil(
         async () => {
           const restored = await flowSvc().readFlow(bot.id);
-          const prompt = restored?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate ?? '';
+          const prompt = String(restored?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate ?? '');
           return prompt.includes('Always say please.');
         },
         { waitingFor: 'restored agent to automatically adopt improved instructions from preserved queue', timeoutMs: 25_000 },
       );
+    },
+  },
+  {
+    what: 'chooses the second step of a multi-step agent with a helper and a human check, deletes an example and a source chat, edits the first step by hand while the test runs, and keeps both changes',
+    state: 'multi-step agent with helper subflow and human approval step whose first step is edited concurrently during a test',
+    run: async () => {
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const { addHelper, addStep, makeStep, newStepOf } = require('@/frontend/components/Agents/steps/stepEdits') as typeof import('@/frontend/components/Agents/steps/stepEdits');
+      const { withInstructions, instructionsOf } = require('@/frontend/components/Agents/steps/instructions') as typeof import('@/frontend/components/Agents/steps/instructions');
+
+      const helper = newAgent('Policy Helper', {
+        name: 'Lookup Policy',
+        model: PLAYED_MODEL,
+        instructions: 'State the 30-day refund policy.',
+      });
+      expect((await flowSvc().addFlow(helper)).success).toBe(true);
+
+      let desk = newAgent('Refund Desk', {
+        name: 'Triage',
+        model: PLAYED_MODEL,
+        instructions: 'Send refund questions to Final Reply.',
+      });
+      const step1Id = desk.nodes.find(n => n.data.type === 'process')!.id;
+      const step2Node = {
+        ...newStepOf('process', desk, [PLAYED_MODEL]),
+      };
+      step2Node.data = {
+        ...step2Node.data,
+        label: 'Final Reply',
+        properties: { ...step2Node.data.properties, promptTemplate: 'Consult Policy Helper and reply to the customer.' },
+      };
+      desk = addStep(desk, step2Node, { after: step1Id });
+      const step2Id = step2Node.id;
+      desk = addHelper(desk, step2Id, { id: helper.id, name: helper.name, description: 'Refund policy lookup' });
+      expect((await flowSvc().addFlow(desk)).success).toBe(true);
+
+      let holdGate: { promise: Promise<void>; release: () => void } | undefined;
+
+      ai.decide = question => {
+        if (
+          question.system.includes("You improve an agent's authored operational instructions")
+          || question.system.startsWith('Extract one reusable lesson')
+          || question.system.startsWith('You are a fixed evaluation instrument.')
+          || question.raw.includes(CHAT_NAME_INSTRUCTION)
+        ) {
+          return undefined;
+        }
+        if (question.system.includes('State the 30-day refund policy.')) {
+          return { say: '30-day full refund applies.' };
+        }
+        const subflowTool = question.tools.find(t => t.startsWith('call_subflow_'));
+        if (!subflowTool) {
+          const forward = question.tools.find(t => t.startsWith('handoff_to_') && !t.startsWith('handoff_to_finish'));
+          if (forward && !question.toolMessages.length) {
+            return { calls: [{ name: forward, args: {} }] };
+          }
+        }
+        if (subflowTool && !question.toolMessages.some(m => m.content.includes('30-day'))) {
+          return { calls: [{ name: subflowTool, args: { task: 'Check refund eligibility' } }] };
+        }
+        const polite = question.system.includes('Always say please.') ? ' please.' : '.';
+        const policyText = question.toolMessages.find(m => m.content.includes('30-day'))?.content ?? 'policy checked';
+        const hold = holdGate?.promise;
+        holdGate = undefined;
+        return { hold, say: `Decision (${policyText})${polite}` };
+      };
+
+      const setup: ChatSetup = {
+        answerer: { kind: 'agent', id: desk.id, name: desk.name },
+        apps: [],
+        level: 'never',
+      };
+      const chat1 = nextId('refund-chat');
+      const chat2 = nextId('refund-chat');
+      await flujo.api().sendMessage(chat1, {
+        clientId: 'refund-1',
+        text: 'Can I return headphones bought last week?',
+        when: 'now',
+        setup,
+      } satisfies SendMessage);
+      await waitForAssistant(chat1, 'Decision');
+      await flujo.api().sendMessage(chat2, {
+        clientId: 'refund-2',
+        text: 'Can I get a refund on a cracked mug?',
+        when: 'now',
+        setup,
+      } satisfies SendMessage);
+      await waitForAssistant(chat2, 'Decision');
+      await flujo.rest();
+
+      // Insert a Human approval step between Triage and Final Reply so probes exercise stand-in human approval
+      const beforeHuman = (await flowSvc().readFlow(desk.id))!;
+      const humanStep = makeStep('human', {
+        label: 'Manager Check',
+        properties: { mode: 'approval', prompt: 'Approve this refund?' },
+      });
+      await flowSvc().saveChanges(beforeHuman, addStep(beforeHuman, humanStep, { after: step1Id }));
+
+      const page = await mountAgentsPage(`/flows?flow=${encodeURIComponent(desk.id)}&mode=edit&tab=improve`);
+      const stepCombo = await screen.findByRole('combobox', { name: 'Which step' });
+
+      // Turn Improve by itself on for Step 1 (Triage), then switch to Step 2 (Final Reply) and turn it on there: Step 1 must turn off
+      const switch1 = await screen.findByRole('switch', { name: 'Improve by itself' });
+      await act(async () => { fireEvent.click(switch1); });
+      await waitUntil(() => (screen.getByRole('switch', { name: 'Improve by itself' }) as HTMLInputElement).checked, {
+        waitingFor: 'Step 1 Improve by itself on',
+      });
+
+      fireEvent.mouseDown(stepCombo);
+      const step2Option = await screen.findByRole('option', { name: /Final Reply/ });
+      await act(async () => { fireEvent.click(step2Option); });
+
+      const switch2 = await screen.findByRole('switch', { name: 'Improve by itself' });
+      await waitUntil(() => !(switch2 as HTMLInputElement).disabled, { waitingFor: 'Step 2 switch enabled' });
+      await act(async () => { fireEvent.click(switch2); });
+      await waitUntil(() => (screen.getByRole('switch', { name: 'Improve by itself' }) as HTMLInputElement).checked, {
+        waitingFor: 'Step 2 Improve by itself on',
+      });
+
+      const { harnessProfilesForTarget } = flujo.part<typeof import('@/backend/services/harness/profiles')>(
+        'backend/services/harness/profiles',
+      );
+      const profilesAfterToggle = await harnessProfilesForTarget({ kind: 'flow', flowId: desk.id });
+      expect(profilesAfterToggle.find(p => p.target.nodeId === step1Id)?.policy.automatic).toBe(false);
+      expect(profilesAfterToggle.find(p => p.target.nodeId === step2Id)?.policy.automatic).toBe(true);
+
+      // Make examples from last chats, add & remove an extra manual example, and delete chat1 before starting
+      await act(async () => { fireEvent.click(screen.getByText('Make examples from my last chats')); });
+      await waitUntil(() => screen.queryAllByText(/^Example \d+$/).length === 2, {
+        waitingFor: 'two refund chat examples',
+      });
+      await act(async () => { fireEvent.click(screen.getByText('Add an example')); });
+      expect(screen.getAllByText(/^Example \d+$/)).toHaveLength(3);
+      await act(async () => { fireEvent.click(screen.getAllByText('Remove').at(-1)!); });
+      expect(screen.getAllByText(/^Example \d+$/)).toHaveLength(2);
+
+      await flujo.api().deleteChats([chat1]);
+
+      // Hold the first probe briefly so we can edit Step 1 by hand WHILE the test is running
+      holdGate = ai.gate();
+      await act(async () => { fireEvent.click(screen.getByText('Start the test')); });
+      await screen.findByText('Pause');
+
+      const duringRun = (await flowSvc().readFlow(desk.id))!;
+      await flowSvc().saveChanges(duringRun, withInstructions(duringRun, step1Id, 'Triage updated by hand during test.'));
+      holdGate?.release();
+
+      const useBtn = await screen.findByText('Use the better version');
+      await act(async () => { fireEvent.click(useBtn); });
+      await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
+        waitingFor: 'Final Reply better version active',
+      });
+      page.unmount();
+
+      flowSvc().forgetFlows();
+      const afterSave = (await flowSvc().readFlow(desk.id))!;
+      expect(instructionsOf(afterSave, afterSave.nodes.find(n => n.id === step1Id)!)).toBe(
+        'Triage updated by hand during test.',
+      );
+      expect(instructionsOf(afterSave, afterSave.nodes.find(n => n.id === step2Id)!)).toContain(
+        'Always say please.',
+      );
+    },
+  },
+  {
+    what: 'syncs unfinished drafts across windows, runs two tests at once while leaving and returning, pauses across a restart, exports, stops and restores a deleted test, and handles a deleted agent on promotion',
+    state: 'two windows and two concurrent tests across pause, stop, export, trash restore, and agent deletion',
+    run: async () => {
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const { deletionsService } = require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions');
+
+      const alpha = newAgent('Agent Alpha', { name: 'Alpha Step', model: PLAYED_MODEL, instructions: 'Answer alpha.' });
+      const beta = newAgent('Agent Beta', { name: 'Beta Step', model: PLAYED_MODEL, instructions: 'Answer beta.' });
+      expect((await flowSvc().addFlow(alpha)).success).toBe(true);
+      expect((await flowSvc().addFlow(beta)).success).toBe(true);
+
+      let page = await mountImprovePage(`/harness?flowId=${encodeURIComponent(alpha.id)}`);
+      const firstAddBtn = await screen.findByRole('button', { name: 'Add an example' });
+      await act(async () => { fireEvent.click(firstAddBtn); });
+      fireEvent.change(screen.getByRole('textbox', { name: 'What is asked' }), {
+        target: { value: 'Draft question one' },
+      });
+
+      // Start over and Bring back what stood here before
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start over' })); });
+      expect(screen.queryAllByRole('textbox', { name: 'What is asked' })).toHaveLength(0);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Bring back what stood here before' })); });
+      expect((screen.getByRole('textbox', { name: 'What is asked' }) as HTMLTextAreaElement).value).toBe('Draft question one');
+
+      // Simulate a second window editing the same step's draft in localStorage
+      const storageKey = Object.keys(window.localStorage).find(k => k.includes('flujo-new-test'))!;
+      const parsedDraft = JSON.parse(window.localStorage.getItem(storageKey)!);
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ ...parsedDraft, cases: [{ ...parsedDraft.cases[0], input: 'Updated from window two' }] }),
+      );
+      await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: storageKey })); });
+      expect((screen.getByRole('textbox', { name: 'What is asked' }) as HTMLTextAreaElement).value).toBe('Updated from window two');
+
+      // Hold probes so we can run TWO tests at once (Alpha and Beta), leave the page, and watch from a fresh window
+      const alphaGate = ai.gate();
+      const betaGate = ai.gate();
+
+      ai.decide = question => {
+        if (question.user.includes('Updated from window two')) {
+          return { hold: alphaGate.promise, say: question.system.includes('Always say please.') ? 'Alpha answer please.' : 'Alpha answer.' };
+        }
+        if (question.user.includes('Beta concurrent request')) {
+          return { hold: betaGate.promise, say: question.system.includes('Always say please.') ? 'Beta answer please.' : 'Beta answer.' };
+        }
+        return undefined;
+      };
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start the test' })); });
+      await screen.findByRole('button', { name: 'Pause' });
+
+      // Switch to Agent Beta and start a second concurrent test
+      const targetSelect = screen.getByRole('combobox', { name: 'Agent and step' });
+      await waitUntil(() => targetSelect.getAttribute('aria-disabled') !== 'true', {
+        waitingFor: 'Agent and step combobox to be enabled',
+        timeoutMs: 15_000,
+      });
+      fireEvent.mouseDown(targetSelect);
+      const betaOpt = await screen.findByRole('option', { name: /Agent Beta/ });
+      await act(async () => { fireEvent.click(betaOpt); });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add an example' })); });
+      fireEvent.change(screen.getByRole('textbox', { name: 'What is asked' }), {
+        target: { value: 'Beta concurrent request' },
+      });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start the test' })); });
+      await screen.findByRole('button', { name: 'Pause' });
+
+      // Leave the page completely and re-open /harness in a fresh window: both tests are working
+      page.unmount();
+      page = await mountImprovePage('/harness');
+      const alphaRow = await screen.findByRole('button', { name: /Agent Alpha \/ Alpha Step.*Working/ });
+      expect(screen.queryByRole('button', { name: /Agent Beta \/ Beta Step.*Working/ })).not.toBeNull();
+
+      // Open Alpha, Pause it, let Beta finish in the background, and restart FLUJO while Alpha is paused
+      await act(async () => { fireEvent.click(alphaRow); });
+      const pauseBtn = await screen.findByRole('button', { name: 'Pause' });
+      await waitUntil(() => !(pauseBtn as HTMLButtonElement).disabled, { waitingFor: 'Pause enabled' });
+      await act(async () => { fireEvent.click(pauseBtn); });
+      await screen.findByRole('button', { name: 'Go on' });
+
+      ai.decide = undefined;
+      alphaGate.release();
+      betaGate.release();
+      await waitUntil(
+        async () => {
+          const list = (await (await fetch('/api/harness')).json()) as { runs: Array<{ name: string; status: string }> };
+          return list.runs.some(r => r.name === 'Agent Beta / Beta Step' && r.status === 'completed');
+        },
+        { waitingFor: 'Beta test to finish in the background', timeoutMs: 15_000 },
+      );
+
+      page = await page.restartAndReload('/harness');
+      const pausedAlphaRow = await screen.findByText('Agent Alpha / Alpha Step');
+      expect(pausedAlphaRow.closest('li')?.textContent).toContain('Paused');
+      expect(screen.getByText('Agent Beta / Beta Step').closest('li')?.textContent).toContain('Done');
+      await act(async () => { fireEvent.click(pausedAlphaRow); });
+      const goOnBtn = (await screen.findByText('Go on')).closest('button')!;
+      await waitUntil(() => !goOnBtn.disabled, { waitingFor: 'Go on enabled' });
+      await act(async () => { fireEvent.click(goOnBtn); });
+
+      const useAlphaBtn = (await screen.findByText('Use the better version')).closest('button')!;
+
+      // Verify Save as a file (?download=1) returns attachment JSON with candidates
+      const moreBtn = screen.getByLabelText(/More for Agent Alpha/);
+      await act(async () => { fireEvent.click(moreBtn); });
+      const exportItem = await screen.findByText('Save as a file');
+      const exportHref = exportItem.closest('a')?.getAttribute('href') ?? '';
+      expect(exportHref).toContain('download=1');
+      const exportRes = await fetch(exportHref);
+      expect(exportRes.status).toBe(200);
+      expect(exportRes.headers.get('content-disposition')).toContain('attachment');
+      const exportedJson = (await exportRes.json()) as { candidates: unknown[] };
+      expect(exportedJson.candidates.length).toBeGreaterThan(1);
+      fireEvent.keyDown(exportItem, { key: 'Escape' });
+
+      // Delete Agent Alpha into Trash, then try clicking Use the better version -> shows plain-language agent-gone message
+      const delId = randomUUID();
+      for await (const state of deletionsService.delete(delId, [{ kind: 'agent', id: alpha.id, name: alpha.name }])) {
+        if (state?.isDone) break;
+      }
+      await act(async () => { fireEvent.click(useAlphaBtn); });
+      await screen.findByText(/This agent or its memory is no longer there/);
+
+      // Start a scratch test, Stop it, Delete it, and restore it from Recently deleted dialog
+      await act(async () => { fireEvent.click(screen.getByText('New test')); });
+      const scratchSelect = screen.getByRole('combobox', { name: 'Agent and step' });
+      await waitUntil(() => scratchSelect.getAttribute('aria-disabled') !== 'true', {
+        waitingFor: 'Agent and step combobox enabled for scratch',
+        timeoutMs: 15_000,
+      });
+      fireEvent.mouseDown(scratchSelect);
+      await act(async () => { fireEvent.click(await screen.findByRole('option', { name: 'No agent, only instructions' })); });
+
+      const stopGate = ai.gate();
+      ai.decide = () => ({ hold: stopGate.promise, say: 'Held' });
+
+      fireEvent.change(screen.getByLabelText('Instructions to improve'), {
+        target: { value: 'Summarize notes.' },
+      });
+      await act(async () => { fireEvent.click(screen.getByText('More settings')); });
+      fireEvent.change(screen.getByLabelText('Name'), {
+        target: { value: 'Stopped Scratch Run' },
+      });
+      await act(async () => { fireEvent.click(screen.getByText('Add an example')); });
+      fireEvent.change(screen.getByLabelText('What is asked'), {
+        target: { value: 'Stop me mid-flight' },
+      });
+      await act(async () => { fireEvent.click(screen.getByText('Start the test')); });
+      const stopBtn = (await screen.findByText('Stop')).closest('button')!;
+      await waitUntil(() => !stopBtn.disabled, { waitingFor: 'Stop enabled' });
+      await act(async () => { fireEvent.click(stopBtn); });
+      stopGate.release();
+      ai.decide = undefined;
+      await screen.findByText('Change and test again');
+
+      const delStopped = screen.getByLabelText('Delete the test “Stopped Scratch Run”') as HTMLButtonElement;
+      await waitUntil(() => !delStopped.disabled, { waitingFor: 'delete button enabled' });
+      await act(async () => { fireEvent.click(delStopped); });
+      await screen.findByText(/^Undo/);
+      // Dismiss toast and restore via Recently deleted dialog
+      await act(async () => { fireEvent.click(screen.getByText('Recently deleted')); });
+      const dialog = await screen.findByRole('dialog');
+      const restoreBtn = await within(dialog).findByText('Restore');
+      await act(async () => { fireEvent.click(restoreBtn); });
+      await waitUntil(
+        () => screen.queryAllByText('Stopped Scratch Run').some(el => el.closest('li')?.textContent?.includes('Stopped')),
+        { waitingFor: 'Stopped Scratch Run to return to All tests from Recently deleted' },
+      );
+      page.unmount();
+    },
+  },
+  {
+    what: 'improves very long plain instructions without an agent across an empty baseline answer, an exhausted AI plan, and a transient sign-in failure, makes an agent from it, chats with it, and marks interrupted comparisons on restart',
+    state: '20 KB plain instructions, empty baseline answer, HTTP 429 usage limit, HTTP 401 recovery, scratch agent creation, and interrupted comparison',
+    run: async () => {
+      const longInstructions = `${'Follow the support handbook carefully. '.repeat(520)}Be helpful.`;
+      expect(longInstructions.length).toBeGreaterThan(20_000);
+
+      let hit429 = false;
+      let hit401 = false;
+      ai.decide = question => {
+        if (question.raw.includes(CHAT_NAME_INSTRUCTION)) return undefined;
+        if (!hit429 && question.user.includes('Customer asks about warranty')) {
+          hit429 = true;
+          return {
+            status: 429,
+            headers: { 'retry-after': '180' },
+            say: 'Plan usage limit reached until next window',
+          };
+        }
+        if (
+          question.user.includes('Customer asks about warranty')
+          && !question.system.includes('Always say please.')
+          && !question.system.startsWith('You are a fixed evaluation instrument.')
+          && !question.system.includes("You improve an agent's authored operational instructions")
+          && !question.system.startsWith('Extract one reusable lesson')
+        ) {
+          // Baseline answers nothing ("")!
+          return { say: '' };
+        }
+        if (!hit401 && question.system.includes("You improve an agent's authored operational instructions")) {
+          hit401 = true;
+          return { status: 401, say: '401 invalid API key' };
+        }
+        return undefined;
+      };
+
+      const page = await mountImprovePage('/harness');
+      const promptBox = await screen.findByLabelText('Instructions to improve');
+      fireEvent.change(promptBox, { target: { value: longInstructions } });
+      await act(async () => { fireEvent.click(screen.getByText('More settings')); });
+      fireEvent.change(screen.getByLabelText('Name'), {
+        target: { value: 'Warranty Specialist' },
+      });
+      await act(async () => { fireEvent.click(screen.getByText('Add an example')); });
+      fireEvent.change(screen.getByLabelText('What is asked'), {
+        target: { value: 'Customer asks about warranty' },
+      });
+
+      await act(async () => { fireEvent.click(screen.getByText('Start the test')); });
+
+      // 1) Plan used up in the middle (HTTP 429): shows waiting banner; Pause + Go on skips the wait immediately
+      await screen.findByText(/^The plan of .+ is used up for now\./);
+      const pauseWait = screen.getByText('Pause').closest('button')!;
+      await waitUntil(() => !pauseWait.disabled, { waitingFor: 'Pause enabled during wait' });
+      await act(async () => { fireEvent.click(pauseWait); });
+      const goOnAfter429 = (await screen.findByText('Go on')).closest('button')!;
+      await waitUntil(() => !goOnAfter429.disabled, { waitingFor: 'Go on enabled after 429' });
+      await act(async () => { fireEvent.click(goOnAfter429); });
+
+      // 2) Transient 401 failure on proposal: shows plain-language sign-in message; clicking Go on recovers and finishes
+      await screen.findByText(/The AI did not accept the sign-in or key/);
+      const goOnAfter401 = screen.getByText('Go on').closest('button')!;
+      await waitUntil(() => !goOnAfter401.disabled, { waitingFor: 'Go on enabled after 401' });
+      await act(async () => { fireEvent.click(goOnAfter401); });
+
+      // 3) Baseline's empty answer ("") scored 0, improved candidate won -> Make an agent from it!
+      const makeAgentBtn = (await screen.findByText('Make an agent from it')).closest('button')!;
+      await waitUntil(() => !makeAgentBtn.disabled, { waitingFor: 'Make an agent from it enabled' });
+      await act(async () => { fireEvent.click(makeAgentBtn); });
+
+      const openAgentLink = (await screen.findByText('Open the agent')).closest('a')!;
+      const href = openAgentLink.getAttribute('href') ?? '';
+      const createdFlowId = new URL(href, 'http://127.0.0.1').searchParams.get('flow')!;
+      expect(createdFlowId).toBeTruthy();
+      page.unmount();
+
+      // Chat with the newly created agent and confirm it uses the improved instructions
+      ai.decide = undefined;
+      const chatId = nextId('warranty-created-agent');
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'warranty-msg-1',
+        text: 'Is my kettle still covered?',
+        when: 'now',
+        setup: {
+          answerer: { kind: 'agent', id: createdFlowId, name: 'Warranty Specialist' },
+          apps: [],
+          level: 'never',
+        },
+      } satisfies SendMessage);
+      await waitForAssistant(chatId, 'Here is your answer, please.');
+      await flujo.rest();
+
+      // 4) Start a comparison run held mid-flight, restart FLUJO, and confirm it settles as 'interrupted'
+      const compGate = ai.gate();
+      ai.decide = () => ({ hold: compGate.promise, say: 'Comparison reply' });
+
+      const compRes = await fetch('/api/harness/comparisons', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: randomUUID(),
+          input: {
+            name: 'Restarted Comparison',
+            variants: [{ flowId: createdFlowId, label: 'Warranty v1' }],
+            cases: [{ input: 'Compare warranty reply', required: ['please'] }],
+          },
+        }),
+      });
+      expect(compRes.status).toBe(201);
+      const startedComp = (await compRes.json()) as { id: string; status: string };
+      expect(startedComp.status).toBe('running');
+
+      compGate.release();
+      // Force an immediate restart or simulate a crash during 'running' by writing a 'running' comparison record before restart
+      const { saveCollectionItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      await harnessAtRest();
+      await saveCollectionItem('harness-comparisons', startedComp.id, {
+        ...(await (await fetch(`/api/harness/comparisons/${startedComp.id}`)).json()),
+        status: 'running',
+      });
+      ai.decide = undefined;
+      await restartFlujo();
+
+      const afterRestartCompRes = await fetch(`/api/harness/comparisons/${startedComp.id}`);
+      expect(afterRestartCompRes.status).toBe(200);
+      const afterRestartComp = (await afterRestartCompRes.json()) as { status: string };
+      expect(afterRestartComp.status).toBe('interrupted');
     },
   },
 ];

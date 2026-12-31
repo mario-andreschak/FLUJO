@@ -54,7 +54,8 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   /** On the page of an agent only the tests of its step are shown. */
   const onlyOf = useRef<string | undefined>(undefined);
   const option = targets.find(item => item.id === selected);
-  const isBegun = draft !== undefined && !isEqual(draft, newDraft(option, models));
+  const shownDraft = draft && option && draft.basePrompt !== option.prompt ? { ...draft, basePrompt: option.prompt } : draft;
+  const isBegun = shownDraft !== undefined && !isEqual(shownDraft, newDraft(option, models));
 
   const loadProfiles = useCallback((signal?: AbortSignal) =>
     harnessRequest<{ targets: TargetOption[]; profiles: ProfileView[] }>(workspace, '/profiles', { signal }).then(data => {
@@ -95,10 +96,6 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
     window.addEventListener('storage', onOtherWindow);
     return () => window.removeEventListener('storage', onOtherWindow);
   }, [option, models]);
-
-  useEffect(() => {
-    if (option) setDraft(kept => kept && kept.basePrompt !== option.prompt ? { ...kept, basePrompt: option.prompt } : kept);
-  }, [option]);
 
   const working = run?.status === 'pending' && !run.paused;
   useInterval(() => {
@@ -180,10 +177,10 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   });
 
   return {
-    workspace, models, targets, profiles, runs, hasOlder: next !== null, option, draft, isBegun, replaced, run, loading, busy, problem, deleted,
+    workspace, models, targets, profiles, runs, hasOlder: next !== null, option, draft: shownDraft, isBegun, replaced, run, loading, busy, problem, deleted,
     write,
-    startOver: () => { setReplaced(draft); write(undefined); },
-    bringBack: () => { setReplaced(isBegun ? draft : undefined); write(replaced); },
+    startOver: () => { setReplaced(shownDraft); write(undefined); },
+    bringBack: () => { setReplaced(isBegun ? shownDraft : undefined); write(replaced); },
     closeRun: () => setRun(undefined),
     closeProblem: () => setProblem(undefined),
     closeDeleted: (trashId: string) => setDeleted(shown => shown.filter(notice => notice.trashId !== trashId)),
