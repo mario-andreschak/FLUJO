@@ -56,6 +56,7 @@ import {
   listHarnessRuns, pauseHarnessRun, promoteHarnessRun, putHarnessRunInTrash, startHarnessRun,
 } from '@/backend/services/harness/service';
 import { driveHarnessRun, resumeHarnessRuns, stopHarnessDriver } from '@/backend/services/harness/driver';
+import { harnessLessons } from '@/backend/services/harness/history';
 import { activateHarnessVersion, getHarnessProfile } from '@/backend/services/harness/profiles';
 import { deleteHarnessOwner } from '@/backend/services/harness/worker';
 import { findHarnessRunRow, loadHarnessRun, openHarnessRunIds, saveHarnessRun } from '@/backend/services/harness/runStore';
