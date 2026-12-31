@@ -609,7 +609,7 @@ const rows: DataRow[] = [
             !appsNow.some(s => s.name === 'batch-app-1' || s.name === 'batch-app-2') &&
             !flowsNow.some(f => f.id === agent1.id || f.id === agent2.id)
           );
-        }, { waitingFor: 'interrupted batch deletion to resume and finish all 8 items after restart', timeoutMs: 12_000 });
+        }, { waitingFor: 'interrupted batch deletion to resume and finish all 8 items after restart' });
 
         // 5) Now start Undo of that batch deletion while holding the model catalog turn so Undo pauses midway,
         //    then restart FLUJO again and reload the page — Undo must resume and bring ALL 8 items back!
@@ -659,7 +659,7 @@ const rows: DataRow[] = [
             flowsNow.some(f => f.id === agent1.id) &&
             flowsNow.some(f => f.id === agent2.id)
           );
-        }, { waitingFor: 'interrupted batch Undo to resume and restore all 8 items after second restart', timeoutMs: 8_000 });
+        }, { waitingFor: 'interrupted batch Undo to resume and restore all 8 items after second restart' });
         winAfterUndoRestart.unmount();
 
         // 6) Delete both agents again, mount RecentlyDeletedDialog on the page: verify the year-old agent was swept
@@ -952,7 +952,7 @@ const rows: DataRow[] = [
         await waitUntil(async () => {
           const flowsNow = (await apiJson<Array<{ id: string; name: string; apiName?: string }>>(targetWs, '/api/flow')).body;
           return flowsNow.some(f => f.id === sourceHelper.id) && flowsNow.some(f => f.id === targetHelper.id);
-        }, { waitingFor: 'selective flows restore to bring sourceHelper beside targetHelper', timeoutMs: 15_000 });
+        }, { waitingFor: 'selective flows restore to bring sourceHelper beside targetHelper' });
 
         // Verify ONLY flows came in: targetWs still has only 1 "mail" app and only 1 chat (`sharedChatId`).
         const appsAfterFlowsOnly = (await apiJson<Array<{ name: string }>>(targetWs, '/api/mcp/servers')).body;
@@ -1012,7 +1012,7 @@ const rows: DataRow[] = [
         const restoresSectionAfter = document.getElementById('restore') as HTMLElement;
         const undoBtns = await waitUntil(
           () => within(restoresSectionAfter).queryAllByRole('button', { name: pageWords('ui.undo') }).length >= 2,
-          { waitingFor: 'selective-apps.zip restore row to show its Undo button on the Settings page', timeoutMs: 12_000 },
+          { waitingFor: 'selective-apps.zip restore row to show its Undo button on the Settings page' },
         ).then(() => within(restoresSectionAfter).getAllByRole('button', { name: pageWords('ui.undo') }));
 
         // Newest restore is first (index 0 = selective-apps.zip).
@@ -1354,7 +1354,7 @@ const rows: DataRow[] = [
         let settingsView = await mountBringInSettings();
         const openSheetBtn = await waitUntil(
           () => Boolean(within(settingsView.container).queryByRole('button', { name: pageWords('bringIn.choose') })),
-          { waitingFor: 'Settings bringIn section to show Bring in chats button', timeoutMs: 15_000 },
+          { waitingFor: 'Settings bringIn section to show Bring in chats button' },
         ).then(() => within(settingsView.container).getByRole('button', { name: pageWords('bringIn.choose') }));
         await clickButton(openSheetBtn);
 
@@ -1366,7 +1366,7 @@ const rows: DataRow[] = [
         const waitForSheetFileInput = async () => {
           await waitUntil(
             () => Boolean(document.querySelector('[role="dialog"]') && within(sheetDialog()).queryByLabelText(pageWords('bringIn.fromFile'))),
-            { waitingFor: 'BringInSheet FromFile input to render after scanning local chats', timeoutMs: 15_000 },
+            { waitingFor: 'BringInSheet FromFile input to render after scanning local chats' },
           );
           return within(sheetDialog()).getByLabelText(pageWords('bringIn.fromFile')) as HTMLInputElement;
         };
@@ -1384,7 +1384,7 @@ const rows: DataRow[] = [
           const { listConversationIds } = flujo.part<typeof import('@/backend/execution/flow/conversationFiles')>('backend/execution/flow/conversationFiles');
           const idsNow = await runWithWorkspace(importWs, () => listConversationIds());
           return idsNow.length >= 4;
-        }, { waitingFor: 'first chats from FLUJO backup import to be written before restart', timeoutMs: 15_000 });
+        }, { waitingFor: 'first chats from FLUJO backup import to be written before restart' });
 
         let countAtInterrupt = 0;
         {
@@ -1409,7 +1409,7 @@ const rows: DataRow[] = [
         await waitUntil(async () => {
           const now = (await apiJson<{ imports: Array<{ state: string; came: Array<{ chat: string }>; alreadyHere: number }> }>(importWs, '/api/chat-imports')).body;
           return now.imports[0]?.state === 'finished';
-        }, { waitingFor: 'resumed FLUJO backup chat import to finish after restart', timeoutMs: 20_000 });
+        }, { waitingFor: 'resumed FLUJO backup chat import to finish after restart' });
 
         const backupImportJob = (
           await apiJson<{ imports: Array<{ id: string; state: string; came: Array<{ chat: string }>; alreadyHere: number }> }>(
@@ -1441,7 +1441,7 @@ const rows: DataRow[] = [
         // 2) Open BringInSheet on Settings, start importing a 400-chat export, click Stop mid-way, then click Take back!
         const openSheetBtn2 = await waitUntil(
           () => Boolean(within(settingsView.container).queryByRole('button', { name: pageWords('bringIn.choose') })),
-          { waitingFor: 'Settings bringIn button after reload', timeoutMs: 15_000 },
+          { waitingFor: 'Settings bringIn button after reload' },
         ).then(() => within(settingsView.container).getByRole('button', { name: pageWords('bringIn.choose') }));
         await clickButton(openSheetBtn2);
         await waitUntil(() => document.querySelector('[role="dialog"]') !== null, { waitingFor: 'BringInSheet dialog to reopen' });
@@ -1449,12 +1449,12 @@ const rows: DataRow[] = [
         // Dismiss the finished backup import summary card on BringInSheet first, just as a person clicks "OK"/"Fine" before starting another import.
         const fineBtn = await waitUntil(
           () => Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('bringIn.fine') })),
-          { waitingFor: 'finished backup import card in BringInSheet to show Fine button', timeoutMs: 15_000 },
+          { waitingFor: 'finished backup import card in BringInSheet to show Fine button' },
         ).then(() => within(sheetDialog()).getByRole('button', { name: pageWords('bringIn.fine') }));
         await clickButton(fineBtn);
         await waitUntil(
           () => !within(sheetDialog()).queryByRole('button', { name: pageWords('bringIn.takeBack') }),
-          { waitingFor: 'dismissed backup import card to clear from BringInSheet', timeoutMs: 15_000 },
+          { waitingFor: 'dismissed backup import card to clear from BringInSheet' },
         );
 
         const makeChatGptEntry = (id: string, title: string, turnPairs = 1, withAssets = false) => {
@@ -1552,11 +1552,9 @@ const rows: DataRow[] = [
             now.imports[0].came.length === 20 &&
             Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('settings.backup.stop') }))
           );
-        }, { waitingFor: 'partial-chatgpt.zip import to import first 20 chats and show Stop button in BringInSheet', timeoutMs: 20_000 });
+        }, { waitingFor: 'partial-chatgpt.zip import to import first 20 chats and show Stop button in BringInSheet' });
 
         await clickButton(within(sheetDialog()).getByRole('button', { name: pageWords('settings.backup.stop') }));
-        releasePartialHold();
-        await Promise.all(heldPartialLocks);
 
         const takeBackBtn = await waitUntil(
           async () => {
@@ -1567,8 +1565,10 @@ const rows: DataRow[] = [
             expect(now.imports[0].came).toHaveLength(20);
             return Boolean(within(sheetDialog()).queryByRole('button', { name: pageWords('bringIn.takeBack') }));
           },
-          { waitingFor: 'stopped partial import in BringInSheet to offer Take back button', timeoutMs: 20_000 },
+          { waitingFor: 'stopped partial import in BringInSheet to offer Take back button' },
         ).then(() => within(sheetDialog()).getByRole('button', { name: pageWords('bringIn.takeBack') }));
+        releasePartialHold();
+        await Promise.all(heldPartialLocks);
         await clickButton(takeBackBtn);
 
         await waitUntil(async () => {
@@ -1578,7 +1578,7 @@ const rows: DataRow[] = [
           const { listConversationIds } = flujo.part<typeof import('@/backend/execution/flow/conversationFiles')>('backend/execution/flow/conversationFiles');
           const activeIds = await runWithWorkspace(importWs, () => listConversationIds());
           return activeIds.length === 147;
-        }, { waitingFor: 'Take back to move all partial-chatgpt chats to trash while keeping the 147 earlier chats', timeoutMs: 20_000 });
+        }, { waitingFor: 'Take back to move all partial-chatgpt chats to trash while keeping the 147 earlier chats' });
 
         // Empty conversation trash, then populate importWs with 10,000 real conversations on disk so BringInSheet,
         // chat listing, continuation, and restart all operate on a true 10,000+ chat workspace!
@@ -1668,7 +1668,7 @@ const rows: DataRow[] = [
             }
             return false;
           },
-          { waitingFor: '250-chat export with 2,000-message file chat into 10,000-chat workspace to complete', timeoutMs: 30_000 },
+          { waitingFor: '250-chat export with 2,000-message file chat into 10,000-chat workspace to complete' },
         );
 
         const bigChatId = tenkJobCame.find(c => c.title === 'Two Thousand Messages With Diagram')!.chat;
@@ -1833,7 +1833,7 @@ const rows: DataRow[] = [
             const buttons = within(lineView.container).queryAllByRole('button');
             return buttons.some(b => (b.textContent ?? '').includes('Claude Code') || (b.textContent ?? '').includes('Codex'));
           },
-          { waitingFor: 'BringInLine to discover local sessions and show start-page notice', timeoutMs: 20_000 },
+          { waitingFor: 'BringInLine to discover local sessions and show start-page notice' },
         ).then(() =>
           within(lineView.container)
             .getAllByRole('button')
@@ -1844,7 +1844,6 @@ const rows: DataRow[] = [
         // Clicking BringInLine opens BringInSheet (ChooseChats) and permanently dismisses BringInLine!
         await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
           waitingFor: 'BringInSheet to open from BringInLine',
-          timeoutMs: 15_000,
         });
         const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement;
 
@@ -1853,8 +1852,9 @@ const rows: DataRow[] = [
             (dialog().textContent ?? '').includes('9.9.0') &&
             (dialog().textContent ?? '').includes('Refactor Ümläut & 中文 Router') &&
             (dialog().textContent ?? '').includes('Audit Invoice Pipeline'),
-          { waitingFor: 'ChooseChats to render discovered sessions and CannotRead notice for 9.9.0', timeoutMs: 20_000 },
+          { waitingFor: 'ChooseChats to render discovered sessions and CannotRead notice for 9.9.0' },
         );
+        await waitUntil(() => !within(dialog()).queryByText(pageWords('bringIn.looking')), { waitingFor: 'all local sessions to be listed' });
 
         // Recent session is pre-ticked while year-old session is unticked (All is indeterminate: 1st click ticks all, 2nd click unticks all)!
         const allCheckbox = () => within(dialog()).getByLabelText(pageWords('bringIn.all')) as HTMLInputElement;
@@ -1862,21 +1862,18 @@ const rows: DataRow[] = [
         if (allCheckbox().checked) await clickButton(allCheckbox());
         await waitUntil(
           () => !(within(dialog()).getByLabelText('Refactor Ümläut & 中文 Router') as HTMLInputElement).checked,
-          { waitingFor: 'All checkbox to untick pre-selected recent session', timeoutMs: 10_000 },
+          { waitingFor: 'All checkbox to untick pre-selected recent session' },
         );
 
         const searchInput = dialog().querySelector('input[type="search"], input[type="text"]') as HTMLInputElement;
         await changeInput(searchInput, 'Audit Invoice');
         const codexCheckbox = await waitUntil(
           () => Boolean(within(dialog()).queryByLabelText('Audit Invoice Pipeline')),
-          { waitingFor: 'filtered ChooseChats list to show Audit Invoice Pipeline checkbox', timeoutMs: 10_000 },
+          { waitingFor: 'filtered ChooseChats list to show Audit Invoice Pipeline checkbox' },
         ).then(() => within(dialog()).getByLabelText('Audit Invoice Pipeline') as HTMLInputElement);
         await clickButton(codexCheckbox);
 
-        const bringOneBtn = within(dialog())
-          .getAllByRole('button')
-          .find(b => (b.textContent ?? '').includes('1') && !(b as HTMLButtonElement).disabled)!;
-        await clickButton(bringOneBtn);
+        await clickButton(within(dialog()).getByRole('button', { name: 'Bring in 1 chat' }));
 
         let importedCodexChatId = '';
         await waitUntil(async () => {
@@ -1891,7 +1888,7 @@ const rows: DataRow[] = [
             return true;
           }
           return false;
-        }, { waitingFor: 'selective import of only Audit Invoice Pipeline to finish', timeoutMs: 20_000 });
+        }, { waitingFor: 'selective import of only Audit Invoice Pipeline to finish' });
 
         await withWorkspaceFetch(localWs, async () => {
           const snap = await flujo.api().openChat(importedCodexChatId, {});
@@ -1903,13 +1900,13 @@ const rows: DataRow[] = [
         // Dismiss first summary card, then bring in "Refactor Ümläut & 中文 Router" (which has 1 damaged JSONL line)
         const fineBtn1 = await waitUntil(
           () => Boolean(within(dialog()).queryByRole('button', { name: pageWords('bringIn.fine') })),
-          { waitingFor: 'Fine button after selective import', timeoutMs: 15_000 },
+          { waitingFor: 'Fine button after selective import' },
         ).then(() => within(dialog()).getByRole('button', { name: pageWords('bringIn.fine') }));
         await clickButton(fineBtn1);
 
         const recentCheckbox = await waitUntil(
           () => Boolean(within(dialog()).queryByLabelText('Refactor Ümläut & 中文 Router')),
-          { waitingFor: 'ChooseChats to return and show Refactor Ümläut & 中文 Router', timeoutMs: 15_000 },
+          { waitingFor: 'ChooseChats to return and show Refactor Ümläut & 中文 Router' },
         ).then(() => within(dialog()).getByLabelText('Refactor Ümläut & 中文 Router') as HTMLInputElement);
         if (!recentCheckbox.checked) await clickButton(recentCheckbox);
         const bringRecentBtn = within(dialog())
@@ -1931,11 +1928,11 @@ const rows: DataRow[] = [
             return true;
           }
           return false;
-        }, { waitingFor: 'import of Refactor Ümläut & 中文 Router with damaged line count to finish', timeoutMs: 20_000 });
+        }, { waitingFor: 'import of Refactor Ümläut & 中文 Router with damaged line count to finish' });
 
         const fineBtn2 = await waitUntil(
           () => Boolean(within(dialog()).queryByRole('button', { name: pageWords('bringIn.fine') })),
-          { waitingFor: 'Fine button after second import', timeoutMs: 15_000 },
+          { waitingFor: 'Fine button after second import' },
         ).then(() => within(dialog()).getByRole('button', { name: pageWords('bringIn.fine') }));
         await clickButton(fineBtn2);
         lineView.unmount();
@@ -1975,7 +1972,7 @@ const rows: DataRow[] = [
         });
         const openBtn = await waitUntil(
           () => Boolean(within(settingsView.container).queryByRole('button', { name: pageWords('bringIn.choose') })),
-          { waitingFor: 'Settings bringIn button', timeoutMs: 15_000 },
+          { waitingFor: 'Settings bringIn button' },
         ).then(() => within(settingsView.container).getByRole('button', { name: pageWords('bringIn.choose') }));
         await clickButton(openBtn);
 
@@ -1988,7 +1985,7 @@ const rows: DataRow[] = [
               (d!.textContent ?? '').includes(pageWords('bringIn.alreadyHere'))
             );
           },
-          { waitingFor: 'ChooseChats to show grown badge for Audit Invoice Pipeline and alreadyHere badge for locally continued chat', timeoutMs: 20_000 },
+          { waitingFor: 'ChooseChats to show grown badge for Audit Invoice Pipeline and alreadyHere badge for locally continued chat' },
         );
 
         // The grown chat is now recent (ticked automatically); click Bring in 1 chat to append only the new turns!
@@ -2008,7 +2005,7 @@ const rows: DataRow[] = [
             now.imports[0]?.state === 'finished' &&
             now.imports[0].came.some(c => c.chat === importedCodexChatId && c.isNew === false)
           );
-        }, { waitingFor: 'grown session to append new turns in place (isNew: false)', timeoutMs: 20_000 });
+        }, { waitingFor: 'grown session to append new turns in place (isNew: false)' });
         settingsView.unmount();
 
         await restartFlujo();
@@ -2055,26 +2052,25 @@ const rows: DataRow[] = [
         const createViaMenu = async (titleToType: string) => {
           const trigger = await waitUntil(
             () => Boolean(within(win1.container).queryByRole('button', { expanded: false })),
-            { waitingFor: 'WorkspaceMenu trigger button', timeoutMs: 15_000 },
+            { waitingFor: 'WorkspaceMenu trigger button' },
           ).then(() => within(win1.container).getAllByRole('button')[0]);
           await clickButton(trigger);
 
           const menuDialog = await waitUntil(
             () => Boolean(document.querySelector('[role="dialog"]')),
-            { waitingFor: 'WorkspaceMenu popover to open', timeoutMs: 15_000 },
+            { waitingFor: 'WorkspaceMenu popover to open' },
           ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
 
           await clickButton(within(menuDialog).getByRole('button', { name: pageWords('workspace.create') }));
           await waitUntil(
             () => Boolean(document.querySelector('[role="dialog"]') && within(document.querySelector('[role="dialog"]') as HTMLElement).queryByLabelText(pageWords('workspace.name'))),
-            { waitingFor: 'NewWorkspace dialog input to open', timeoutMs: 15_000 },
+            { waitingFor: 'NewWorkspace dialog input to open' },
           );
           const createDialog = document.querySelector('[role="dialog"]') as HTMLElement;
           await changeInput(within(createDialog).getByLabelText(pageWords('workspace.name')) as HTMLInputElement, titleToType);
           await clickButton(within(createDialog).getByRole('button', { name: pageWords('workspace.create.action') }));
           await waitUntil(() => document.querySelector('[role="dialog"]') === null, {
             waitingFor: 'NewWorkspace dialog to close after creation',
-            timeoutMs: 15_000,
           });
         };
 
@@ -2103,7 +2099,7 @@ const rows: DataRow[] = [
         await clickButton(triggerEdit);
         const popForEdit = await waitUntil(
           () => Boolean(document.querySelector('[role="dialog"]')),
-          { waitingFor: 'WorkspaceMenu popover for edit', timeoutMs: 15_000 },
+          { waitingFor: 'WorkspaceMenu popover for edit' },
         ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
         const editBtns = within(popForEdit)
           .getAllByRole('button')
@@ -2122,7 +2118,7 @@ const rows: DataRow[] = [
                 (d.textContent ?? '').includes(rootFolder),
             );
           },
-          { waitingFor: 'DescribeWorkspace sheet to open with attached rootFolder', timeoutMs: 15_000 },
+          { waitingFor: 'DescribeWorkspace sheet to open with attached rootFolder' },
         ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
         const titleField = within(editSheet).getByLabelText(pageWords('workspace.name')) as HTMLInputElement;
         await changeInput(titleField, 'Büro München Nord');
@@ -2132,7 +2128,7 @@ const rows: DataRow[] = [
         await waitUntil(async () => {
           const listNow = (await apiJson<{ workspaces: Array<{ name: string; title?: string }> }>('default-workspace', '/api/workspaces')).body.workspaces;
           return listNow.find(w => w.name === wsA)?.title === 'Büro München Nord';
-        }, { waitingFor: 'DescribeWorkspace rename to persist', timeoutMs: 15_000 });
+        }, { waitingFor: 'DescribeWorkspace rename to persist' });
         win1.unmount();
 
         // 2) Start streaming chats concurrently in BOTH wsA and wsB while another tab switches workspace -> WorkspaceElsewhereNotice offers Stay/Switch!
@@ -2162,13 +2158,13 @@ const rows: DataRow[] = [
 
         const stayBtn = await waitUntil(
           () => Boolean(within(tabOnWsA.container).queryByRole('button', { name: pageWords('shell.workspaceElsewhere.stay') })),
-          { waitingFor: 'WorkspaceElsewhereNotice to appear when other tab switches to wsB', timeoutMs: 15_000 },
+          { waitingFor: 'WorkspaceElsewhereNotice to appear when other tab switches to wsB' },
         ).then(() => within(tabOnWsA.container).getByRole('button', { name: pageWords('shell.workspaceElsewhere.stay') }));
         expect(tabOnWsA.container.textContent ?? '').toContain('研发工作区 · 北京');
         await clickButton(stayBtn);
         await waitUntil(
           () => !within(tabOnWsA.container).queryByRole('button', { name: pageWords('shell.workspaceElsewhere.stay') }),
-          { waitingFor: 'WorkspaceElsewhereNotice to dismiss on clicking Stay here', timeoutMs: 10_000 },
+          { waitingFor: 'WorkspaceElsewhereNotice to dismiss on clicking Stay here' },
         );
         tabOnWsA.unmount();
 
@@ -2276,13 +2272,13 @@ const rows: DataRow[] = [
 
         const recoverBtn = await waitUntil(
           () => Boolean(within(win2Deleted.container).queryByRole('button', { name: pageWords('gone.bringBack') })),
-          { waitingFor: 'WorkspaceBootstrap WaitingRoom to offer Bring it back button for deleted active workspace wsB', timeoutMs: 15_000 },
+          { waitingFor: 'WorkspaceBootstrap WaitingRoom to offer Bring it back button for deleted active workspace wsB' },
         ).then(() => within(win2Deleted.container).getByRole('button', { name: pageWords('gone.bringBack') }));
         await clickButton(recoverBtn);
 
         await waitUntil(
           () => (win2Deleted.container.textContent ?? '').includes('Recovered Beijing Workspace Ready'),
-          { waitingFor: 'WorkspaceBootstrap to restore deleted workspace wsB and mount children', timeoutMs: 15_000 },
+          { waitingFor: 'WorkspaceBootstrap to restore deleted workspace wsB and mount children' },
         );
         win2Deleted.unmount();
 
@@ -2370,39 +2366,39 @@ const rows: DataRow[] = [
         let view = await mountDataFolder();
         const moveBtn = await waitUntil(
           () => Boolean(within(view.container).queryByRole('button', { name: pageWords('dataFolder.move') })),
-          { waitingFor: 'DataFolderSettings Change folder button', timeoutMs: 15_000 },
+          { waitingFor: 'DataFolderSettings Change folder button' },
         ).then(() => within(view.container).getByRole('button', { name: pageWords('dataFolder.move') }));
         await clickButton(moveBtn);
 
         const sheet = await waitUntil(
           () => Boolean(document.querySelector('[role="dialog"]')),
-          { waitingFor: 'DataFolderSettings ChooseFolder sheet to open', timeoutMs: 15_000 },
+          { waitingFor: 'DataFolderSettings ChooseFolder sheet to open' },
         ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
         const pathInput = within(sheet).getByLabelText(pageWords('dataFolder.title')) as HTMLInputElement;
 
         await changeInput(pathInput, originalDataDir);
         await waitUntil(
           () => (sheet.textContent ?? '').includes(pageWords('problem.data-folder-same')),
-          { waitingFor: 'ChooseFolder to refuse choosing the current data folder', timeoutMs: 10_000 },
+          { waitingFor: 'ChooseFolder to refuse choosing the current data folder' },
         );
 
         await changeInput(pathInput, path.join(originalDataDir, 'workspaces', moveTestWs));
         await waitUntil(
           () => (sheet.textContent ?? '').includes(pageWords('problem.data-folder-inside')),
-          { waitingFor: 'ChooseFolder to refuse choosing a path inside workspaces/', timeoutMs: 10_000 },
+          { waitingFor: 'ChooseFolder to refuse choosing a path inside workspaces/' },
         );
 
         await changeInput(pathInput, nonEmptyParent);
         await waitUntil(
           () => (sheet.textContent ?? '').includes(path.join(nonEmptyParent, 'FLUJO')),
-          { waitingFor: 'ChooseFolder to place data into <nonEmptyParent>/FLUJO beside other files', timeoutMs: 10_000 },
+          { waitingFor: 'ChooseFolder to place data into <nonEmptyParent>/FLUJO beside other files' },
         );
 
         // 2) Start moving to stoppedDest and click the real Stop button on DataFolderSettings while copying is under way!
         await changeInput(pathInput, stoppedDest);
         const takeAlongBtn1 = await waitUntil(
           () => Boolean(within(sheet).queryByRole('button', { name: pageWords('dataFolder.takeAlong') })),
-          { waitingFor: 'Take my data along button for stoppedDest', timeoutMs: 10_000 },
+          { waitingFor: 'Take my data along button for stoppedDest' },
         ).then(() => within(sheet).getByRole('button', { name: pageWords('dataFolder.takeAlong') }));
 
         const bulkScratchDir = path.join(originalDataDir, 'workspaces', moveTestWs, 'db', 'scratch-copy-load');
@@ -2425,7 +2421,7 @@ const rows: DataRow[] = [
         await clickButton(takeAlongBtn1);
         const stopMoveBtn = await waitUntil(
           () => copyEntered && Boolean(within(view.container).queryByRole('button', { name: pageWords('dataFolder.stop') })),
-          { waitingFor: 'DataFolderSettings to show Stop button while takeAlong copy is in progress', timeoutMs: 15_000 },
+          { waitingFor: 'DataFolderSettings to show Stop button while takeAlong copy is in progress' },
         ).then(() => within(view.container).getByRole('button', { name: pageWords('dataFolder.stop') }));
         await clickButton(stopMoveBtn);
         releaseCopy();
@@ -2436,7 +2432,7 @@ const rows: DataRow[] = [
           if (news.moving) return false;
           expect(news.isWaiting).toBe(false);
           return true;
-        }, { waitingFor: 'stopped data-folder move to cancel and clean up without scheduling a move', timeoutMs: 15_000 });
+        }, { waitingFor: 'stopped data-folder move to cancel and clean up without scheduling a move' });
         expect(await fs.readdir(stoppedDest)).toEqual([]);
         await removeWithRetry(bulkScratchDir).catch(() => undefined);
 
@@ -2444,25 +2440,25 @@ const rows: DataRow[] = [
         view = await view.reload('/settings?section=dataFolder');
         const moveBtn2 = await waitUntil(
           () => Boolean(within(view.container).queryByRole('button', { name: pageWords('dataFolder.move') })),
-          { waitingFor: 'DataFolderSettings Change folder button before real move', timeoutMs: 15_000 },
+          { waitingFor: 'DataFolderSettings Change folder button before real move' },
         ).then(() => within(view.container).getByRole('button', { name: pageWords('dataFolder.move') }));
         await clickButton(moveBtn2);
 
         const sheet2 = await waitUntil(
           () => Boolean(document.querySelector('[role="dialog"]')),
-          { waitingFor: 'ChooseFolder sheet for movedDest', timeoutMs: 15_000 },
+          { waitingFor: 'ChooseFolder sheet for movedDest' },
         ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
         await changeInput(within(sheet2).getByLabelText(pageWords('dataFolder.title')) as HTMLInputElement, movedDest);
         const takeAlongBtn2 = await waitUntil(
           () => Boolean(within(sheet2).queryByRole('button', { name: pageWords('dataFolder.takeAlong') })),
-          { waitingFor: 'Take my data along button for movedDest', timeoutMs: 10_000 },
+          { waitingFor: 'Take my data along button for movedDest' },
         ).then(() => within(sheet2).getByRole('button', { name: pageWords('dataFolder.takeAlong') }));
         await clickButton(takeAlongBtn2);
 
         await waitUntil(async () => {
           const news = (await apiJson<{ moving?: unknown; isWaiting: boolean }>(moveTestWs, '/api/data-folder')).body;
           return !news.moving && news.isWaiting;
-        }, { waitingFor: 'background takeAlong copy to finish and mark FLUJO waiting for restart', timeoutMs: 30_000 });
+        }, { waitingFor: 'background takeAlong copy to finish and mark FLUJO waiting for restart' });
         view.unmount();
 
         // Simulate the launcher's next start via real whereToStart() -> completes final delta sync + renamePlaces()!
@@ -2490,7 +2486,7 @@ const rows: DataRow[] = [
           () =>
             (view.container.textContent ?? '').includes(realMovedDest) &&
             Boolean(within(view.container).queryAllByRole('button', { name: pageWords('dataFolder.goBack') }).length > 0),
-          { waitingFor: 'OtherFolderNotice and DataFolderSettings to show new folder and Go back button', timeoutMs: 15_000 },
+          { waitingFor: 'OtherFolderNotice and DataFolderSettings to show new folder and Go back button' },
         );
 
         const appsInMoved = (await apiJson<Array<{ name: string; args?: string[] }>>(moveTestWs, '/api/mcp/servers')).body;
@@ -2509,13 +2505,13 @@ const rows: DataRow[] = [
         await clickButton(goBackBtns[0]);
         const goBackDialog = await waitUntil(
           () => Boolean(document.querySelector('[role="dialog"]')),
-          { waitingFor: 'GoBackToFolder confirmation dialog to open', timeoutMs: 15_000 },
+          { waitingFor: 'GoBackToFolder confirmation dialog to open' },
         ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
         await clickButton(within(goBackDialog).getByRole('button', { name: pageWords('dataFolder.goBack') }));
         await waitUntil(async () => {
           const news = (await apiJson<{ isWaiting: boolean }>(moveTestWs, '/api/data-folder')).body;
           return news.isWaiting;
-        }, { waitingFor: 'GoBackToFolder to schedule return to originalDataDir on next start', timeoutMs: 15_000 });
+        }, { waitingFor: 'GoBackToFolder to schedule return to originalDataDir on next start' });
         view.unmount();
 
         // 4) Now simulate the configured data folder being on an unplugged/gone drive (empty mount point after previously working):
@@ -2556,13 +2552,13 @@ const rows: DataRow[] = [
         view = await mountDataFolder();
         await waitUntil(
           () => (view.container.textContent ?? '').includes(goneDrivePath),
-          { waitingFor: 'LeftOutNotice warning banner to report the gone drive path on the page', timeoutMs: 15_000 },
+          { waitingFor: 'LeftOutNotice warning banner to report the gone drive path on the page' },
         );
         const keepBtns = within(view.container).getAllByRole('button', { name: pageWords('start.left.keep') });
         await clickButton(keepBtns[0]);
         await waitUntil(
           () => !(view.container.textContent ?? '').includes(goneDrivePath),
-          { waitingFor: 'clicking Keep on LeftOutNotice to adopt fallback folder and dismiss warning', timeoutMs: 15_000 },
+          { waitingFor: 'clicking Keep on LeftOutNotice to adopt fallback folder and dismiss warning' },
         );
         view.unmount();
       } finally {

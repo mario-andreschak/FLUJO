@@ -15,7 +15,6 @@ import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { uploadPath } from '@/backend/services/uploads';
 import { isAtWork, type BringingIn, type NotRead, type NotReadReason } from '@/shared/types/broughtChats';
 import type { ZipInput } from '@/backend/utils/zip/zipReader';
-import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS } from '@/utils/inParallel';
 import { createLogger } from '@/utils/logger';
 import { v5 as uuidv5 } from 'uuid';
 import { isDiskFull, removeWithRetry } from '@/utils/transientFileRetry';
@@ -54,6 +53,8 @@ const jobs = new LastingJobs<StoredJob>({
   ),
 });
 const line = waitingLine('chat-imports', { places: () => 1 });
+/** Few enough that people go on chatting as usual meanwhile. */
+const CHATS_AT_ONCE = 8;
 const journalOf = ({ id }: StoredJob) => path.join(jobs.folderOf(id), 'journal.jsonl');
 
 interface JournalStep {
@@ -260,7 +261,7 @@ async function bringFromFile(job: StoredJob, uploadId: string, signal: AbortSign
       return next;
     };
     try {
-      const outcomes = await Promise.allSettled(Array.from({ length: FILES_AT_ONCE_WHEN_SOMEBODY_WAITS }, async () => {
+      const outcomes = await Promise.allSettled(Array.from({ length: CHATS_AT_ONCE }, async () => {
         for (;;) {
           signal.throwIfAborted();
           const item = await pullNext();
