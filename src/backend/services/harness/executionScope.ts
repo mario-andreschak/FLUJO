@@ -44,6 +44,7 @@ export interface HarnessExecutionScope {
   activity?: () => void;
   resourceSnapshots?: Record<string, unknown>;
   resourceReads?: Map<string, Promise<unknown>>;
+  sourceConversations?: ReadonlySet<string>;
   kvBoards?: Record<string, import('@/shared/types/kvStore').KvRecord[]>;
   personaToolPolicy?: HarnessPersonaToolPolicy;
   prompts: Array<{ nodeId: string; hash: string; text: string }>;

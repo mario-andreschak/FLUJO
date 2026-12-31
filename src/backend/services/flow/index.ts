@@ -633,6 +633,7 @@ export class FlowService { // Add export keyword here
     await bringVersionsBack(trash, flow.id);
     const restored = await this.saveFlow(flow);
     if (!restored.success) throw RefusedError.of(restored, 'Failed to save flow');
+    void import('@/backend/services/harness/worker').then(worker => worker.startHarnessWorker()).catch(() => undefined);
     return flow.id;
   }
 

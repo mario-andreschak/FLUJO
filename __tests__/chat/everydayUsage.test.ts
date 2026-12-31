@@ -643,7 +643,7 @@ async function personasAtRest(): Promise<void> {
       (await dispatcher().listPersonaFlowDispatches()).every(
         ({ state }) => state !== 'queued' && state !== 'running',
       ),
-    { waitingFor: 'agents with memory to finish', timeoutMs: 25_000 },
+    { waitingFor: 'agents with memory to finish' },
   );
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
@@ -1219,7 +1219,6 @@ const ROWS: UsageRow[] = [
 
         await waitUntil(async () => (await readTeam(teamId)).team.status === 'finished', {
           waitingFor: 'AI team to finish all turns',
-          timeoutMs: 25_000,
         });
         await flujo.rest();
         await waitUntil(async () => (await readTeam(teamId)).team.members.find(({ name }) => name === 'reviewer')?.turns === 2, {
@@ -1300,7 +1299,6 @@ return checked;`,
         });
         await waitUntil(async () => (await workflowService.listRuns(wfChat))[0]?.status === 'completed', {
           waitingFor: 'workflow with schema-retried helper to complete',
-          timeoutMs: 25_000,
         });
         await flujo.rest();
 
@@ -1338,7 +1336,7 @@ return checked;`,
         await waitUntil(async () => {
           const rec = await flujo.api().meeting(meetChat).catch(() => undefined);
           return rec !== undefined && rec.status !== 'draft' && rec.status !== 'running';
-        }, { waitingFor: '2-round meeting to finish running', timeoutMs: 25_000 });
+        }, { waitingFor: '2-round meeting to finish running' });
         await flujo.rest();
 
         const meetingRec = await flujo.api().meeting(meetChat);
@@ -1372,7 +1370,7 @@ return checked;`,
         await waitUntil(async () => {
           const runs = (await plannedExecutionsService.loadRuns(createdAutomationId!))?.runs ?? [];
           return runs.some(r => r.status === 'completed');
-        }, { waitingFor: 'automation run to complete', timeoutMs: 25_000 });
+        }, { waitingFor: 'automation run to complete' });
         await flujo.rest();
         await flushStatistics();
 
@@ -1557,7 +1555,6 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
         });
         await waitUntil(async () => (await workflowService.listRuns(chatId))[0]?.status === 'completed', {
           waitingFor: 'Step 2 workflow helper Field Scout to complete',
-          timeoutMs: 25_000,
         });
         await flujo.rest();
         await flushStatistics();
@@ -1845,7 +1842,7 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
         await waitUntil(async () => {
           const snap = await chatService.getConversation(personaChat, { messageLimit: 20 }).catch(() => undefined);
           return Boolean(snap?.messages.some(m => m.role === 'assistant' && textOf(m).includes(`Nora recorded ${tag}`)));
-        }, { waitingFor: 'Agent with memory Nora to answer', timeoutMs: 25_000 });
+        }, { waitingFor: 'Agent with memory Nora to answer' });
         await personasAtRest();
         await flushStatistics();
 
@@ -2039,7 +2036,7 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
         await waitUntil(async () => {
           const snap = await chatService.getConversation(chatId, { messageLimit: 20 }).catch(() => undefined);
           return Boolean(snap?.messages.some(m => m.role === 'assistant' && textOf(m).includes(`Vera archived ${tag}`)));
-        }, { waitingFor: 'Vera to answer', timeoutMs: 25_000 });
+        }, { waitingFor: 'Vera to answer' });
         await personasAtRest();
         await flushStatistics();
 
@@ -2518,7 +2515,6 @@ return await agent('field-' + 'scout-prompt-${tag}', { label: 'Field Scout ${tag
         });
         await waitUntil(() => flujo.ai.isThinkingAbout(`stop-me-${tag}`), {
           waitingFor: 'played AI to start thinking before stop',
-          timeoutMs: 15_000,
         });
         await flujo.api().stopChat(stopChatId, { messages: ['stp-1'] });
         flujo.ai.thinks = false;

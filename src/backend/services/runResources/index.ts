@@ -852,7 +852,7 @@ export async function getRunResourceLocalPath(uri: string): Promise<string | nul
  */
 export async function readRunResourceBounded(
   uri: string,
-  options: { maxChars?: number; startChar?: number; expectedSha256?: string; access: RunResourceAccess },
+  options: { maxChars?: number; startChar?: number; expectedSha256?: string; access?: RunResourceAccess },
 ): Promise<{
   entry: RunResourceEntry;
   content: string;
@@ -897,28 +897,31 @@ export async function readRunResourceBounded(
     ? projection.text
     : `[binary run resource ${entry.mimeType ?? entry.kind} (${entry.size} bytes) at ${entry.uri}]`;
   const content = raw.slice(0, maxChars);
-  try {
-    await mutateIndex<void>(parsed.conversationId, async (current) => {
-      const target = current.find((candidate) => candidate.id === parsed.id);
-      if (!target) return { next: current, result: undefined };
-      const updated: RunResourceEntry = {
-        ...target,
-        readBy: [...target.readBy, options.access],
-        verifications: verification
-          ? [...(target.verifications ?? []), {
-              at: options.access.at,
-              expectedSha256: verification.expectedSha256,
-              actualSha256: verification.actualSha256,
-              ok: verification.ok,
-              source: options.access.source,
-              nodeId: options.access.nodeId,
-            }]
-          : target.verifications,
-      };
-      return { next: current.map((candidate) => candidate === target ? updated : candidate), result: undefined };
-    });
-  } catch (error) {
-    log.warn(`Failed to persist bounded read lineage for ${uri}`, error);
+  if (options.access) {
+    const { access } = options;
+    try {
+      await mutateIndex<void>(parsed.conversationId, async (current) => {
+        const target = current.find((candidate) => candidate.id === parsed.id);
+        if (!target) return { next: current, result: undefined };
+        const updated: RunResourceEntry = {
+          ...target,
+          readBy: [...target.readBy, access],
+          verifications: verification
+            ? [...(target.verifications ?? []), {
+                at: access.at,
+                expectedSha256: verification.expectedSha256,
+                actualSha256: verification.actualSha256,
+                ok: verification.ok,
+                source: access.source,
+                nodeId: access.nodeId,
+              }]
+            : target.verifications,
+        };
+        return { next: current.map((candidate) => candidate === target ? updated : candidate), result: undefined };
+      });
+    } catch (error) {
+      log.warn(`Failed to persist bounded read lineage for ${uri}`, error);
+    }
   }
   const truncated = projection.truncated || raw.length > content.length;
   const endChar = startChar + content.length;
