@@ -11,6 +11,7 @@ import { DEFAULT_HARNESS_RUBRIC } from '@/shared/types/harnessIntegration';
 import CaseEditor from './CaseEditor';
 import ChatExamples from './ChatExamples';
 import { shownRubric, toolName, type ModelOption, type TargetOption } from './harnessApi';
+import { useToolsOfApps } from './useToolsOfApps';
 
 export const newDraft = (option: TargetOption | undefined, models: ModelOption[]): HarnessInput => ({
   name: option?.label ?? '', domain: '', modelId: [option?.modelId, models[0]?.id].find(id => models.some(model => model.id === id)) ?? '',
@@ -45,7 +46,8 @@ export default function NewTest({ workspace, option, models, draft, busy, onChan
   const set = (change: Partial<HarnessInput>) => onChange({ ...draft, ...change });
   const need = missing(draft);
   const kept = draft.cases.filter(item => item.split === 'holdout').length;
-  const tools = [...new Set([...option?.tools ?? [], ...draft.realTools, ...draft.cases.flatMap(item => Object.keys(item.answers ?? {}))])].sort();
+  const toolsOfApps = useToolsOfApps(option?.apps);
+  const tools = [...new Set([...option?.tools ?? [], ...toolsOfApps, ...draft.realTools, ...draft.cases.flatMap(item => Object.keys(item.answers ?? {}))])].sort();
 
   function start() {
     if (need) { setAsked(true); return; }

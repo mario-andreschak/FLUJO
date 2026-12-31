@@ -19,8 +19,8 @@ export const snapshotHarnessFlow = (flow: Flow) => flow.executionDependencies
   ? Promise.resolve(snapshotBehaviorFlow(flow)) : snapshotBehaviorFlowDependencies(flow);
 export function harnessTargetPrompt(flow: Flow, nodeId: string): string {
   const node = flow.nodes.find(item => item.id === nodeId && item.type === 'process');
-  if (!node || typeof node.data.properties?.promptTemplate !== 'string') throw new HarnessError('This step is no longer part of the agent.', 404, 'step-gone');
-  return node.data.properties.promptTemplate;
+  if (!node) throw new HarnessError('This step is no longer part of the agent.', 404, 'step-gone');
+  return typeof node.data.properties?.promptTemplate === 'string' ? node.data.properties.promptTemplate : '';
 }
 export function harnessCandidateFlow(runtime: Pick<HarnessRuntimeSnapshot, 'flow' | 'target'>, prompt: string): Flow {
   const flow = structuredClone(runtime.flow);

@@ -44,11 +44,15 @@ export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<Ha
   const permit = await acquireFlowRunAdmissionWhenAvailable(input, { signal });
   const started = Date.now();
   const trace: HarnessToolTrace[] = [];
+  const sourceConversations = new Set<string>(example.from ? [example.from.conversationId] : []);
+  for (const [, chatId] of JSON.stringify([run.caseMessages?.[example.id], run.toolReplays?.[example.id]]).matchAll(/flujo:\/\/run\/([A-Za-z0-9_-]+)\//g)) {
+    sourceConversations.add(chatId);
+  }
   return withFlowRunAdmission(permit, async () => {
     const scope: HarnessExecutionScope = { signal, beforeCall: driver.beforeCall, afterCall: driver.afterCall,
       asked: driver.asked, earlier: driver.earlier, begunAt: driver.begunAt,
       runtime, calls: 0, replayed: 0, prompts: [], trace,
-      resourceSnapshots: run.resourceSnapshots ??= {},
+      resourceSnapshots: run.resourceSnapshots ??= {}, sourceConversations,
       personaToolPolicy: run.casePersonaToolPolicies?.[example.id],
       tools: structuredClone(run.toolReplays?.[example.id] ?? []),
       givenAnswer: givenToolAnswers(example.answers),

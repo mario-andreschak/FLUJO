@@ -4,7 +4,7 @@ import { HARNESS_ERROR_CODES, HARNESS_REASONS, type HarnessErrorCode } from '@/s
 import { DEFAULT_HARNESS_RUBRIC, type HarnessPolicy, type HarnessProfile, type HarnessTarget } from '@/shared/types/harnessIntegration';
 
 export interface ModelOption { id: string; label: string; name: string }
-export interface TargetOption { id: string; label: string; target: HarnessTarget; prompt: string; modelId?: string; tools: string[] }
+export interface TargetOption { id: string; label: string; target: HarnessTarget; prompt: string; modelId?: string; tools: string[]; apps?: string[]; }
 export interface ProfileView extends HarnessProfile { queue: { pendingTasks: number; experimentId?: string; nextRunAt?: number } }
 export type ProfileAction = { action: 'configure'; target: HarnessTarget; policy: HarnessPolicy }
   | { action: 'activate'; profileId: string; versionId: string };

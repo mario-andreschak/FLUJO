@@ -47,6 +47,7 @@ export interface HarnessVersion {
   label?: string;
   prompt: string;
   behaviorRevisionId?: string;
+  authoredFlow?: { flowRef: string; contentHash: string };
   activatedAt?: number;
 }
 export const HARNESS_EVENTS = ['automatic_enabled', 'automatic_disabled', 'baseline_captured', 'validated', 'activated', 'auto_activated',
