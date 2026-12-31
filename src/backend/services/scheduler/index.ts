@@ -1909,7 +1909,7 @@ export class SchedulerService {
   }
 
   /** Brings a deleted automation back. A new one under the same id keeps it; the old one then gets its own. */
-  async restore(deleted: PlannedExecution, at: number): Promise<string> {
+  async restore(deleted: PlannedExecution, at: number): Promise<void> {
     const back = await forTheWholeAgent(await withAppsAsNow(deleted, at));
     const restored = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
@@ -1920,7 +1920,6 @@ export class SchedulerService {
       return execution;
     });
     await this.reconcileCommitted(restored);
-    return restored.id;
   }
 
   /**
