@@ -632,6 +632,51 @@ const rows: PromiseRow[] = [
       expect(within(dialog).getByRole('button', { name: 'Create' })).toBeInTheDocument();
     },
   },
+  {
+    entry: 'agents-try',
+    promise: 'After changes, tries say so and use the newest version; chats offer "Use it".',
+    async run() {
+      const agent = await saveAgent({ name: 'Evolving Agent', prompt: 'VERSION_ONE_PROMPT' });
+      const tryChat = nextId('try-chat');
+      const workChat = nextId('work-chat');
+
+      await flujo.api().sendMessage(tryChat, {
+        clientId: nextId('m'),
+        text: 'First try',
+        when: 'after',
+        setup: { answerer: { kind: 'agent', id: agent.id, name: agent.name }, apps: [], level: 'never', isTry: true },
+      });
+      await sendChat(agent, 'First work', workChat);
+      await flujo.rest();
+
+      const current = (await backendFlows().getFlow(agent.id))!;
+      await flowSvc().saveChanges(current, {
+        ...current,
+        nodes: current.nodes.map(n => n.id === 'step-1'
+          ? { ...n, data: { ...n.data, properties: { ...n.data.properties, promptTemplate: 'VERSION_TWO_PROMPT' } } }
+          : n),
+      });
+
+      const mountedTry = await mountChatPage(`/chat?conversation=${encodeURIComponent(tryChat)}`, agent.id);
+      expect(await screen.findByText('The agent was changed. Your next message uses its newest version.')).toBeInTheDocument();
+      mountedTry.view.unmount();
+
+      const mountedWork = await mountChatPage(`/chat?conversation=${encodeURIComponent(workChat)}`);
+      expect(await screen.findByText('This agent has a newer version.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Use it' })).toBeInTheDocument();
+      mountedWork.view.unmount();
+
+      flujo.ai.told.length = 0;
+      await flujo.api().sendMessage(tryChat, {
+        clientId: nextId('m2'),
+        text: 'Second try',
+        when: 'after',
+        setup: { answerer: { kind: 'agent', id: agent.id, name: agent.name }, apps: [], level: 'never', isTry: true },
+      });
+      await flujo.rest();
+      expect(flujo.ai.told.some(t => t.includes('VERSION_TWO_PROMPT'))).toBe(true);
+    },
+  },
 ];
 
 describe('docs/feature-map/agents.md promises', () => {
