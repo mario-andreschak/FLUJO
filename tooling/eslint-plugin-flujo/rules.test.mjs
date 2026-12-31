@@ -6,7 +6,7 @@ import { after, describe, it } from 'node:test';
 import tsParser from '@typescript-eslint/parser';
 import { ESLint, RuleTester } from 'eslint';
 import plugin from './index.mjs';
-import { COMMON_TEST_TIMEOUT_MS } from './rules/test-waits-without-times.mjs';
+import { COMMON_ASYNC_UTIL_TIMEOUT_MS, COMMON_TEST_TIMEOUT_MS } from './rules/test-waits-without-times.mjs';
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -451,6 +451,7 @@ tester.run('test-waits-without-times', rules['test-waits-without-times'], {
     'expect(client._versionNegotiation).toEqual({ mode: "auto", probe: { timeoutMs: 20_000 } });',
     'await withWorkspaceRecoveryCapture(task, { timeoutMs: command.timeoutMs });',
     "import { LONGEST_CALL_MS } from '@/backend/services/fleet/patientFetch';\nawait sendThroughInbox(peer, call, { timeoutMs: LONGEST_CALL_MS });",
+    "import { configure, screen, waitFor, within } from '@testing-library/react';\nconfigure({ defaultHidden: true });\nconfigure({ defaultHidden: true, asyncUtilTimeout: 60_000 });\nawait waitFor(() => expect(done()).toBe(true));\nawait waitFor(() => expect(done()).toBe(true), { interval: 300 });\nawait screen.findByRole('button', { name: 'Save' });\nawait within(sheet).findByText('Ready', { exact: false });",
     'const answer = (body, status) => [body, status]; answer({}, 200);',
     'function reduce(list) { return list.reduce((sum, item) => sum + item, 0); }',
   ],
@@ -463,12 +464,19 @@ tester.run('test-waits-without-times', rules['test-waits-without-times'], {
     { code: 'await dispatcher.submit(input, { waitForCompletion: true, timeoutMs: 2_000 });', errors: [{ messageId: 'waitWithTime' }] },
     { code: 'await fleetJson(id, "/v1/models", { timeoutMs: 3_000 });', errors: [{ messageId: 'waitWithTime' }] },
     { code: 'await expect(waitUntil(() => done(), { timeoutMs: 1_500 })).rejects.toThrow();', errors: [{ messageId: 'waitWithTime' }] },
+    { code: "import { waitFor } from '@testing-library/react';\nawait waitFor(() => expect(done()).toBe(true), { timeout: 3_000 });", errors: [{ messageId: 'waitWithTime' }] },
+    { code: "import { waitFor } from '@testing-library/dom';\nconst SOON = { timeout: 5_000 };\nawait waitFor(() => expect(done()).toBe(true), SOON);", errors: [{ messageId: 'waitWithTime' }] },
+    { code: "import { screen } from '@testing-library/react';\nawait screen.findByText('Ready', undefined, { timeout: 2_000 });", errors: [{ messageId: 'waitWithTime' }] },
+    { code: "import { within } from '@testing-library/react';\nawait within(sheet).findByRole('button', { name: 'Save' }, { timeout: 5_000 });", errors: [{ messageId: 'waitWithTime' }] },
+    { code: "import { configure } from '@testing-library/react';\nconfigure({ asyncUtilTimeout: 5_000 });", errors: [{ messageId: 'shortPageLimit' }] },
+    { code: "import { configure } from '@testing-library/dom';\nconfigure({ defaultHidden: true, asyncUtilTimeout: 30_000 });", errors: [{ messageId: 'shortPageLimit' }] },
     { code: 'jest.setTimeout(60_000);', errors: [{ messageId: 'shortLimit' }] },
     { code: 'jest.setTimeout(120_000);', errors: [{ messageId: 'shortLimit' }] },
     { code: 'jest.setTimeout(outFile ? 900_000 : 120_000);', errors: [{ messageId: 'shortLimit' }] },
     { code: 'it("is quick", async () => {}, 20_000);', errors: [{ messageId: 'shortLimit' }] },
     { code: 'test.skip("is quick", async () => {}, 120_000);', errors: [{ messageId: 'shortLimit' }] },
     { code: 'it.each([1, 2])("row %d", async () => {}, 45_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: '(isWin ? it.skip : it).each([1, 2])("row %d", async () => {}, 45_000);', errors: [{ messageId: 'shortLimit' }] },
     { code: 'beforeAll(async () => {}, 60_000);', errors: [{ messageId: 'shortLimit' }] },
     { code: 'afterEach(async () => {}, 10_000);', errors: [{ messageId: 'shortLimit' }] },
     { code: 'const CASE_MS = process.platform === "win32" ? 90_000 : 30_000;\nit("runs", async () => {}, CASE_MS);', errors: [{ messageId: 'shortLimit' }] },
@@ -478,11 +486,14 @@ tester.run('test-waits-without-times', rules['test-waits-without-times'], {
 });
 
 describe('test-waits-without-times common limit', () => {
-  it('matches the common limit in jest.setup.ts', () => {
+  it('matches the common limits in jest.setup.ts', () => {
     const setup = readFileSync(path.resolve(import.meta.dirname, '../../jest.setup.ts'), 'utf8');
     const match = /\bjest\.setTimeout\(([0-9_]+)\)/.exec(setup);
     assert.ok(match, 'jest.setup.ts must call jest.setTimeout(<number>)');
     assert.equal(Number(match[1].replaceAll('_', '')), COMMON_TEST_TIMEOUT_MS);
+    const pageMatch = /\basyncUtilTimeout:\s*([0-9_]+)/.exec(setup);
+    assert.ok(pageMatch, 'jest.setup.ts must configure asyncUtilTimeout');
+    assert.equal(Number(pageMatch[1].replaceAll('_', '')), COMMON_ASYNC_UTIL_TIMEOUT_MS);
   });
 });
 

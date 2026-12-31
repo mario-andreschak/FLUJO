@@ -24,11 +24,7 @@ async function streamText(response: Response, events: number): Promise<string> {
   let text = '';
   try {
     while ((text.match(/event: fleet/g) ?? []).length < events) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const next = await Promise.race([
-        reader.read(),
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The kept Fleet events were not replayed.')), 1_000); }),
-      ]).finally(() => clearTimeout(timer));
+      const next = await reader.read();
       if (next.done) break;
       text += decoder.decode(next.value, { stream: true });
     }

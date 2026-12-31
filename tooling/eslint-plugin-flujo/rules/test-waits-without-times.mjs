@@ -1,6 +1,10 @@
 export const COMMON_TEST_TIMEOUT_MS = 120_000;
+export const COMMON_ASYNC_UTIL_TIMEOUT_MS = 30_000;
 
 const JEST_MODULES = new Set(['@jest/globals']);
+const TESTING_LIBRARY_MODULES = new Set(['@testing-library/react', '@testing-library/dom']);
+const TESTING_LIBRARY_WAITS = new Set(['waitFor', 'waitForElementToBeRemoved']);
+const FIND_BY_QUERY = /^find(?:All)?By[A-Z]/;
 const TEST_FUNCTIONS = new Set(['it', 'test', 'fit', 'xit', 'xtest']);
 const TEST_MODIFIERS = new Set(['only', 'skip', 'concurrent', 'failing']);
 const HOOK_FUNCTIONS = new Set(['beforeAll', 'afterAll', 'beforeEach', 'afterEach']);
@@ -37,6 +41,7 @@ function isTestCallee(callee, scope, seen = new Set()) {
   while (current.type === 'MemberExpression' && !current.computed && TEST_MODIFIERS.has(current.property.name)) {
     current = current.object;
   }
+  if (current !== callee) return isTestCallee(current, scope, seen);
   if (current.type !== 'Identifier') return false;
   if (TEST_FUNCTIONS.has(current.name) && isJestGlobal(scope, current.name)) return true;
   const variable = findVariable(scope, current.name);
@@ -44,7 +49,7 @@ function isTestCallee(callee, scope, seen = new Set()) {
   const [def] = variable.defs;
   if (def.type !== 'Variable' || def.parent?.kind !== 'const' || !def.node.init || seen.has(def.node)) return false;
   seen.add(def.node);
-  return isTestCallee(def.node.init, scope, seen);
+  return isTestCallee(def.node.init, variable.scope, seen);
 }
 
 function jestLimitArgument(node, scope) {
@@ -105,7 +110,7 @@ function numericValues(node, scope, seen = new Set()) {
     const [def] = variable.defs;
     if (def.type !== 'Variable' || def.parent?.kind !== 'const' || !def.node.init || seen.has(def.node)) return [];
     seen.add(def.node);
-    return numericValues(def.node.init, scope, seen);
+    return numericValues(def.node.init, variable.scope, seen);
   }
   return [];
 }
@@ -160,7 +165,7 @@ function hasPositiveTime(node, scope, seen = new Set()) {
     const [def] = variable.defs;
     if (def.type !== 'Variable' || !def.node.init || seen.has(def.node)) return false;
     seen.add(def.node);
-    return hasPositiveTime(def.node.init, scope, seen);
+    return hasPositiveTime(def.node.init, variable.scope, seen);
   }
   return false;
 }
@@ -175,22 +180,55 @@ const rule = {
     messages: {
       waitWithTime:
         'This wait has a time of its own, so a slow machine gives up although nothing is wrong. Let `waitUntil` from '
-        + '__tests__/helpers/waitFor.ts (or the call itself) wait until the test ends, and give a file with a real server '
+        + '__tests__/helpers/waitFor.ts, Testing Library waits, or the call itself use the test limit, and give a file with a real server '
         + 'at least `jest.setTimeout(180_000)`. Keep a time only where that time itself is what the test checks.',
       shortLimit:
         'jest.setup.ts already gives every test 120 seconds, and a shorter limit makes a slow machine fail although '
         + 'nothing is wrong. Leave the number out; keep one only when a test needs longer than 120_000 ms.',
+      shortPageLimit:
+        'jest.setup.ts already gives page waits 30 seconds (asyncUtilTimeout: 30_000), and a shorter limit makes a slow '
+        + 'machine fail although nothing is wrong. Leave asyncUtilTimeout out; keep one only when a test needs longer than 30_000 ms.',
     },
   },
   create(context) {
     const waitUntilNames = new Set();
     const waitForNamespaces = new Set();
+    const tlConfigureNames = new Set();
+    const tlWaitNames = new Set();
+    const tlFindNames = new Set();
+    const tlNamespaces = new Set();
     const reported = new Set();
 
     const report = (node, messageId) => {
       if (reported.has(node)) return;
       reported.add(node);
       context.report({ node, messageId });
+    };
+
+    const rememberTestingLibrary = (importedName, localName) => {
+      if (importedName === 'configure') tlConfigureNames.add(localName);
+      else if (TESTING_LIBRARY_WAITS.has(importedName)) tlWaitNames.add(localName);
+      else if (FIND_BY_QUERY.test(importedName)) tlFindNames.add(localName);
+    };
+
+    const reportTimeoutOption = (optionsNode, scope, seen = new Set()) => {
+      if (!optionsNode) return;
+      if (optionsNode.type === 'ObjectExpression') {
+        for (const property of optionsNode.properties) {
+          if (propertyName(property) === 'timeout' && !isNonWaitingValue(property.value)) {
+            report(property, 'waitWithTime');
+          }
+        }
+        return;
+      }
+      if (optionsNode.type === 'Identifier') {
+        const variable = findVariable(scope, optionsNode.name);
+        if (variable?.defs.length !== 1) return;
+        const [def] = variable.defs;
+        if (def.type !== 'Variable' || !def.node.init || seen.has(def.node)) return;
+        seen.add(def.node);
+        reportTimeoutOption(def.node.init, variable.scope, seen);
+      }
     };
 
     const isWaitUntilCall = (node, scope) => {
@@ -206,9 +244,34 @@ const rule = {
         && callee.property.type === 'Identifier' && callee.property.name === 'waitUntil';
     };
 
+    const isTestingLibraryConfigure = (callee) => (callee.type === 'Identifier' && tlConfigureNames.has(callee.name))
+      || (callee.type === 'MemberExpression' && !callee.computed
+        && callee.object.type === 'Identifier' && tlNamespaces.has(callee.object.name)
+        && callee.property.type === 'Identifier' && callee.property.name === 'configure');
+
+    const isTestingLibraryWait = (callee) => (callee.type === 'Identifier' && tlWaitNames.has(callee.name))
+      || (callee.type === 'MemberExpression' && !callee.computed
+        && callee.object.type === 'Identifier' && tlNamespaces.has(callee.object.name)
+        && callee.property.type === 'Identifier' && TESTING_LIBRARY_WAITS.has(callee.property.name));
+
+    const isTestingLibraryFindQuery = (callee) => (callee.type === 'Identifier' && tlFindNames.has(callee.name))
+      || (callee.type === 'MemberExpression' && !callee.computed
+        && callee.property.type === 'Identifier' && FIND_BY_QUERY.test(callee.property.name));
+
     return {
       ImportDeclaration(node) {
-        if (!isWaitForModule(node.source.value)) return;
+        const source = node.source.value;
+        if (TESTING_LIBRARY_MODULES.has(source)) {
+          for (const specifier of node.specifiers) {
+            if (specifier.type === 'ImportSpecifier') {
+              rememberTestingLibrary(specifier.imported.name, specifier.local.name);
+            } else if (specifier.type === 'ImportNamespaceSpecifier') {
+              tlNamespaces.add(specifier.local.name);
+            }
+          }
+          return;
+        }
+        if (!isWaitForModule(source)) return;
         for (const specifier of node.specifiers) {
           if (specifier.type === 'ImportSpecifier' && specifier.imported.name === 'waitUntil') {
             waitUntilNames.add(specifier.local.name);
@@ -219,9 +282,22 @@ const rule = {
       },
       VariableDeclarator(node) {
         if (node.init?.type !== 'CallExpression' || node.init.callee.type !== 'Identifier'
-            || node.init.callee.name !== 'require' || !isWaitForModule(node.init.arguments[0]?.value)) {
+            || node.init.callee.name !== 'require') {
           return;
         }
+        const source = node.init.arguments[0]?.value;
+        if (TESTING_LIBRARY_MODULES.has(source)) {
+          if (node.id.type === 'Identifier') tlNamespaces.add(node.id.name);
+          if (node.id.type !== 'ObjectPattern') return;
+          for (const property of node.id.properties) {
+            const imported = propertyName(property);
+            if (imported && property.value.type === 'Identifier') {
+              rememberTestingLibrary(imported, property.value.name);
+            }
+          }
+          return;
+        }
+        if (!isWaitForModule(source)) return;
         if (node.id.type === 'Identifier') waitForNamespaces.add(node.id.name);
         if (node.id.type !== 'ObjectPattern') return;
         for (const property of node.id.properties) {
@@ -238,6 +314,26 @@ const rule = {
           if (values.length > 0 && values.some((value) => value <= COMMON_TEST_TIMEOUT_MS)) {
             report(limitArg, 'shortLimit');
           }
+          return;
+        }
+        if (isTestingLibraryConfigure(node.callee)) {
+          const configArg = node.arguments[0];
+          if (configArg?.type !== 'ObjectExpression') return;
+          for (const property of configArg.properties) {
+            if (propertyName(property) !== 'asyncUtilTimeout') continue;
+            const values = numericValues(property.value, scope);
+            if (values.length > 0 && values.some((value) => value <= COMMON_ASYNC_UTIL_TIMEOUT_MS)) {
+              report(property, 'shortPageLimit');
+            }
+          }
+          return;
+        }
+        if (isTestingLibraryWait(node.callee)) {
+          reportTimeoutOption(node.arguments[1], scope);
+          return;
+        }
+        if (isTestingLibraryFindQuery(node.callee)) {
+          for (const arg of node.arguments.slice(1)) reportTimeoutOption(arg, scope);
           return;
         }
         if (!isWaitUntilCall(node, scope)) return;

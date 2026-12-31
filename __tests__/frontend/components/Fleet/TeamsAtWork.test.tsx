@@ -235,7 +235,7 @@ describe('a team of FACTORY', () => {
     const what = t('ultrateam.fleet.kind.pause');
     expect(await within(team).findByText(t('ultrateam.fleet.request.waiting', { what }))).toBeInTheDocument();
     expect(writes(CONTROL)).toEqual([expect.objectContaining({ ownerHeader: true, body: expect.objectContaining({ fleet: 'shop-a', kind: 'pause', why: t('fleet.swarm.pauseReason') }) })]);
-    expect(await within(team).findByText(t('ultrateam.fleet.request.done', { what }), undefined, { timeout: 8_000 })).toBeInTheDocument();
+    expect(await within(team).findByText(t('ultrateam.fleet.request.done', { what }))).toBeInTheDocument();
     expect(await within(team).findByText('money guard', { exact: false })).toBeInTheDocument();
     expect(within(team).getByRole('button', { name: t('ultrateam.fleet.resume') })).toBeEnabled();
   });
@@ -265,7 +265,7 @@ describe('a team of FACTORY', () => {
     });
     await choose(team, '#412', t('ultrateam.fleet.queuePut'));
     await waitFor(() => expect(orderShown()).toEqual(['#412', '#7']));
-    await waitFor(() => expect(orderShown()).toEqual(['#412', '#9', '#7']), { timeout: 8_000 });
+    await waitFor(() => expect(orderShown()).toEqual(['#412', '#9', '#7']));
   });
 
   it('has its connection changed only once what is saved could be read', async () => {

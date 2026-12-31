@@ -102,11 +102,11 @@ it('say what they do until each of them is done or has failed, in the list and i
   expect(await box('Docker sandbox')).toHaveTextContent(doing);
   says(IDS.docker, { action: 'sleep', problem: { code: 'PROVIDER_UNAVAILABLE', message: 'Docker did not answer.', at: new Date().toISOString() } });
   const failed = 'Put to sleep: did not work';
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: startsWith('Docker sandbox') })).toHaveTextContent(`${failed}Docker did not answer.`), { timeout: 10_000 });
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: startsWith('Docker sandbox') })).toHaveTextContent(`${failed}Docker did not answer.`));
   expect(within(docker).queryByText(doing)).toBeNull();
   expect(await box('Fly edge')).toHaveTextContent(doing);
   says(IDS.flyEdge, undefined, 'sleeping');
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: startsWith('Fly edge') })).toHaveTextContent('Asleep'), { timeout: 10_000 });
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: startsWith('Fly edge') })).toHaveTextContent('Asleep'));
 
   const alert = within(within(docker).getByText(failed).closest<HTMLElement>('[role="alert"]')!);
   expect(alert.getByText('Docker did not answer.')).toBeInTheDocument();

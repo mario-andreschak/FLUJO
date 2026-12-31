@@ -6,8 +6,9 @@ ends, and then writes down what it waited for. A test file that works with a rea
 `jest.setTimeout` (at least `180_000`). A time stays only where that time itself is what the test checks, with an
 `eslint-disable-next-line` that gives the reason.
 
-`jest.setup.ts` already gives every test 120 seconds. A shorter or equal limit on `jest.setTimeout`, `it`, `test` or a
-hook only cuts a slow machine short, so leave that number out unless the test needs longer.
+`jest.setup.ts` already gives every test 120 seconds and every page wait (`waitFor`, `findBy*`) 30 seconds. A shorter
+or equal limit on `jest.setTimeout`, `it`, `test`, a hook or `configure({ asyncUtilTimeout })`, or a `{ timeout }` on a
+Testing Library wait, only cuts a slow machine short, so leave that number out unless the test needs longer.
 
 Enforced by:
 - `flujo/test-waits-without-times`

@@ -127,7 +127,7 @@ describe('while the agent works', () => {
     expect(waiting).not.toHaveTextContent('next good moment');
     isReached.mockRestore();
     network.offline = false;
-    await waitFor(() => expect([...server.talk('a').outbox.map(({ text }) => text), ...said(server)]).toContain('Quick'), { timeout: 5_000 });
+    await waitFor(() => expect([...server.talk('a').outbox.map(({ text }) => text), ...said(server)]).toContain('Quick'));
   });
 
   it('brings a waiting message back into the box, or takes it back', async () => {
