@@ -57,7 +57,13 @@ import { isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses'
 import type { HeldToolCall } from '@/shared/types/approval';
 import { openAiApiError } from '@/app/v1/_errors';
 import { StopSequences } from '@/shared/anthropicMessages/stopSequences';
-import { mustAnswerInJson, mustCallTool, withWordsForModel } from '@/shared/requestSettings';
+import { leftOutHeaders } from '@/shared/leftOutTools';
+import {
+  mustCallTool,
+  withWordsForModel,
+  type RequestedResponseFormat,
+  type RequestedThinking,
+} from '@/shared/requestSettings';
 import { waitingHandoff } from '@/backend/services/mcp/flowToolContinuations';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
@@ -164,12 +170,138 @@ function stopSequencesOf(stop: ChatCompletionRequest['stop']): string[] | Respon
   return openAiApiError(400, 'stop must be a string or an array of strings.', 'invalid_request', 'stop');
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function withIgnoredSettings(response: Response, ignoredSettings: readonly string[]): Response {
+  if (ignoredSettings.length > 0 && response.status < 400) {
+    for (const [header, value] of Object.entries(leftOutHeaders({ tools: [], settings: ignoredSettings }))) {
+      response.headers.set(header, value);
+    }
+  }
+  return response;
+}
+
+function responseFormatOf(raw: unknown): RequestedResponseFormat | undefined | Response {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isPlainObject(raw)) {
+    return openAiApiError(400, 'response_format must be an object.', 'invalid_request', 'response_format');
+  }
+  if (raw.type === 'text') return undefined;
+  if (raw.type === 'json_object') return { type: 'json_object' };
+  if (raw.type !== 'json_schema') {
+    return openAiApiError(400, 'response_format.type must be text, json_object or json_schema.', 'invalid_request', 'response_format.type');
+  }
+  if (!isPlainObject(raw.json_schema)) {
+    return openAiApiError(400, 'response_format.json_schema must be an object.', 'invalid_request', 'response_format.json_schema');
+  }
+  const spec = raw.json_schema;
+  const name = typeof spec.name === 'string' ? spec.name.trim() : '';
+  if (!name) {
+    return openAiApiError(400, 'response_format.json_schema.name must be a non-empty string.', 'invalid_request', 'response_format.json_schema.name');
+  }
+  if (!isPlainObject(spec.schema)) {
+    return openAiApiError(400, 'response_format.json_schema.schema must be a JSON Schema object.', 'invalid_request', 'response_format.json_schema.schema');
+  }
+  if (spec.strict !== undefined && spec.strict !== null && typeof spec.strict !== 'boolean') {
+    return openAiApiError(400, 'response_format.json_schema.strict must be true or false.', 'invalid_request', 'response_format.json_schema.strict');
+  }
+  if (spec.description !== undefined && spec.description !== null && typeof spec.description !== 'string') {
+    return openAiApiError(400, 'response_format.json_schema.description must be a string.', 'invalid_request', 'response_format.json_schema.description');
+  }
+  return {
+    type: 'json_schema',
+    json_schema: {
+      name,
+      ...(typeof spec.description === 'string' ? { description: spec.description } : {}),
+      ...(typeof spec.strict === 'boolean' ? { strict: spec.strict } : {}),
+      schema: spec.schema,
+    },
+  };
+}
+
+function thinkingOf(
+  data: ChatCompletionRequest,
+  isDirect: boolean,
+  ignoredSettings: string[],
+): RequestedThinking | undefined | Response {
+  if (data.requestedThinking) return isDirect ? data.requestedThinking : undefined;
+  if (data.reasoning_effort !== undefined && data.reasoning_effort !== null) {
+    const effort = typeof data.reasoning_effort === 'string' ? data.reasoning_effort.trim() : '';
+    if (!effort) {
+      return openAiApiError(400, 'reasoning_effort must be a non-empty string.', 'invalid_request', 'reasoning_effort');
+    }
+    if (!isDirect) {
+      ignoredSettings.push('reasoning_effort');
+      return undefined;
+    }
+    return { kind: 'effort', effort, param: 'reasoning_effort' };
+  }
+  if (data.reasoning !== undefined && data.reasoning !== null) {
+    if (isPlainObject(data.reasoning) && typeof data.reasoning.effort === 'string' && data.reasoning.effort.trim()) {
+      if (isDirect) return { kind: 'effort', effort: data.reasoning.effort.trim(), param: 'reasoning.effort' };
+    }
+    ignoredSettings.push('reasoning');
+    return undefined;
+  }
+  if (data.thinking !== undefined && data.thinking !== null) {
+    if (isPlainObject(data.thinking)) {
+      if (data.thinking.type === 'enabled'
+        && typeof data.thinking.budget_tokens === 'number'
+        && Number.isInteger(data.thinking.budget_tokens)
+        && data.thinking.budget_tokens > 0) {
+        if (isDirect) {
+          return {
+            kind: 'anthropic',
+            thinking: { type: 'enabled', budget_tokens: data.thinking.budget_tokens },
+            thinkingParam: 'thinking',
+          };
+        }
+      } else if (data.thinking.type === 'adaptive' || data.thinking.type === 'disabled') {
+        if (isDirect) {
+          return {
+            kind: 'anthropic',
+            thinking: { type: data.thinking.type },
+            thinkingParam: 'thinking',
+          };
+        }
+      }
+    }
+    ignoredSettings.push('thinking');
+  }
+  return undefined;
+}
+
 function resolveChatRequestSettings(
   data: ChatCompletionRequest,
   isDirect: boolean,
-): { messages: OpenAI.ChatCompletionMessageParam[]; tools?: OpenAI.ChatCompletionFunctionTool[]; maxTokens?: number; stopSequences: string[] } | Response {
+): {
+  messages: OpenAI.ChatCompletionMessageParam[];
+  tools?: OpenAI.ChatCompletionFunctionTool[];
+  maxTokens?: number;
+  stopSequences: string[];
+  responseFormat?: RequestedResponseFormat;
+  thinking?: RequestedThinking;
+  ignoredSettings: string[];
+} | Response {
   const stopSequences = stopSequencesOf(data.stop);
   if (stopSequences instanceof Response) return stopSequences;
+  const ignoredSettings: string[] = [];
+  let responseFormat: RequestedResponseFormat | undefined;
+  if (data.requestedResponseFormat) {
+    if (isDirect) responseFormat = data.requestedResponseFormat;
+  } else if (data.response_format !== undefined && data.response_format !== null) {
+    if (isDirect) {
+      const parsed = responseFormatOf(data.response_format);
+      if (parsed instanceof Response) return parsed;
+      responseFormat = parsed;
+    } else if (!isPlainObject(data.response_format) || data.response_format.type !== 'text') {
+      ignoredSettings.push('response_format');
+    }
+  }
+  const thinking = thinkingOf(data, isDirect, ignoredSettings);
+  if (thinking instanceof Response) return thinking;
   const maxTokens = data.max_completion_tokens ?? data.max_tokens ?? undefined;
   let tools = data.tools;
   const words: string[] = [];
@@ -181,6 +313,7 @@ function resolveChatRequestSettings(
       return openAiApiError(400, 'tool_choice "required" requires tools to be provided.', 'invalid_request', 'tool_choice');
     }
     if (isDirect) words.push(mustCallTool());
+    else ignoredSettings.push('tool_choice');
   } else if (choice && typeof choice === 'object') {
     if (choice.type === 'function') {
       const name = choice.function?.name;
@@ -189,6 +322,7 @@ function resolveChatRequestSettings(
         return openAiApiError(400, 'tool_choice names a tool the request does not offer.', 'invalid_request', 'tool_choice');
       }
       if (isDirect) words.push(mustCallTool(demanded.function.name));
+      else ignoredSettings.push('tool_choice');
     } else if (choice.type === 'allowed_tools') {
       const allowed = (choice as { allowed_tools?: { mode?: string; tools?: Array<{ function?: { name?: string } }> } }).allowed_tools;
       if (Array.isArray(allowed?.tools)) {
@@ -197,25 +331,25 @@ function resolveChatRequestSettings(
         if (allowed.mode === 'required' && tools.length === 0) {
           return openAiApiError(400, 'tool_choice names a tool the request does not offer.', 'invalid_request', 'tool_choice');
         }
-        if (isDirect && allowed.mode === 'required' && tools.length > 0) words.push(mustCallTool());
+        if (allowed.mode === 'required' && tools.length > 0) {
+          if (isDirect) words.push(mustCallTool());
+          else ignoredSettings.push('tool_choice');
+        }
       }
     } else if (choice.type === 'custom') {
       return openAiApiError(400, 'tool_choice names a tool the request does not offer.', 'invalid_request', 'tool_choice');
     }
   }
-  if (isDirect && data.response_format && typeof data.response_format === 'object') {
-    if (data.response_format.type === 'json_object') {
-      words.push(mustAnswerInJson());
-    } else if (data.response_format.type === 'json_schema') {
-      const rawSchema = (data.response_format as { json_schema?: { schema?: unknown } }).json_schema?.schema;
-      const schema = rawSchema && typeof rawSchema === 'object' && !Array.isArray(rawSchema)
-        ? rawSchema as Record<string, unknown>
-        : undefined;
-      words.push(mustAnswerInJson(schema));
-    }
-  }
   const messages = words.length > 0 ? withWordsForModel(data.messages, words) : data.messages;
-  return { messages, tools, maxTokens, stopSequences };
+  return {
+    messages,
+    tools,
+    maxTokens,
+    stopSequences,
+    ...(responseFormat ? { responseFormat } : {}),
+    ...(thinking ? { thinking } : {}),
+    ignoredSettings,
+  };
 }
 
 // Simple token counter (approximation) - Keep as is
@@ -854,10 +988,13 @@ async function processAdmittedChatCompletion(
     if (fromSeq === undefined) {
       streamAdmission?.release();
     } else {
-      return streamAdmission
-        ? createStreamingResponse(data.model, waiting.conversationId, undefined, fromSeq, streamAdmission, undefined, externalTurn, fleet,
-          () => { void stopWaitingRun(waiting.conversationId); }, { ...streamOptions, callerTools: true })
-        : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet, onAnswerEnd: options.onAnswerEnd, callerSignal });
+      return withIgnoredSettings(
+        streamAdmission
+          ? createStreamingResponse(data.model, waiting.conversationId, undefined, fromSeq, streamAdmission, undefined, externalTurn, fleet,
+            () => { void stopWaitingRun(waiting.conversationId); }, { ...streamOptions, callerTools: true })
+          : await answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet, onAnswerEnd: options.onAnswerEnd, callerSignal }),
+        flowSettings.ignoredSettings,
+      );
     }
   }
   const admissionInput = (id: string | undefined) => ({ modelName: data.model, messages: data.messages,
@@ -957,8 +1094,11 @@ async function processAdmittedChatCompletion(
         });
 
       // Return streaming response immediately
-      return createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn, fleet,
-        stopOnDisconnect, streamOptions);
+      return withIgnoredSettings(
+        createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn, fleet,
+          stopOnDisconnect, streamOptions),
+        flowSettings.ignoredSettings,
+      );
     } catch (error) {
       // Response construction may fail after execution starts. The submitted
       // scope owns the reservation until that execution actually settles.
@@ -982,9 +1122,12 @@ async function processAdmittedChatCompletion(
         processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, externalTurn, fleet,
           runSignal, options)).finally(() => held?.release());
       // A run that offers its app's tools answers when it hands that app a call, and goes on (#1975).
-      if (!offered || !effectiveConvId) return await run;
-      return await answerAtCallerTools({ conversationId: effectiveConvId, model: data.model, fromSeq, run: offered.follow(run), fleet,
-        onAnswerEnd: options.onAnswerEnd, callerSignal });
+      if (!offered || !effectiveConvId) return withIgnoredSettings(await run, flowSettings.ignoredSettings);
+      return withIgnoredSettings(
+        await answerAtCallerTools({ conversationId: effectiveConvId, model: data.model, fromSeq, run: offered.follow(run), fleet,
+          onAnswerEnd: options.onAnswerEnd, callerSignal }),
+        flowSettings.ignoredSettings,
+      );
     } catch (error) {
       if (isConversationDurabilityError(error)) return conversationDurabilityResponse(error);
       if (isFlowRunPressureError(error)) return flowRunPressureResponse(error);
@@ -1018,6 +1161,8 @@ async function processDirectModelCompletion(data: ChatCompletionRequest, callerS
     temperature: data.temperature,
     maxTokens: settings.maxTokens,
     tools: settings.tools,
+    responseFormat: settings.responseFormat,
+    thinking: settings.thinking,
     ...hooks,
   });
 
@@ -1025,13 +1170,14 @@ async function processDirectModelCompletion(data: ChatCompletionRequest, callerS
     return streamDirectModelCompletion(
       data.model,
       generate,
-      result => directModelResultResponse(data, result, mark, settings.stopSequences),
+      result => directModelResultResponse(data, result, mark, settings.stopSequences, settings.ignoredSettings),
       callerSignal,
       mark,
       settings.stopSequences,
+      settings.ignoredSettings,
     );
   }
-  return directModelResultResponse(data, await generate({ signal: callerSignal }), mark, settings.stopSequences);
+  return directModelResultResponse(data, await generate({ signal: callerSignal }), mark, settings.stopSequences, settings.ignoredSettings);
 }
 
 function directModelResultResponse(
@@ -1039,6 +1185,7 @@ function directModelResultResponse(
   result: DirectCompletionResult,
   mark?: Record<string, unknown>,
   stopSequences: readonly string[] = [],
+  baseIgnoredSettings: readonly string[] = [],
 ): Response {
   if (!result.success) {
     log.warn('Direct model completion failed', {
@@ -1077,15 +1224,20 @@ function directModelResultResponse(
     }
   }
 
+  const extraHeaders = leftOutHeaders({
+    tools: [],
+    settings: [...new Set([...baseIgnoredSettings, ...(result.ignoredSettings ?? [])])],
+  });
+
   if (data.stream === true) {
-    return createDirectModelStreamingResponse(completion.flujo_routing ? completion.model : data.model, completion, media, mark);
+    return createDirectModelStreamingResponse(completion.flujo_routing ? completion.model : data.model, completion, media, mark, extraHeaders);
   }
 
   return NextResponse.json({
     ...completion,
     ...(media?.length ? { media } : {}),
     ...mark,
-  });
+  }, Object.keys(extraHeaders).length > 0 ? { headers: extraHeaders } : undefined);
 }
 
 // Emulate SSE streaming for a completion that already arrived in full — the
@@ -1099,6 +1251,7 @@ function createDirectModelStreamingResponse(
   completion: OpenAI.Chat.Completions.ChatCompletion & { flujo_routing?: import('@/shared/types/model/fallbackPolicy').ModelRouteReceipt },
   media?: ModelMediaPart[],
   mark?: Record<string, unknown>,
+  extraHeaders: Record<string, string> = {},
 ) {
   const encoder = new TextEncoder();
   const chunkId = completion.id || `chatcmpl-${Date.now()}`;
@@ -1154,6 +1307,7 @@ function createDirectModelStreamingResponse(
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Connection': 'keep-alive',
+      ...extraHeaders,
     },
   });
 }

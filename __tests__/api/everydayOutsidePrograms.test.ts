@@ -21,6 +21,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { createChatStore, messagesAtTheEnd } from '@/frontend/chat/store';
 import { filesOf, mediaOf, textOf } from '@/frontend/chat/talk/messageContent';
 import { StandInDevice } from '../frontend/chat/standInServer';
+import { startAnthropicStandIn } from '../../scripts/anthropic-stand-in.mjs';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -1763,6 +1764,992 @@ describe('starting, looking at, stopping and listing work through FLUJO MCP serv
         expect(getMissingTask.status).toBe(404);
         const delMissingTask = await fetch(`${flujo.address}/v1/tasks/nonexistent-task-id`, { method: 'DELETE' });
         expect(delMissingTask.status).toBe(404);
+      },
+    },
+  ])('$name', async ({ run }) => {
+    await run();
+  });
+});
+
+describe('JSON format and thinking depth from coding programs across stand-in wire services', () => {
+  const STRICT_CITY_SCHEMA: Record<string, unknown> = {
+    type: 'object',
+    properties: {
+      city: { type: 'string' },
+      ok: { type: 'boolean' },
+    },
+    required: ['city', 'ok'],
+    additionalProperties: false,
+  };
+
+  const LOOSE_CITY_SCHEMA: Record<string, unknown> = {
+    type: 'object',
+    properties: {
+      city: { type: 'string' },
+      ok: { type: 'boolean' },
+    },
+    required: ['city', 'ok'],
+  };
+
+  const KEYWORD_CITY_SCHEMA: Record<string, unknown> = {
+    type: 'object',
+    properties: {
+      city: { type: 'string', minLength: 2 },
+      ok: { type: 'boolean' },
+    },
+    required: ['city', 'ok'],
+    additionalProperties: false,
+  };
+
+  const CHAT_TOOL: OpenAI.ChatCompletionFunctionTool = {
+    type: 'function',
+    function: {
+      name: 'lookup_city',
+      description: 'Look up a city',
+      parameters: {
+        type: 'object',
+        properties: { city: { type: 'string' } },
+        required: ['city'],
+      },
+    },
+  };
+
+  const RESPONSES_TOOL: OpenAI.Responses.FunctionTool = {
+    type: 'function',
+    name: 'lookup_city',
+    description: 'Look up a city',
+    strict: false,
+    parameters: {
+      type: 'object',
+      properties: { city: { type: 'string' } },
+      required: ['city'],
+    },
+  };
+
+  const MESSAGES_TOOL: Anthropic.Tool = {
+    name: 'lookup_city',
+    description: 'Look up a city',
+    input_schema: {
+      type: 'object',
+      properties: { city: { type: 'string' } },
+      required: ['city'],
+    },
+  };
+
+  const CITY_ANSWER = '{"city":"Vienna","ok":true}';
+
+  const ANTHROPIC_UNKNOWN_SCHEMA_KEYWORDS = new Set([
+    'minLength',
+    'maxLength',
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'uniqueItems',
+    'patternProperties',
+    'minProperties',
+    'maxProperties',
+  ]);
+
+  function findSchemaKeyword(value: unknown, keyword: string): boolean {
+    if (!value || typeof value !== 'object') return false;
+    if (Array.isArray(value)) return value.some(item => findSchemaKeyword(item, keyword));
+    const rec = value as Record<string, unknown>;
+    if (keyword in rec) return true;
+    return Object.values(rec).some(child => findSchemaKeyword(child, keyword));
+  }
+
+  function anthropicSchemaViolation(value: unknown): string | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const found = anthropicSchemaViolation(item);
+        if (found) return found;
+      }
+      return undefined;
+    }
+    const rec = value as Record<string, unknown>;
+    for (const key of Object.keys(rec)) {
+      if (ANTHROPIC_UNKNOWN_SCHEMA_KEYWORDS.has(key)) {
+        return `output_config.format.schema: keyword '${key}' is not supported.`;
+      }
+    }
+    if ((rec.type === 'object' || rec.properties !== undefined) && rec.additionalProperties !== false) {
+      return "output_config.format.schema: 'additionalProperties' must be set to false on every object.";
+    }
+    for (const child of Object.values(rec)) {
+      const found = anthropicSchemaViolation(child);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
+  function writeOpenAiChatAnswer(res: import('node:http').ServerResponse, body: Record<string, unknown>, modelName: string): void {
+    const usage = { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 };
+    if (body.stream === true) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ id: 'chatcmpl-standin', object: 'chat.completion.chunk', created: 1, model: modelName, choices: [{ index: 0, delta: { role: 'assistant', content: '{"city":' }, finish_reason: null }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id: 'chatcmpl-standin', object: 'chat.completion.chunk', created: 1, model: modelName, choices: [{ index: 0, delta: { content: '"Vienna","ok":true}' }, finish_reason: null }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id: 'chatcmpl-standin', object: 'chat.completion.chunk', created: 1, model: modelName, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage })}\n\n`);
+      res.end('data: [DONE]\n\n');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      id: 'chatcmpl-standin',
+      object: 'chat.completion',
+      created: 1,
+      model: modelName,
+      choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: CITY_ANSWER } }],
+      usage,
+    }));
+  }
+
+  function writeOpenAiResponsesAnswer(res: import('node:http').ServerResponse, body: Record<string, unknown>, modelName: string): void {
+    const envelope = {
+      id: 'resp_standin',
+      object: 'response',
+      created_at: 1,
+      model: modelName,
+      status: 'completed',
+      output: [{
+        id: 'msg_standin',
+        type: 'message',
+        role: 'assistant',
+        status: 'completed',
+        content: [{ type: 'output_text', text: CITY_ANSWER, annotations: [] }],
+      }],
+      usage: { input_tokens: 12, output_tokens: 8, total_tokens: 20 },
+    };
+    if (body.stream === true) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', delta: '{"city":' })}\n\n`);
+      res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', delta: '"Vienna","ok":true}' })}\n\n`);
+      res.write(`event: response.completed\ndata: ${JSON.stringify({ type: 'response.completed', response: envelope })}\n\n`);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(envelope));
+  }
+
+  function writeOpenAi400(res: import('node:http').ServerResponse, message: string, param: string): void {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      error: {
+        message,
+        type: 'invalid_request_error',
+        code: 'unsupported_parameter',
+        param,
+      },
+    }));
+  }
+
+  let neitherServer: Server;
+  let levelsServer: Server;
+  let schemasServer: Server;
+  let anthropicStandIn: Awaited<ReturnType<typeof startAnthropicStandIn>>;
+
+  const neitherReceived: Array<{ status: number; body: Record<string, unknown> }> = [];
+  const levelsReceived: Array<{ status: number; body: Record<string, unknown> }> = [];
+  const schemasReceived: Array<{ status: number; body: Record<string, unknown> }> = [];
+  let schemasDown503 = false;
+
+  beforeAll(async () => {
+    neitherServer = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      for (const forbidden of ['response_format', 'reasoning_effort', 'reasoning', 'thinking', 'output_config', 'chat_template_kwargs', 'text']) {
+        if (body[forbidden] !== undefined) {
+          neitherReceived.push({ status: 400, body });
+          writeOpenAi400(res, `Unrecognized request argument supplied: ${forbidden}`, forbidden);
+          return;
+        }
+      }
+      neitherReceived.push({ status: 200, body });
+      writeOpenAiChatAnswer(res, body, String(body.model ?? 'plain-chat'));
+    });
+
+    levelsServer = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      for (const forbidden of ['response_format', 'thinking', 'output_config', 'reasoning_effort']) {
+        if (body[forbidden] !== undefined) {
+          levelsReceived.push({ status: 400, body });
+          writeOpenAi400(res, `Unsupported parameter: '${forbidden}' is not supported with this model.`, forbidden);
+          return;
+        }
+      }
+      const textField = body.text as { format?: { type?: string } } | undefined;
+      if (textField?.format && textField.format.type !== 'text') {
+        levelsReceived.push({ status: 400, body });
+        writeOpenAi400(res, "Unsupported parameter: 'text.format' is not supported with this model.", 'text.format');
+        return;
+      }
+      if (body.reasoning !== undefined) {
+        const reasoning = body.reasoning as Record<string, unknown>;
+        if ('max_tokens' in reasoning) {
+          levelsReceived.push({ status: 400, body });
+          writeOpenAi400(res, "Unsupported parameter: 'reasoning.max_tokens' is not supported.", 'reasoning.max_tokens');
+          return;
+        }
+        const effort = reasoning.effort;
+        if (effort !== undefined && (typeof effort !== 'string' || !['low', 'medium', 'high'].includes(effort))) {
+          levelsReceived.push({ status: 400, body });
+          writeOpenAi400(res, `Unsupported value: 'reasoning.effort' does not support '${String(effort)}' with this model.`, 'reasoning.effort');
+          return;
+        }
+      }
+      levelsReceived.push({ status: 200, body });
+      writeOpenAiResponsesAnswer(res, body, String(body.model ?? 'gpt-5-mini'));
+    });
+
+    schemasServer = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      if (schemasDown503) {
+        schemasReceived.push({ status: 503, body });
+        res.writeHead(503, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'Schemas server unavailable', type: 'server_error', code: 'unavailable' } }));
+        return;
+      }
+      for (const forbidden of ['reasoning_effort', 'reasoning', 'thinking', 'output_config', 'chat_template_kwargs']) {
+        if (body[forbidden] !== undefined) {
+          schemasReceived.push({ status: 400, body });
+          writeOpenAi400(res, `Unrecognized request argument supplied: ${forbidden}`, forbidden);
+          return;
+        }
+      }
+      const rf = body.response_format as { type?: string; json_schema?: { schema?: unknown } } | undefined;
+      if (rf?.type === 'json_schema' && findSchemaKeyword(rf.json_schema?.schema, 'minLength')) {
+        schemasReceived.push({ status: 400, body });
+        writeOpenAi400(res, "Invalid schema for response_format: keyword 'minLength' is not supported.", 'response_format');
+        return;
+      }
+      schemasReceived.push({ status: 200, body });
+      writeOpenAiChatAnswer(res, body, String(body.model ?? 'structured-only'));
+    });
+
+    await Promise.all([
+      new Promise<void>(resolve => neitherServer.listen(0, '127.0.0.1', resolve)),
+      new Promise<void>(resolve => levelsServer.listen(0, '127.0.0.1', resolve)),
+      new Promise<void>(resolve => schemasServer.listen(0, '127.0.0.1', resolve)),
+    ]);
+
+    anthropicStandIn = await startAnthropicStandIn({
+      reply: ({ body }) => {
+        const reqBody = body as {
+          model?: string;
+          max_tokens?: number;
+          thinking?: { type?: string; budget_tokens?: number };
+          output_config?: { effort?: string; format?: { type?: string; schema?: unknown } };
+        };
+        const modelName = String(reqBody.model ?? '');
+        const isAdaptiveModel = /sonnet-5-5|opus-5-5/.test(modelName);
+        if (isAdaptiveModel) {
+          if (reqBody.thinking?.type === 'enabled') {
+            return {
+              error: {
+                status: 400,
+                type: 'invalid_request_error',
+                message: "thinking.type: 'enabled' with budget_tokens is not supported by this model; use adaptive thinking with output_config.effort.",
+              },
+            };
+          }
+          if (reqBody.output_config?.effort !== undefined
+            && !['low', 'medium', 'high', 'xhigh', 'max'].includes(reqBody.output_config.effort)) {
+            return {
+              error: {
+                status: 400,
+                type: 'invalid_request_error',
+                message: `output_config.effort: Unsupported effort '${reqBody.output_config.effort}'.`,
+              },
+            };
+          }
+        } else {
+          if (reqBody.thinking?.type === 'adaptive') {
+            return {
+              error: {
+                status: 400,
+                type: 'invalid_request_error',
+                message: `thinking.type: 'adaptive' is not supported by ${modelName}.`,
+              },
+            };
+          }
+          if (reqBody.output_config?.effort !== undefined) {
+            return {
+              error: {
+                status: 400,
+                type: 'invalid_request_error',
+                message: `output_config.effort: Effort is not supported by ${modelName}.`,
+              },
+            };
+          }
+          if (reqBody.thinking?.type === 'enabled') {
+            const budget = reqBody.thinking.budget_tokens ?? 0;
+            const cap = reqBody.max_tokens ?? 0;
+            if (budget < 1024 || budget >= cap) {
+              return {
+                error: {
+                  status: 400,
+                  type: 'invalid_request_error',
+                  message: 'thinking.budget_tokens: must be at least 1024 and less than max_tokens.',
+                },
+              };
+            }
+          }
+        }
+        if (reqBody.output_config?.format !== undefined) {
+          if (reqBody.output_config.format.type !== 'json_schema') {
+            return {
+              error: {
+                status: 400,
+                type: 'invalid_request_error',
+                message: "output_config.format.type: Input should be 'json_schema'.",
+              },
+            };
+          }
+          const schemaProblem = anthropicSchemaViolation(reqBody.output_config.format.schema);
+          if (schemaProblem) {
+            return {
+              error: {
+                status: 400,
+                type: 'invalid_request_error',
+                message: schemaProblem,
+              },
+            };
+          }
+        }
+        const msgs = Array.isArray((body as { messages?: unknown[] }).messages)
+          ? (body as { messages: Array<{ role?: string; content?: unknown }> }).messages
+          : [];
+        const rawText = JSON.stringify(msgs);
+        const hasToolResult = rawText.includes('"tool_result"');
+        if (rawText.includes('CALL_LOOKUP_CITY_FIRST') && !hasToolResult) {
+          return {
+            blocks: [{
+              type: 'tool_use',
+              id: 'toolu_city_1',
+              name: 'lookup_city',
+              input: { city: 'Vienna' },
+            }],
+          };
+        }
+        return { blocks: [{ type: 'text', text: CITY_ANSWER }] };
+      },
+    });
+
+    const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+    const { encryptApiKey } = flujo.part<typeof import('@/backend/services/model/encryption')>('backend/services/model/encryption');
+    const key = await encryptApiKey('sk-wire-standin');
+    const neitherPort = (neitherServer.address() as AddressInfo).port;
+    const levelsPort = (levelsServer.address() as AddressInfo).port;
+    const schemasPort = (schemasServer.address() as AddressInfo).port;
+    const existing = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+    await saveItem(StorageKey.MODELS, [
+      ...existing,
+      {
+        id: 'neither-wire',
+        name: 'plain-chat',
+        displayName: 'NeitherWire',
+        provider: 'openai',
+        adapter: 'openai',
+        ApiKey: key,
+        baseUrl: `http://127.0.0.1:${neitherPort}/v1`,
+        promptTemplate: '',
+        supportsTools: true,
+      },
+      {
+        id: 'refusing-neither-wire',
+        name: 'gpt-5-refusing',
+        displayName: 'RefusingNeitherWire',
+        provider: 'openai',
+        adapter: 'openai',
+        ApiKey: key,
+        baseUrl: `http://127.0.0.1:${neitherPort}/v1`,
+        promptTemplate: '',
+        supportsTools: true,
+        supportedParameters: ['reasoning', 'structured_outputs', 'tools'],
+      },
+      {
+        id: 'levels-wire',
+        name: 'gpt-5-mini',
+        displayName: 'LevelsWire',
+        provider: 'openai',
+        adapter: 'openai-responses',
+        ApiKey: key,
+        baseUrl: `http://127.0.0.1:${levelsPort}/v1`,
+        promptTemplate: '',
+        supportsTools: true,
+      },
+      {
+        id: 'schemas-wire',
+        name: 'structured-only',
+        displayName: 'SchemasWire',
+        provider: 'openai',
+        adapter: 'openai',
+        ApiKey: key,
+        baseUrl: `http://127.0.0.1:${schemasPort}/v1`,
+        promptTemplate: '',
+        supportsTools: true,
+        supportedParameters: ['structured_outputs', 'tools'],
+      },
+      {
+        id: 'anthropic-adaptive-wire',
+        name: 'claude-sonnet-5-5',
+        displayName: 'AnthropicAdaptiveWire',
+        provider: 'anthropic',
+        adapter: 'anthropic',
+        ApiKey: key,
+        baseUrl: anthropicStandIn.baseUrl,
+        promptTemplate: '',
+        supportsTools: true,
+      },
+      {
+        id: 'anthropic-budget-wire',
+        name: 'claude-haiku-4-5',
+        displayName: 'AnthropicBudgetWire',
+        provider: 'anthropic',
+        adapter: 'anthropic',
+        ApiKey: key,
+        baseUrl: anthropicStandIn.baseUrl,
+        promptTemplate: '',
+        supportsTools: true,
+      },
+      {
+        id: 'custom-options-wire',
+        name: 'local-custom-thinker',
+        displayName: 'CustomOptionsWire',
+        provider: 'ollama',
+        adapter: 'openai-responses',
+        reasoningEffortOptions: ['low', 'high'],
+        ApiKey: key,
+        baseUrl: `http://127.0.0.1:${levelsPort}/v1`,
+        promptTemplate: '',
+        supportsTools: true,
+      },
+      {
+        id: 'policy-format-thinking',
+        name: 'policy/format-thinking',
+        displayName: 'policy/format-thinking',
+        ApiKey: '',
+        promptTemplate: '',
+        fallbackPolicy: { modelIds: ['schemas-wire', 'neither-wire'] },
+      },
+    ]);
+  });
+
+  afterAll(async () => {
+    await anthropicStandIn?.close();
+    for (const srv of [neitherServer, levelsServer, schemasServer]) {
+      if (!srv) continue;
+      srv.closeAllConnections();
+      await new Promise<void>(resolve => srv.close(() => resolve()));
+    }
+  });
+
+  type CodingRequestKind = 'adaptive-effort' | 'enabled-budget' | 'responses-xhigh' | 'chat-xhigh';
+
+  async function askCodingProgram(opts: {
+    model: string;
+    kind: CodingRequestKind;
+    stream: boolean;
+    withTools: boolean;
+    schema?: Record<string, unknown> | 'json_object';
+  }): Promise<{ parsed: Record<string, unknown>; ignoredSettings: string }> {
+    const schema = opts.schema ?? STRICT_CITY_SCHEMA;
+    if (opts.kind === 'adaptive-effort' || opts.kind === 'enabled-budget') {
+      const thinking = opts.kind === 'adaptive-effort'
+        ? { type: 'adaptive' as const }
+        : { type: 'enabled' as const, budget_tokens: 4096 };
+      const outputConfig: Record<string, unknown> = {
+        ...(opts.kind === 'adaptive-effort' ? { effort: 'high' } : {}),
+        ...(schema !== 'json_object' ? { format: { type: 'json_schema', schema } } : {}),
+      };
+      if (opts.stream) {
+        const raw = await anthropicClient().messages.create({
+          model: opts.model,
+          max_tokens: 16000,
+          stream: true,
+          thinking,
+          ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
+          ...(opts.withTools ? { tools: [MESSAGES_TOOL] } : {}),
+          messages: [{ role: 'user', content: 'Return Vienna JSON' }],
+        } as unknown as Anthropic.MessageCreateParamsStreaming).withResponse();
+        let text = '';
+        for await (const event of raw.data) {
+          if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+            text += event.delta.text;
+          }
+        }
+        return {
+          parsed: JSON.parse(text) as Record<string, unknown>,
+          ignoredSettings: raw.response.headers.get('x-flujo-ignored-settings') ?? '',
+        };
+      }
+      const raw = await anthropicClient().messages.create({
+        model: opts.model,
+        max_tokens: 16000,
+        thinking,
+        ...(Object.keys(outputConfig).length > 0 ? { output_config: outputConfig } : {}),
+        ...(opts.withTools ? { tools: [MESSAGES_TOOL] } : {}),
+        messages: [{ role: 'user', content: 'Return Vienna JSON' }],
+      } as unknown as Anthropic.MessageCreateParamsNonStreaming).withResponse();
+      const firstBlock = raw.data.content[0];
+      const text = firstBlock?.type === 'text' ? firstBlock.text : '';
+      return {
+        parsed: JSON.parse(text) as Record<string, unknown>,
+        ignoredSettings: raw.response.headers.get('x-flujo-ignored-settings') ?? '',
+      };
+    }
+
+    if (opts.kind === 'responses-xhigh') {
+      const format = schema === 'json_object'
+        ? { type: 'json_object' as const }
+        : { type: 'json_schema' as const, name: 'city_reply', strict: true, schema };
+      if (opts.stream) {
+        const raw = await openAiClient().responses.create({
+          model: opts.model,
+          stream: true,
+          input: 'Return Vienna JSON',
+          reasoning: { effort: 'xhigh' },
+          text: { format },
+          ...(opts.withTools ? { tools: [RESPONSES_TOOL] } : {}),
+        } as unknown as OpenAI.Responses.ResponseCreateParamsStreaming).withResponse();
+        let text = '';
+        for await (const event of raw.data) {
+          if (event.type === 'response.output_text.delta') text += event.delta;
+        }
+        return {
+          parsed: JSON.parse(text) as Record<string, unknown>,
+          ignoredSettings: raw.response.headers.get('x-flujo-ignored-settings') ?? '',
+        };
+      }
+      const raw = await openAiClient().responses.create({
+        model: opts.model,
+        input: 'Return Vienna JSON',
+        reasoning: { effort: 'xhigh' },
+        text: { format },
+        ...(opts.withTools ? { tools: [RESPONSES_TOOL] } : {}),
+      } as unknown as OpenAI.Responses.ResponseCreateParamsNonStreaming).withResponse();
+      return {
+        parsed: JSON.parse(raw.data.output_text) as Record<string, unknown>,
+        ignoredSettings: raw.response.headers.get('x-flujo-ignored-settings') ?? '',
+      };
+    }
+
+    const responseFormat = schema === 'json_object'
+      ? { type: 'json_object' as const }
+      : { type: 'json_schema' as const, json_schema: { name: 'city_reply', strict: true, schema } };
+    if (opts.stream) {
+      const raw = await openAiClient().chat.completions.create({
+        model: opts.model,
+        stream: true,
+        messages: [{ role: 'user', content: 'Return Vienna JSON' }],
+        reasoning_effort: 'xhigh',
+        response_format: responseFormat,
+        ...(opts.withTools ? { tools: [CHAT_TOOL] } : {}),
+      } as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming).withResponse();
+      let text = '';
+      for await (const chunk of raw.data) {
+        text += chunk.choices[0]?.delta?.content ?? '';
+      }
+      return {
+        parsed: JSON.parse(text) as Record<string, unknown>,
+        ignoredSettings: raw.response.headers.get('x-flujo-ignored-settings') ?? '',
+      };
+    }
+    const raw = await openAiClient().chat.completions.create({
+      model: opts.model,
+      messages: [{ role: 'user', content: 'Return Vienna JSON' }],
+      reasoning_effort: 'xhigh',
+      response_format: responseFormat,
+      ...(opts.withTools ? { tools: [CHAT_TOOL] } : {}),
+    } as unknown as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming).withResponse();
+    return {
+      parsed: JSON.parse(raw.data.choices[0]?.message?.content ?? '') as Record<string, unknown>,
+      ignoredSettings: raw.response.headers.get('x-flujo-ignored-settings') ?? '',
+    };
+  }
+
+  const CODING_REQUEST_KINDS: readonly CodingRequestKind[] = [
+    'adaptive-effort',
+    'enabled-budget',
+    'responses-xhigh',
+    'chat-xhigh',
+  ];
+
+  it.each([
+    {
+      name: 'service that knows neither answers every coding-program request using JSON words and omitted thinking, and recovers and remembers when a misdeclared model refuses 400',
+      run: async () => {
+        for (const kind of CODING_REQUEST_KINDS) {
+          for (const stream of [false, true]) {
+            for (const withTools of [false, true]) {
+              const before = neitherReceived.length;
+              const reply = await askCodingProgram({ model: 'model-NeitherWire', kind, stream, withTools });
+              expect(reply.parsed).toEqual({ city: 'Vienna', ok: true });
+              const calls = neitherReceived.slice(before);
+              expect(calls).toHaveLength(1);
+              expect(calls[0]!.status).toBe(200);
+              expect(calls[0]!.body.response_format).toBeUndefined();
+              expect(calls[0]!.body.reasoning_effort).toBeUndefined();
+              expect(JSON.stringify(calls[0]!.body.messages)).toContain('JSON Schema');
+              if (withTools) expect((calls[0]!.body.tools as unknown[])?.length).toBe(1);
+              if (kind === 'adaptive-effort') {
+                expect(reply.ignoredSettings).toContain('thinking');
+                expect(reply.ignoredSettings).toContain('output_config.effort');
+              } else if (kind === 'enabled-budget') {
+                expect(reply.ignoredSettings).toContain('thinking');
+              } else if (kind === 'responses-xhigh') {
+                expect(reply.ignoredSettings).toContain('reasoning.effort');
+              } else {
+                expect(reply.ignoredSettings).toContain('reasoning_effort');
+              }
+            }
+          }
+        }
+
+        const firstStart = neitherReceived.length;
+        const recovered = await askCodingProgram({
+          model: 'model-RefusingNeitherWire',
+          kind: 'chat-xhigh',
+          stream: true,
+          withTools: true,
+        });
+        expect(recovered.parsed).toEqual({ city: 'Vienna', ok: true });
+        const firstCalls = neitherReceived.slice(firstStart);
+        expect(firstCalls.map(c => c.status)).toEqual([400, 400, 200]);
+        expect(JSON.stringify(firstCalls.at(-1)!.body.messages)).toContain('JSON Schema');
+
+        const secondStart = neitherReceived.length;
+        const remembered = await askCodingProgram({
+          model: 'model-RefusingNeitherWire',
+          kind: 'responses-xhigh',
+          stream: false,
+          withTools: false,
+          schema: 'json_object',
+        });
+        expect(remembered.parsed).toEqual({ city: 'Vienna', ok: true });
+        expect(remembered.ignoredSettings).toContain('reasoning.effort');
+        const secondCalls = neitherReceived.slice(secondStart);
+        expect(secondCalls.every(c => c.body.reasoning_effort === undefined)).toBe(true);
+        expect(secondCalls.at(-1)!.status).toBe(200);
+      },
+    },
+    {
+      name: 'service that knows effort levels receives nearest supported level and JSON words across all coding-program requests, streamed and unstreamed, with and without tools',
+      run: async () => {
+        for (const kind of CODING_REQUEST_KINDS) {
+          for (const stream of [false, true]) {
+            for (const withTools of [false, true]) {
+              const before = levelsReceived.length;
+              const reply = await askCodingProgram({ model: 'model-LevelsWire', kind, stream, withTools });
+              expect(reply.parsed).toEqual({ city: 'Vienna', ok: true });
+              expect(reply.ignoredSettings).toBe('');
+              const okCalls = levelsReceived.slice(before).filter(c => c.status === 200);
+              expect(okCalls).toHaveLength(1);
+              const sent = okCalls[0]!.body;
+              const expectedEffort = kind === 'enabled-budget' ? 'medium' : 'high';
+              expect(sent.reasoning).toEqual({ effort: expectedEffort });
+              expect(sent.text).toBeUndefined();
+              expect(JSON.stringify(sent.input)).toContain('JSON Schema');
+              if (withTools) expect((sent.tools as unknown[])?.length).toBe(1);
+            }
+          }
+        }
+      },
+    },
+    {
+      name: 'service that knows schemas receives native response_format without prompt words, omits thinking, and falls back to words when a schema keyword is refused',
+      run: async () => {
+        for (const kind of CODING_REQUEST_KINDS) {
+          for (const stream of [false, true]) {
+            for (const withTools of [false, true]) {
+              const before = schemasReceived.length;
+              const reply = await askCodingProgram({ model: 'model-SchemasWire', kind, stream, withTools });
+              expect(reply.parsed).toEqual({ city: 'Vienna', ok: true });
+              expect(reply.ignoredSettings).not.toBe('');
+              const calls = schemasReceived.slice(before);
+              expect(calls).toHaveLength(1);
+              expect(calls[0]!.status).toBe(200);
+              expect(calls[0]!.body.reasoning_effort).toBeUndefined();
+              expect(calls[0]!.body.response_format).toMatchObject({
+                type: 'json_schema',
+                json_schema: { schema: STRICT_CITY_SCHEMA },
+              });
+              expect(JSON.stringify(calls[0]!.body.messages)).not.toContain('JSON Schema');
+              if (withTools) expect((calls[0]!.body.tools as unknown[])?.length).toBe(1);
+            }
+          }
+        }
+
+        const jsonObjStart = schemasReceived.length;
+        const jsonObjReply = await askCodingProgram({
+          model: 'model-SchemasWire',
+          kind: 'responses-xhigh',
+          stream: false,
+          withTools: false,
+          schema: 'json_object',
+        });
+        expect(jsonObjReply.parsed).toEqual({ city: 'Vienna', ok: true });
+        expect(schemasReceived.slice(jsonObjStart)[0]?.body.response_format).toEqual({ type: 'json_object' });
+
+        const refusedSchemaStart = schemasReceived.length;
+        const fallbackReply = await askCodingProgram({
+          model: 'model-SchemasWire',
+          kind: 'chat-xhigh',
+          stream: true,
+          withTools: true,
+          schema: KEYWORD_CITY_SCHEMA,
+        });
+        expect(fallbackReply.parsed).toEqual({ city: 'Vienna', ok: true });
+        const fallbackCalls = schemasReceived.slice(refusedSchemaStart);
+        expect(fallbackCalls.map(c => c.status)).toEqual([400, 200]);
+        expect(fallbackCalls[1]!.body.response_format).toBeUndefined();
+        expect(JSON.stringify(fallbackCalls[1]!.body.messages)).toContain('minLength');
+      },
+    },
+    {
+      name: 'service like Anthropic enforces adaptive vs budget thinking and strict object schemas, while json_object and refused schemas answer via prompt words',
+      run: async () => {
+        for (const kind of CODING_REQUEST_KINDS) {
+          for (const stream of [false, true]) {
+            for (const withTools of [false, true]) {
+              const before = anthropicStandIn.requests.length;
+              const reply = await askCodingProgram({
+                model: 'model-AnthropicAdaptiveWire',
+                kind,
+                stream,
+                withTools,
+                schema: STRICT_CITY_SCHEMA,
+              });
+              expect(reply.parsed).toEqual({ city: 'Vienna', ok: true });
+              expect(reply.ignoredSettings).toBe('');
+              const calls = anthropicStandIn.requests.slice(before).filter(r => r.path === '/v1/messages');
+              expect(calls).toHaveLength(1);
+              expect(calls[0]!.status).toBe(200);
+              const sent = calls[0]!.body as {
+                thinking?: Record<string, unknown>;
+                output_config?: { effort?: string; format?: Record<string, unknown> };
+                system?: unknown;
+                tools?: unknown[];
+              };
+              if (kind === 'adaptive-effort') {
+                expect(sent.thinking).toEqual({ type: 'adaptive' });
+                expect(sent.output_config?.effort).toBe('high');
+              } else if (kind === 'enabled-budget') {
+                expect(sent.thinking).toEqual({ type: 'adaptive' });
+                expect(sent.output_config?.effort).toBe('medium');
+              } else {
+                expect(sent.output_config?.effort).toBe('xhigh');
+              }
+              expect(sent.output_config?.format).toEqual({ type: 'json_schema', schema: STRICT_CITY_SCHEMA });
+              expect(JSON.stringify(sent.system ?? '')).not.toContain('JSON Schema');
+              if (withTools) expect(sent.tools?.length).toBe(1);
+            }
+          }
+        }
+
+        for (const kind of CODING_REQUEST_KINDS) {
+          for (const stream of [false, true]) {
+            for (const withTools of [false, true]) {
+              const before = anthropicStandIn.requests.length;
+              const reply = await askCodingProgram({
+                model: 'model-AnthropicBudgetWire',
+                kind,
+                stream,
+                withTools,
+                schema: STRICT_CITY_SCHEMA,
+              });
+              expect(reply.parsed).toEqual({ city: 'Vienna', ok: true });
+              const calls = anthropicStandIn.requests.slice(before).filter(r => r.path === '/v1/messages');
+              expect(calls).toHaveLength(1);
+              expect(calls[0]!.status).toBe(200);
+              const sent = calls[0]!.body as {
+                thinking?: Record<string, unknown>;
+                output_config?: { effort?: string; format?: Record<string, unknown> };
+              };
+              expect(sent.output_config?.effort).toBeUndefined();
+              if (kind === 'enabled-budget') {
+                expect(sent.thinking).toEqual({ type: 'enabled', budget_tokens: 4096 });
+                expect(reply.ignoredSettings).toBe('');
+              } else {
+                expect(sent.thinking).toBeUndefined();
+                expect(reply.ignoredSettings).not.toBe('');
+              }
+              expect(sent.output_config?.format).toEqual({ type: 'json_schema', schema: STRICT_CITY_SCHEMA });
+            }
+          }
+        }
+
+        for (const badSchema of [LOOSE_CITY_SCHEMA, KEYWORD_CITY_SCHEMA]) {
+          for (const stream of [false, true]) {
+            const before = anthropicStandIn.requests.length;
+            const reply = await askCodingProgram({
+              model: 'model-AnthropicAdaptiveWire',
+              kind: 'adaptive-effort',
+              stream,
+              withTools: true,
+              schema: badSchema,
+            });
+            expect(reply.parsed).toEqual({ city: 'Vienna', ok: true });
+            const calls = anthropicStandIn.requests.slice(before).filter(r => r.path === '/v1/messages');
+            expect(calls.map(c => c.status)).toEqual([400, 200]);
+            const retryBody = calls[1]!.body as { output_config?: { effort?: string; format?: unknown }; system?: unknown };
+            expect(retryBody.output_config?.format).toBeUndefined();
+            expect(retryBody.output_config?.effort).toBe('high');
+            expect(JSON.stringify(retryBody.system ?? '')).toContain('JSON Schema');
+          }
+        }
+
+        const jsonObjectStart = anthropicStandIn.requests.length;
+        const jsonObjectReply = await askCodingProgram({
+          model: 'model-AnthropicAdaptiveWire',
+          kind: 'responses-xhigh',
+          stream: false,
+          withTools: false,
+          schema: 'json_object',
+        });
+        expect(jsonObjectReply.parsed).toEqual({ city: 'Vienna', ok: true });
+        const jsonObjectCalls = anthropicStandIn.requests.slice(jsonObjectStart).filter(r => r.path === '/v1/messages');
+        expect(jsonObjectCalls).toHaveLength(1);
+        expect((jsonObjectCalls[0]!.body as { output_config?: { format?: unknown } }).output_config?.format).toBeUndefined();
+        expect(JSON.stringify((jsonObjectCalls[0]!.body as { system?: unknown }).system ?? '')).toContain('JSON object');
+      },
+    },
+    {
+      name: 'agents keep their own step settings and malformed thinking is refused only where the real service refuses it',
+      run: async () => {
+        const chatFlow = await openAiClient().chat.completions.create({
+          model: 'flow-OutsideChatFlow',
+          messages: [{ role: 'user', content: 'Flow ignores caller thinking' }],
+          reasoning_effort: 'xhigh',
+          response_format: { type: 'json_object' },
+        }).withResponse();
+        expect(chatFlow.data.choices[0]?.message?.content).toBe('Done.');
+        expect(chatFlow.response.headers.get('x-flujo-ignored-settings')).toContain('reasoning_effort');
+        expect(chatFlow.response.headers.get('x-flujo-ignored-settings')).toContain('response_format');
+
+        const respFlow = await openAiClient().responses.create({
+          model: 'flow-OutsideRespFlow',
+          input: 'Flow ignores Responses reasoning',
+          reasoning: { effort: 'xhigh' },
+          text: { format: { type: 'json_object' } },
+        }).withResponse();
+        expect(respFlow.data.output_text).toBe('Done.');
+        expect(respFlow.response.headers.get('x-flujo-ignored-settings')).toContain('reasoning');
+        expect(respFlow.response.headers.get('x-flujo-ignored-settings')).toContain('text.format');
+
+        const msgFlow = await anthropicClient().messages.create({
+          model: 'flow-OutsideMsgFlow',
+          max_tokens: 1024,
+          thinking: { type: 'adaptive' },
+          output_config: { effort: 'high', format: { type: 'json_schema', schema: STRICT_CITY_SCHEMA } },
+          messages: [{ role: 'user', content: 'Flow ignores Messages thinking' }],
+        } as unknown as Anthropic.MessageCreateParamsNonStreaming).withResponse();
+        expect(msgFlow.data.content[0]).toMatchObject({ type: 'text', text: 'Done.' });
+        expect(msgFlow.response.headers.get('x-flujo-ignored-settings')).toContain('thinking');
+        expect(msgFlow.response.headers.get('x-flujo-ignored-settings')).toContain('output_config.effort');
+        expect(msgFlow.response.headers.get('x-flujo-ignored-settings')).toContain('output_config.format');
+
+        await expect(anthropicClient().messages.create({
+          model: 'model-NeitherWire',
+          max_tokens: 256,
+          thinking: 'yes',
+          messages: [{ role: 'user', content: 'Malformed Anthropic thinking' }],
+        } as unknown as Anthropic.MessageCreateParamsNonStreaming)).rejects.toMatchObject({ status: 400 });
+
+        await expect(openAiClient().responses.create({
+          model: 'model-NeitherWire',
+          input: 'Malformed Responses reasoning',
+          reasoning: 'hard',
+        } as unknown as OpenAI.Responses.ResponseCreateParamsNonStreaming)).rejects.toMatchObject({ status: 400, param: 'reasoning' });
+
+        await expect(openAiClient().chat.completions.create({
+          model: 'model-NeitherWire',
+          messages: [{ role: 'user', content: 'Malformed Chat reasoning_effort' }],
+          reasoning_effort: '' as OpenAI.ReasoningEffort,
+        })).rejects.toMatchObject({ status: 400, param: 'reasoning_effort' });
+
+        const chatWithUnknownThinking = await openAiClient().chat.completions.create({
+          model: 'model-NeitherWire',
+          messages: [{ role: 'user', content: 'Extra thinking string on chat completions still works' }],
+          thinking: 'yes',
+        } as unknown as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming).withResponse();
+        expect(chatWithUnknownThinking.response.status).toBe(200);
+        expect(chatWithUnknownThinking.response.headers.get('x-flujo-ignored-settings')).toContain('thinking');
+
+        const respWithUnknownThinking = await openAiClient().responses.create({
+          model: 'model-NeitherWire',
+          input: 'Extra thinking string on responses still works',
+          thinking: 'yes',
+        } as unknown as OpenAI.Responses.ResponseCreateParamsNonStreaming).withResponse();
+        expect(respWithUnknownThinking.response.status).toBe(200);
+        expect(respWithUnknownThinking.response.headers.get('x-flujo-ignored-settings')).toContain('thinking');
+      },
+    },
+    {
+      name: 'custom reasoningEffortOptions, multi-turn client tool call + result with thinking and schema, and fallback policies adapt per member',
+      run: async () => {
+        for (const [asked, expected] of [['minimal', 'low'], ['medium', 'high'], ['xhigh', 'high']] as const) {
+          const before = levelsReceived.length;
+          const res = await openAiClient().responses.create({
+            model: 'model-CustomOptionsWire',
+            input: `Custom effort ${asked}`,
+            reasoning: { effort: asked as OpenAI.ReasoningEffort },
+            text: { format: { type: 'json_schema', name: 'city_reply', strict: true, schema: STRICT_CITY_SCHEMA } },
+          });
+          expect(JSON.parse(res.output_text)).toEqual({ city: 'Vienna', ok: true });
+          const sent = levelsReceived.slice(before).find(c => c.status === 200)?.body;
+          expect(sent?.reasoning).toEqual({ effort: expected });
+        }
+
+        const turn1 = await anthropicClient().messages.create({
+          model: 'model-AnthropicAdaptiveWire',
+          max_tokens: 16000,
+          thinking: { type: 'adaptive' },
+          output_config: { effort: 'high', format: { type: 'json_schema', schema: STRICT_CITY_SCHEMA } },
+          tools: [MESSAGES_TOOL],
+          messages: [{ role: 'user', content: 'CALL_LOOKUP_CITY_FIRST then answer in JSON' }],
+        } as unknown as Anthropic.MessageCreateParamsNonStreaming);
+        expect(turn1.stop_reason).toBe('tool_use');
+        const toolUse = turn1.content.find(b => b.type === 'tool_use');
+        expect(toolUse).toMatchObject({ type: 'tool_use', name: 'lookup_city', input: { city: 'Vienna' } });
+
+        const turn2 = await anthropicClient().messages.create({
+          model: 'model-AnthropicAdaptiveWire',
+          max_tokens: 16000,
+          thinking: { type: 'adaptive' },
+          output_config: { effort: 'high', format: { type: 'json_schema', schema: STRICT_CITY_SCHEMA } },
+          tools: [MESSAGES_TOOL],
+          messages: [
+            { role: 'user', content: 'CALL_LOOKUP_CITY_FIRST then answer in JSON' },
+            { role: 'assistant', content: turn1.content },
+            { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUse!.id, content: 'Vienna is sunny' }] },
+          ],
+        } as unknown as Anthropic.MessageCreateParamsNonStreaming);
+        const turn2Text = turn2.content[0]?.type === 'text' ? turn2.content[0].text : '';
+        expect(JSON.parse(turn2Text)).toEqual({ city: 'Vienna', ok: true });
+
+        schemasDown503 = true;
+        try {
+          const policyReply = await askCodingProgram({
+            model: 'policy/format-thinking',
+            kind: 'responses-xhigh',
+            stream: true,
+            withTools: false,
+            schema: STRICT_CITY_SCHEMA,
+          });
+          expect(policyReply.parsed).toEqual({ city: 'Vienna', ok: true });
+          expect(policyReply.ignoredSettings).toContain('reasoning.effort');
+        } finally {
+          schemasDown503 = false;
+        }
       },
     },
   ])('$name', async ({ run }) => {

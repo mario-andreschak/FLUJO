@@ -25,9 +25,14 @@ describe('translateMessagesRequest', () => {
         { role: 'user', content: 'How are you?' },
       ],
       stream: true, max_tokens: 32000, temperature: 0.2,
+      requestedThinking: {
+        kind: 'anthropic',
+        thinking: { type: 'enabled', budget_tokens: 1000 },
+        thinkingParam: 'thinking',
+      },
     });
     expect(translated.stopSequences).toEqual(['END']);
-    expect(translated.ignoredSettings).toEqual(['top_p', 'metadata', 'thinking']);
+    expect(translated.ignoredSettings).toEqual(['top_p', 'metadata']);
   });
 
   it('answers what Claude Code sends and names the settings that change nothing here', () => {
@@ -36,24 +41,74 @@ describe('translateMessagesRequest', () => {
       metadata: { user_id: 'user_1' }, thinking: { type: 'adaptive' }, context_management: { edits: [] }, output_config: { effort: 'high' }, temperature: null,
       tool_choice: { type: 'auto', disable_parallel_tool_use: true },
     });
-    expect(chat).toMatchObject({ messages: [{ role: 'user', content: 'Hi' }], max_tokens: 32000, stream: true });
-    expect(ignoredSettings).toEqual(['metadata', 'thinking', 'context_management', 'output_config.effort', 'tool_choice.disable_parallel_tool_use']);
+    expect(chat).toMatchObject({
+      messages: [{ role: 'user', content: 'Hi' }],
+      max_tokens: 32000,
+      stream: true,
+      requestedThinking: {
+        kind: 'anthropic',
+        thinking: { type: 'adaptive' },
+        effort: 'high',
+        thinkingParam: 'thinking',
+        effortParam: 'output_config.effort',
+      },
+    });
+    expect(ignoredSettings).toEqual(['metadata', 'context_management', 'tool_choice.disable_parallel_tool_use']);
   });
 
-  it.each([['max_tokens', 0], ['temperature', 'warm'], ['stream', 'yes'], ['stop_sequences', ['']]])('refuses an unreadable %s by name', (param, value) => {
+  it.each([
+    ['max_tokens', 0], ['temperature', 'warm'], ['stream', 'yes'], ['stop_sequences', ['']],
+    ['thinking', 'yes'], ['output_config', 'json'],
+  ])('refuses an unreadable %s by name', (param, value) => {
     expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], [param]: value }))
       .toThrow(expect.objectContaining({ param }));
   });
 
-  it('tells a model which tool it must call and which JSON the app wants, and says when an agent is not told', () => {
+  it('refuses malformed thinking and output_config settings by name', () => {
+    expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], thinking: { type: 'enabled', budget_tokens: 0 } }))
+      .toThrow(expect.objectContaining({ param: 'thinking.budget_tokens' }));
+    expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], thinking: { type: 'unknown' } }))
+      .toThrow(expect.objectContaining({ param: 'thinking.type' }));
+    expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], output_config: { effort: '' } }))
+      .toThrow(expect.objectContaining({ param: 'output_config.effort' }));
+    expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], output_config: { format: { type: 'json_schema' } } }))
+      .toThrow(expect.objectContaining({ param: 'output_config.format' }));
+  });
+
+  it('tells a model which tool it must call, forwards format and thinking only to direct models, and leaves an agent untouched', () => {
     const asked = (model: string) => translateMessagesRequest({
       model, max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], tools: [{ name: 'Read', input_schema: {} }],
-      tool_choice: { type: 'tool', name: 'Read' }, output_config: { format: { type: 'json_schema', schema: { type: 'object' } } },
+      thinking: { type: 'adaptive' },
+      tool_choice: { type: 'tool', name: 'Read' },
+      output_config: { effort: 'high', format: { type: 'json_schema', schema: { type: 'object' } } },
     });
-    expect(asked('model-Test')).toMatchObject({ ignoredSettings: [], chat: { messages: [
-      { role: 'system', content: expect.stringMatching(/tool Read[^]*\{"type":"object"\}/) }, { role: 'user', content: 'Hi' },
-    ] } });
-    expect(asked('flow-Test')).toMatchObject({ ignoredSettings: ['output_config.format', 'tool_choice'], chat: { messages: [{ role: 'user', content: 'Hi' }] } });
+    expect(asked('model-Test')).toMatchObject({
+      ignoredSettings: [],
+      chat: {
+        messages: [
+          { role: 'system', content: expect.stringContaining('tool Read') },
+          { role: 'user', content: 'Hi' },
+        ],
+        requestedResponseFormat: {
+          type: 'json_schema',
+          json_schema: { name: 'response', schema: { type: 'object' } },
+        },
+        requestedThinking: {
+          kind: 'anthropic',
+          thinking: { type: 'adaptive' },
+          effort: 'high',
+          thinkingParam: 'thinking',
+          effortParam: 'output_config.effort',
+        },
+      },
+    });
+    const agent = asked('flow-Test');
+    expect(agent).toMatchObject({
+      ignoredSettings: ['thinking', 'output_config.effort', 'output_config.format', 'tool_choice'],
+      chat: { messages: [{ role: 'user', content: 'Hi' }] },
+    });
+    expect(agent.chat.requestedResponseFormat).toBeUndefined();
+    expect(agent.chat.requestedThinking).toBeUndefined();
   });
 
   it('keeps system messages sent inside the conversation in place', () => {

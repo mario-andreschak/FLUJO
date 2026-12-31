@@ -9,10 +9,15 @@ export interface LeftOutTool {
 
 const LEFT_OUT_TOOLS_HEADER = 'x-flujo-ignored-tools';
 const LEFT_OUT_BLOCKS_HEADER = 'x-flujo-ignored-blocks';
-const IGNORED_SETTINGS_HEADER = 'x-flujo-ignored-settings';
+export const IGNORED_SETTINGS_HEADER = 'x-flujo-ignored-settings';
 
 function headerSafe(value: string): string {
   return value.replace(/[^\w.-]/g, '_').slice(0, 64);
+}
+
+export function mergeIgnoredSettings(base: readonly string[], headerValue: string | null | undefined): string[] {
+  const extra = headerValue ? headerValue.split(',').map(part => part.trim()).filter(Boolean) : [];
+  return [...new Set([...base, ...extra])];
 }
 
 export function leftOutToolLabels(tools: readonly LeftOutTool[]): string[] {

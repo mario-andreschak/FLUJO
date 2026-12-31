@@ -36,17 +36,34 @@ describe('translateResponsesRequest', () => {
       include: ['reasoning.encrypted_content'], service_tier: 'priority', prompt_cache_key: 'chat-1', text: { verbosity: 'low' }, top_p: null,
       client_metadata: { installation: 'x' },
     });
-    expect(chat).toMatchObject({ messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }], stream: true, tools: [{ type: 'function' }] });
-    expect(ignoredSettings).toEqual(['parallel_tool_calls', 'reasoning', 'store', 'include', 'service_tier', 'prompt_cache_key', 'client_metadata', 'text.verbosity']);
-    expect(echo).toMatchObject({ parallelToolCalls: true, reasoning: { effort: null, summary: null }, text: { format: { type: 'text' } } });
+    expect(chat).toMatchObject({
+      messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }],
+      stream: true,
+      tools: [{ type: 'function' }],
+      requestedThinking: { kind: 'effort', effort: 'high', param: 'reasoning.effort' },
+    });
+    expect(ignoredSettings).toEqual(['parallel_tool_calls', 'store', 'include', 'service_tier', 'prompt_cache_key', 'client_metadata', 'reasoning.summary', 'text.verbosity']);
+    expect(echo).toMatchObject({ parallelToolCalls: true, reasoning: { effort: 'high', summary: null }, text: { format: { type: 'text' } } });
   });
 
   it.each([
     ['max_output_tokens', 0], ['temperature', 'warm'], ['stream', 'yes'],
     ['metadata', 'tagged'], ['metadata', { valid: 'yes', invalid: 2 }],
+    ['reasoning', 'hard'], ['text', 'json'],
   ])('refuses an invalid supported %s value by name', (param, value) => {
     const error = failure({ model: 'model-Test', input: 'Hi', [param]: value });
     expect(error).toMatchObject({ code: 'invalid_request', param });
+  });
+
+  it('refuses malformed reasoning.effort and text.format values by name while leaving unknown fields like thinking: "yes" ignored', () => {
+    expect(failure({ model: 'model-Test', input: 'Hi', reasoning: { effort: '' } }))
+      .toMatchObject({ code: 'invalid_request', param: 'reasoning.effort' });
+    expect(failure({ model: 'model-Test', input: 'Hi', text: { format: { type: 'json_schema', name: 'city' } } }))
+      .toMatchObject({ code: 'invalid_request', param: 'text.format.schema' });
+    expect(failure({ model: 'model-Test', input: 'Hi', text: { format: { type: 'json_schema', schema: { type: 'object' } } } }))
+      .toMatchObject({ code: 'invalid_request', param: 'text.format.name' });
+    expect(translateResponsesRequest({ model: 'model-Test', input: 'Hi', thinking: 'yes' }).ignoredSettings)
+      .toEqual(['thinking']);
   });
 
   it('refuses conversation with a clear way to send its history', () => {
@@ -60,16 +77,25 @@ describe('translateResponsesRequest', () => {
     expect(translateResponsesRequest({ model: 'model-Test', input: 'Hi', [param]: null }).ignoredSettings).toEqual([]);
   });
 
-  it('asks a model for the JSON the app wants, and says when an agent is not asked', () => {
+  it('forwards JSON format and reasoning effort only to a direct model, and leaves an agent untouched', () => {
     const format = { type: 'json_schema', name: 'city', strict: true, schema: { type: 'object', properties: { city: { type: 'string' } } } };
-    const direct = translateResponsesRequest({ model: 'model-Test', instructions: 'Be brief.', input: 'Hi', text: { format } });
-    expect(direct.chat.messages[0]).toEqual({ role: 'system', content: expect.stringMatching(/^Be brief\.[^]*JSON only[^]*"city":\{"type":"string"\}/) });
+    const direct = translateResponsesRequest({ model: 'model-Test', instructions: 'Be brief.', input: 'Hi', reasoning: { effort: 'xhigh' }, text: { format } });
+    expect(direct.chat.messages).toEqual([{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }]);
+    expect(direct.chat.requestedResponseFormat).toEqual({
+      type: 'json_schema',
+      json_schema: { name: 'city', strict: true, schema: { type: 'object', properties: { city: { type: 'string' } } } },
+    });
+    expect(direct.chat.requestedThinking).toEqual({ kind: 'effort', effort: 'xhigh', param: 'reasoning.effort' });
     expect(direct.echo.text).toEqual({ format });
+    expect(direct.echo.reasoning).toEqual({ effort: 'xhigh', summary: null });
     expect(direct.ignoredSettings).toEqual([]);
-    const agent = translateResponsesRequest({ model: 'flow-Test', input: 'Hi', text: { format } });
+    const agent = translateResponsesRequest({ model: 'flow-Test', input: 'Hi', reasoning: { effort: 'xhigh' }, text: { format } });
     expect(agent.chat.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+    expect(agent.chat.requestedResponseFormat).toBeUndefined();
+    expect(agent.chat.requestedThinking).toBeUndefined();
     expect(agent.echo.text).toEqual({ format: { type: 'text' } });
-    expect(agent.ignoredSettings).toEqual(['text.format']);
+    expect(agent.echo.reasoning).toEqual({ effort: null, summary: null });
+    expect(agent.ignoredSettings).toEqual(['reasoning', 'text.format']);
   });
 
   it('tells a model which tool it must call, and offers only the allowed ones', () => {

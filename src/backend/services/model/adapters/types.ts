@@ -1,4 +1,5 @@
 import type { ApprovalLevel, AskedCall, ToolDecision } from '@/shared/types/approval';
+import type { RequestedAnthropicThinking, RequestedResponseFormat, RequestedThinking } from '@/shared/requestSettings';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import OpenAI from 'openai';
@@ -207,6 +208,10 @@ export interface CompletionInput {
   codexSession?: CodexSessionMetadata;
   /** Structured-output constraint for capable Codex/OpenAI-compatible routes. */
   outputSchema?: Record<string, unknown>;
+  responseFormat?: RequestedResponseFormat;
+  requestedThinking?: RequestedThinking;
+  anthropicThinking?: RequestedAnthropicThinking;
+  onIgnoredSettings?: (settings: readonly string[]) => void;
   /** Replace or invalidate the durable Codex metadata after an adapter turn. */
   onCodexSessionChange?: (session: CodexSessionMetadata | undefined) => void;
   /** Conversation-owned native output; canonical history remains authoritative. */

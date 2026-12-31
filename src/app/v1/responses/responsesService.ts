@@ -9,7 +9,7 @@ import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
 import { claimChatIngress, finishChatInputParsing, isChatIngressError, readChatJson, type ChatIngressPermit } from '@/utils/http/chatIngress';
 import { FLEET_ASK_METADATA, FLEET_ASK_NOT_KNOWN } from '@/shared/fleetModels';
-import { leftOutHeaders } from '@/shared/leftOutTools';
+import { IGNORED_SETTINGS_HEADER, leftOutHeaders, mergeIgnoredSettings } from '@/shared/leftOutTools';
 import { completionToResponse, type ChatCompletionBody } from '@/shared/openaiResponses/completionToResponse';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
 import { translateResponsesRequest, type TranslatedResponsesRequest } from '@/shared/openaiResponses/requestToChat';
@@ -134,9 +134,13 @@ async function finalResponseOf(stream: ReadableStream<Uint8Array>, settled: Prom
 async function toResponsesReply(chat: Response, translated: TranslatedResponsesRequest, keeping: Keeping,
   { previousResponseId, id }: { previousResponseId?: string; id?: string } = {}): Promise<Response> {
   if (chat.status >= 400) return chat;
-  const context = createResponseContext(translated.chat.model, translated.echo, previousResponseId, id);
+  const ignoredSettings = mergeIgnoredSettings(translated.ignoredSettings, chat.headers.get(IGNORED_SETTINGS_HEADER));
+  const echo = ignoredSettings.includes('reasoning') || ignoredSettings.includes('reasoning.effort')
+    ? { ...translated.echo, reasoning: { ...translated.echo.reasoning, effort: null } }
+    : translated.echo;
+  const context = createResponseContext(translated.chat.model, echo, previousResponseId, id);
   const bindings = translated.bindings;
-  const headers = leftOutHeaders({ tools: translated.ignoredTools, settings: translated.ignoredSettings });
+  const headers = leftOutHeaders({ tools: translated.ignoredTools, settings: ignoredSettings });
   const conversationId = chat.headers.get(CONVERSATION_ID_HEADER) ?? undefined;
   const fleet = keeping.fleet;
   if (translated.chat.stream || fleet) {

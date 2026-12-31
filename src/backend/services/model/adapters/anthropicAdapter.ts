@@ -18,7 +18,7 @@ import { mediaTypeFromMime } from '@/shared/types/model/media';
 import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extensions';
 import { sameOriginFetch } from '@/utils/http/sameOriginFetch';
 import { ANTHROPIC_API_VERSION, ANTHROPIC_PREVIOUS_API_VERSION } from './anthropicApiVersion';
-import { anthropicDefaultMaxTokens } from './anthropicOutputCap';
+import { ANTHROPIC_PLAIN_MAX_TOKENS, anthropicDefaultMaxTokens } from './anthropicOutputCap';
 import { knowingOwnCalls } from '../ownRequests';
 
 const log = createLogger('backend/services/model/adapters/anthropicAdapter');
@@ -632,8 +632,24 @@ export class AnthropicAdapter implements CompletionAdapter {
     ) => Promise<{ message: Anthropic.Message; liveMessageId?: string }>
   ): Promise<CompletionResult> {
     assertReadOnlyAssessmentInput(input);
-    const { model, apiKey, messages, tools, maxTokens, signal, onSdkRequest, onSdkRequestResult, readOnlyAssessment } = input;
-    const reasoningEffort = input.reasoningEffortForRecovery ?? model.reasoningEffort;
+    const {
+      model,
+      apiKey,
+      messages,
+      tools,
+      maxTokens,
+      outputSchema,
+      responseFormat,
+      anthropicThinking,
+      signal,
+      onSdkRequest,
+      onSdkRequestResult,
+      readOnlyAssessment,
+    } = input;
+    const schema = responseFormat?.type === 'json_schema' ? responseFormat.json_schema.schema : outputSchema;
+    const reasoningEffort = anthropicThinking?.type === 'disabled'
+      ? undefined
+      : (input.reasoningEffortForRecovery ?? model.reasoningEffort);
     assertOwnerCredentialAdapterRoute(model, 'anthropic');
     const client = new Anthropic({
       ...anthropicClientOptions({ provider: model.provider, apiKey, baseUrl: model.baseUrl }),
@@ -647,7 +663,17 @@ export class AnthropicAdapter implements CompletionAdapter {
     const { system, messages: anthropicMessages } = toAnthropicMessages(messages);
     const anthropicTools = toAnthropicTools(tools);
     const endpoint = endpointKey(model.provider, model.baseUrl);
-    const defaultMaxTokens = anthropicDefaultMaxTokens(reasoningEffort, model.name);
+    const baseDefaultMaxTokens = anthropicDefaultMaxTokens(reasoningEffort, model.name);
+    const defaultMaxTokens = anthropicThinking?.type === 'enabled'
+      ? Math.max(baseDefaultMaxTokens, anthropicThinking.budget_tokens + ANTHROPIC_PLAIN_MAX_TOKENS)
+      : baseDefaultMaxTokens;
+    const resolvedMaxTokens = maxTokens ?? defaultMaxTokens;
+    const thinkingParam: Anthropic.ThinkingConfigParam | undefined =
+      anthropicThinking?.type === 'enabled' && anthropicThinking.budget_tokens >= resolvedMaxTokens
+        ? resolvedMaxTokens > 1024
+          ? { type: 'enabled', budget_tokens: resolvedMaxTokens - 1 }
+          : undefined
+        : anthropicThinking;
 
     // Each attempt builds its own body from the untouched translation output, so
     // the params already handed to the SDK are never rewritten underneath it.
@@ -657,11 +683,17 @@ export class AnthropicAdapter implements CompletionAdapter {
         : { system, messages: anthropicMessages, tools: anthropicTools, breakpoints: 0 };
       const params: Anthropic.MessageCreateParamsNonStreaming = {
         model: model.name,
-        max_tokens: maxTokens ?? defaultMaxTokens,
-        ...(reasoningEffort
+        max_tokens: resolvedMaxTokens,
+        ...(thinkingParam ? { thinking: thinkingParam } : {}),
+        ...(reasoningEffort || schema
           ? {
               output_config: {
-                effort: reasoningEffort as 'low' | 'medium' | 'high' | 'xhigh' | 'max',
+                ...(reasoningEffort
+                  ? { effort: reasoningEffort as 'low' | 'medium' | 'high' | 'xhigh' | 'max' }
+                  : {}),
+                ...(schema
+                  ? { format: { type: 'json_schema' as const, schema } }
+                  : {}),
               },
             }
           : {}),

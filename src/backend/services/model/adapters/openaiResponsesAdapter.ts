@@ -25,6 +25,7 @@ import {
   translateToolsForProvider,
 } from './providerToolNames';
 import { isRecord } from '@/shared/utils/records';
+import type { RequestedResponseFormat } from '@/shared/requestSettings';
 
 const log = createLogger('backend/services/model/adapters/openaiResponsesAdapter');
 
@@ -740,6 +741,39 @@ function rejectedParam(err: unknown, alreadyDropped: Set<Droppable>): Droppable 
 // Adapter
 // ---------------------------------------------------------------------------
 
+function responsesTextFormatFields(
+  model: Pick<CompletionInput['model'], 'provider'>,
+  responseFormat: RequestedResponseFormat | undefined,
+  outputSchema: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const requireParameters = model.provider === 'openrouter' ? { provider: { require_parameters: true } } : {};
+  if (responseFormat?.type === 'json_object') {
+    return { text: { format: { type: 'json_object' } }, ...requireParameters };
+  }
+  if (responseFormat?.type === 'json_schema') {
+    const { name, description, strict, schema } = responseFormat.json_schema;
+    return {
+      text: {
+        format: {
+          type: 'json_schema',
+          name,
+          ...(description ? { description } : {}),
+          ...(strict !== undefined ? { strict } : {}),
+          schema,
+        },
+      },
+      ...requireParameters,
+    };
+  }
+  if (outputSchema) {
+    return {
+      text: { format: { type: 'json_schema', name: 'flujo_output', strict: true, schema: outputSchema } },
+      ...requireParameters,
+    };
+  }
+  return {};
+}
+
 function responsesReasoningFields(
   model: Pick<CompletionInput['model'], 'provider' | 'reasoningEffort' | 'reasoningEffortWire'>,
   disableReasoningForRecovery?: boolean,
@@ -814,8 +848,7 @@ export class OpenAiResponsesAdapter implements CompletionAdapter {
       // Stateless by design — FLUJO owns the history and rewrites it every turn,
       // which an append-only server-side thread cannot represent.
       store: false,
-      ...(outputSchema ? { text: { format: { type: 'json_schema', name: 'flujo_output', strict: true, schema: outputSchema } },
-        ...(model.provider === 'openrouter' ? { provider: { require_parameters: true } } : {}) } : {}),
+      ...responsesTextFormatFields(model, assessmentInput.responseFormat, outputSchema),
       ...(explicitCache && !omit.has('prompt_cache_options')
         ? { prompt_cache_options: { mode: 'explicit' } } : {}),
       ...(allTools.length ? { tools: allTools } : {}),
@@ -901,6 +934,7 @@ export class OpenAiResponsesAdapter implements CompletionAdapter {
     temperature,
     maxTokens,
     outputSchema,
+    responseFormat,
     disableReasoningForRecovery,
     signal,
     conversationId,
@@ -949,8 +983,7 @@ export class OpenAiResponsesAdapter implements CompletionAdapter {
       ...(explicitCache && !omit.has('prompt_cache_options')
         ? { prompt_cache_options: { mode: 'explicit' } } : {}),
       stream: true,
-      ...(outputSchema ? { text: { format: { type: 'json_schema', name: 'flujo_output', strict: true, schema: outputSchema } },
-        ...(model.provider === 'openrouter' ? { provider: { require_parameters: true } } : {}) } : {}),
+      ...responsesTextFormatFields(model, responseFormat, outputSchema),
       ...(allTools.length ? { tools: allTools } : {}),
       ...(typeof maxTokens === 'number' ? { max_output_tokens: maxTokens } : {}),
       ...(omit.has('temperature') ? {} : { temperature }),

@@ -223,7 +223,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         notes: [
           'Responses are not stored. Only a response that waits for the client\'s tool results is kept, for previous_response_id and POST /v1/responses/{id}/cancel.',
           'A direct model or policy answer streams as the provider writes when that provider supports streaming. Otherwise it arrives in one piece. An agent streams as its AI writes.',
-          'Settings that change nothing in FLUJO do not stop a request: the response header x-flujo-ignored-settings names them. Only conversation, prompt and background are refused, with a sentence that says what to send instead.',
+          'text.format and reasoning.effort go on to an AI model that takes them, and text.format is asked for in words when it does not. Settings left out for the chosen AI model or agent, such as top_p, do not stop a request: the response header x-flujo-ignored-settings names them. Only conversation, prompt and background are refused, with a sentence that says what to send instead.',
         ],
         noteKeys: [
           'docs.endpoint.responses.storage',
@@ -257,7 +257,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         ],
         notes: [
           'POST /v1/messages/count_tokens takes the same body and answers { input_tokens } with an estimate.',
-          'The answer ends at the first of the stop_sequences. Settings that change nothing in FLUJO, such as thinking and top_p, do not stop a request: the response header x-flujo-ignored-settings names them. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
+          'The answer ends at the first of the stop_sequences. thinking and output_config go on to an AI model that takes them, and output_config.format is asked for in words when it does not. Settings left out for the chosen AI model or agent, such as top_p, do not stop a request: the response header x-flujo-ignored-settings names them. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
         ],
         noteKeys: ['docs.endpoint.messages.countTokens', 'docs.endpoint.messages.settings'],
         response: 'A Message object, or an SSE stream of message_start, content_block_start, content_block_delta, content_block_stop, message_delta and message_stop events when stream=true.',

@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import OpenAI from 'openai';
 import { ChatCompletionMetadata } from '@/shared/types'; // Import the new shared type
+import type { RequestedResponseFormat, RequestedThinking } from '@/shared/requestSettings';
 import type { RequestedApproval } from '@/shared/types/approval';
 import type { McpAppModelContextMap } from '@/shared/types/chat';
 import type { McpSkillSelection } from '@/shared/types/mcp';
@@ -123,6 +124,11 @@ export interface ChatCompletionRequest {
   tools?: Array<OpenAI.ChatCompletionFunctionTool>;
   tool_choice?: OpenAI.ChatCompletionToolChoiceOption;
   response_format?: OpenAI.ResponseFormatText | OpenAI.ResponseFormatJSONObject | OpenAI.ResponseFormatJSONSchema;
+  reasoning_effort?: OpenAI.ReasoningEffort | (string & {}) | null;
+  reasoning?: unknown;
+  thinking?: unknown;
+  requestedResponseFormat?: RequestedResponseFormat;
+  requestedThinking?: RequestedThinking;
   // Custom extension for conversation state management (DEPRECATED - use metadata)
   conversation_id?: string;
   // Use the strict metadata type
@@ -252,6 +258,8 @@ async function parseAdmittedRequest(request: NextRequest, permit: ChatIngressPer
           'Persona routing must be supplied through request metadata.',
         );
       }
+      delete (data as { requestedResponseFormat?: unknown }).requestedResponseFormat;
+      delete (data as { requestedThinking?: unknown }).requestedThinking;
 
       // SDK 7 models tools and tool calls as function/custom unions. FLUJO's
       // execution protocol is function-only, so reject unsupported wire shapes

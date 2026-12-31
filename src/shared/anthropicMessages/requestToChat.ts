@@ -1,7 +1,15 @@
 import type OpenAI from 'openai';
 import { ToolBindings } from '../openaiResponses/toolBindings';
 import { demandedToolMessage, leftOutToolLabels, withLeftOutToolsNote, type LeftOutTool } from '../leftOutTools';
-import { mustAnswerInJson, mustCallTool, runsOneModel, settingsWithoutEffect, withWordsForModel } from '../requestSettings';
+import {
+  mustCallTool,
+  runsOneModel,
+  settingsWithoutEffect,
+  withWordsForModel,
+  type RequestedAnthropicThinking,
+  type RequestedResponseFormat,
+  type RequestedThinking,
+} from '../requestSettings';
 import { TOOL_ERROR_MARK, toolResultContentLabel } from '../toolResultLabels';
 import { browserStateText, providerTools } from './providerTools';
 import { MessagesRequestError, ThreadNotKeptError } from './wire';
@@ -20,6 +28,8 @@ export interface TranslatedMessagesRequest {
     max_tokens?: number;
     temperature?: number;
     tools?: ChatFunctionTool[];
+    requestedResponseFormat?: RequestedResponseFormat;
+    requestedThinking?: RequestedThinking;
   };
   bindings: ToolBindings;
   /** The request's tools the model was not offered, by name. */
@@ -45,10 +55,12 @@ interface Reading {
 const THINKING_BLOCKS: ReadonlySet<unknown> = new Set(['thinking', 'redacted_thinking']);
 const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
 const TEXT_JOINER = '\n\n';
-const SETTINGS: ReadonlySet<string> = new Set([
+const FLOW_SETTINGS: ReadonlySet<string> = new Set([
   'max_tokens', 'messages', 'model', 'output_config', 'stop_sequences', 'stream', 'system', 'temperature', 'tool_choice', 'tools',
 ]);
-const OUTPUT_SETTINGS: ReadonlySet<string> = new Set(['format']);
+const DIRECT_SETTINGS: ReadonlySet<string> = new Set([...FLOW_SETTINGS, 'thinking']);
+const OUTPUT_SETTINGS: ReadonlySet<string> = new Set(['effort', 'format']);
+const THINKING_SETTINGS: ReadonlySet<string> = new Set(['type', 'budget_tokens']);
 const TOOL_CHOICE_SETTINGS: ReadonlySet<string> = new Set(['type', 'name']);
 
 function isObject(value: unknown): value is JsonObject {
@@ -314,6 +326,58 @@ function demandedCall(toolChoice: unknown, tools: ChatFunctionTool[], bindings: 
   return [mustCallTool(demanded.function.name)];
 }
 
+function parseOutputConfig(value: unknown): { effort?: string; responseFormat?: RequestedResponseFormat } {
+  if (value === undefined || value === null) return {};
+  if (!isObject(value)) throw new MessagesRequestError('output_config: must be an object.', 'output_config');
+  let effort: string | undefined;
+  if (value.effort !== undefined && value.effort !== null) {
+    effort = text(value.effort)?.trim();
+    if (!effort) throw new MessagesRequestError('output_config.effort: must be a non-empty string.', 'output_config.effort');
+  }
+  let responseFormat: RequestedResponseFormat | undefined;
+  if (value.format !== undefined && value.format !== null) {
+    if (!isObject(value.format) || value.format.type !== 'json_schema' || !isObject(value.format.schema)) {
+      throw new MessagesRequestError('output_config.format: must be a json_schema object with a schema.', 'output_config.format');
+    }
+    responseFormat = {
+      type: 'json_schema',
+      json_schema: {
+        name: text(value.format.name)?.trim() || 'response',
+        ...(typeof value.format.description === 'string' ? { description: value.format.description } : {}),
+        ...(typeof value.format.strict === 'boolean' ? { strict: value.format.strict } : {}),
+        schema: value.format.schema,
+      },
+    };
+  }
+  return { effort, responseFormat };
+}
+
+function parseThinking(value: unknown, effort?: string): RequestedThinking | undefined {
+  if (value === undefined || value === null) {
+    return effort ? { kind: 'effort', effort, param: 'output_config.effort' } : undefined;
+  }
+  if (!isObject(value)) throw new MessagesRequestError('thinking: must be an object.', 'thinking');
+  const type = text(value.type);
+  let thinking: RequestedAnthropicThinking;
+  if (type === 'enabled') {
+    const budget = positiveInteger(value.budget_tokens);
+    if (budget === undefined) {
+      throw new MessagesRequestError('thinking.budget_tokens: must be a positive integer.', 'thinking.budget_tokens');
+    }
+    thinking = { type: 'enabled', budget_tokens: budget };
+  } else if (type === 'adaptive' || type === 'disabled') {
+    thinking = { type };
+  } else {
+    throw new MessagesRequestError('thinking.type: must be enabled, adaptive or disabled.', 'thinking.type');
+  }
+  return {
+    kind: 'anthropic',
+    thinking,
+    thinkingParam: 'thinking',
+    ...(effort ? { effort, effortParam: 'output_config.effort' } : {}),
+  };
+}
+
 function toolsDisabled(toolChoice: unknown): boolean {
   return isObject(toolChoice) && toolChoice.type === 'none';
 }
@@ -331,7 +395,8 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   const converted = toolsDisabled(body.tool_choice) ? { tools: [], leftOut: [] } : convertTools(body.tools, bindings);
   refuseDemandedLeftOutTool(body.tool_choice, converted);
   const calls = demandedCall(body.tool_choice, converted.tools, bindings);
-  const format = isObject(body.output_config) && isObject(body.output_config.format) ? body.output_config.format : undefined;
+  const { effort, responseFormat } = parseOutputConfig(body.output_config);
+  const requestedThinking = parseThinking(body.thinking, effort);
   const isDirect = runsOneModel(model);
 
   const reading: Reading = { bindings, leftOutBlocks: [] };
@@ -357,19 +422,22 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
     chat: {
       model,
       messages: withLeftOutToolsNote(
-        isDirect ? withWordsForModel(messages, [...calls, ...(format ? [mustAnswerInJson(isObject(format.schema) ? format.schema : undefined)] : [])]) : messages,
+        isDirect ? withWordsForModel(messages, calls) : messages,
         ignoredTools,
       ),
       stream: body.stream === true,
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
       ...(temperature !== undefined ? { temperature } : {}),
       ...(converted.tools.length > 0 ? { tools: converted.tools } : {}),
+      ...(isDirect && responseFormat ? { requestedResponseFormat: responseFormat } : {}),
+      ...(isDirect && requestedThinking ? { requestedThinking } : {}),
     },
     bindings,
     ignoredTools,
     ignoredBlocks: leftOutToolLabels(reading.leftOutBlocks),
     ignoredSettings: [
-      ...settingsWithoutEffect(body, SETTINGS),
+      ...settingsWithoutEffect(body, isDirect ? DIRECT_SETTINGS : FLOW_SETTINGS),
+      ...(isDirect ? settingsWithoutEffect(body.thinking, THINKING_SETTINGS, 'thinking.') : []),
       ...settingsWithoutEffect(body.output_config, isDirect ? OUTPUT_SETTINGS : new Set(), 'output_config.'),
       ...settingsWithoutEffect(body.tool_choice, TOOL_CHOICE_SETTINGS, 'tool_choice.'),
       ...(calls.length > 0 && !isDirect ? ['tool_choice'] : []),

@@ -18,6 +18,7 @@ import { FleetAdapter } from './fleetAdapter';
 import { A2AAdapter } from './a2aAdapter';
 import { countCalls } from './countedCalls';
 import { guardCutOffToolCalls } from './cutOffReply';
+import { withRequestedCapabilities } from './requestCapabilities';
 import { resolveCompletionAdapterRoute, type CompletionAdapterRoute } from './completionRoute';
 import { assertOwnerCredentialAdapterRoute, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { assertHostedCustomerMayRun } from '@/backend/services/security/hostedCustomer';
@@ -70,7 +71,9 @@ export function getCompletionAdapter(model: Model, requiredRoute?: CompletionAda
 }
 
 function checkedAdapter(model: Model, requiredRoute?: CompletionAdapterRoute): CompletionAdapter {
-  const adapter = guardCutOffToolCalls(withoutUnusedTemperature(model, createCompletionAdapter(model, requiredRoute)));
+  const adapter = guardCutOffToolCalls(
+    withRequestedCapabilities(model, withoutUnusedTemperature(model, createCompletionAdapter(model, requiredRoute))),
+  );
   return model.fallbackPolicy ? adapter : countCalls(adapter);
 }
 

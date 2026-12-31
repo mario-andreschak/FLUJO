@@ -2,6 +2,40 @@ import type OpenAI from 'openai';
 
 type JsonObject = Record<string, unknown>;
 
+export interface RequestedJsonSchema {
+  name: string;
+  description?: string;
+  strict?: boolean;
+  schema: JsonObject;
+}
+
+export type RequestedResponseFormat =
+  | { type: 'json_object' }
+  | { type: 'json_schema'; json_schema: RequestedJsonSchema };
+
+export type RequestedAnthropicThinking =
+  | { type: 'enabled'; budget_tokens: number }
+  | { type: 'adaptive' }
+  | { type: 'disabled' };
+
+export type RequestedThinking =
+  | { kind: 'effort'; effort: string; param: string }
+  | {
+      kind: 'anthropic';
+      thinking: RequestedAnthropicThinking;
+      effort?: string;
+      thinkingParam?: string;
+      effortParam?: string;
+    };
+
+export function ignoredParamsOfThinking(thinking: RequestedThinking): string[] {
+  if (thinking.kind === 'effort') return [thinking.param];
+  return [
+    ...(thinking.thinkingParam ? [thinking.thinkingParam] : []),
+    ...(thinking.effortParam ? [thinking.effortParam] : []),
+  ];
+}
+
 export function runsOneModel(modelId: string): boolean {
   return modelId.startsWith('model-') || modelId.startsWith('policy/');
 }

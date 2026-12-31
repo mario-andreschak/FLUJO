@@ -9,7 +9,7 @@ import { completionToMessage, type ChatCompletionBody } from '@/shared/anthropic
 import { translateMessagesRequest, type TranslatedMessagesRequest } from '@/shared/anthropicMessages/requestToChat';
 import { MESSAGES_PING_FRAME, MessagesStreamBuilder } from '@/shared/anthropicMessages/streamBuilder';
 import { errorBody, MessagesRequestError } from '@/shared/anthropicMessages/wire';
-import { leftOutHeaders } from '@/shared/leftOutTools';
+import { IGNORED_SETTINGS_HEADER, leftOutHeaders, mergeIgnoredSettings } from '@/shared/leftOutTools';
 import { toSse } from '@/shared/openaiResponses/sseStream';
 import { processChatCompletion } from '../chat/completions/chatCompletionService';
 import { beginExternalChatTurn, isExternalChatRequest, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
@@ -84,7 +84,8 @@ async function toMessagesReply(chat: Response, translated: TranslatedMessagesReq
     return messagesErrorResponse(chat.status, await chatErrorMessage(chat), retryAfter ? { 'Retry-After': retryAfter } : {});
   }
   const { model } = translated.chat;
-  const headers = leftOutHeaders({ tools: translated.ignoredTools, blocks: translated.ignoredBlocks, settings: translated.ignoredSettings });
+  const ignoredSettings = mergeIgnoredSettings(translated.ignoredSettings, chat.headers.get(IGNORED_SETTINGS_HEADER));
+  const headers = leftOutHeaders({ tools: translated.ignoredTools, blocks: translated.ignoredBlocks, settings: ignoredSettings });
   if (translated.chat.stream) {
     if (!chat.body) return messagesErrorResponse(502, 'The model produced no stream.');
     const builder = new MessagesStreamBuilder(model, translated.bindings, translated.stopSequences);

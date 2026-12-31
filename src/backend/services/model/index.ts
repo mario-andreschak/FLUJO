@@ -55,6 +55,8 @@ import { validateStandIn } from '@/shared/types/model/standIn';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
 import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
+import { resolveRequestedThinking } from './adapters/requestCapabilities';
+import type { RequestedResponseFormat, RequestedThinking } from '@/shared/requestSettings';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
 import { modelApiName, withModelApiName } from '@/shared/types/model/apiName';
@@ -115,6 +117,7 @@ export type DirectCompletionResult =
         flujo_routing?: import('@/shared/types/model/fallbackPolicy').ModelRouteReceipt;
       };
       media?: ModelMediaPart[];
+      ignoredSettings?: string[];
     }
   | {
       success: false;
@@ -928,7 +931,10 @@ class ModelService {
     maxTokens?: number;
     /** Client-supplied tool definitions — passed through per standard OpenAI semantics. */
     tools?: OpenAI.ChatCompletionFunctionTool[];
+    responseFormat?: RequestedResponseFormat;
+    thinking?: RequestedThinking;
     onModelDelta?: (delta: ModelStreamDelta) => void;
+    onIgnoredSettings?: (settings: readonly string[]) => void;
     signal?: AbortSignal;
   }): Promise<DirectCompletionResult> {
     const { modelIdentifier, messages, tools } = params;
@@ -1067,6 +1073,12 @@ class ModelService {
         maxTokens: resolvedMaxTokens,
       });
 
+      let ignoredSettings: string[] | undefined;
+      const noteIgnored = (settings: readonly string[]) => {
+        ignoredSettings = [...settings];
+        params.onIgnoredSettings?.(ignoredSettings);
+      };
+
       const input: CompletionInput = {
         caller: params.caller,
         onModelDelta: params.onModelDelta,
@@ -1079,6 +1091,9 @@ class ModelService {
         maxTokens: resolvedMaxTokens,
         directCompletion: true,
         temperatureOverride: params.temperature,
+        ...(params.responseFormat ? { responseFormat: params.responseFormat } : {}),
+        ...(params.thinking ? { requestedThinking: params.thinking } : {}),
+        onIgnoredSettings: noteIgnored,
       };
       // A model that runs its own tool loop gets the caller's tools through a
       // parked turn: its calls come back to the caller, whose results continue
@@ -1097,6 +1112,9 @@ class ModelService {
             hooks: { onModelDelta: params.onModelDelta, signal: params.signal },
           })
         : await createCompletion({ ...input, maxTurns: 1 });
+      if (ignoredSettings === undefined && params.thinking && !model.fallbackPolicy) {
+        noteIgnored(resolveRequestedThinking(model, params.thinking).ignoredSettings);
+      }
 
       // Some providers (e.g. OpenRouter) return HTTP 200 with an error object
       // in the body instead of throwing. Sanitize before echoing to the client.
@@ -1136,6 +1154,7 @@ class ModelService {
           ...(routing ? { flujo_routing: routing } : {}),
         },
         ...(media?.length ? { media } : {}),
+        ...(ignoredSettings?.length ? { ignoredSettings } : {}),
       };
     } catch (error) {
       if (error instanceof FallbackRoutingError) {

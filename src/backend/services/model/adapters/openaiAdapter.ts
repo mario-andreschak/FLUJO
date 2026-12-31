@@ -22,6 +22,7 @@ import {
   translateToolsForProvider,
 } from './providerToolNames';
 import { propertyOf } from '@/shared/utils/records';
+import type { RequestedResponseFormat } from '@/shared/requestSettings';
 
 const log = createLogger('backend/services/model/adapters/openaiAdapter');
 // Required by the SDK constructor only. It is never sent by FLUJO for a model
@@ -268,6 +269,42 @@ export function applyOpenAiReasoningEffort(
   }
 }
 
+function openAiResponseFormatFields(
+  model: Pick<Model, 'provider'>,
+  responseFormat: RequestedResponseFormat | undefined,
+  outputSchema: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  const requireParameters = model.provider === 'openrouter' ? { provider: { require_parameters: true } } : {};
+  if (responseFormat?.type === 'json_object') {
+    return { response_format: { type: 'json_object' as const }, ...requireParameters };
+  }
+  if (responseFormat?.type === 'json_schema') {
+    const { name, description, strict, schema } = responseFormat.json_schema;
+    return {
+      response_format: {
+        type: 'json_schema' as const,
+        json_schema: {
+          name,
+          ...(description ? { description } : {}),
+          ...(strict !== undefined ? { strict } : {}),
+          schema,
+        },
+      },
+      ...requireParameters,
+    };
+  }
+  if (outputSchema) {
+    return {
+      response_format: {
+        type: 'json_schema' as const,
+        json_schema: { name: 'flujo_output', strict: true, schema: outputSchema },
+      },
+      ...requireParameters,
+    };
+  }
+  return {};
+}
+
 function applyRequestedOutputModalities(
   body: object,
   outputModalities?: string[],
@@ -405,9 +442,7 @@ export class OpenAiAdapter implements CompletionAdapter {
       model: model.name,
       messages: providerMessages,
       temperature,
-      ...(input.outputSchema ? { response_format: { type: 'json_schema' as const,
-        json_schema: { name: 'flujo_output', strict: true, schema: input.outputSchema } },
-        ...(model.provider === 'openrouter' ? { provider: { require_parameters: true } } : {}) } : {}),
+      ...openAiResponseFormatFields(model, input.responseFormat, input.outputSchema),
     };
     applyOpenAiReasoningEffort(
       requestParams,
@@ -552,6 +587,7 @@ export class OpenAiAdapter implements CompletionAdapter {
     temperature,
     maxTokens,
     outputSchema,
+    responseFormat,
     disableReasoningForRecovery,
     signal: inputSignal,
     promptCacheKey,
@@ -575,9 +611,7 @@ export class OpenAiAdapter implements CompletionAdapter {
       messages: providerMessages,
       temperature,
       stream: true,
-      ...(outputSchema ? { response_format: { type: 'json_schema' as const,
-        json_schema: { name: 'flujo_output', strict: true, schema: outputSchema } },
-        ...(model.provider === 'openrouter' ? { provider: { require_parameters: true } } : {}) } : {}),
+      ...openAiResponseFormatFields(model, responseFormat, outputSchema),
       ...(typeof maxTokens === 'number' ? { max_tokens: maxTokens } : {}),
       ...(providerTools?.length ? { tools: providerTools } : {}),
     };
