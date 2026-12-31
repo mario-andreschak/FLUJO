@@ -47,7 +47,7 @@ function markCircle(state: SharedState, nodeId: string, label: unknown): void {
   const step = typeof label === 'string' && label.trim() ? label.trim() : undefined;
   addProblemReport(state, {
     kind: 'other',
-    detail: `${step ? `“${step}”` : 'A step'} gave the same answer again without choosing a route. The run stopped because the step is in a real circle.`,
+    detail: `${step ? `“${step}”` : 'A step'} gave the same answer again without choosing a route. The run stopped because the step is really going in circles.`,
     systemDetail: { kind: 'step_circle', ...(step ? { step } : {}) },
     canContinue: false,
     nodeId,
