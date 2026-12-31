@@ -131,7 +131,7 @@ it('is the same running app when it was renamed, deleted and brought back', asyn
   await waitUntil(() => listRuntimes().some(({ leases }) => leases === 1));
   const [saved] = await service.loadServerConfigs() as MCPServerConfig[];
   await service.deleteServerConfig('diary');
-  await service.restoreServerConfig(saved);
+  await service.restoreServerConfig(saved, async place => ({ id: place, isThere: false }));
   await fs.writeFile(file, '');
   expect([await running, await answerOf('diary')]).toEqual([pid, pid]);
 });

@@ -82,9 +82,10 @@ export function isThingToDelete(value: unknown): value is ThingToDelete {
 }
 
 /** The same caller, in the same workspace, at another address. */
-function requestTo(request: NextRequest, method: string, path: string): NextRequest {
-  const url = new URL(path, request.nextUrl);
-  url.search = request.nextUrl.search;
+function requestTo(request: Request, method: string, path: string): NextRequest {
+  const base = new URL(request.url);
+  const url = new URL(path, base);
+  url.search = base.search;
   const headers = new Headers(request.headers);
   for (const ofBody of ['content-length', 'content-type', 'transfer-encoding']) headers.delete(ofBody);
   return new NextRequest(url, { method, headers });
@@ -92,14 +93,14 @@ function requestTo(request: NextRequest, method: string, path: string): NextRequ
 
 const refusalIn = async (response: Response) => refusalOf(await response.json().catch(() => undefined), `HTTP ${response.status}`);
 
-const deleteThingFor = (request: NextRequest) => async ({ kind, id }: ThingToDelete): Promise<ThingOutcome> => {
+const deleteThingFor = (request: Request) => async ({ kind, id }: ThingToDelete): Promise<ThingOutcome> => {
   const { path, at, answer } = ADDRESSES[kind];
   const response = await (await at(id))(requestTo(request, 'DELETE', path + encodeURIComponent(id)));
   if (response.status === 404) return {};
   return response.ok ? { deleted: await answer(response) } : { reason: await refusalIn(response) };
 };
 
-const restoreFor = (request: NextRequest) => async (trashId: string): Promise<Refusal | undefined> => {
+const restoreFor = (request: Request) => async (trashId: string): Promise<Refusal | undefined> => {
   const { POST } = await import('../trash/[id]/restore/route');
   const response = await POST(
     requestTo(request, 'POST', `/api/trash/${encodeURIComponent(trashId)}/restore`),
@@ -108,6 +109,9 @@ const restoreFor = (request: NextRequest) => async (trashId: string): Promise<Re
   return response.ok ? undefined : refusalIn(response);
 };
 
-export const handsOf = (request: NextRequest): Hands => ({
+export const handsOf = (request: Request): Hands => ({
   remove: deleteThingFor(request), restore: restoreFor(request), agentsTogether: changeFlowsTogether,
 });
+
+export const localHandsOfWorkspace = (workspace: string): Hands =>
+  handsOf(new Request(`http://localhost/api/deletions?workspace=${encodeURIComponent(workspace)}`, { headers: { host: 'localhost' } }));

@@ -10,9 +10,9 @@ const AGAIN_AFTER_MS = 1000;
 const ask = <Answer>(path: string, body?: object) => request<Answer>(withWorkspaceUrl(ADDRESS + path), body && 'POST', body);
 
 /** Agents, automations and apps can use what is gone or back now. */
-function tellTheWindow() {
+export function tellTheWindow(): void {
   flowService.forgetFlows();
-  window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
+  globalThis.window?.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
 }
 
 /** Asks until the work is over. Says now and then how far it is, and `undefined` while the connection is gone. */

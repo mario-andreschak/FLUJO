@@ -12,7 +12,7 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { PersonaRecoveryError, PersonaRecoveryNewerError } from '@/backend/services/enduringAgents/personaRecoveryError';
 import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
-import { getRuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
+import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
@@ -264,7 +264,7 @@ export async function startBackup(selections: string[], source?: BackupSource, {
     fileName: source && 'uploadId' in source ? source.fileName : source ? (await jobs.load(source.backupId))?.fileName ?? '' : `flujo-${isOfAgents({ selections }) ? 'agents-' : ''}backup-${stamp}.zip`,
     bytesDone: 0, bytesTotal: 0, leftOut: [], source, ...await whoAsks(),
     agents: source && isOfAgents({ selections }) ? { destination } : undefined, isLookedAt,
-    worker: await getRuntimeProcessIdentity(),
+    worker: await learnRunOwner(),
   };
   await save(job);
   await jobs.start(job);

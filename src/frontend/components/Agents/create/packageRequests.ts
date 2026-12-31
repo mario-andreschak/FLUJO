@@ -1,3 +1,4 @@
+import { tellTheWindow } from '@/frontend/services/deletions';
 import { request } from '@/frontend/utils/request';
 import type { DeletedSummary } from '@/shared/types/trash';
 
@@ -27,5 +28,6 @@ export const readUpdates = async (): Promise<Record<string, InstalledPackage>> =
 /** Takes away what the package brought, but nothing that was there before. Undo brings it back. */
 export async function uninstall(packageName: string): Promise<{ deleted?: DeletedSummary; left: string[] }> {
   const { deleted, errors = [] } = await request<{ deleted?: DeletedSummary; errors?: { id: string; label?: string }[] }>('/api/packages/uninstall', 'POST', { packageName });
+  tellTheWindow();
   return { deleted, left: errors.map(({ id, label }) => label ?? id) };
 }
