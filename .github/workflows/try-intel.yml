@@ -18,7 +18,3 @@ jobs:
       - run: system_profiler SPDisplaysDataType | head -30; sysctl -n machdep.cpu.brand_string hw.ncpu
       - run: npm ci --include=dev --no-audit --no-fund && npm run build:mcp
       - run: node look-app.mjs
-      - if: always()
-        run: for n in 1 2 3; do node scripts/run-local-jest.cjs --selectProjects node --runInBand __tests__/mcp/stdioServers.test.ts -t "interactive browser" 2>&1 | grep -E "browser_screenshot failed|^Tests:|✓|✕" | cut -c1-400 | sed 's/^/LOOK test /'; done
-      - if: always()
-        run: npx patchright install --list 2>&1 | head -20; ls ~/Library/Caches/ms-playwright || true
