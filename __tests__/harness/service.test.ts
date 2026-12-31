@@ -56,6 +56,7 @@ import {
   listHarnessRuns, pauseHarnessRun, promoteHarnessRun, putHarnessRunInTrash, startHarnessRun,
 } from '@/backend/services/harness/service';
 import { driveHarnessRun, resumeHarnessRuns, stopHarnessDriver } from '@/backend/services/harness/driver';
+import { harnessLessons } from '@/backend/services/harness/history';
 import { activateHarnessVersion, getHarnessProfile } from '@/backend/services/harness/profiles';
 import { deleteHarnessOwner } from '@/backend/services/harness/worker';
 import { findHarnessRunRow, loadHarnessRun, openHarnessRunIds, saveHarnessRun } from '@/backend/services/harness/runStore';
@@ -176,6 +177,40 @@ it('finds better instructions, uses them and goes back, without touching the res
   expect(prompt()).toBe('Answer.');
   await promoteHarnessRun(run.id);
   expect(prompt()).toBe('Answer.');
+});
+
+describe('a better version is there and the lesson for later tests is not', () => {
+  const asksForLesson = ({ system }: Question) => system.startsWith('Extract one');
+
+  it('uses the better version at once, and writes and keeps the lesson afterwards', async () => {
+    let write!: () => void;
+    const hold = new Promise<void>(resolve => { write = resolve; });
+    reply = question => asksForLesson(question) ? { ...kinder(question), hold } : kinder(question);
+    const { id } = await startHarnessRun({ id: randomUUID(), input: input() });
+    await waitUntil(() => questions.some(asksForLesson), { waitingFor: 'the question for the lesson' });
+
+    expect(await promoteHarnessRun(id)).toMatchObject({ status: 'pending', decision: { eligible: true } });
+    expect(prompt()).toBe('Say please.');
+    write();
+    await driveHarnessRun(id);
+    const run = await getHarnessRun(id);
+    expect(run).toMatchObject({ status: 'completed', lesson: 'Ask for friendly words.' });
+    expect(await harnessLessons(run.lessonScope!)).toMatchObject([{ sourceId: id, text: 'Ask for friendly words.' }]);
+  });
+
+  it.each<[string, Reply]>([
+    ['the plan of the AI is used up', { status: 429, headers: { 'retry-after': '3600' }, say: 'Usage limit reached' }],
+    ['the AI wants a new sign-in', { status: 401, say: 'Sign in again' }],
+  ])('uses the better version when %s', async (_, refusal) => {
+    reply = question => asksForLesson(question) ? refusal : kinder(question);
+    const { id } = await startHarnessRun({ id: randomUUID(), input: input() });
+    await waitUntil(async () => { const run = await getHarnessRun(id); return run.waiting !== undefined || run.status === 'failed'; },
+      { waitingFor: 'the refusal of the AI' });
+
+    await promoteHarnessRun(id);
+    expect(prompt()).toBe('Say please.');
+    expect(await getHarnessRun(id)).toMatchObject({ decision: { eligible: true }, promotedPromptHash: expect.any(String) });
+  });
 });
 
 it.each([1, 9])('works with %s examples and says how much that proves', async count => {

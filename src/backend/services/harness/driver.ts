@@ -15,6 +15,7 @@ import type { HarnessAsked, HarnessEarlierAnswers } from './executionScope';
 import { askHarnessModel, getHarnessModel } from './model';
 import { HarnessAgentStopped, HarnessRealToolRan, HarnessUntestable, probeHarnessRuntime } from './runtimeProbe';
 import { assertHarnessEnabled, HarnessError } from './errors';
+import { keepHarnessLesson } from './history';
 import { getHarnessProfile } from './profiles';
 import { harnessRunChangedAt, loadHarnessRun, openHarnessRunIds, saveHarnessRun } from './runStore';
 
@@ -128,6 +129,7 @@ async function step(id: string, { run: known, controller: { signal }, earlier }:
   }
   run.pendingOperation = undefined;
   await save();
+  if (operation.key === 'reflect') await keepHarnessLesson(run);
   return run;
 }
 
