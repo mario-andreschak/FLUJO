@@ -14,6 +14,7 @@ import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
 import { appCalled, formerNamesOf, freeNames, namesStillUsed, withFreeName } from "./appNames";
+import type { PlaceFor } from "@/backend/services/trash";
 import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
 import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
 import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
@@ -490,13 +491,16 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
 }
 
 /** Brings a deleted app back. */
-export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<string> {
+export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig, placeFor: PlaceFor): Promise<string> {
   await leaveNameToAnotherApp(deleted.name);
   const restored = await withServerConfigTurn(async (turn) => {
     const configs = await host.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error);
-    const config = withFreeName(deleted, configs);
-    const { name } = config;
+    const inUse = (wanted: string) => configs.find((app) => app.name === wanted);
+    const free = withFreeName(deleted, configs);
+    const { id: name, isThere } = await placeFor(free.name, (wanted) => Boolean(inUse(wanted)));
+    if (isThere) return inUse(name) ?? free;
+    const config = { ...free, name };
     if (!retiringServerConfig(name)) await freeForAnotherApp(host, name);
     const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
     if (!saved.success) throw new Error(saved.error);

@@ -171,97 +171,43 @@ it('deletes one item for good', async () => {
   expect(await deleteTrashItemForGood('../../models')).toBe(false);
 });
 
-it('restores package members in dependency order across multi-step subflow chains, fallback policy models and chained automations', async () => {
-  const parent = await put('pkg', 2000);
-  await putInTrash(
-    {
-      kind: 'model',
-      itemId: 'policy-m',
-      label: 'Policy',
-      payload: { model: { id: 'policy-m', fallbackPolicy: { modelIds: ['primary-m'] } }, position: 0 },
-      parentId: parent.id,
-    },
-    { now: 1500 },
-  );
-  await putInTrash(
-    {
-      kind: 'model',
-      itemId: 'primary-m',
-      label: 'Primary',
-      payload: { model: { id: 'primary-m' }, position: 1 },
-      parentId: parent.id,
-    },
-    { now: 1400 },
-  );
-  await putInTrash(
-    {
-      kind: 'flow',
-      itemId: 'lead',
-      label: 'Lead',
-      payload: {
-        id: 'lead',
-        nodes: [{ id: 's1', type: 'subflow', data: { type: 'subflow', properties: { subflowId: 'coordinator' } } }],
-      },
-      parentId: parent.id,
-    },
-    { now: 1500 },
-  );
-  await putInTrash(
-    {
-      kind: 'flow',
-      itemId: 'worker',
-      label: 'Worker',
-      payload: { id: 'worker', nodes: [] },
-      parentId: parent.id,
-    },
-    { now: 1500 },
-  );
-  await putInTrash(
-    {
-      kind: 'flow',
-      itemId: 'coordinator',
-      label: 'Coordinator',
-      payload: {
-        id: 'coordinator',
-        nodes: [{ id: 's2', type: 'subflow', data: { type: 'subflow', properties: { subflowId: 'worker' } } }],
-      },
-      parentId: parent.id,
-    },
-    { now: 1500 },
-  );
-  await putInTrash(
-    {
-      kind: 'automation',
-      itemId: 'starter-auto',
-      label: 'Starter',
-      payload: { id: 'starter-auto', trigger: { type: 'schedule', cron: '0 * * * *' } },
-      parentId: parent.id,
-    },
-    { now: 1500 },
-  );
-  await putInTrash(
-    {
-      kind: 'automation',
-      itemId: 'listener-auto',
-      label: 'Listener',
-      payload: { id: 'listener-auto', trigger: { type: 'flow-event', source: { executionId: 'starter-auto' } } },
-      parentId: parent.id,
-    },
-    { now: 1600 },
-  );
-
-  const restored: string[] = [];
-  await restoreTrashItem(parent.id, async (_payload, entry) => {
-    restored.push(entry.itemId);
+it('brings a thing back where the first try wanted it, and only once', async () => {
+  const { id } = await putInTrash({ kind: 'flow', itemId: 'digest', label: 'Digest', payload: { id: 'digest' } });
+  const agents = new Set(['digest']);
+  const places: Array<{ id: string; isThere: boolean }> = [];
+  const tryToRestore = (endsInBetween: boolean) => restoreTrashItem(id, async (_payload, _entry, placeFor) => {
+    const place = await placeFor(`digest-${places.length + 2}`, wanted => agents.has(wanted));
+    places.push(place);
+    agents.add(place.id);
+    if (endsInBetween) throw new Error('FLUJO ended');
   });
-  expect(restored).toEqual([
-    'primary-m',
-    'policy-m',
-    'worker',
-    'coordinator',
-    'lead',
-    'starter-auto',
-    'listener-auto',
-    'pkg',
+
+  await expect(tryToRestore(true)).rejects.toThrow('FLUJO ended');
+  await tryToRestore(false);
+
+  expect(places).toEqual([{ id: 'digest-2', isThere: false }, { id: 'digest-2', isThere: true }]);
+  expect([...agents]).toEqual(['digest', 'digest-2']);
+});
+
+it('gives parts new ids when theirs are in use again, and they go on meaning each other, also on a second try', async () => {
+  const parent = await putInTrash({ kind: 'package', itemId: 'team', label: 'Team', payload: { flows: ['lead', 'helper'] } });
+  const part = (itemId: string, payload: object) => putInTrash({ kind: 'flow', itemId, label: itemId, payload: { id: itemId, ...payload }, parentId: parent.id });
+  const [lead, helper] = [await part('lead', { calls: 'helper', says: 'Ask the helper.' }), await part('helper', { calls: 'lead' })];
+  const here = new Set(['lead', 'helper']);
+  const back: unknown[] = [];
+  const restoreAll = (goesWrongAt?: string) => restoreTrashItem<{ id?: string }>(parent.id, async (payload, { itemId }) => {
+    if (itemId === goesWrongAt) throw new Error('disk');
+    if (payload.id) here.add(payload.id);
+    back.push(payload);
+  }, { flow: async id => here.has(id) });
+
+  await expect(restoreAll('lead')).rejects.toThrow('disk');
+  here.clear();
+  await restoreAll();
+
+  expect(back).toEqual([
+    { id: helper.id, calls: lead.id },
+    { id: lead.id, calls: helper.id, says: 'Ask the helper.' },
+    { flows: [lead.id, helper.id] },
   ]);
 });

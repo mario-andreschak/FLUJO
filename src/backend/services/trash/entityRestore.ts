@@ -30,7 +30,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import type { Ticket } from '@/shared/types/ticket';
 import { createLogger } from '@/utils/logger';
-import { loadTrashItem, restoreTrashItem, type TrashEntry } from './index';
+import { loadTrashItem, restoreTrashItem, type InUse, type TrashEntry } from './index';
 
 const log = createLogger('backend/services/trash/entityRestore');
 
@@ -57,26 +57,32 @@ export async function restoreDeletedEntity(id: string): Promise<TrashEntry | nul
   return item?.kind === 'package' ? withPackageOperation(item.payload.packageName, () => bringBack(id)) : bringBack(id);
 }
 
+const IN_USE: InUse = {
+  flow: async id => Boolean(await flowService.getFlow(id)),
+  model: async id => Boolean(await modelService.getModel(id)),
+  automation: async id => Boolean(await getSchedulerService().get(id)),
+};
+
 function bringBack(id: string): Promise<TrashEntry | null> {
   const shared = async (kind: SharedItemKind, restored: Promise<string>) => {
     const itemId = await restored;
     await noteRestored(kind, itemId).catch(error => log.warn(`Could not note that ${kind} ${itemId} was restored`, error));
   };
-  return restoreTrashItem<unknown>(id, async (payload, entry) => {
+  return restoreTrashItem<unknown>(id, async (payload, entry, placeFor) => {
     const { kind, deletedAt } = entry;
-    if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution, deletedAt);
+    if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution, deletedAt, placeFor);
     if (kind === 'automation-starts') return getSchedulerService().restoreStarts(payload as ClearedStarts);
     if (kind === 'ticket') return ticketService.restoreTickets(payload as Ticket[]);
     if (kind === 'persona') return restorePersona(payload as Persona, deletedAt);
     if (kind === 'persona-draft') return restorePersonaCreationDraft(payload as PersonaCreationDraft);
     if (kind === 'persona-role') return restoreRoleFromTrash(payload as RoleDefinition);
     if (kind === 'persona-task') return restorePersonaWorkItems(payload as DeletedPersonaTasks);
-    if (kind === 'flow') return shared(kind, agentAsNow(payload as Flow, deletedAt).then(agent => flowService.restoreFlow(agent, entry)));
-    if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig));
-    if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel));
+    if (kind === 'flow') return shared(kind, agentAsNow(payload as Flow, deletedAt).then(agent => flowService.restoreFlow(agent, entry, placeFor)));
+    if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig, placeFor));
+    if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel, placeFor));
     if (kind === 'harness-run') return restoreHarnessRun(payload as HarnessRun);
     if (kind === 'outside-agent') return restoreA2APeer(payload as StoredA2APeerRecord);
     if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage, deletedAt);
     throw new Error(`FLUJO cannot restore "${kind}"`);
-  });
+  }, IN_USE);
 }

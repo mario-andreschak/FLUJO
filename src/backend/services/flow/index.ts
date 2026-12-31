@@ -25,7 +25,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
 import { isTransientFileError } from '@/utils/transientFileRetry';
-import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import { discardTrashItem, putInTrash, type PlaceFor } from '@/backend/services/trash';
 import { forgetMachineChanges, itemChangedBy, noteItemSave } from '@/backend/services/fleet/machineChanges';
 import {
   generatedFlowName,
@@ -627,14 +627,15 @@ export class FlowService { // Add export keyword here
    * Brings a deleted flow back with its versions. A new one under the same id keeps it; the old one then gets that of its
    * trash item. The flow comes last, so trying again after a failure goes on with the same one.
    */
-  async restoreFlow(deleted: Flow, trash: TrashEntry): Promise<string> {
-    const taken = await this.getFlow(deleted.id);
-    const flow = taken ? { ...deleted, id: trash.id } : deleted;
-    await bringVersionsBack(trash, flow.id);
-    const restored = await this.saveFlow(flow);
+  async restoreFlow(deleted: Flow, trash: TrashEntry, placeFor: PlaceFor): Promise<string> {
+    const isInUse = async (flowId: string) => Boolean(await this.getFlow(flowId));
+    const { id, isThere } = await placeFor(await isInUse(deleted.id) ? trash.id : deleted.id, isInUse);
+    if (isThere) return id;
+    await bringVersionsBack(trash, id);
+    const restored = await this.saveFlow({ ...deleted, id });
     if (!restored.success) throw RefusedError.of(restored, 'Failed to save flow');
     void import('@/backend/services/harness/worker').then(worker => worker.startHarnessWorker()).catch(() => undefined);
-    return flow.id;
+    return id;
   }
 
   /** The trash let go of the last flow with this id: what is left under it goes too, unless another one has it now. */

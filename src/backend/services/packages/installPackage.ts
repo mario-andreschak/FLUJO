@@ -1328,6 +1328,9 @@ async function uninstallPackageInTurn(
   // so the user can retry. On errors, keep the record for a retry; what is
   // already deleted then stands in the trash by itself.
   if (!summary.hasErrors) {
+    const entry = { id: trashId, kind: 'package', itemId: packageName, label: packageName };
+    await putInTrash<DeletedPackage>({ ...entry, payload: record });
+    summary.deleted = { ...deleted, trashId };
     const initialCreatedServers = new Set(hasProvenance ? created!.servers : record.entities?.servers ?? []);
     const initialCreatedModels = new Set(created?.models ?? []);
     let latestRecord: PackageInstallRecord = record;
@@ -1411,21 +1414,21 @@ async function uninstallPackageInTurn(
     }
     summary.hasErrors = summary.errors.length > 0;
     summary.ok = !summary.hasErrors;
-    if (!summary.hasErrors) {
+    if (stillSharedServers.size + stillSharedModels.size + orphanedServers.length + orphanedModels.length > 0) {
       const latestCreated = latestRecord.created;
-      const trashedRecord: DeletedPackage =
-        latestCreated && (stillSharedServers.size > 0 || stillSharedModels.size > 0)
-          ? {
-              ...latestRecord,
-              created: {
-                ...latestCreated,
-                servers: latestCreated.servers.filter((name) => !stillSharedServers.has(name)),
-                models: latestCreated.models.filter((id) => !stillSharedModels.has(id)),
-              },
-            }
-          : latestRecord;
-      await putInTrash<DeletedPackage>({ id: trashId, kind: 'package', itemId: packageName, label: packageName, payload: trashedRecord });
-      summary.deleted = { ...deleted, trashId };
+      await putInTrash<DeletedPackage>({
+        ...entry,
+        payload: {
+          ...latestRecord,
+          ...(latestCreated ? {
+            created: {
+              ...latestCreated,
+              servers: latestCreated.servers.filter((name) => !stillSharedServers.has(name)),
+              models: latestCreated.models.filter((id) => !stillSharedModels.has(id)),
+            },
+          } : {}),
+        },
+      });
     }
   }
 

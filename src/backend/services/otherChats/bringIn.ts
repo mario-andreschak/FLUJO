@@ -35,6 +35,7 @@ import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
+import { isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
 import { inOrder } from './inOrder';
 import { messagesOf } from './messages';
 import { startReading, type ChatSource, type Reading, type TalkPart } from './types';
@@ -93,6 +94,18 @@ async function setupFor(app: OtherApp, chat: string, empty: SharedState): Promis
     catch (error) { log.warn('Somebody else answers in a chat of another app', { answerer: answerer.name, error }); }
   }
   return savedLevel(level, {});
+}
+
+export function setupsOfChats() {
+  const known = new Map<OtherApp, Promise<Partial<SetupFields>>>();
+  return async (app: OtherApp, chat: string, empty: SharedState): Promise<Partial<SetupFields>> => {
+    let first = known.get(app);
+    if (!first) known.set(app, first = setupFor(app, chat, empty));
+    const setup = await first;
+    if (!setup.flowId || !isQuickChatFlowId(setup.flowId)) return setup;
+    const flowId = quickChatFlowId(chat);
+    return { ...setup, flowId, ...(setup.flowSnapshot ? { flowSnapshot: { ...setup.flowSnapshot, id: flowId } } : {}) };
+  };
 }
 
 /** The folders of chats as FLUJO knows them. Many chats have the same one. */
@@ -157,6 +170,7 @@ async function dropLastMessages(chat: string, segments: ConversationMessageSegme
 interface Run {
   signal: AbortSignal;
   folders: ReturnType<typeof foldersOfChats>;
+  setups?: ReturnType<typeof setupsOfChats>;
   reading?: Reading;
 }
 
@@ -253,8 +267,9 @@ async function bringNew(source: ChatSource, chat: string, above: Above | undefin
   const { folder, isGone } = await run.folders(source.folder);
   const title = source.title || DEFAULT_CONVERSATION_TITLE;
   const empty = emptyChat(chat, title);
+  const setup = await (run.setups ? run.setups(source.app, chat, empty) : setupFor(source.app, chat, empty));
   const state: SharedState = {
-    ...empty, ...await setupFor(source.app, chat, empty), createdAt: source.startedAt ?? source.at, updatedAt: source.at,
+    ...empty, ...setup, createdAt: source.startedAt ?? source.at, updatedAt: source.at,
     ...(above ? { source: 'subflow', parentRunId: above.chat, parentConversationId: above.chat, rootConversationId: above.root } : { source: 'chat' }),
   };
   try {

@@ -6,9 +6,8 @@
  * (list/preview reads swallow errors; build returns a structured result).
  */
 import { createLogger } from '@/utils/logger';
-import { flowService } from '@/frontend/services/flow';
+import { tellTheWindow } from '@/frontend/services/deletions';
 import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
-import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type {
   BuildManifestResult,
   PackageMetadataInput,
@@ -138,10 +137,7 @@ class PackageService {
       throw new RequestError(body, response.status);
     }
     const summary = body as InstallSummary;
-    if (input.consentGranted !== false && summary.ok && !summary.dryRun) {
-      flowService.forgetFlows();
-      if (typeof window !== 'undefined') window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
-    }
+    if (input.consentGranted !== false && summary.ok && !summary.dryRun) tellTheWindow();
     return summary;
   }
 
@@ -156,9 +152,7 @@ class PackageService {
       body: JSON.stringify(change),
     });
     const needsKey = (await answerOf<{ needsKey?: boolean }>(response)).needsKey ?? false;
-    if (change.type === 'model' && typeof window !== 'undefined') {
-      window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
-    }
+    if (change.type === 'model') tellTheWindow();
     return { needsKey };
   }
 
