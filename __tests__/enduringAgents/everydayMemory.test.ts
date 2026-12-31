@@ -35,10 +35,7 @@ import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
 import type { Model } from '@/shared/types/model';
 import type { Ticket } from '@/shared/types/ticket';
 import { RealChatServer } from '../helpers/realChatServer';
-import { waitUntil as rawWaitUntil } from '../helpers/waitFor';
-
-const waitUntil: typeof rawWaitUntil = (check, options) =>
-  rawWaitUntil(check, { timeoutMs: 15_000, ...options });
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(90_000);
 
