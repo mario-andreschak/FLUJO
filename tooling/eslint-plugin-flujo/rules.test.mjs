@@ -192,6 +192,8 @@ tester.run('no-node-vm', rules['no-node-vm'], {
   invalid: [
     { code: "import vm from 'node:vm';", errors: [{ messageId: 'notSandbox' }] },
     { code: "import { runInNewContext } from 'vm';", errors: [{ messageId: 'notSandbox' }] },
+    { code: "import { measureMemory } from 'node:vm';", errors: [{ messageId: 'standsStill' }] },
+    { code: "await vm.measureMemory({ mode: 'summary' });", errors: [{ messageId: 'standsStill' }] },
     { code: "const vm = require('vm');", errors: [{ messageId: 'notSandbox' }] },
     { code: "const vm = await import('node:vm');", errors: [{ messageId: 'notSandbox' }] },
     { code: 'const run = new Function("return 1");', errors: [{ messageId: 'notSandbox' }] },
