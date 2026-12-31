@@ -61,6 +61,7 @@ export async function movePersonaToTrash(personaId: string): Promise<TrashEntry>
 export async function restorePersonaFromTrash(persona: Persona): Promise<void> {
   if (!await getPersona(persona.id)) await createPersona(persona);
   await getSchedulerService().reconcile();
+  void import('@/backend/services/harness/worker').then(worker => worker.startHarnessWorker()).catch(() => undefined);
 }
 
 /** Erases a deleted Persona with everything it owns. One that is there again is left alone. */

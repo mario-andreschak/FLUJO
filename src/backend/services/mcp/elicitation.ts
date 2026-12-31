@@ -144,8 +144,8 @@ async function askPerson(
   const ctx = getElicitationContext(serverName);
   if (options.expectedConversationId !== undefined && ctx?.conversationId !== options.expectedConversationId) return { action: 'cancel' };
   const call = toolCallInFlight(serverName);
-  const state = call ? liveRunState(call) : undefined;
-  const conversationId = call?.conversationId ?? askingChatOf(state) ?? ctx?.conversationId;
+  const state = (call && liveRunState(call)) ?? (ctx && liveRunState(ctx));
+  const conversationId = state ? askingChatOf(state) : call?.conversationId ?? ctx?.conversationId;
   if (!conversationId) {
     // Outside a run (for example a test call from the server settings) there
     // is no conversation to show the request in.

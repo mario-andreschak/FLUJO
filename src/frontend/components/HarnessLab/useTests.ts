@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useInOrder } from '@/frontend/hooks/useInOrder';
+import { flowService } from '@/frontend/services/flow';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { HarnessInput, HarnessInputDraft, HarnessRun, HarnessRunPage, HarnessRunRow, HarnessRunView } from '@/shared/types/harness';
 import type { RunAction } from './RunEvidence';
@@ -53,21 +55,33 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   /** On the page of an agent only the tests of its step are shown. */
   const onlyOf = useRef<string | undefined>(undefined);
   const option = targets.find(item => item.id === selected);
-  const isBegun = draft !== undefined && !isEqual(draft, newDraft(option, models));
+  const shownDraft = draft && option && draft.basePrompt !== option.prompt ? { ...draft, basePrompt: option.prompt } : draft;
+  const isBegun = shownDraft !== undefined && !isEqual(shownDraft, newDraft(option, models));
 
-  const loadProfiles = useCallback((signal?: AbortSignal) =>
-    harnessRequest<{ targets: TargetOption[]; profiles: ProfileView[] }>(workspace, '/profiles', { signal }).then(data => {
-      setTargets(data.targets); setProfiles(data.profiles);
+  const askForProfiles = useInOrder(), askForRuns = useInOrder();
+
+  const loadProfiles = useCallback((signal?: AbortSignal) => {
+    const isUpToDate = askForProfiles();
+    return harnessRequest<{ targets: TargetOption[]; profiles: ProfileView[] }>(workspace, '/profiles', { signal }).then(data => {
+      if (isUpToDate()) { setTargets(data.targets); setProfiles(data.profiles); }
       return data;
-    }), [workspace]);
-  const loadRuns = useCallback((signal?: AbortSignal) =>
-    harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, onlyOf.current ? `?${new URLSearchParams({ profileId: onlyOf.current })}` : '', { signal }).then(data => {
+    });
+  }, [workspace, askForProfiles]);
+  const loadRuns = useCallback((signal?: AbortSignal) => {
+    const isUpToDate = askForRuns();
+    return harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, onlyOf.current ? `?${new URLSearchParams({ profileId: onlyOf.current })}` : '', { signal }).then(data => {
+      if (!isUpToDate()) return data;
       setModels(data.models);
       // The newest page comes first again; pages that were asked for stay below it.
-      setRuns(shown => [...data.runs, ...shown.filter(row => data.runs.length > 0 && row.createdAt < data.runs.at(-1)!.createdAt)]);
-      setNext(current => older.current ? current : data.next);
+      const last = data.runs.at(-1);
+      const seen = new Set(data.runs.map(row => row.id));
+      setRuns(shown => [...data.runs, ...shown.filter(row => last !== undefined && !seen.has(row.id)
+        && (row.createdAt < last.createdAt || (row.createdAt === last.createdAt && row.id < last.id)))]);
+      if (data.next === null) older.current = false;
+      setNext(current => data.next === null ? null : older.current ? current : data.next);
       return data;
-    }), [workspace]);
+    });
+  }, [workspace, askForRuns]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -117,21 +131,29 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   const open = (id: string) => perform(async () => setRun(await harnessRequest<HarnessRunView>(workspace, `/${id}`)));
   const act = (action: RunAction) => perform(async () => {
     setRun(await harnessRequest<HarnessRunView>(workspace, `/${run!.id}`, { body: { action } }));
+    if (action === 'promote') flowService.forgetFlows();
     await Promise.all([loadRuns(), loadProfiles()]);
   });
   const change = (action: ProfileAction) => perform(async () => {
     await harnessRequest(workspace, '/profiles', { body: action });
+    if (action.action === 'activate') flowService.forgetFlows();
     const data = await loadProfiles();
     const current = data.targets.find(item => item.id === selected);
     if (current) setDraft(kept => kept && { ...kept, basePrompt: current.prompt });
   });
   const again = () => perform(async () => {
-    const full = await harnessRequest<HarnessRun>(workspace, `/${run!.id}?download=1`);
-    const { targets: found } = await loadProfiles();
+    const [full, { targets: found }, list] = await Promise.all([
+      harnessRequest<HarnessRun>(workspace, `/${run!.id}?download=1`),
+      loadProfiles(),
+      loadRuns(),
+    ]);
     const same = found.find(item => JSON.stringify(item.target) === JSON.stringify(full.input.target));
+    const modelId = list.models.some(({ id }) => id === full.input.modelId)
+      ? full.input.modelId
+      : newDraft(same, list.models).modelId;
     setSelected(same?.id ?? '');
-    setReplaced(kept.current!.read(same?.id) && draftFor(same, models, kept.current!));
-    write({ ...full.input, target: same?.target, basePrompt: same?.prompt ?? full.input.basePrompt }, same);
+    setReplaced(kept.current!.read(same?.id) && draftFor(same, list.models, kept.current!));
+    write({ ...full.input, modelId, target: same?.target, basePrompt: same?.prompt ?? full.input.basePrompt }, same);
     setRun(undefined);
   });
   const start = (request: { id: string; input: HarnessInputDraft }) => perform(async () => {
@@ -149,21 +171,25 @@ export function useTests({ flowId, nodeId }: Partial<ImprovedStep>) {
   const showOlder = () => perform(async () => {
     const page = await harnessRequest<HarnessRunPage>(workspace, `?${new URLSearchParams({ cursor: next!, ...(onlyOf.current ? { profileId: onlyOf.current } : {}) })}`);
     older.current = true;
-    setRuns(shown => [...shown, ...page.runs]);
+    setRuns(shown => {
+      const seen = new Set(shown.map(row => row.id));
+      return [...shown, ...page.runs.filter(row => !seen.has(row.id))];
+    });
     setNext(page.next);
   });
   const remove = ({ id, name }: { id: string; name: string }) => perform(async () => {
     const { trashId } = await harnessRequest<{ trashId?: string }>(workspace, `/${id}`, { method: 'DELETE' });
-    setRuns(shown => shown.filter(row => row.id !== id));
+    const isUpToDate = askForRuns();
+    if (isUpToDate()) setRuns(shown => shown.filter(row => row.id !== id));
     setRun(shown => shown?.id === id ? undefined : shown);
     if (trashId) setDeleted(shown => [...shown, { trashId, name }]);
   });
 
   return {
-    workspace, models, targets, profiles, runs, hasOlder: next !== null, option, draft, isBegun, replaced, run, loading, busy, problem, deleted,
+    workspace, models, targets, profiles, runs, hasOlder: next !== null, option, draft: shownDraft, isBegun, replaced, run, loading, busy, problem, deleted,
     write,
-    startOver: () => { setReplaced(draft); write(undefined); },
-    bringBack: () => { setReplaced(isBegun ? draft : undefined); write(replaced); },
+    startOver: () => { setReplaced(shownDraft); write(undefined); },
+    bringBack: () => { setReplaced(isBegun ? shownDraft : undefined); write(replaced); },
     closeRun: () => setRun(undefined),
     closeProblem: () => setProblem(undefined),
     closeDeleted: (trashId: string) => setDeleted(shown => shown.filter(notice => notice.trashId !== trashId)),

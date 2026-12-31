@@ -23,6 +23,12 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({ withWorkspac
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw new Error('Invalid runtime lock id');
   return task({ assertOwned: async () => {} });
 }) }));
+jest.mock('@/backend/services/enduringAgents/store', () => ({
+  getPersona: jest.fn(async () => null),
+  getBehaviorBinding: jest.fn(async () => null),
+  getBehaviorRevision: jest.fn(async () => null),
+  getRoleVersion: jest.fn(async () => null),
+}));
 jest.mock('@/backend/services/harness/profiles', () => ({
   listHarnessProfiles: jest.fn(async () => []),
   getHarnessProfile: async () => mockProfile && structuredClone(mockProfile),
@@ -242,6 +248,22 @@ describe('the background worker', () => {
     withWorkspaceRuntimeLock.mockImplementation(free);
     expect(createHarnessRun).toHaveBeenCalledTimes(1);
     expect(jest.mocked(createHarnessRun).mock.calls[0][1]?.profileId).toBe('profile');
+  });
+
+  it('rests without spinning when an active Persona loses the targeted step', async () => {
+    mockProfile.target = { kind: 'persona', personaId: 'nora', behaviorId: 'b1', nodeId: 'removed-step' };
+    await evidence();
+    const { getPersona } = await import('@/backend/services/enduringAgents/store');
+    jest.mocked(getPersona).mockResolvedValue({
+      id: 'nora', lifecycleState: 'idle', provisioningState: 'ready',
+    } as never);
+    jest.mocked(createHarnessRun).mockRejectedValueOnce(new HarnessError('Step gone.', 404, 'step-gone'));
+    startHarnessWorker();
+    for (let turns = 0; turns < 20; turns += 1) await passTime(1);
+    expect(createHarnessRun).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(mockData.get('harness-queues/profile')).toMatchObject({ waitingForTarget: true });
+    expect((mockData.get('harness-queues/profile') as { pending: string[] }).pending).toHaveLength(4);
   });
 });
 

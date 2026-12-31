@@ -15,7 +15,7 @@ import { promptHash, testableHarnessCases } from './engine';
 import { harnessMetrics } from './evaluation';
 import { getHarnessModel, modelFingerprint } from './model';
 import { captureHarnessTarget, harnessTargetId, harnessTargetPrompt } from './targets';
-import { configureHarnessProfile, getHarnessProfile, publishHarnessVersion } from './profiles';
+import { configureHarnessProfile, publishHarnessVersion, syncHarnessProfile } from './profiles';
 import { findRecordedTurn, type RecordedTurn } from './examples';
 import { harnessDigest } from './executionScope';
 import { assertHarnessEnabled, HarnessError } from './errors';
@@ -48,7 +48,7 @@ export async function createHarnessRun(raw: unknown, automatic?: { profileId: st
     const model = await getHarnessModel(input.modelId);
     const turns = automatic?.turns ?? await recordedTurns(input.cases);
     const profileId = input.target ? harnessTargetId(input.target) : undefined;
-    const profile = input.target ? await getHarnessProfile(profileId!)
+    const profile = input.target ? await syncHarnessProfile(profileId!)
       ?? await configureHarnessProfile(input.target, { modelId: input.modelId }) : undefined;
     if (automatic && !profile?.policy.automatic) throw new HarnessError('Automatic improvement was switched off.', 409, 'stopped');
     const runtime = input.target ? await captureHarnessTarget(input.target, profile?.policy.maxModelCallsPerProbe) : undefined;
