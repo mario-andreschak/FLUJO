@@ -49,7 +49,7 @@ Without internet FLUJO waits and tries again. A message that is no longer true i
 ## A secure address
 
 Phones take messages only from an address that begins with `https`. The address in your home network does not, so
-there FLUJO on the home screen works and messages do not. **Machines → How other machines reach this one** is for other
+there FLUJO on the home screen works and messages do not. **Machines → How other machines reach this computer** is for other
 FLUJOs only; it does not carry the pages of FLUJO.
 
 With [Tailscale](https://tailscale.com/download), which is free for personal use:
@@ -61,7 +61,7 @@ With [Tailscale](https://tailscale.com/download), which is free for personal use
 3. On the computer, run `tailscale serve --bg 4200` (or the port your FLUJO uses). It prints an address such as
    `https://my-computer.my-network.ts.net`. Only your own devices reach it. Do not use `tailscale funnel`: that one is
    for everybody.
-4. Open that address on the computer, then **Phone** in the menu: the square now holds it. Put FLUJO on the home screen
+4. Open that address on the computer, then open **Help** and choose **Show me how** under "Use FLUJO on your phone": the square now holds it. Put FLUJO on the home screen
    of the phone from there.
 
 Views of apps need a second address: `tailscale serve --bg --https=4201 4201`.

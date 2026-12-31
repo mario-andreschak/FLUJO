@@ -6,8 +6,8 @@ npx flujo-ai@latest
 
 This runs a prebuilt FLUJO with no git clone or local build. Your data lives in
 `~/.flujo` by default (override with `FLUJO_DATA_DIR`); the port defaults to 4200
-(`--port` / `FLUJO_PORT`). Both can also be changed under **Settings** ("Folder for your data" and
-"Address of FLUJO on this computer"): your data comes along when you want it to, and the page
+(`--port` / `FLUJO_PORT`). Both can also be changed under **Settings → Storage and backup** ("Folder for your data") and
+**Settings → Running and limits** ("Address of FLUJO on this computer"): your data comes along when you want it to, and the page
 opens at the new address by itself. What does not work at a start is left out, and FLUJO starts
 with what worked last. The browser opens automatically unless you pass
 `--no-open`. The data folder, or a folder above it, may be a link, for example to

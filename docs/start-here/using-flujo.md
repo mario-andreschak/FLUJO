@@ -44,7 +44,7 @@ Find all of them with **More for the chat list → All meetings**. What they agr
 
 Open **Automations** in the left column, then choose **New automation**. Say when it should start (at a set time, when files or a website change, when an app reports something or has something new, when another agent is done, or when another program asks for it), pick the agent and write the message it gets. **Run now** tries it, and **Last runs** shows how it went.
 
-The FLUJO server must stay running. A browser tab does not have to stay open. Credentials, provider limits, failures or approval requests can still need your attention. Scheduled occurrence records help explain missed or failed runs; a schedule is not a guarantee that a task succeeded.
+The FLUJO server must stay running. A browser tab does not have to stay open. Credentials, provider limits, failures or approval requests can still need your attention. **Last runs** shows why a run was missed or failed; a schedule is not a guarantee that a task succeeded.
 
 If **Automations** cannot refresh, it keeps showing what it last knew and says so; **Try again** reads it anew. When FLUJO does not answer **Pause all**, the page says that the automations may still be running and offers to try again. A deleted automation comes back with **Undo**, or for 30 days from **Recently deleted**.
 
@@ -72,13 +72,13 @@ Only a step that may already have happened asks you first.
 
 | What you see | Try this |
 | --- | --- |
-| Missing model binding | Choose the AI on the agent's AI step and save |
+| "No AI chosen" or "This step needs an AI model." | Choose an AI model on the agent's AI step (it saves by itself) |
 | Login, key or quota error | Edit and test the saved model; check provider access and allowance |
 | Ollama unreachable | Start Ollama on the computer FLUJO runs on. For FLUJO in Docker see [Docker](docker.md#an-ai-that-runs-on-this-computer) |
 | Connected tool fails | Test it directly; inspect its runtime, command, working directory and credentials |
 | Agent answers without using the tool | Check that the correct tool is attached to its AI step; ask for a result from the actual source |
-| Runtime command missing | Install its prerequisite and restart after PATH changes; [proxy help](proxy.md) |
-| Workspace is initializing | Let migration finish; retain data and inspect the error before attempting repair |
+| App says a program (such as `git`, `python`, `uv`, or `node`) is missing | Install that program, then restart FLUJO so it finds the updated `PATH`; [proxy help](proxy.md) |
+| "Verifying and migrating workspace data…" | Wait for the upgrade to finish; keep your data folder and read the error before trying a repair |
 
 For support, include your install method, OS, version/revision and a redacted error in a [GitHub issue](https://github.com/mario-andreschak/FLUJO/issues) or [Discord](https://discord.gg/KPyrjTSSat). **Help → A report about this FLUJO, to send along → Create report** gathers versions, setup counts and error counts for you; it never holds names, content or keys, and FLUJO never sends it. Read it, then copy it into your message if you want.
 

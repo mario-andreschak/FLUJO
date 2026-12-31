@@ -78,7 +78,7 @@ would have to shrink the history to recover. The same ceiling lowers a size
 that is larger than the model can take (for example 1 MB on a 200,000-token
 model, whose half is about 400 KB).
 
-When a model does not state its context window, FLUJO assumes 128,000 tokens.
+When a model does not state its context window, FLUJO assumes 131,072 (128K) tokens.
 Then the safety ceiling is 256 KB and the automatic limit is 16 KB. With a
 known window a 200 KB result (for example a long command output) reaches a
 200,000-token model whole. Set the
@@ -146,13 +146,13 @@ Where a moved result is kept:
   that sizes tool results skips the step's own limit.
 - `npm run check:tool-result-limit` (`scripts/tool-result-limit-check.mjs`)
   drives a throwaway FLUJO in a browser with a local stand-in model: a new
-  workspace shows the slider at Off and an agent whose tool returns about 220 KB
-  gets all of it; then it moves the slider to 32 KB, runs the agent again and
+  workspace shows **Shorten long results of tools** at **Never** and an agent whose tool returns about 110 KB
+  gets all of it; then it chooses **As it suits the AI model** and **32 KB**, runs the agent again and
   sees the `flujo://run/` link, checks the error for `0` KB on the agent's step,
-  sets the step to "Keep results in full" and sees the full result instead. The
+  sets the step to **Always in full** and sees the full result instead. The
   `First-use journey` job of `verify-full.yml` runs it on the production build.
 - `__tests__/flow/toolResultLimit.test.ts` covers the default, the move of old
-  settings and the slider's stops; `__tests__/flow/boundToolResult.test.ts`
+  settings and the preset sizes; `__tests__/flow/boundToolResult.test.ts`
   sends a 200 KB result whole with the defaults and moves one larger than the
   whole context window.
 

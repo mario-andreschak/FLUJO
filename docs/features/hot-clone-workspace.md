@@ -1,8 +1,8 @@
 # Portable cloud workers and workspace snapshots
 
 FLUJO exposes a small local control plane for the `flujo-cloud` proof of concept.
-It captures one selected workspace while FLUJO remains online, then makes the
-archive available for an external bridge to encrypt, transfer, restore, and run.
+It captures one selected workspace while FLUJO remains online and encrypts the
+archive with the caller's recipient key so an external bridge can transfer, restore, and run it.
 
 FLUJO owns capture, verified restore, credential setup, dependency installation,
 and execution through its existing `/v1/chat/completions` and ExecutionEngine.
@@ -52,16 +52,16 @@ Every request accepts the normal `?workspace=<name>` selector or
 `x-flujo-workspace` header.
 
 1. `GET /api/snapshot/info` reports capability and the active session.
-2. `POST /api/snapshot/begin` starts capture and returns `202` with a session ID.
+2. `POST /api/snapshot/begin` with `{"recipientKey":"<base64 32-byte AES key>"}` starts capture and returns `202` with a session ID.
 3. `GET /api/snapshot/status?sessionId=<id>` is polled until `state` is `ready`.
    `bytesStaged`, `bytesTotal` and `bytesPacked` say how far it is.
-4. `GET /api/snapshot/download?sessionId=<id>` returns the ZIP. Verify the
+4. `GET /api/snapshot/download?sessionId=<id>` returns the encrypted snapshot archive (version-2 JSON envelope by default, or version-3 encrypted stream). Verify the
    `X-Flujo-Snapshot-Sha256` header before restore. A download that broke off goes on
    with `Range: bytes=<received>-`.
 5. `POST /api/snapshot/finalize?sessionId=<id>` removes a successfully transferred archive.
 6. `POST /api/snapshot/abort?sessionId=<id>` abandons the operation and removes staged data.
 
-`begin` optionally accepts `{"flowIds":["exact-flow-id"]}`. The existing package
+`begin` also accepts optional `flowIds` (for example `{"recipientKey":"…","flowIds":["exact-flow-id"]}`). The existing package
 resolver follows static subflows, model bindings and MCP references. The captured
 MCP configuration disables unrelated servers; source settings stay unchanged.
 Required missing/disabled dependencies and dynamic subflow selection fail clearly.
@@ -176,13 +176,13 @@ Configure a fresh worker volume before starting the existing FLUJO image:
 ```text
 FLUJO_WORKER_MODE=1
 FLUJO_WORKER_SNAPSHOT=/data/workspace.snapshot.enc.json
-FLUJO_WORKER_SNAPSHOT_SHA256=<plaintext ZIP SHA-256>
+FLUJO_WORKER_SNAPSHOT_SHA256=<encrypted archive SHA-256 from X-Flujo-Snapshot-Sha256 (or plaintext ZIP SHA-256 for unencrypted local ZIPs / legacy v1)>
 FLUJO_WORKER_SNAPSHOT_KEY=<base64 32-byte AES key>
 FLUJO_SNAPSHOT_CONTROL_TOKEN=<worker control secret>
 ```
 
-The bridge's AES-256-GCM envelope is JSON with `format: "flujo-workspace-encrypted"`,
-`version: 1`, and base64 `iv` (12 bytes), `tag` (16 bytes), and `data` fields. If the
+FLUJO's default AES-256-GCM envelope is JSON with `format: "flujo-workspace-encrypted"`,
+`version: 2` (AAD `"flujo:workspace-snapshot:v2"`), and base64 `iv` (12 bytes), `tag` (16 bytes), and `data` fields (`envelopeVersion: 3` writes a JSON header line followed by 1 MiB encrypted blocks; legacy `version: 1` envelopes are still read). If the
 key variable is absent, a local plaintext ZIP is accepted for controlled local
 bootstrap/testing. Never publish the snapshot, key, or control token in logs.
 

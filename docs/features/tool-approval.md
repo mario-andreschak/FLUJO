@@ -199,8 +199,8 @@ what must never run unasked, in the Process step:
   always wait for a person.
 - `requireApprovalForWrites`: `true` makes every MCP tool in this step wait
   unless its server marks it read-only (`readOnlyHint: true`). A tool with no
-  hint counts as one that can change data. In the step editor this is the
-  switch **Ask a person before tools that can change data**.
+  hint counts as one that can change data. In the step editor (under **More options for this step → How it uses tools**) this is the
+  switch **Ask me before it changes something**.
 
 A step rule can only add to the choice of the chat, and no "Always allow here"
 takes it away. With "Ask first" every call still asks. When only some calls of a batch need approval, the others run

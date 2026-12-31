@@ -6,7 +6,7 @@ or dispatching a fixed tool parameter.
 
 | Command | Value |
 | --- | --- |
-| `@current.conversation.id` | This conversation's ID, including Slack thread IDs |
+| `@current.conversation.id` | This conversation's ID |
 | `@current.flow.id` | This flow's ID |
 | `@current.node.id` | The node consuming the reference |
 | `@current.model.id` | That Process node's bound model |
@@ -24,17 +24,17 @@ as an alias for `@current.flow`.
 
 ## Select a specific entity
 
-`@conversation`, `@flow`, `@node`, `@model`, and `@app` open their respective
-pickers. Node choices in chat belong to the selected flow. Choose an item by name;
-the stored reference includes its stable ID. Selected chips show the item's name;
-hover over a chip to see the stored reference. A field suffix selects which value
-will resolve: for example, `@flow.name` chooses a flow and stores its name reference.
-`@app` includes both MCP servers and discovered MCP UI apps.
+In step instruction and tool parameter editors, `@conversation:`, `@flow:`, `@node:`,
+`@model:`, and `@app:` (or a field suffix such as `@flow.name`) open their respective
+pickers. Choose an item by name; the stored reference includes its stable ID. Selected
+chips show the item's name; hover over a chip to see the stored reference. `@app:`
+includes both MCP servers and discovered MCP UI apps. (In the chat message box, `@`
+searches files in the chat's folder, chats, agents, apps, tools, resources, and global
+variables by name and inserts text directly.)
 
 Use `@conversation:budget`, `@flow:report`, `@file:README`, or `@folder:reports`
-to search. `@@README` is the file/folder search shortcut. Existing `@c`, `@f`,
-`@m`, and `@a` search shortcuts remain supported. Full command names take
-precedence, so typing `@flow` no longer becomes a search for `low`.
+to search. `@@README` is the file/folder search shortcut. `@c:`, `@f:`, `@m:`, and
+`@a:` remain supported as search shortcuts, and full command names take precedence.
 
 Existing serialized references such as `@conversation.id`, `@flows[id].name`,
 and `@file[path].updated` still resolve. Use `@current` in new flows to make
@@ -64,7 +64,7 @@ tool parameters; their values are not expanded into model-visible prompts.
 
 ## Execution and hidden parameters
 
-Ordinary chat and Slack messages use the same Process-node resolver. The model
+Ordinary chat messages use the same Process-node resolver. The model
 receives resolved text; canonical conversation history retains the authored
 reference. Static messages resolve when injected. Real Static calls also apply
 server and node presets, with node values taking precedence.
