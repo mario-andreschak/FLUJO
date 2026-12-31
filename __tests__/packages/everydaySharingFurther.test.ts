@@ -122,7 +122,7 @@ jest.mock('next/navigation', () => {
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-configure({ defaultHidden: true, asyncUtilTimeout: 30_000 });
+configure({ defaultHidden: true });
 jest.setTimeout(180_000);
 
 const h = React.createElement;
