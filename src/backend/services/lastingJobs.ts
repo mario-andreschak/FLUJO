@@ -1,8 +1,9 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { runWhatWasAsked } from '@/backend/services/accounts/context';
 import {
-  getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, withWorkspaceRuntimeLock, type RuntimeProcessIdentity,
+  isRuntimeProcessIdentityAlive, withWorkspaceRuntimeLock, type RuntimeProcessIdentity,
 } from '@/backend/services/enduringAgents/runtimeLock';
 import { isUploadId } from '@/backend/services/uploads';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
@@ -100,7 +101,7 @@ export class LastingJobs<Job extends LastingJob> {
 
   /** Works on it for the person who asked for it. One that is at work already is left alone. */
   async start(job: Job): Promise<void> {
-    job.worker = await getRuntimeProcessIdentity();
+    job.worker = await learnRunOwner();
     const key = this.key(job.id);
     if (this.atWork.has(key)) return;
     const stop = new AbortController();
@@ -153,7 +154,7 @@ export class LastingJobs<Job extends LastingJob> {
     if (await isLocked()) return { resumed: 0 };
     if (!(await this.loadAll()).some(job => this.isLeft(job))) return { resumed: 0 };
     return withWorkspaceRuntimeLock(this.kind.folder, async () => {
-      const worker = await getRuntimeProcessIdentity();
+      const worker = await learnRunOwner();
       let resumed = 0;
       for (const job of (await this.loadAll()).filter(item => this.isLeft(item))) {
         const isElsewhere = job.worker && job.worker.processInstanceId !== worker.processInstanceId && await isRuntimeProcessIdentityAlive(job.worker);

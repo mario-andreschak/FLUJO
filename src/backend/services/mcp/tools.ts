@@ -43,7 +43,8 @@ import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
-import { lineBrokeMessage, MAX_TIMEOUT_MS, serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
+import { lineBrokeMessage, MAX_TIMEOUT_MS, serverGoneMessage, serverRestartedMessage, toolTimeoutMessage } from './toolTimeout';
+import { wasClientRestarted } from './mcpLeasePool';
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { stoppedCallText, withOutput } from '@/shared/utils/stoppedCall';
@@ -293,6 +294,9 @@ export async function callTool(
     if (source === "app" || source === "model") {
       const listed = await listServerTools(client, serverName, "all");
       if (listed.error) {
+        if (wasClientRestarted(client)) {
+          return { success: false, error: serverRestartedMessage(serverName), errorType: 'server-restarted', toolName, statusCode: 503 };
+        }
         if (wantsSignIn(client, new Error(listed.error))) return signInRefusal(serverName, toolName);
         return {
           success: false,
@@ -560,6 +564,9 @@ export async function callTool(
         errorType: "cancelled",
         toolName,
       };
+    }
+    if (client && wasClientRestarted(client)) {
+      return { success: false, error: serverRestartedMessage(serverName), errorType: 'server-restarted', toolName, statusCode: 503 };
     }
 
     if (serverGone.signal.aborted) {

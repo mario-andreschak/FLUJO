@@ -64,9 +64,12 @@ import {
   waitUntilUnused,
 } from "./lifecycleCoordinator";
 import { stillUpdating } from './restingApps';
+import { afterClosing, isClosing } from '@/backend/closing';
 import {
   acquireLease,
   closeAfterRunningCalls,
+  hasRunningCalls,
+  noteClientRestarted,
   pinServer,
   staysWhileInUse,
   unpinServer,
@@ -112,6 +115,7 @@ import {
   resolveConfigHeaders,
   shouldRecreateClient,
   safelyCloseClient,
+  type SafeCloseOptions,
   protectedConfigFingerprint,
   clientProtectedConfigFingerprint,
   McpRuntimeAuthorityRetirementError,
@@ -728,10 +732,12 @@ export class MCPService {
         // as FLUJO-initiated and does not schedule a reconnect (see deregisterClient).
         this.deregisterClient(config.name);
         const replaced = client;
-        const close = () => safelyCloseClient(replaced, config.name, config);
+        const close = (patience?: SafeCloseOptions) => safelyCloseClient(replaced, config.name, config, patience);
         try {
           if (!closeAfterRunningCalls(replaced, config.name, config, close)) {
-            const closed = await close();
+            const interrupted = hasRunningCalls(replaced);
+            if (interrupted) noteClientRestarted(replaced);
+            const closed = await close(interrupted ? { gracePeriodMs: 0, killEscalationMs: 2000 } : undefined);
             if (closed.isolation?.cleanupOutcome === 'unknown') throw new McpIsolationError('ISOLATION_UNAVAILABLE');
           }
         } catch (closeError) {
@@ -1249,9 +1255,11 @@ export class MCPService {
         catch (error) { teardownFailure = error; }
         // Cleanup owns the client now and must finish even after request revocation.
         try {
-          const close = () => safelyCloseClient(closingClient, serverName, config);
+          const close = (patience?: SafeCloseOptions) => safelyCloseClient(closingClient, serverName, config, patience);
           if (options.afterRunningCalls && !teardownFailure && closeAfterRunningCalls(closingClient, serverName, config, close)) return;
-          const observation = await close();
+          const interrupted = hasRunningCalls(closingClient);
+          if (interrupted && !isClosing() && !config?.disabled) noteClientRestarted(closingClient);
+          const observation = await close(interrupted ? { gracePeriodMs: 0, killEscalationMs: 2000 } : undefined);
           if (teardownFailure) throw teardownFailure;
           return observation;
         }
@@ -1405,9 +1413,13 @@ export class MCPService {
       // (see deregisterClient) and does not schedule a competing reconnect.
       this.deregisterClient(serverName);
       const config = await this.getServerConfig(serverName);
-      const close = () => safelyCloseClient(existing, serverName, config || undefined);
+      const close = (patience?: SafeCloseOptions) => safelyCloseClient(existing, serverName, config || undefined, patience);
       try {
-        if (!expectedClient || !closeAfterRunningCalls(existing, serverName, config, close)) await close();
+        if (!expectedClient || !closeAfterRunningCalls(existing, serverName, config, close)) {
+          const interrupted = hasRunningCalls(existing);
+          if (interrupted) noteClientRestarted(existing);
+          await close(interrupted ? { gracePeriodMs: 0, killEscalationMs: 2000 } : undefined);
+        }
       } catch (closeError) {
           if (closeError instanceof McpRuntimeAuthorityRetirementError || closeError instanceof BundledFlujoWorkloadError) throw closeError;
         log.debug(
@@ -1756,6 +1768,10 @@ export class MCPService {
             log.error(`callTool: Failed to stamp trusted ticket attribution for ${ticketId}`, error);
           }
         }
+      }
+      if (!result.success && isClosing()) {
+        lease?.release();
+        return afterClosing();
       }
       log.info(`callTool: Called tool ${toolName} on ${serverName}`);
       return result;

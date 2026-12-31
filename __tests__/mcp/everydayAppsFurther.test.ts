@@ -11,9 +11,11 @@
  */
 import '../../jest.setup.jsdom';
 import React from 'react';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import JSZip from 'jszip';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -1804,7 +1806,669 @@ createInterface({ input: process.stdin }).on('line', line => {
       }
     },
   ],
+  ...buildGitHubUpdateInUseRows(),
 ];
+
+function buildGitHubUpdateInUseRows(): Row[] {
+  async function prepareGitHubAppWithUpdate(slug: string) {
+    const repoDir = path.join(rootDir, `repo-${slug}`);
+    const holdsDir = path.join(rootDir, `holds-${slug}`);
+    await fs.mkdir(repoDir, { recursive: true });
+    await fs.mkdir(holdsDir, { recursive: true });
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: repoDir, encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', 'main');
+
+    const serverJs = `
+const fs = require('node:fs');
+const path = require('node:path');
+const holdsDir = ${JSON.stringify(holdsDir)};
+const version = fs.readFileSync(path.join(__dirname, 'installed'), 'utf8').trim();
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  if (method === 'initialize') {
+    send({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: ${JSON.stringify(slug)}, version } } });
+  } else if (method === 'tools/list') {
+    const tools = [
+      { name: 'run_work', description: 'Run work ' + version, inputSchema: { type: 'object', properties: { job: { type: 'string' } }, required: ['job'] } },
+      ...(version === 'v2' ? [{ name: 'only_in_v2', description: 'Only in v2', inputSchema: { type: 'object', properties: {} } }] : []),
+    ];
+    send({ id, result: { tools } });
+  } else if (method === 'tools/call' && params?.name === 'run_work') {
+    const job = String(params.arguments?.job ?? 'default');
+    fs.writeFileSync(path.join(holdsDir, 'started-' + job + '-' + version), version, 'utf8');
+    const holdFile = path.join(holdsDir, 'hold-' + job);
+    const finish = () => {
+      fs.writeFileSync(path.join(holdsDir, 'finished-' + job + '-' + version), version, 'utf8');
+      send({ id, result: { content: [{ type: 'text', text: version + ':done:' + job }] } });
+    };
+    if (!fs.existsSync(holdFile)) finish();
+    else {
+      const timer = setInterval(() => {
+        if (!fs.existsSync(holdFile)) {
+          clearInterval(timer);
+          finish();
+        }
+      }, 20);
+    }
+  } else if (method === 'tools/call' && params?.name === 'only_in_v2') {
+    send({ id, result: { content: [{ type: 'text', text: 'v2-only-ok' }] } });
+  } else if (method === 'ping') {
+    send({ id, result: {} });
+  } else {
+    send({ id, error: { code: -32601, message: 'unknown ' + method } });
+  }
+});
+`;
+    const makeInstaller = (version: string) => `require('node:fs').writeFileSync('installed', ${JSON.stringify(version)});\n`;
+    await fs.writeFile(
+      path.join(repoDir, 'README.md'),
+      `\`\`\`json\n{"mcpServers":${JSON.stringify({ [slug]: { command: process.execPath, args: ['app.js'] } })}}\n\`\`\``,
+    );
+    await fs.writeFile(path.join(repoDir, 'app.js'), serverJs);
+    await fs.writeFile(path.join(repoDir, 'package.json'), JSON.stringify({ name: slug, scripts: { build: `"${process.execPath}" install.js` } }));
+    await fs.writeFile(path.join(repoDir, 'install.js'), makeInstaller('v1'));
+    git('add', '.');
+    git('commit', '-qm', 'v1');
+
+    await fs.appendFile(
+      path.join(process.env.HOME!, '.gitconfig'),
+      `[url "${pathToFileURL(repoDir).href}"]\n\tinsteadOf = https://github.com/acme/${slug}.git\n`,
+    );
+
+    const added = await pageMcp().installFromRepository(`https://github.com/acme/${slug}`);
+    if ('error' in added) throw new Error(added.error);
+    const appName = added.name;
+
+    const { isInstalling } = require('@/shared/types/mcp/appInstallation') as typeof import('@/shared/types/mcp/appInstallation');
+    const { AppsStore } = require('@/frontend/components/mcp/page/appsStore') as typeof import('@/frontend/components/mcp/page/appsStore');
+    const { stateOf } = require('@/frontend/components/mcp/page/appFacts') as typeof import('@/frontend/components/mcp/page/appFacts');
+    const bootStore = new AppsStore(pageMcp());
+    await waitUntil(async () => {
+      await bootStore.loadAll();
+      const app = bootStore.getView().items.find(a => a.name === appName);
+      const status = bootStore.getView().statuses[appName];
+      if (!app || app.transport !== 'stdio' || !app.command || (status?.installation && isInstalling(status.installation))) return false;
+      const st = stateOf(app, status, false);
+      return st?.kind === 'works' || st?.kind === 'sleeps';
+    }, { waitingFor: `${appName} v1 to finish installing` });
+
+    pageMcp().clearToolsCache(appName);
+    expect((await pageMcp().listServerTools(appName)).tools.map(t => t.name)).toEqual(['run_work']);
+
+    await fs.writeFile(path.join(repoDir, 'install.js'), makeInstaller('v2'));
+    git('add', '.');
+    git('commit', '-qm', 'v2');
+    const { invalidateUpdateCache } =
+      require('@/frontend/components/mcp/MCPServerManager/utils/serverUpdates') as typeof import('@/frontend/components/mcp/MCPServerManager/utils/serverUpdates');
+    invalidateUpdateCache();
+
+    return {
+      appName,
+      hold: (job: string) => fs.writeFile(path.join(holdsDir, `hold-${job}`), '1', 'utf8'),
+      release: (job: string) => fs.rm(path.join(holdsDir, `hold-${job}`), { force: true }),
+      hasStarted: (job: string, version = 'v1') =>
+        fs.access(path.join(holdsDir, `started-${job}-${version}`)).then(() => true, () => false),
+      waitStarted: (job: string, version = 'v1') =>
+        waitUntil(
+          () => fs.access(path.join(holdsDir, `started-${job}-${version}`)).then(() => true, () => false),
+          { waitingFor: `${appName} ${version} to start call ${job}` },
+        ),
+    };
+  }
+
+  async function openSecondAppsWindow(appName: string) {
+    const { AppsStore } = require('@/frontend/components/mcp/page/appsStore') as typeof import('@/frontend/components/mcp/page/appsStore');
+    const { stateOf } = require('@/frontend/components/mcp/page/appFacts') as typeof import('@/frontend/components/mcp/page/appFacts');
+    const { keepUpToDate } = require('@/frontend/services/changes') as typeof import('@/frontend/services/changes');
+    const store = new AppsStore(pageMcp());
+    await store.loadAll();
+    const stop = keepUpToDate(() => ['connections', 'servers'], () => store.look(), 50);
+    const state = () => {
+      const view = store.getView();
+      const app = view.items.find(a => a.name === appName);
+      return app ? stateOf(app, view.statuses[appName], view.starting.has(appName)) : undefined;
+    };
+    return {
+      store,
+      installation: () => store.getView().statuses[appName]?.installation,
+      state,
+      isWaitingInUse: () => {
+        const st = state();
+        return st?.kind === 'installing' && st.isInUse === true;
+      },
+      close: () => stop(),
+    };
+  }
+
+  function latestToolResultFor(marker: string): string | undefined {
+    for (let i = flujo.ai.told.length - 1; i >= 0; i -= 1) {
+      const raw = flujo.ai.told[i];
+      if (!raw.includes(marker)) continue;
+      const messages = JSON.parse(raw) as Array<{ role?: string; content?: unknown }>;
+      const last = messages.at(-1);
+      if (last?.role === 'tool' && typeof last.content === 'string') return last.content;
+    }
+    return undefined;
+  }
+
+  function expectReadableInterruptedResult(result: string, appName: string): void {
+    expect(result).toContain(appName);
+    expect(result.toLowerCase()).toContain('restarted');
+    expect(result.toLowerCase()).toMatch(/try.*again|tried again/);
+    expect(result).not.toMatch(/-32\d{3}|\bCode:\s*-?\d+|\b50[0-9]\b|McpError|SdkError|\n\s+at\s+/);
+  }
+
+  return [
+    [
+      'GitHub app update while a chat runs a long call — waits: row says "Waits until it is not in use", call ends by itself, answer reaches AI, update finishes, and next call of the same chat uses v2',
+      async () => {
+        const { appName, hold, release, waitStarted } = await prepareGitHubAppWithUpdate('gh-wait-one');
+        await hold('job1');
+
+        const chatId = 'chat-gh-update-wait-1';
+        const setup: ChatSetup = {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: appName }],
+          level: 'never',
+        };
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, { clientId: 'm1', text: 'start wait-1 work', when: 'now', setup });
+        await flujo.ai.goOn('start wait-1 work', [{ name: encodeTool(appName, 'run_work'), args: { job: 'job1' } }]);
+        await waitStarted('job1', 'v1');
+
+        const page = await mountAppsPage(`/mcp?server=${encodeURIComponent(appName)}`);
+        const second = await openSecondAppsWindow(appName);
+        try {
+          expect(await screen.findByText('There is a newer version.')).toBeInTheDocument();
+          fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+
+          await waitUntil(
+            () => screen.queryAllByText('Waits until it is not in use').length === 2,
+            { waitingFor: 'AppsPage row and details to say Waits until it is not in use' },
+          );
+          expect(within(document.querySelector<HTMLElement>(`[data-app-name="${appName}"]`)!).getByText('Waits until it is not in use')).toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Do not wait' })).toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+          await waitUntil(
+            () => second.isWaitingInUse(),
+            { waitingFor: 'second window to show Waits until it is not in use' },
+          );
+
+          await release('job1');
+
+          await waitUntil(
+            () => flujo.ai.isThinkingAbout('v1:done:job1'),
+            { waitingFor: 'v1 answer to reach the AI after update finishes' },
+          );
+
+          await waitUntil(
+            () =>
+              screen.queryAllByText('Waits until it is not in use').length === 0
+              && screen.queryByRole('button', { name: 'Update' }) === null
+              && screen.queryByRole('button', { name: 'Stop' }) === null,
+            { waitingFor: 'AppsPage to show v2 update finished' },
+          );
+          await waitUntil(
+            () => !second.installation() && (second.state()?.kind === 'works' || second.state()?.kind === 'sleeps'),
+            { waitingFor: 'second window to show v2 ready' },
+          );
+
+          await flujo.ai.goOn('v1:done:job1', [
+            { name: encodeTool(appName, 'run_work'), args: { job: 'job2' } },
+            { name: encodeTool(appName, 'only_in_v2'), args: {} },
+          ]);
+          await waitUntil(
+            () => flujo.ai.isThinkingAbout('v2:done:job2') && flujo.ai.isThinkingAbout('v2-only-ok'),
+            { waitingFor: 'next call of the same chat to run on v2' },
+          );
+          await flujo.ai.goOn('v2:done:job2', 'Finished with v1 then v2.');
+          flujo.ai.thinks = false;
+          await flujo.rest();
+
+          const opened = await flujo.api().openChat(chatId, { limit: 100 });
+          expect(opened.row.lastError).toBeUndefined();
+          expect(JSON.stringify(opened.messages)).toContain('v1:done:job1');
+          expect(JSON.stringify(opened.messages)).toContain('v2:done:job2');
+          expect(opened.messages.at(-1)?.content).toBe('Finished with v1 then v2.');
+        } finally {
+          second.close();
+          page.unmount();
+          await release('job1');
+        }
+      },
+    ],
+    [
+      'GitHub app update while a chat runs a long call — "Do not wait": update starts at once, AI gets readable restarted result, chat goes on without failing, and next call reaches v2',
+      async () => {
+        const { appName, hold, release, waitStarted } = await prepareGitHubAppWithUpdate('gh-nowait-one');
+        await hold('job1');
+
+        const chatId = 'chat-gh-update-nowait-1';
+        const setup: ChatSetup = {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: appName }],
+          level: 'never',
+        };
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, { clientId: 'm1', text: 'start nowait-1 work', when: 'now', setup });
+        await flujo.ai.goOn('start nowait-1 work', [{ name: encodeTool(appName, 'run_work'), args: { job: 'job1' } }]);
+        await waitStarted('job1', 'v1');
+
+        const page = await mountAppsPage(`/mcp?server=${encodeURIComponent(appName)}`);
+        const second = await openSecondAppsWindow(appName);
+        try {
+          expect(await screen.findByText('There is a newer version.')).toBeInTheDocument();
+          fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+
+          await waitUntil(
+            () => screen.queryAllByText('Waits until it is not in use').length === 2,
+            { waitingFor: 'AppsPage to say Waits until it is not in use' },
+          );
+          await waitUntil(
+            () => second.isWaitingInUse(),
+            { waitingFor: 'second window to say Waits until it is not in use' },
+          );
+
+          const clickedAt = Date.now();
+          fireEvent.click(screen.getByRole('button', { name: 'Do not wait' }));
+
+          await waitUntil(
+            () => latestToolResultFor('start nowait-1 work') !== undefined && flujo.ai.isThinkingAbout('start nowait-1 work'),
+            { timeoutMs: 10_000, waitingFor: 'interrupted call result to reach the AI at once' },
+          );
+          expect(Date.now() - clickedAt).toBeLessThan(10_000);
+
+          const interrupted = latestToolResultFor('start nowait-1 work')!;
+          expectReadableInterruptedResult(interrupted, appName);
+          expect((await flujo.api().openChat(chatId, { limit: 100 })).row.lastError).toBeUndefined();
+
+          await waitUntil(
+            () =>
+              screen.queryAllByText('Waits until it is not in use').length === 0
+              && screen.queryByRole('button', { name: 'Update' }) === null
+              && !second.installation(),
+            { waitingFor: 'both windows to show v2 update finished' },
+          );
+
+          await release('job1');
+          await flujo.ai.goOn('start nowait-1 work', [{ name: encodeTool(appName, 'run_work'), args: { job: 'job1' } }]);
+          await flujo.ai.goOn('v2:done:job1', 'Retried and succeeded on v2.');
+          flujo.ai.thinks = false;
+          await flujo.rest();
+
+          const opened = await flujo.api().openChat(chatId, { limit: 100 });
+          expect(opened.row.lastError).toBeUndefined();
+          expect(JSON.stringify(opened.messages)).toContain('v2:done:job1');
+          expect(opened.messages.at(-1)?.content).toBe('Retried and succeeded on v2.');
+        } finally {
+          second.close();
+          page.unmount();
+          await release('job1');
+        }
+      },
+    ],
+    [
+      'GitHub app update while a chat runs a long call — "Stop" while it waits: old version stays, call ends as if nothing had happened, and "Update" can be pressed again',
+      async () => {
+        const { appName, hold, release, waitStarted } = await prepareGitHubAppWithUpdate('gh-stop-wait');
+        await hold('job1');
+
+        const chatId = 'chat-gh-update-stop-1';
+        const setup: ChatSetup = {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: appName }],
+          level: 'never',
+        };
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, { clientId: 'm1', text: 'start stop-wait work', when: 'now', setup });
+        await flujo.ai.goOn('start stop-wait work', [{ name: encodeTool(appName, 'run_work'), args: { job: 'job1' } }]);
+        await waitStarted('job1', 'v1');
+
+        const page = await mountAppsPage(`/mcp?server=${encodeURIComponent(appName)}`);
+        const second = await openSecondAppsWindow(appName);
+        try {
+          expect(await screen.findByText('There is a newer version.')).toBeInTheDocument();
+          fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+
+          await waitUntil(
+            () => screen.queryAllByText('Waits until it is not in use').length === 2,
+            { waitingFor: 'AppsPage to say Waits until it is not in use' },
+          );
+          await waitUntil(
+            () => second.isWaitingInUse(),
+            { waitingFor: 'second window to say Waits until it is not in use' },
+          );
+
+          fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+
+          await waitUntil(
+            () =>
+              screen.queryAllByText('Waits until it is not in use').length === 0
+              && screen.queryByRole('button', { name: 'Stop' }) === null
+              && !second.installation(),
+            { waitingFor: 'stopped update to clear on both windows' },
+          );
+
+          expect(await screen.findByRole('button', { name: 'Update' })).toBeInTheDocument();
+
+          await release('job1');
+          await flujo.ai.goOn('v1:done:job1', [{ name: encodeTool(appName, 'run_work'), args: { job: 'still-v1' } }]);
+          await flujo.ai.goOn('v1:done:still-v1', 'Finished untouched on v1.');
+          flujo.ai.thinks = false;
+          await flujo.rest();
+
+          pageMcp().clearToolsCache(appName);
+          expect((await pageMcp().listServerTools(appName)).tools.map(t => t.name)).toEqual(['run_work']);
+
+          fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+          await waitUntil(async () => {
+            if (screen.queryByRole('button', { name: 'Update' }) !== null) return false;
+            if (screen.queryByRole('button', { name: 'Stop' }) !== null) return false;
+            if (second.installation()) return false;
+            pageMcp().clearToolsCache(appName);
+            return (await pageMcp().listServerTools(appName)).tools.some(t => t.name === 'only_in_v2');
+          }, { waitingFor: 'second press of Update to install v2' });
+          expect((await pageMcp().listServerTools(appName)).tools.map(t => t.name)).toEqual(['run_work', 'only_in_v2']);
+        } finally {
+          second.close();
+          page.unmount();
+          await release('job1');
+        }
+      },
+    ],
+    [
+      'GitHub app update while a chat runs a long call — FLUJO closed and started again while the update waits: update finishes to v2 and resumed chat uses v2',
+      async () => {
+        const { appName, hold, release, waitStarted } = await prepareGitHubAppWithUpdate('gh-restart-wait');
+        await hold('job1');
+
+        const chatId = 'chat-gh-update-restart-1';
+        const setup: ChatSetup = {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: appName }],
+          level: 'never',
+        };
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, { clientId: 'm1', text: 'start restart-wait work', when: 'now', setup });
+        await flujo.ai.goOn('start restart-wait work', [{ name: encodeTool(appName, 'run_work'), args: { job: 'job1' } }]);
+        await waitStarted('job1', 'v1');
+
+        let page = await mountAppsPage(`/mcp?server=${encodeURIComponent(appName)}`);
+        let second = await openSecondAppsWindow(appName);
+        try {
+          expect(await screen.findByText('There is a newer version.')).toBeInTheDocument();
+          fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+
+          await waitUntil(
+            () => screen.queryAllByText('Waits until it is not in use').length === 2,
+            { waitingFor: 'AppsPage to say Waits until it is not in use before restart' },
+          );
+          await waitUntil(
+            () => second.isWaitingInUse(),
+            { waitingFor: 'second window to say Waits until it is not in use before restart' },
+          );
+
+          second.close();
+          page = await page.restartAndReload(`/mcp?server=${encodeURIComponent(appName)}`);
+          second = await openSecondAppsWindow(appName);
+          await release('job1');
+
+          await waitUntil(
+            () => flujo.ai.isThinkingAbout('FLUJO was closed while this call ran'),
+            { waitingFor: 'chat to resume after restart once v2 is ready' },
+          );
+
+          await waitUntil(
+            () =>
+              screen.queryAllByText('Waits until it is not in use').length === 0
+              && screen.queryByRole('button', { name: 'Update' }) === null
+              && !second.installation(),
+            { waitingFor: 'reloaded AppsPage and second window to show v2 finished' },
+          );
+
+          await flujo.ai.goOn('FLUJO was closed while this call ran', [
+            { name: encodeTool(appName, 'run_work'), args: { job: 'job1' } },
+            { name: encodeTool(appName, 'only_in_v2'), args: {} },
+          ]);
+          await waitUntil(
+            () => flujo.ai.isThinkingAbout('v2:done:job1') && flujo.ai.isThinkingAbout('v2-only-ok'),
+            { waitingFor: 'resumed chat to run next call on v2' },
+          );
+          await flujo.ai.goOn('v2:done:job1', 'Finished on v2 after restart.');
+          flujo.ai.thinks = false;
+          await flujo.rest();
+
+          const opened = await flujo.api().openChat(chatId, { limit: 100 });
+          expect(opened.row.lastError).toBeUndefined();
+          expect(JSON.stringify(opened.messages)).toContain('v2:done:job1');
+          expect(opened.messages.at(-1)?.content).toBe('Finished on v2 after restart.');
+        } finally {
+          second.close();
+          page.unmount();
+          await release('job1');
+        }
+      },
+    ],
+    [
+      'GitHub app update while an agent with two helpers has each helper in a call of the app — "Do not wait": both helpers get readable restarted results, retry on v2, and finish without failing',
+      async () => {
+        const { appName, hold, release, waitStarted } = await prepareGitHubAppWithUpdate('gh-nowait-helpers');
+        await hold('alpha');
+        await hold('beta');
+
+        const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+        const { addHelper, removeSteps } = require('@/frontend/components/Agents/steps/stepEdits') as typeof import('@/frontend/components/Agents/steps/stepEdits');
+        const { flowService } = require('@/frontend/services/flow') as typeof import('@/frontend/services/flow');
+        const model = { id: 'played', name: 'played' };
+
+        const helperAlpha = newAgent('Helper Alpha', {
+          name: 'Alpha Step',
+          model,
+          instructions: 'HELPER_ALPHA_MARKER: use the app.',
+          apps: [{ server: appName, name: appName }],
+        });
+        const helperBeta = newAgent('Helper Beta', {
+          name: 'Beta Step',
+          model,
+          instructions: 'HELPER_BETA_MARKER: use the app.',
+          apps: [{ server: appName, name: appName }],
+        });
+        expect((await flowService.addFlow(helperAlpha)).success).toBe(true);
+        expect((await flowService.addFlow(helperBeta)).success).toBe(true);
+
+        let main = newAgent('Two Helpers Lead', {
+          name: 'Lead Step',
+          model,
+          instructions: 'LEAD_COORDINATOR_MARKER: call both helpers.',
+        });
+        const finishNode = main.nodes.find(n => n.data.type === 'finish');
+        if (finishNode) main = removeSteps(main, [finishNode.id]);
+        const leadStepId = main.nodes.find(n => n.data.type === 'process')!.id;
+        main = addHelper(main, leadStepId, helperAlpha);
+        main = addHelper(main, leadStepId, helperBeta);
+        expect((await flowService.addFlow(main)).success).toBe(true);
+
+        const chatId = 'chat-gh-update-two-helpers';
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'm1',
+          text: 'run both helpers now',
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: main.id, name: main.name }, apps: [], level: 'never' },
+        });
+
+        await waitUntil(() => flujo.ai.isThinkingAbout('LEAD_COORDINATOR_MARKER'), { waitingFor: 'Lead agent turn' });
+        const leadHeard = flujo.ai.told.findLast(t => t.includes('LEAD_COORDINATOR_MARKER'))!;
+        const callAlpha = /call_subflow_[a-z0-9_]*helper_alpha[a-z0-9_]*/.exec(leadHeard)?.[0];
+        const callBeta = /call_subflow_[a-z0-9_]*helper_beta[a-z0-9_]*/.exec(leadHeard)?.[0];
+        expect(callAlpha).toBeTruthy();
+        expect(callBeta).toBeTruthy();
+
+        await flujo.ai.goOn('LEAD_COORDINATOR_MARKER', [
+          { name: callAlpha!, args: { task: 'Alpha work' } },
+          { name: callBeta!, args: { task: 'Beta work' } },
+        ]);
+
+        await flujo.ai.goOn('HELPER_ALPHA_MARKER', [{ name: encodeTool(appName, 'run_work'), args: { job: 'alpha' } }]);
+        await flujo.ai.goOn('HELPER_BETA_MARKER', [{ name: encodeTool(appName, 'run_work'), args: { job: 'beta' } }]);
+        await waitStarted('alpha', 'v1');
+        await waitStarted('beta', 'v1');
+
+        const page = await mountAppsPage(`/mcp?server=${encodeURIComponent(appName)}`);
+        const second = await openSecondAppsWindow(appName);
+        try {
+          expect(await screen.findByText('There is a newer version.')).toBeInTheDocument();
+          fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+
+          await waitUntil(
+            () => screen.queryAllByText('Waits until it is not in use').length === 2,
+            { waitingFor: 'AppsPage to say Waits until it is not in use for two helpers' },
+          );
+          await waitUntil(
+            () => second.isWaitingInUse(),
+            { waitingFor: 'second window to say Waits until it is not in use' },
+          );
+
+          const clickedAt = Date.now();
+          fireEvent.click(screen.getByRole('button', { name: 'Do not wait' }));
+
+          await waitUntil(
+            () =>
+              latestToolResultFor('HELPER_ALPHA_MARKER') !== undefined
+              && latestToolResultFor('HELPER_BETA_MARKER') !== undefined
+              && flujo.ai.isThinkingAbout('HELPER_ALPHA_MARKER')
+              && flujo.ai.isThinkingAbout('HELPER_BETA_MARKER'),
+            { timeoutMs: 10_000, waitingFor: 'both helpers to receive interrupted call results' },
+          );
+          expect(Date.now() - clickedAt).toBeLessThan(10_000);
+
+          expectReadableInterruptedResult(latestToolResultFor('HELPER_ALPHA_MARKER')!, appName);
+          expectReadableInterruptedResult(latestToolResultFor('HELPER_BETA_MARKER')!, appName);
+
+          await waitUntil(
+            () =>
+              screen.queryAllByText('Waits until it is not in use').length === 0
+              && screen.queryByRole('button', { name: 'Update' }) === null
+              && !second.installation(),
+            { waitingFor: 'both windows to show v2 update finished' },
+          );
+
+          await release('alpha');
+          await release('beta');
+
+          await flujo.ai.goOn('HELPER_ALPHA_MARKER', [{ name: encodeTool(appName, 'run_work'), args: { job: 'alpha' } }]);
+          await flujo.ai.goOn('HELPER_BETA_MARKER', [{ name: encodeTool(appName, 'run_work'), args: { job: 'beta' } }]);
+
+          await flujo.ai.goOn('v2:done:alpha', 'Alpha finished on v2.');
+          await flujo.ai.goOn('v2:done:beta', 'Beta finished on v2.');
+
+          await waitUntil(
+            () => flujo.ai.isThinkingAbout('Alpha finished on v2.') && flujo.ai.isThinkingAbout('Beta finished on v2.'),
+            { waitingFor: 'Lead agent to receive both helper v2 results' },
+          );
+          await flujo.ai.goOn('Alpha finished on v2.', 'Both helpers finished on v2.');
+          flujo.ai.thinks = false;
+          await flujo.rest();
+
+          const opened = await flujo.api().openChat(chatId, { limit: 100 });
+          expect(opened.row.lastError).toBeUndefined();
+          expect(opened.messages.at(-1)?.content).toBe('Both helpers finished on v2.');
+        } finally {
+          second.close();
+          page.unmount();
+          await release('alpha');
+          await release('beta');
+        }
+      },
+    ],
+    [
+      'GitHub app update while two chats run long calls of the app — waits for both: stays waiting after first chat call ends, updates once second ends, and both chats use v2 next',
+      async () => {
+        const { appName, hold, release, waitStarted } = await prepareGitHubAppWithUpdate('gh-wait-two');
+        await hold('chat1');
+        await hold('chat2');
+
+        const chat1 = 'chat-gh-update-two-1';
+        const chat2 = 'chat-gh-update-two-2';
+        const setup: ChatSetup = {
+          answerer: { kind: 'ai', id: 'played', name: 'played' },
+          apps: [{ server: appName }],
+          level: 'never',
+        };
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chat1, { clientId: 'c1', text: 'CHAT_ONE_MARKER start', when: 'now', setup });
+        await flujo.api().sendMessage(chat2, { clientId: 'c2', text: 'CHAT_TWO_MARKER start', when: 'now', setup });
+        await flujo.ai.goOn('CHAT_ONE_MARKER', [{ name: encodeTool(appName, 'run_work'), args: { job: 'chat1' } }]);
+        await flujo.ai.goOn('CHAT_TWO_MARKER', [{ name: encodeTool(appName, 'run_work'), args: { job: 'chat2' } }]);
+        await waitStarted('chat1', 'v1');
+        await waitStarted('chat2', 'v1');
+
+        const page = await mountAppsPage(`/mcp?server=${encodeURIComponent(appName)}`);
+        const second = await openSecondAppsWindow(appName);
+        try {
+          expect(await screen.findByText('There is a newer version.')).toBeInTheDocument();
+          fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+
+          await waitUntil(
+            () => screen.queryAllByText('Waits until it is not in use').length === 2,
+            { waitingFor: 'AppsPage to say Waits until it is not in use for two chats' },
+          );
+          await waitUntil(
+            () => second.isWaitingInUse(),
+            { waitingFor: 'second window to say Waits until it is not in use' },
+          );
+
+          await release('chat1');
+          await waitUntil(
+            async () => JSON.stringify((await flujo.api().openChat(chat1, { limit: 100 })).messages).includes('v1:done:chat1'),
+            { waitingFor: 'chat1 v1 call to finish and persist while chat2 still runs' },
+          );
+
+          expect(screen.getAllByText('Waits until it is not in use')).toHaveLength(2);
+          expect(second.state()).toMatchObject({ kind: 'installing', isInUse: true });
+
+          await release('chat2');
+
+          await waitUntil(
+            () => flujo.ai.isThinkingAbout('v1:done:chat1') && flujo.ai.isThinkingAbout('v1:done:chat2'),
+            { waitingFor: 'both chats to receive their v1 answers once v2 update finishes' },
+          );
+          await waitUntil(
+            () =>
+              screen.queryAllByText('Waits until it is not in use').length === 0
+              && screen.queryByRole('button', { name: 'Update' }) === null
+              && !second.installation(),
+            { waitingFor: 'both windows to show v2 update finished' },
+          );
+
+          await flujo.ai.goOn('v1:done:chat1', [{ name: encodeTool(appName, 'run_work'), args: { job: 'chat1-next' } }]);
+          await flujo.ai.goOn('v1:done:chat2', [{ name: encodeTool(appName, 'run_work'), args: { job: 'chat2-next' } }]);
+          await flujo.ai.goOn('v2:done:chat1-next', 'Chat 1 finished on v2.');
+          await flujo.ai.goOn('v2:done:chat2-next', 'Chat 2 finished on v2.');
+          flujo.ai.thinks = false;
+          await flujo.rest();
+
+          const [opened1, opened2] = await Promise.all([
+            flujo.api().openChat(chat1, { limit: 100 }),
+            flujo.api().openChat(chat2, { limit: 100 }),
+          ]);
+          expect(opened1.row.lastError).toBeUndefined();
+          expect(opened2.row.lastError).toBeUndefined();
+          expect(opened1.messages.at(-1)?.content).toBe('Chat 1 finished on v2.');
+          expect(opened2.messages.at(-1)?.content).toBe('Chat 2 finished on v2.');
+        } finally {
+          second.close();
+          page.unmount();
+          await release('chat1');
+          await release('chat2');
+        }
+      },
+    ],
+  ];
+}
 
 describe('everyday apps and packages — second round', () => {
   it.each(ROWS)('%s', async (_title, run) => {

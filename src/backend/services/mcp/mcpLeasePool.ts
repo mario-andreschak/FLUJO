@@ -116,6 +116,7 @@ declare global {
   var __flujo_mcp_pool_counters: PoolCounters | undefined;
   var __flujo_mcp_pool_counters_by_workspace: Map<string, PoolCounters> | undefined;
   var __flujo_mcp_running_calls: Map<Client, RunningCalls> | undefined;
+  var __flujo_mcp_restarted_clients: WeakSet<Client> | undefined;
 }
 
 export const RETIREMENT_CHECK_MS = 1_000;
@@ -188,6 +189,10 @@ type RunningCalls = { calls: number; workspace: string; close?: () => Promise<vo
 function runningCalls(): Map<Client, RunningCalls> {
   return global.__flujo_mcp_running_calls ??= new Map<Client, RunningCalls>();
 }
+
+export const hasRunningCalls = (client: Client): boolean => (runningCalls().get(client)?.calls ?? 0) > 0;
+export const noteClientRestarted = (client: Client): void => { (global.__flujo_mcp_restarted_clients ??= new WeakSet()).add(client); };
+export const wasClientRestarted = (client: Client): boolean => global.__flujo_mcp_restarted_clients?.has(client) === true;
 
 function callEnded(client: Client): void {
   const running = runningCalls().get(client);

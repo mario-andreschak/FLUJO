@@ -75,6 +75,9 @@ const jobs = new LastingJobs<Installation>({
   changed: () => tellChange('connections'),
 });
 const line = waitingLine('app-installations', { places: bootConcurrency, alwaysEnds: true });
+const waitingCalls = (globalThis as typeof globalThis & {
+  __flujoInstallationCallWaits?: Map<string, AbortController>;
+}).__flujoInstallationCallWaits ??= new Map();
 
 const isSamePlace = (one: string, other: string) => path.relative(one, other) === '';
 const logOf = (id: string) => path.join(jobs.folderOf(id), 'log.txt');
@@ -272,10 +275,20 @@ async function untilNoneRuns(job: Installation, area: string, signal: AbortSigna
     if (!running.length) return;
     const since = Date.now();
     while (running.some(isInUse)) {
-      await delay(LOOK_FOR_CALLS_MS, undefined, { signal });
-      if (!job.isInUse && Date.now() - since >= LOOK_AGAIN_MS) await tell(true);
+      const pause = new AbortController();
+      waitingCalls.set(job.id, pause);
+      const onStop = () => pause.abort(signal.reason);
+      signal.addEventListener('abort', onStop, { once: true });
+      try {
+        await delay(LOOK_FOR_CALLS_MS, undefined, { signal: pause.signal }).catch(() => undefined);
+      } finally {
+        signal.removeEventListener('abort', onStop);
+        waitingCalls.delete(job.id);
+      }
+      signal.throwIfAborted();
+      if (!job.doesNotWait && !job.isInUse && Date.now() - since >= LOOK_AGAIN_MS) await tell(true);
     }
-    if (job.isInUse) await tell(false);
+    if (job.isInUse || job.doesNotWait) await tell(false);
     const ended = await Promise.all(running.map(app => {
       peekRuntime(app.name)?.endConnect?.abort(APP_CHANGED);
       return mcpService.disconnectServer(app.name, { onlyIf: () => !isInUse(app) });
@@ -465,7 +478,14 @@ export async function startInstallation(name: string, kind: AppInstallation['kin
   await asking(app.place, async () => {
     const before = await jobOf(app.rootPath!);
     if (before && isInstalling(before)) {
-      before.doesNotWait ||= doesNotWait;
+      if (doesNotWait && !before.doesNotWait) {
+        before.doesNotWait = true;
+        if (before.isInUse) {
+          Object.assign(before, { isInUse: undefined, state: 'running' });
+          tellChange('connections');
+        }
+        waitingCalls.get(before.id)?.abort();
+      }
       return;
     }
     const source = app.source?.type === 'github' ? app.source : undefined;
@@ -473,6 +493,7 @@ export async function startInstallation(name: string, kind: AppInstallation['kin
     const { needsInstall, isNew, keptAs } = before ?? {};
     await jobs.start(await begin({
       kind: needsInstall ? before!.kind : kind, folder: app.rootPath!, repository, bundle: before?.bundle, movesTo: before?.bundle && before.movesTo, needsInstall, isNew, keptAs: needsInstall ? keptAs : undefined,
+      ...(doesNotWait ? { doesNotWait } : {}),
     }, before, before?.bundle && bundleOf(before.id)));
   });
   return true;

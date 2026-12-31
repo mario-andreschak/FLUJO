@@ -22,3 +22,8 @@ export function lineBrokeMessage(serverName: string): string {
   return `The connection to "${serverName}" broke while this tool call ran. The tool may `
     + 'already have done its work, so the outcome is unknown. Check the result before calling it again.';
 }
+
+export function serverRestartedMessage(serverName: string): string {
+  return `"${serverName}" was restarted while this tool call ran, so the call was interrupted before it finished. `
+    + 'You can try the call again.';
+}

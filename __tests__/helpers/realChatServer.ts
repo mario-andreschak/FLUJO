@@ -572,6 +572,8 @@ export class RealChatServer {
   async close(): Promise<void> {
     this.ai.finishAll();
     await this.rest();
+    await this.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
+      .pauseInstallations();
     await this.part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>('backend/services/enduringAgents/behaviorMaintenance')
       .reconcileBehaviorMaintenanceRuns();
     await this.way.close();
@@ -638,6 +640,10 @@ export class RealChatServer {
     if (this.passphrase) {
       await this.part<typeof import('@/utils/encryption/secure')>('utils/encryption/secure').authenticate(this.passphrase);
     }
+    await this.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
+      .resumeInterruptedInstallations();
+    await this.part<typeof import('@/backend/services/mcp/serverRename')>('backend/services/mcp/serverRename')
+      .followServerRenames();
     const agents = this.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
     for (const { id } of await agents.listPersonas()) await agents.inspectAndReconcilePersonaRuntime(id);
     await agents.startPersonaFlowDispatcher();
