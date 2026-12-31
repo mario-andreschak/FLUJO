@@ -74,13 +74,14 @@ export async function observeHarnessConversation(state: SharedState, admission: 
   if (queuedEvidence) startHarnessWorker();
 }
 
-async function isTargetReady(profile: HarnessProfile): Promise<boolean> {
+async function isTargetReady(profile: HarnessProfile, checkSource = false): Promise<boolean> {
   if (profile.target.kind === 'persona') {
     const persona = await (await import('@/backend/services/enduringAgents/store')).getPersona(profile.target.personaId);
-    return Boolean(persona && !['disabled', 'error'].includes(persona.lifecycleState));
+    if (!persona || ['disabled', 'error'].includes(persona.lifecycleState)) return false;
   }
-  const flow = await (await import('@/backend/services/flow')).flowService.getFlow(profile.target.flowId);
-  return Boolean(flow?.nodes.some(node => node.id === profile.target.nodeId && node.type === 'process'));
+  if (!checkSource) return true;
+  const { captureHarnessTarget } = await import('./targets');
+  return captureHarnessTarget(profile.target, undefined, 'source').then(() => true, () => false);
 }
 
 /**
@@ -203,7 +204,7 @@ const rounds = root.__flujoHarnessRounds ??= new Set();
 async function dueAt(profile: HarnessProfile): Promise<number | undefined> {
   const queue = await getQueue(profile.id);
   if (!(queue.job || queue.pending.length >= ROUND)) return undefined;
-  if (queue.waitingForTarget && !(await isTargetReady(profile))) return undefined;
+  if (queue.waitingForTarget && !(await isTargetReady(profile, true))) return undefined;
   return queue.nextRunAt ?? 0;
 }
 

@@ -708,15 +708,6 @@ const rows: EverydayRow[] = [
     state: 'examples with pictures, PDFs, and automatic improvement switched on',
     run: async () => {
       const fixturesDir = path.join(__dirname, '..', 'fixtures', 'chat-attachments');
-      const upload = async (name: string, content: string | Buffer, type: string): Promise<FileReference> => {
-        const id = randomUUID();
-        const res = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, {
-          method: 'PUT',
-          body: content as BodyInit,
-        });
-        expect(res.status).toBe(200);
-        return (await res.json()) as FileReference;
-      };
 
       const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
       const reader = newAgent('Receipt Reader', {
@@ -736,10 +727,10 @@ const rows: EverydayRow[] = [
       const pdfBytes = await fs.readFile(path.join(fixturesDir, 'sample.pdf'));
 
       const initialTurns: Array<{ text: string; file: FileReference }> = [
-        { text: 'What total is on receipt one?', file: await upload('receipt-1.bmp', bmpBytes, 'image/bmp') },
-        { text: '', file: await upload('receipt-only.bmp', bmpBytes, 'image/bmp') },
-        { text: 'Check invoice three PDF', file: await upload('invoice-3.pdf', pdfBytes, 'application/pdf') },
-        { text: 'Read the date on slip four', file: await upload('slip-4.bmp', bmpBytes, 'image/bmp') },
+        { text: 'What total is on receipt one?', file: await uploadAttachment('receipt-1.bmp', bmpBytes, 'image/bmp') },
+        { text: '', file: await uploadAttachment('receipt-only.bmp', bmpBytes, 'image/bmp') },
+        { text: 'Check invoice three PDF', file: await uploadAttachment('invoice-3.pdf', pdfBytes, 'application/pdf') },
+        { text: 'Read the date on slip four', file: await uploadAttachment('slip-4.bmp', bmpBytes, 'image/bmp') },
       ];
       for (const [idx, turn] of initialTurns.entries()) {
         const chatId = nextId('media-chat');
@@ -789,7 +780,7 @@ const rows: EverydayRow[] = [
 
       for (const idx of [1, 2, 3, 4]) {
         const chatId = nextId('auto-media-chat');
-        const pic = await upload(`auto-pic-${idx}.bmp`, bmpBytes, 'image/bmp');
+        const pic = await uploadAttachment(`auto-pic-${idx}.bmp`, bmpBytes, 'image/bmp');
         await flujo.api().sendMessage(chatId, {
           clientId: `auto-media-${idx}`,
           text: `Inspect automatic picture number ${idx}`,
@@ -892,6 +883,16 @@ const rows: EverydayRow[] = [
       } satisfies SendMessage);
       await waitForAssistant(chatId, 'thirty-day notice ARCHIVE_CODE_5544');
       await flujo.rest();
+
+      // Copy the contract chat and delete the original so the example references copied run resources
+      const openedContract = await flujo.api().openChat(chatId, { limit: 50 });
+      const forkRes = await fetch(`/v1/chat/conversations/${encodeURIComponent(chatId)}/fork`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageId: openedContract.messages.at(-1)!.id, half: 'head' }),
+      });
+      expect(forkRes.status).toBe(201);
+      await flujo.api().deleteChats([chatId]);
 
       const page = await mountImprovePage(`/harness?flowId=${encodeURIComponent(inspector.id)}`);
       const makeBtn = await screen.findByRole('button', { name: 'Make examples from my last chats' });
@@ -1045,6 +1046,43 @@ const rows: EverydayRow[] = [
 
       pPage = await pPage.restartAndReload(`/harness?personaId=${encodeURIComponent(persona.id)}`);
       await screen.findByText(/Instructions 3 · Changed by you/);
+
+      const noraBackBtns = screen.getAllByRole('button', { name: 'Go back to these instructions' });
+      expect(noraBackBtns).toHaveLength(2);
+      await act(async () => { fireEvent.click(noraBackBtns[0]!); });
+      const noraForwardBtn = await screen.findByRole('button', { name: 'Use these instructions' });
+      expect(screen.queryByText(/Instructions 4/)).toBeNull();
+
+      const noraSetup: ChatSetup = {
+        answerer: { kind: 'memory', id: persona.id, name: persona.name },
+        apps: [],
+        level: 'never',
+      };
+      const noraBackChat = nextId('nora-back-chat');
+      await flujo.api().sendMessage(noraBackChat, {
+        clientId: 'nora-back-msg',
+        text: 'Can I request extra towels?',
+        when: 'now',
+        setup: noraSetup,
+      } satisfies SendMessage);
+      await waitForAssistant(noraBackChat, 'Here is your answer, please.');
+      await harnessAtRest();
+
+      await act(async () => { fireEvent.click(noraForwardBtn); });
+      await waitUntil(() => screen.queryAllByRole('button', { name: 'Go back to these instructions' }).length === 2, {
+        waitingFor: 'Nora to move forward to hand-edited Version 3',
+        timeoutMs: 15_000,
+      });
+      const noraHandChat = nextId('nora-hand-chat');
+      await flujo.api().sendMessage(noraHandChat, {
+        clientId: 'nora-hand-msg',
+        text: 'Where is the pool?',
+        when: 'now',
+        setup: noraSetup,
+      } satisfies SendMessage);
+      await waitForAssistant(noraHandChat, 'Here is your answer.');
+      expect((await talkOf(noraHandChat)).at(-1)).not.toContain('please');
+      await harnessAtRest();
       pPage.unmount();
     },
   },
@@ -1458,6 +1496,80 @@ const rows: EverydayRow[] = [
           return prompt.includes('Always say please.');
         },
         { waitingFor: 'restored agent to automatically adopt improved instructions from preserved queue', timeoutMs: 25_000 },
+      );
+
+      // Also verify deleting and Undoing an agent with memory that has Improve by itself on + 4 queued observations
+      const { personasService } = require('@/frontend/services/personas') as typeof import('@/frontend/services/personas');
+      const { rolesService } = require('@/frontend/services/roles') as typeof import('@/frontend/services/roles');
+      const trashRole = await rolesService.create({ name: ' Greeter', prompt: 'Greet visitors.' });
+      const { persona: trashPersona } = await personasService.create({
+        name: 'Trashable Persona',
+        mission: 'Welcome visitors',
+        roleVersionId: trashRole.currentVersionId,
+        idempotencyKey: nextId('trash-persona'),
+      });
+      const { harnessTargetOptions } = flujo.part<typeof import('@/backend/services/harness/catalog')>(
+        'backend/services/harness/catalog',
+      );
+      const personaTarget = (await harnessTargetOptions()).find(
+        opt => opt.target.kind === 'persona' && opt.target.personaId === trashPersona.id && opt.label.includes('primary'),
+      )!.target;
+      const personaProfile = await configureHarnessProfile(personaTarget, {
+        automatic: true,
+        modelId: PLAYED_MODEL.id,
+        cooldownMinutes: 5,
+        rounds: 1,
+      });
+      const personaSetup: ChatSetup = {
+        answerer: { kind: 'memory', id: trashPersona.id, name: trashPersona.name },
+        apps: [],
+        level: 'never',
+      };
+      for (const idx of [1, 2, 3, 4]) {
+        const pChat = nextId('trash-persona-chat');
+        await flujo.api().sendMessage(pChat, {
+          clientId: `trash-persona-msg-${idx}`,
+          text: `Welcome visitor request number ${idx} for trashable persona`,
+          when: 'now',
+          setup: personaSetup,
+        } satisfies SendMessage);
+        await waitForAssistant(pChat, 'Here is your answer.');
+      }
+      await harnessAtRest();
+
+      const pDelId = randomUUID();
+      for await (const state of deletionsService.delete(pDelId, [
+        { kind: 'agent-with-memory', id: trashPersona.id, name: trashPersona.name },
+      ])) {
+        if (state?.isDone) {
+          expect(state.deleted).toHaveLength(1);
+          break;
+        }
+      }
+      const pqBefore = await loadCol<{ pending: string[]; nextRunAt?: number }>('harness-queues', personaProfile.id, { pending: [] });
+      expect(pqBefore.pending).toHaveLength(4);
+      await saveCol('harness-queues', personaProfile.id, { ...pqBefore, nextRunAt: 0 });
+      flujo.withApps(() => startHarnessWorker());
+      await harnessAtRest();
+
+      const pqWhileTrashed = await loadCollectionItem<{ pending: string[]; waitingForTarget?: boolean }>(
+        'harness-queues',
+        personaProfile.id,
+        { pending: [] },
+      );
+      expect(pqWhileTrashed.pending).toHaveLength(4);
+      expect(pqWhileTrashed.waitingForTarget).toBe(true);
+
+      for await (const state of deletionsService.undo(pDelId)) {
+        if (state?.undo?.isDone) break;
+      }
+      await waitUntil(
+        async () => {
+          const updated = await getHarnessProfile(personaProfile.id);
+          const active = updated?.versions.find(v => v.id === updated.activeVersionId);
+          return Boolean(active?.prompt.includes('Always say please.'));
+        },
+        { waitingFor: 'restored agent with memory to automatically adopt improved instructions', timeoutMs: 25_000 },
       );
     },
   },

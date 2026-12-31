@@ -5,6 +5,7 @@ import {
   readRunResource,
 } from '@/backend/services/runResources';
 import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
+import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 
 const log = createLogger('backend/services/model/mediaHandoff');
@@ -214,7 +215,7 @@ export async function hydrateRunResourceMedia(
       const uri = await runResourceUriInChat(rawUri, options.conversationId);
       let read: Awaited<ReturnType<typeof readRunResource>> = null;
       try {
-        const load = () => readRunResource(uri, {
+        const load = () => readRunResource(uri, getHarnessExecution() ? undefined : {
             at: Date.now(),
             source: 'node',
             nodeId,

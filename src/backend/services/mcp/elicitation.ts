@@ -145,7 +145,7 @@ async function askPerson(
   const ctx = getElicitationContext(serverName);
   if (options.expectedConversationId !== undefined && ctx?.conversationId !== options.expectedConversationId) return { action: 'cancel' };
   const call = toolCallInFlight(serverName);
-  const state = call ? liveRunState(call) : undefined;
+  const state = (call && liveRunState(call)) ?? (ctx && liveRunState(ctx));
   const conversationId = getHarnessExecution() ? undefined : state ? askingChatOf(state) : call?.conversationId ?? ctx?.conversationId;
   if (!conversationId) {
     // Outside a run (for example a test call from the server settings) there

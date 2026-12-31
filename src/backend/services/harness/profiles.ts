@@ -137,6 +137,9 @@ async function activateWithinLock(profile: HarnessProfile, version: HarnessVersi
   const runtime = await captureHarnessTarget(target, undefined, 'source');
   followSource(profile, runtime);
   if (profile.activeVersionId !== version.id) {
+    if (runtime.authoredFlow) {
+      version.authoredFlow = { flowRef: runtime.authoredFlow.flowRef, contentHash: runtime.authoredFlow.contentHash };
+    }
     profile.pendingActivation = { versionId: version.id };
     await saveHarnessProfile(profile);
     if (target.kind === 'persona') {
@@ -222,11 +225,17 @@ async function personaRevision(run: HarnessRun, runtime: HarnessRuntimeSnapshot,
 /** Called after the existing Persona administration path releases its Persona lock. */
 export async function noteHarnessPersonaSelection(personaId: string, behaviorId: string, revisionId: string) {
   for (const item of await harnessProfilesForTarget({ kind: 'persona', personaId, behaviorId })) {
+    const runtime = await captureHarnessTarget(item.target, undefined, 'source').catch(() => undefined);
     await updateHarnessProfile(item.id, profile => {
       profile.policy.automatic = false;
       profile.pendingActivation = undefined;
       const selected = profile.versions.find(version => version.behaviorRevisionId === revisionId);
-      if (selected) profile.activeVersionId = selected.id;
+      if (selected) {
+        if (runtime?.authoredFlow) {
+          selected.authoredFlow = { flowRef: runtime.authoredFlow.flowRef, contentHash: runtime.authoredFlow.contentHash };
+        }
+        profile.activeVersionId = selected.id;
+      }
       event(profile, 'persona_selection', selected?.id);
     });
   }
@@ -239,6 +248,10 @@ export async function isHarnessBehaviorSelection(personaId: string, behaviorId: 
     const selected = profile.versions.find(item => (item.id === profile.activeVersionId || item.id === profile.pendingActivation?.versionId)
       && item.behaviorRevisionId === revisionId);
     if (selected?.behaviorRevisionId !== revisionId) continue;
+    if (selected.authoredFlow) {
+      if (selected.authoredFlow.flowRef === authoredFlowRef && selected.authoredFlow.contentHash === authoredHash) return true;
+      continue;
+    }
     const revisions = await listBehaviorRevisions(personaId);
     const evidence = revisions.find(item => item.id === revisionId)?.source;
     if (evidence?.kind === 'persona_override' && evidence.authoredFlowProvenance?.flowRef === authoredFlowRef

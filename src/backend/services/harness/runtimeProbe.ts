@@ -45,7 +45,7 @@ export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<Ha
   const started = Date.now();
   const trace: HarnessToolTrace[] = [];
   const sourceConversations = new Set<string>(example.from ? [example.from.conversationId] : []);
-  for (const [, chatId] of JSON.stringify(run.caseMessages?.[example.id] ?? []).matchAll(/flujo:\/\/run\/([A-Za-z0-9_-]+)\//g)) {
+  for (const [, chatId] of JSON.stringify([run.caseMessages?.[example.id], run.toolReplays?.[example.id]]).matchAll(/flujo:\/\/run\/([A-Za-z0-9_-]+)\//g)) {
     sourceConversations.add(chatId);
   }
   return withFlowRunAdmission(permit, async () => {

@@ -19,7 +19,8 @@ const startsTurn = (message: SharedState['messages'][number]) =>
 const requestWords = (message: SharedState['messages'][number]): string => {
   const text = messageText(message).trim();
   if (text || !Array.isArray(message.content)) return text;
-  return message.content.flatMap(part => part && typeof part === 'object' && 'type' in part ? [`[${String(part.type)}]`] : []).join('\n');
+  return message.content.flatMap(part => part && typeof part === 'object' && 'type' in part
+    ? [`[${String(part.type)} ${harnessDigest(part).slice(0, 8)}]`] : []).join('\n');
 };
 export const isRequest = (message: SharedState['messages'][number]) =>
   startsTurn(message) && requestWords(message) !== '';

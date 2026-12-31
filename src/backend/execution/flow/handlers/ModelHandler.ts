@@ -768,7 +768,7 @@ export class ModelHandler {
           && attemptTools?.some(tool => tool.function.name === READ_RESOURCE_TOOL_NAME)
           && !opts.localToolExecutors?.[READ_RESOURCE_TOOL_NAME]
           ? { ...opts.localToolExecutors, [READ_RESOURCE_TOOL_NAME]: readResourceExecutor(model.contextWindow, {
-              conversationId: opts.conversationId,
+              conversationId: opts.toolResults?.store ?? opts.conversationId,
               node: opts.nodeId ? { nodeId: opts.nodeId, nodeType: 'process' } : undefined,
               ...opts.durableContext,
             }) }
