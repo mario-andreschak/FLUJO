@@ -452,6 +452,11 @@ async function startRemoteMcpServer(): Promise<void> {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
     const raw = Buffer.concat(chunks).toString('utf8');
+    if (req.url?.includes('requireAuth=1') && !req.headers.authorization) {
+      res.writeHead(401, { 'Content-Type': 'application/json', Connection: 'close' });
+      res.end(JSON.stringify({ error: 'Authorization header required' }));
+      return;
+    }
     if (req.method !== 'POST' || !raw) {
       res.writeHead(405, { Connection: 'close' }).end();
       return;
@@ -1590,6 +1595,208 @@ const ROWS: FurtherSharingRow[] = [
           }),
         ]);
 
+        page.unmount();
+      });
+    },
+  },
+  {
+    what: 'hides model-only secrets and dotted shared values when mapped to a local AI, names users of dotted shared values, refuses a directory package that changed after preview until retried, and recovers once missing app keys and shared values are added later',
+    run: async () => {
+      const authorWs = await createWorkspace(nextId('Delayed Values Author'));
+      const buyerWs = await createWorkspace(nextId('Delayed Values Buyer'));
+      const baseUrl = await playedBaseUrl();
+
+      let supportManifest!: FlujoPackage;
+
+      await withWorkspace(authorWs, async () => {
+        const { buildManualProposal } =
+          require('@/shared/types/package/secretProposal') as typeof import('@/shared/types/package/secretProposal');
+        const { changeSharedValues } =
+          require('@/frontend/services/sharedValues') as typeof import('@/frontend/services/sharedValues');
+        await changeSharedValues({
+          action: 'setAll',
+          variables: {
+            'desk.region': { value: 'us.east', metadata: { isSecret: false } },
+            'writer.tone': { value: 'concise', metadata: { isSecret: false } },
+          },
+        });
+
+        await modelSvc().addModel({
+          id: 'company-writer',
+          name: 'played',
+          displayName: 'Company Writer',
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-company-writer',
+          promptTemplate: 'Write for tenant secret-tenant-4455 in tone ${global:writer.tone}.',
+        } as Model);
+
+        await mcpSvc().createServerConfig({
+          name: 'ticket-desk',
+          transport: 'streamable',
+          serverUrl: `${remoteAppUrl}?requireAuth=1`,
+          source: { type: 'remote' },
+          headers: {
+            Authorization: 'Bearer author-ticket-token',
+            'X-Region': 'region-${global:desk.region}',
+          },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+
+        await flowSvc().addFlow({
+          id: 'ticket-responder',
+          name: 'Ticket Responder',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('mcp-t', 'mcp', { boundServer: 'ticket-desk', enabledTools: 'all' }),
+            mkNode('mcp-missing', 'mcp', { boundServer: 'crm-not-here', enabledTools: 'all' }),
+            mkNode('work', 'process', {
+              boundModel: 'company-writer',
+              promptTemplate: 'Answer ticket for ${global:desk.region}.',
+            }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'mcp-t', target: 'work', data: { edgeType: 'mcp' } },
+            { id: 'e3', source: 'mcp-missing', target: 'work', data: { edgeType: 'mcp' } },
+          ],
+        } as unknown as Flow);
+
+        const tenantSecret = buildManualProposal({
+          excerpt: 'secret-tenant-4455',
+          secretName: 'WRITER_TENANT_CODE',
+          kind: 'other',
+        })!;
+
+        const built = await packageSvc().build(
+          {
+            flowIds: ['ticket-responder'],
+            modelIds: ['company-writer'],
+            mcpServerNames: ['ticket-desk'],
+            plannedExecutionIds: [],
+          },
+          {
+            id: 'pkg-desk-support',
+            name: 'Desk Support Pack',
+            version: '1.0.0',
+            description: 'Ticket responder with dotted shared values',
+          },
+          [tenantSecret],
+        );
+        expect(built.ok).toBe(true);
+        supportManifest = JSON.parse(built.json!) as FlujoPackage;
+      });
+
+      directory.seedPackage('support', supportManifest);
+
+      await withWorkspace(buyerWs, async () => {
+        const { changeSharedValues } =
+          require('@/frontend/services/sharedValues') as typeof import('@/frontend/services/sharedValues');
+        await modelSvc().addModel({
+          id: 'buyer-ai',
+          name: 'played',
+          displayName: 'Buyer Local AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-buyer',
+        } as Model);
+
+        expect((await registrySvc().saveSettings(directory.url)).success).toBe(true);
+        let page = await mountAgentsPage('/flows?new=package');
+
+        fireEvent.click(await screen.findByText('Desk Support Pack'));
+        expect(await screen.findByRole('button', { name: 'Install' })).toBeInTheDocument();
+
+        // 1) Missing external app crm-not-here is named in an info banner!
+        expect(screen.getByText(/crm-not-here/)).toBeInTheDocument();
+
+        // 2) Because Company Writer is mapped to Buyer Local AI by default, model-only WRITER_TENANT_CODE & writer.tone MUST be hidden!
+        expect(screen.queryByLabelText(/WRITER_TENANT_CODE/)).not.toBeInTheDocument();
+        expect(screen.queryByLabelText('writer.tone')).not.toBeInTheDocument();
+
+        // 3) Dotted shared value desk.region IS needed and names BOTH Ticket Responder and ticket-desk!
+        expect(screen.getByLabelText('desk.region')).toBeInTheDocument();
+        expect(screen.getByText(/For Ticket Responder\./)).toBeInTheDocument();
+        expect(screen.getAllByText(/for the app ticket-desk\./)).toHaveLength(2);
+
+        // 4) While preview is open, publisher modifies 1.0.0 in the directory -> Install refuses due to reviewDigest mismatch!
+        directory.seedPackage('support', {
+          ...supportManifest,
+          description: 'Updated description after preview',
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+        expect(await screen.findByText(/The installation did not work\./)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+        expect(await screen.findByText(/This package changed after you reviewed it/i)).toBeInTheDocument();
+        expect(await flowSvc().readFlows()).toEqual([]);
+
+        // Clicking Try again reloads the fresh preview, and installing with empty key + empty desk.region installs fail-soft!
+        fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+        expect(await screen.findByText('Updated description after preview')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
+        expect(await screen.findByText(/Desk Support Pack is installed\. Some of it still needs you:/)).toBeInTheDocument();
+        expect(screen.getByText(/ticket-desk · needs a key/)).toBeInTheDocument();
+        expect(screen.getByText(/desk\.region/)).toBeInTheDocument();
+
+        // Close wizard -> AppsOfPackage under Already installed shows ticket-desk needing its key!
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+        const openAppsList = await screen.findByRole('list', { name: 'Apps that do not work yet' });
+        expect(within(openAppsList).getByText('ticket-desk')).toBeInTheDocument();
+
+        // 5) Enter the missing shared value and the app's Authorization key later -> app works in chat and leaves "Apps that do not work yet"!
+        await changeSharedValues({
+          action: 'setAll',
+          variables: { 'desk.region': { value: 'emea.1', metadata: { isSecret: false } } },
+        });
+        await mcpSvc().updateServerConfig('ticket-desk', {
+          requiredValues: [],
+          headers: {
+            Authorization: { value: 'Bearer added-later-token', metadata: { isSecret: true } },
+            'X-Region': 'region-${global:desk.region}',
+          },
+        } as unknown as Partial<MCPServerConfig>);
+
+        const responder = (await flowSvc().readFlows()).find(f => f.name === 'Ticket Responder')!;
+        expect(responder).toBeDefined();
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const deskTool = encodeToolName('ticket-desk', 'check_weather');
+        const chatId = nextId('delayed-key-chat');
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chatId, {
+          clientId: 'd1',
+          text: 'Check EMEA desk',
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: responder.id, name: responder.name }, apps: [], level: 'never' },
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Check EMEA desk'), {
+          waitingFor: 'Ticket Responder to ask AI after key and shared value arrive',
+        });
+        expect(lastAiHeard()).toContain('emea.1');
+        await flujo.ai.goOn('Check EMEA desk', [{ name: deskTool, args: { city: 'Vienna' } }]);
+        await flujo.ai.goOn('Check EMEA desk', 'Vienna desk checked.');
+        await flujo.rest();
+
+        expect(remoteAppCalls).toEqual([
+          {
+            auth: 'Bearer added-later-token',
+            region: 'region-emea.1',
+            args: { city: 'Vienna' },
+          },
+        ]);
+
+        page.unmount();
+        await restartFlujo();
+      });
+
+      await withWorkspace(buyerWs, async () => {
+        const page = await mountAgentsPage('/flows?new=package');
+        expect(await screen.findByText('Desk Support Pack')).toBeInTheDocument();
+        expect(screen.queryByRole('list', { name: 'Apps that do not work yet' })).not.toBeInTheDocument();
         page.unmount();
       });
     },
