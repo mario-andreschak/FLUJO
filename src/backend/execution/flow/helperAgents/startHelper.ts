@@ -39,6 +39,18 @@ import type { SharedState } from '../types';
 import { buildHelperFlow, findParentStep, narrowApps, resolveHelperModel, helperFlowId, type HelperAppChoice } from './helperFlow';
 import { checkAgainstSchema, schemaRetryPrompt } from './helperAnswer';
 import { linkHandedDownTodo } from '../handedDownTodos';
+import {
+  classifyStatisticsError,
+  createStatisticsEvent,
+  recordStatisticsEvent,
+} from '@/backend/services/statistics';
+import { currentStatisticsPerson } from '@/backend/services/statistics/callsWithoutRun';
+import {
+  newStatisticsInvocationId,
+  startStatisticsTimer,
+} from '@/backend/services/statistics/metadata';
+import { knownStatisticsRun } from '@/backend/services/statistics/runContext';
+import type { StatisticsRunContext, StatisticsSubflowOutcome } from '@/shared/types/statistics';
 
 /**
  * Helpers from a prompt (#1706): the one engine call behind Ultracode's
@@ -153,11 +165,13 @@ async function findSavedAgent(ref: string) {
 
 interface PreparedHelper {
   flowId: string;
+  statsFlowId?: string;
   personaId?: string;
   flowDefinition?: Flow;
   model?: Model;
   label: string;
   nodeId?: string;
+  nodeLabel?: string;
 }
 
 async function prepareHelper(request: HelperRequest, parent: SharedState, childConversationId: string): Promise<PreparedHelper | { error: string }> {
@@ -190,11 +204,12 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
     for (const node of copy.nodes) {
       if (node.type === 'process') node.data.properties = { ...(node.data.properties ?? {}), toolSets };
     }
-    return { flowId: copy.id, flowDefinition: copy, model: resolveHelperModel(firstModel, models), label };
+    return { flowId: copy.id, statsFlowId: saved.id, flowDefinition: copy, model: resolveHelperModel(firstModel, models), label };
   }
 
   const parentFlow = await agentOfChat(parent).catch(() => null) ?? undefined;
   const step = findParentStep(parentFlow, [request.parentNodeId, parent.currentNodeId]);
+  const nodeLabel = step?.nodeId ? parentFlow?.nodes.find(n => n.id === step.nodeId)?.data?.label : undefined;
   const modelRef = request.model?.trim() || step?.model;
   if (!modelRef) return { error: 'This step has no AI a helper could use. Name one with "model".' };
   const named = resolveHelperModel(modelRef, models);
@@ -226,7 +241,7 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
     effort: request.effort,
   });
   if ('error' in built) return built;
-  return { flowId: built.flow.id, flowDefinition: built.flow, model, label: built.flow.name, nodeId: step?.nodeId };
+  return { flowId: built.flow.id, flowDefinition: built.flow, model, label: built.flow.name, nodeId: step?.nodeId, nodeLabel };
 }
 
 /** The chat a person looks at for this parent: where approval cards and the waiting line's fairness belong. */
@@ -357,6 +372,65 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   };
   let json: unknown;
   let schemaFailure: string | undefined;
+  let lastChildError: unknown;
+  let lastChildRunId: string | undefined;
+  const parentRunId = parent.logicalRunId ?? parent.conversationId;
+  const knownParent = parent.logicalRunId ? knownStatisticsRun(parent.logicalRunId) : undefined;
+  const parentFlowName = parent.statisticsFlowName ?? parent.flowSnapshot?.name;
+  const parentContext: StatisticsRunContext = knownParent?.context ?? {
+    source: parent.source ?? 'chat',
+    ...(parent.flowId ? { flow: { id: parent.flowId, ...(parentFlowName ? { name: parentFlowName } : {}) } } : {}),
+    ...(parent.plannedExecutionId ? {
+      plannedExecution: {
+        id: parent.plannedExecutionId,
+        ...(parent.statisticsPlannedExecutionName ? { name: parent.statisticsPlannedExecutionName } : {}),
+      },
+    } : {}),
+    conversationId: parent.conversationId,
+    personId: currentStatisticsPerson(),
+    ...(parent.parentRunId ? { parentRunId: parent.parentRunId } : {}),
+    ...(parent.statisticsFlowRevisionId ? { flowRevisionId: parent.statisticsFlowRevisionId } : {}),
+    ...(parent.statisticsRunStartedAt ? { startedAt: new Date(parent.statisticsRunStartedAt).toISOString() } : {}),
+  };
+  const parentPersona = knownParent?.personaAttribution ?? parent.personaAttribution;
+  const invocationId = newStatisticsInvocationId();
+  const invocationTimer = startStatisticsTimer();
+  let recordedInvocation = false;
+  const recordHelperInvocation = (outcome: StatisticsSubflowOutcome, error?: unknown): void => {
+    if (recordedInvocation) return;
+    recordedInvocation = true;
+    try {
+      const durationMs = invocationTimer.elapsedMs();
+      recordStatisticsEvent(createStatisticsEvent({
+        type: 'subflow.invocation',
+        runId: parentRunId,
+        run: parentContext,
+        personaAttribution: parentPersona,
+        node: prepared.nodeId ? {
+          id: prepared.nodeId,
+          ...(prepared.nodeLabel ? { name: prepared.nodeLabel } : {}),
+        } : undefined,
+        subflow: {
+          id: prepared.statsFlowId ?? prepared.flowId,
+          ...(prepared.label ? { name: prepared.label } : {}),
+        },
+        mode: 'detached',
+        invocationId,
+        childRunId: lastChildRunId ?? childConversationId,
+        outcome,
+        durationMs,
+        waitMs: 0,
+        phases: { subflowExecution: durationMs },
+        errorClass: outcome === 'error'
+          ? classifyStatisticsError(error)
+          : outcome === 'timeout'
+            ? 'timeout'
+            : undefined,
+      }));
+    } catch {
+      // Metadata instrumentation never changes helper behaviour.
+    }
+  };
 
   const runChild = async (signal: AbortSignal, touch: BackgroundAttempt['touch'], input: Partial<FlowRunInput>): Promise<FlowRunResult> => {
     if (prepared.personaId) {
@@ -407,6 +481,9 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
           signal.removeEventListener('abort', onAbort);
         }
       }
+      const answered = getConversationStates().get(childConversationId) ?? await loadConversationState(childConversationId).catch(() => undefined);
+      addUsage(usage, { usage: answered?.usage });
+      lastChildRunId = record.outcome?.runId;
       progress('running');
       const isCancelled = record.state === 'cancelled' || signal.aborted;
       const isFailed = record.state === 'error' || isCancelled;
@@ -440,6 +517,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
       abortSignal: signal,
       emit: (event) => { touch(event.type === 'recovery:retry' ? event.retryAt : undefined); childEmit(event); },
     });
+    lastChildRunId = result.runId;
     addUsage(usage, result);
     progress('running');
     return result;
@@ -483,12 +561,16 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
         messages: [{ role: 'user', content: schemaRetryPrompt(check.reasons, schema) }],
         resumeAsNewTurn: true,
       });
-      if (again.status !== 'completed' && again.status !== 'capped') return { ok: false, error: again.error?.message ?? 'The helper stopped.' };
+      if (again.status !== 'completed' && again.status !== 'capped') {
+        lastChildError = again.error;
+        return { ok: false, error: again.error?.message ?? 'The helper stopped.' };
+      }
       text = again.outputText;
       check = checkAgainstSchema(text, schema);
       if (check.ok) { json = check.json; return { ok: true, text }; }
       const fingerprint = text.trim();
       if (seenAnswers.has(fingerprint)) {
+        lastChildError = { code: 'schema_validation' };
         return { ok: false, error: `The helper gave the same invalid answer again: ${check.reasons.join('; ')}` };
       }
       seenAnswers.add(fingerprint);
@@ -514,6 +596,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
           : { prompt, ...(request.checklist?.length ? { todos: request.checklist } : {}) });
       if (first.status !== 'completed' && first.status !== 'capped') {
         if (signal.aborted || first.sharedState.isCancelled) return { status: 'cancelled' };
+        lastChildError = first.error;
         return { status: 'failed', error: first.error?.message ?? 'The helper stopped before it answered.' };
       }
       if (!request.outputSchema) return { status: 'completed', outputText: first.outputText };
@@ -530,15 +613,24 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   let finished: SubflowTaskRecord;
   try {
     finished = await job;
+  } catch (error) {
+    recordHelperInvocation('error', error);
+    throw error;
   } finally {
     detachedJobRegistry.delete(registryKey);
     request.signal?.removeEventListener('abort', stopWithCaller);
   }
   const base = { childConversationId, usage: { ...usage }, taskId: task.taskId };
   if (finished.status === 'completed') {
+    recordHelperInvocation('completed');
     return { ...base, status: 'completed', text: finished.outputText ?? '', ...(json !== undefined ? { json } : {}) };
   }
-  if (finished.status === 'cancelled') return { ...base, status: 'cancelled' };
-  return { ...base, status: 'failed', error: schemaFailure ?? finished.error ?? 'The helper failed.',
+  if (finished.status === 'cancelled') {
+    recordHelperInvocation('cancelled');
+    return { ...base, status: 'cancelled' };
+  }
+  const failureMessage = schemaFailure ?? finished.error ?? 'The helper failed.';
+  recordHelperInvocation(finished.failureReason === 'stalled' ? 'timeout' : 'error', lastChildError ?? new Error(failureMessage));
+  return { ...base, status: 'failed', error: failureMessage,
     ...(finished.failureReason ? { failureReason: finished.failureReason } : {}) };
 }

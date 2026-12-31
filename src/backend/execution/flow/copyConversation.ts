@@ -20,6 +20,7 @@ import { bringToRest } from './interruptedRun';
 import { loadConversationStateReadOnly } from './loadConversationState';
 import { filesNamedIn, messageForCopy } from './messagesOfCopy';
 import { persistConversationState } from './persistConversationState';
+import { usageOfMessages } from './runUsage';
 import { savedAtTheBeginning, savedUpTo, type SavedBySteps } from './savedBySteps';
 import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
 import type { SharedState } from './types';
@@ -100,17 +101,21 @@ async function writeCopy(
   source: Readonly<SharedState>, part: readonly FlujoChatMessage[], leftOut: readonly FlujoChatMessage[], conversationId: string, origin: Origin,
 ): Promise<void> {
   await deleteConversationLog(conversationId);
-  const isToTheEnd = part.at(-1)?.id === shownMessages(source).at(-1)?.id;
+  const shown = shownMessages(source);
+  const isToTheEnd = part.at(-1)?.id === shown.at(-1)?.id;
+  const isWholeChat = part.length === shown.length && part.every((message, index) => message.id === shown[index]?.id);
   const { variables, variableSources, todos } = source;
   const saved: SavedBySteps = isToTheEnd
     ? structuredClone({ variables, variableSources, todos })
     : await savedUpTo(source.conversationId!, source, part);
+  const usage = isWholeChat && source.usage ? structuredClone(source.usage) : usageOfMessages(part);
   const now = Date.now();
   const copy: SharedState = {
     conversationId,
     ...origin,
     ...await setupForCopy(source, conversationId),
     ...saved,
+    ...(usage ? { usage } : {}),
     ...(source.learnedTools?.length ? { learnedTools: structuredClone(source.learnedTools) } : {}),
     trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],

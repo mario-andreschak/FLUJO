@@ -14,9 +14,17 @@ jest.mock('@/backend/services/flow/index', () => ({
   },
 }));
 
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { SubflowNode } from '@/backend/execution/flow/nodes/SubflowNode';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { ERROR_ACTION, type SharedState, type SubflowNodeParams } from '@/backend/execution/flow/types';
+import {
+  _setStatisticsDirForTests,
+  flushStatisticsEvents,
+  readStatisticsEvents,
+} from '@/backend/services/statistics';
 
 function makeNode(): SubflowNode {
   const node = new SubflowNode();
@@ -154,5 +162,73 @@ describe('SubflowNode durable invocation recovery', () => {
     expect(shared.subflowInvocations?.[prep.invocationId!].status).toBe('blocked');
     await expect(node.post(prep, exec, shared, nodeParams)).resolves.toBe(ERROR_ACTION);
     expect(shared.messages.filter((message) => message.role === 'assistant')).toHaveLength(0);
+  });
+
+  it('records subflow.invocation error classes and resumed retries without double-counting already completed siblings', async () => {
+    const statsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-subflow-recovery-stats-'));
+    const previousDir = _setStatisticsDirForTests(statsDir);
+    try {
+      const shared = makeShared();
+      FlowExecutor.conversationStates.set(shared.conversationId!, shared);
+      const node = makeNode();
+
+      runFlowMock.mockImplementation(async ({ flowId, prompt, conversationId }: Record<string, string>) => {
+        if (prompt === 'second') {
+          return {
+            status: 'error',
+            runId: 'child-run-err',
+            conversationId,
+            outputText: '',
+            error: { message: '429 Too Many Requests', details: { message: '429 Too Many Requests', status: 429 }, statusCode: 429 },
+            sharedState: { isCancelled: false, recovery: { classification: 'transient_failure' } },
+          };
+        }
+        return {
+          status: 'completed',
+          runId: 'child-run-first',
+          conversationId,
+          outputText: `OUT_${prompt ?? flowId}`,
+          sharedState: {},
+        };
+      });
+
+      const firstPrep = await node.prep(shared, params());
+      const firstExec = await node.execCore(firstPrep);
+      expect(firstExec.success).toBe(false);
+      await node.post(firstPrep, firstExec, shared, params());
+      await flushStatisticsEvents();
+
+      const today = new Date().toISOString().slice(0, 10);
+      const afterFirst = (await readStatisticsEvents(today)).filter(e => e.type === 'subflow.invocation');
+      expect(afterFirst).toHaveLength(2);
+      expect(afterFirst).toEqual(expect.arrayContaining([
+        expect.objectContaining({ outcome: 'completed', childRunId: 'child-run-first' }),
+        expect.objectContaining({ outcome: 'error', errorClass: 'rate_limit', childRunId: 'child-run-err' }),
+      ]));
+
+      runFlowMock.mockImplementation(async ({ prompt, conversationId }: Record<string, string>) => ({
+        status: 'completed',
+        runId: 'child-run-second-ok',
+        conversationId,
+        outputText: `OUT_${prompt}`,
+        sharedState: {},
+      }));
+
+      const retryPrep = await node.prep(shared, params());
+      const retryExec = await node.execCore(retryPrep);
+      expect(retryExec.success).toBe(true);
+      await flushStatisticsEvents();
+
+      const afterRetry = (await readStatisticsEvents(today)).filter(e => e.type === 'subflow.invocation');
+      expect(afterRetry).toHaveLength(3);
+      expect(afterRetry[2]).toMatchObject({
+        outcome: 'completed',
+        childRunId: 'child-run-second-ok',
+      });
+    } finally {
+      await flushStatisticsEvents();
+      _setStatisticsDirForTests(previousDir);
+      await fs.rm(statsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
   });
 });
