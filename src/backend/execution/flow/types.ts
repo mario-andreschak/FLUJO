@@ -1115,6 +1115,7 @@ export interface SharedState extends DebuggerStateView {
     staticInjected?: Record<string, string>;
     /** UTC epoch used to measure the logical run across pause/resume boundaries. */
     statisticsRunStartedAt?: number;
+    statisticsRunUsageBefore?: UsageTotals;
     /** Prevents a resumed approval/debug request from emitting a second start. */
     statisticsRunStarted?: boolean;
     /** Guards terminal lifecycle emission in reconciliation/error paths. */
@@ -1586,7 +1587,7 @@ export interface SharedState extends DebuggerStateView {
      * each other in an endless circle.
      */
     runDepth?: number;
-    /** The flows above this run, from the top one to the one that started it. */
+    /** The agents above this run, from the top one to the one that started it: ids of flows and of agents with memory. */
     callerFlowIds?: string[];
 
     /**
@@ -1972,6 +1973,8 @@ export interface SubflowNodePrepResult extends BasePrepResult {
     chainDepth?: number;
     /** Parent conversation id, for nesting provenance. */
     parentRunId?: string;
+    parentLogicalRunId?: string;
+    parentCancelled?: () => boolean;
     /** The level of the parent run; a child asks through the same gate (#1284). */
     requireApproval?: ApprovalLevel;
     /** Where the child asks for approval live: the conversation the person views. */

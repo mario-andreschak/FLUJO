@@ -7,7 +7,7 @@ import { appCalled } from '@/backend/services/mcp/appNames';
 import { modelService } from '@/backend/services/model';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import type { ChatSetup } from '@/shared/types/chatPage';
-import { BehaviorSlotKeySchema } from '@/shared/types/enduringAgent';
+import { BehaviorSlotKeySchema, MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { isFleetModel } from '@/shared/fleetModels';
@@ -145,7 +145,7 @@ async function withAgent(chat: Chat, wanted: ChatSetup, { followsAgent = false }
 async function withMemory(chat: Chat, wanted: ChatSetup): Promise<SetupFields> {
   const { id } = wanted.answerer;
   const slot = BehaviorSlotKeySchema.safeParse(wanted.options?.startAt ?? MAIN_ROLE);
-  if (!slot.success) throw new ChatSetupError('Unknown ability of this agent.', 400);
+  if (!slot.success || slot.data === MEMORY_UPKEEP_ROLE) throw new ChatSetupError('Unknown ability of this agent.', 400);
   const fields = {
     personaTargetId: id,
     personaBehaviorSlotKey: slot.data,

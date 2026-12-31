@@ -82,9 +82,8 @@ export function buildPersonaInstructionContext(input: {
   if (persona.id !== revision.personaId || persona.roleVersionId !== roleVersion.id) {
     throw new Error('Persona, pinned Role version, and Behavior revision do not agree.');
   }
-  const roleSlot = roleVersion.behaviorSlots.find((slot) => slot.key === revision.slotKey);
-  if (!roleSlot) {
-    throw new Error('Pinned Role version does not define the Behavior revision slot.');
+  if (!revision.slotKey.trim()) {
+    throw new Error('Behavior revision slot key is required.');
   }
 
   const personaName = persona.name.trim();

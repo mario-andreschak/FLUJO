@@ -14,6 +14,7 @@ import {
 } from './personaActivitySnapshot';
 import { buildPersonaInstructionContext } from './personaInstructionContext';
 import { snapshotPersonaCoreAppRefs } from './personaCoreApps';
+import { withDefaultPersonaAbilities } from './factory';
 import {
   getBehaviorRevision,
   getPersona,
@@ -117,7 +118,10 @@ export async function previewPersonaExecution(
       : coreBinding.personaFlowRef)
     : persona.composition?.coreFlowRef;
   const authoredCoreFlow = coreFlowRef ? await flowService.getFlow(coreFlowRef) : null;
-  const effectiveCoreFlow = authoredCoreFlow ?? revision.flowSnapshot;
+  const rawCoreFlow = authoredCoreFlow ?? revision.flowSnapshot;
+  const effectiveCoreFlow = authoredCoreFlow && !authoredCoreFlow.personaOwnership
+    ? withDefaultPersonaAbilities(rawCoreFlow)
+    : rawCoreFlow;
   const nativeAbilities = nativeAbilitiesForFlow(effectiveCoreFlow).filter((ability) => {
     if (ability === 'suggest_improvement') {
       return persona.autonomyLevel === 'propose_overrides'

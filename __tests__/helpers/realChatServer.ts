@@ -461,7 +461,7 @@ export const realSetup: ChatSetup = { answerer: { kind: 'agent', id: 'agent', na
 type Memory = Record<string | symbol, unknown>;
 
 /** What FLUJO keeps for all of its parts, by a name or by a symbol. */
-const OWN_ENVIRONMENT = ['FLUJO_DATA_DIR', 'FLUJO_WRITER_LEASE_IDLE_MS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'MODAL_CONFIG_PATH'];
+const OWN_ENVIRONMENT = ['FLUJO_BASE_URL', 'FLUJO_DATA_DIR', 'FLUJO_WRITER_LEASE_IDLE_MS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'MODAL_CONFIG_PATH'];
 
 function setEnvironment(values: Record<string, string | undefined>): void {
   for (const [name, value] of Object.entries(values)) {
@@ -504,6 +504,7 @@ export class RealChatServer {
     await fs.mkdir(server.inDb(), { recursive: true });
     const provider = await listen(server.provider);
     server.address = await server.way.open();
+    setEnvironment({ FLUJO_BASE_URL: server.address });
     const { fetch } = globalThis;
     globalThis.fetch = ((input: RequestInfo | URL, options?: RequestInit) => {
       const ask = () => fetch(typeof input === 'string' ? new URL(input, server.address) : input, options);

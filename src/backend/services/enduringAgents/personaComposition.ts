@@ -47,6 +47,7 @@ import {
   PersonaDomainNotFoundError,
   withPersonaDomainMutation,
 } from './domainMutation';
+import { withDefaultPersonaAbilities } from './factory';
 import { compositionAt } from './personaVersions';
 import {
   createBehaviorBindingIfAbsent,
@@ -503,8 +504,9 @@ export async function bindBehavior(
   const existing = behaviorBindings.find((binding) => binding.id === behavior.id);
   if (existing) return existing;
   const identity = { personaId: persona.id, slotKey: behavior.slotKey };
+  const preparedSource = !source.personaOwnership ? withDefaultPersonaAbilities(source) : source;
   const snapshot = await snapshotBehaviorFlowDependencies({
-    ...source,
+    ...preparedSource,
     id: stableEnduringAgentId('flow', { behaviorId: behavior.id, revision: 1 }),
   });
   const contentHash = hashBehaviorFlow(snapshot);
@@ -567,6 +569,14 @@ export async function addPersonaCompositionBehavior(
           throw new PersonaDomainConflictError(cloned.error || 'The Persona Flow copy could not be created.');
         }
         copiedFlow = cloned.flow;
+        if (!source.personaOwnership) {
+          const prepared = withDefaultPersonaAbilities(copiedFlow);
+          const saved = await flowService.saveFlow(prepared);
+          if (!saved.success) {
+            throw new PersonaDomainConflictError(saved.error || 'The Persona Flow copy could not be saved.');
+          }
+          copiedFlow = (await flowService.getFlow(copiedFlow.id)) ?? prepared;
+        }
         binding = { mode: 'persona_copy', sharedFlowRef: source.id, personaFlowRef: copiedFlow.id };
       }
       await updatePersona(PersonaSchema.parse({
@@ -618,6 +628,7 @@ export async function copyPersonaCompositionFlow(
         input.sourceFlowRef,
         persona.id,
         `${source.name} · ${persona.name}`,
+        input.target === 'core' ? { kind: 'core' } : undefined,
       );
       if (!cloned.success || !cloned.flow) {
         throw new PersonaDomainConflictError(
@@ -625,6 +636,14 @@ export async function copyPersonaCompositionFlow(
         );
       }
       copiedFlow = cloned.flow;
+      if (!source.personaOwnership) {
+        const prepared = withDefaultPersonaAbilities(copiedFlow);
+        const saved = await flowService.saveFlow(prepared);
+        if (!saved.success) {
+          throw new PersonaDomainConflictError(saved.error || 'The Persona Flow copy could not be saved.');
+        }
+        copiedFlow = (await flowService.getFlow(copiedFlow.id)) ?? prepared;
+      }
 
       const current = persona.composition ?? {};
       let next: PersonaCompositionPreferences;

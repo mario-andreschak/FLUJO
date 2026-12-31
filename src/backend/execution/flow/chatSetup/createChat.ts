@@ -2,6 +2,7 @@ import { resolveEffectiveBehaviorRevision } from '@/backend/services/enduringAge
 import { copyFolderOfChat, placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { Person } from '@/shared/types/accounts';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
 import type { MeetingPlan } from '@/shared/types/meeting';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { savedLevel } from '../approvalSetting';
@@ -10,6 +11,7 @@ import { persistConversationSummary } from '../conversationSummaryStore';
 import type { SharedState } from '../types';
 import { prepareSetup } from './prepareSetup';
 import { MAIN_ROLE, memoryAgentOf } from './setupOfChat';
+import { ChatSetupError } from './types';
 
 export function emptyChat(conversationId: string, title: string): SharedState {
   const now = Date.now();
@@ -25,9 +27,14 @@ export function emptyChat(conversationId: string, title: string): SharedState {
 }
 
 /** The meeting itself begins when its first message is delivered. */
-const newRoom = (plan: MeetingPlan): NonNullable<SharedState['meetingRoom']> => ({
-  heardUpTo: -1, plan, ...(plan.participants.some(({ personaId }) => personaId) ? { withMemory: true } : {}),
-});
+const newRoom = (plan: MeetingPlan): NonNullable<SharedState['meetingRoom']> => {
+  if (plan.participants.some(({ personaId, behaviorSlotKey }) => personaId && behaviorSlotKey === MEMORY_UPKEEP_ROLE)) {
+    throw new ChatSetupError('Unknown ability of this agent.', 400);
+  }
+  return {
+    heardUpTo: -1, plan, ...(plan.participants.some(({ personaId }) => personaId) ? { withMemory: true } : {}),
+  };
+};
 
 async function saveNewChat(conversationId: string, chat: SharedState): Promise<void> {
   await saveConversationFile(conversationId, chat);

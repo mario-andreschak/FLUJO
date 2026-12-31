@@ -86,6 +86,8 @@ export interface FlowRunInput extends FlowReplayInputs {
   /** Conversation id of the spawning run (subflows). Recorded on the child's
    *  SharedState so cancelling an ancestor stops this run too (issue #109). */
   parentRunId?: string;
+  /** The agents above this run when it has no parent, because an agent asked for it with a tool. */
+  callerFlowIds?: string[];
   /** Durable identity for a persisted parallel subflow lane (issue #355). */
   lane?: RecoveryLaneIdentity;
   depth?: number;

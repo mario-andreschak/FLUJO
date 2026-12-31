@@ -4,6 +4,7 @@ import { getMeeting } from '@/backend/services/meetings/store';
 import { folderOfChat, isSameFolder, placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { ApprovalLevel } from '@/shared/types/approval';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
 import type { MeetingParticipant, MeetingPlan, MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { savedLevel } from '../approvalSetting';
@@ -48,6 +49,9 @@ export async function setupOfRoom(conversationId: string, chat: SavedChat): Prom
 }
 
 async function changePlan(conversationId: string, plan: MeetingPlan): Promise<void> {
+  if (plan.participants.some(({ personaId, behaviorSlotKey }) => personaId && behaviorSlotKey === MEMORY_UPKEEP_ROLE)) {
+    throw new ChatSetupError('Unknown ability of this agent.', 400);
+  }
   if (await getMeeting(conversationId)) {
     const { meetingEngine } = await import('@/backend/execution/meeting');
     await meetingEngine.changePlan(conversationId, plan);

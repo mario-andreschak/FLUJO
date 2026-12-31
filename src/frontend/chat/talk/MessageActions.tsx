@@ -50,6 +50,28 @@ interface MessageActionsProps {
   onMenu: (button: HTMLElement | null) => void;
 }
 
+export function messageMenuActions({
+  message,
+  isMine,
+  readAloud,
+  onlyForward,
+  meeting,
+}: {
+  message: FlujoChatMessage;
+  isMine: boolean;
+  readAloud?: string;
+  onlyForward?: boolean;
+  meeting?: unknown;
+}): Array<keyof typeof names> {
+  return [
+    ...(isMine || meeting ? [] : ['compare' as const]),
+    ...(canReadAloud() ? [readAloud === message.id ? 'stop-reading' as const : 'read-aloud' as const] : []),
+    ...(onlyForward || meeting ? [] : [message.disabled ? 'take-in' as const : 'leave-out' as const]),
+    'copy-link',
+    ...(isMine || meeting ? [] : ['open-request' as const]),
+  ];
+}
+
 export function MessageActions({ message, isMine, asked, menuAt, onMenu }: MessageActionsProps) {
   const { t } = useI18n();
   const { onAction, readAloud, copied, askingAgain, onlyForward, meeting } = useTalk();
@@ -59,13 +81,7 @@ export function MessageActions({ message, isMine, asked, menuAt, onMenu }: Messa
       if (action === 'copy') return true;
       return !onlyForward && (action === 'edit' ? isMine : isAgain(action) ? asked !== undefined : true);
     });
-  const inMenu: Array<keyof typeof names> = [
-    ...(isMine || meeting ? [] : ['compare' as const]),
-    ...(canReadAloud() ? [readAloud === message.id ? 'stop-reading' as const : 'read-aloud' as const] : []),
-    ...(meeting ? [] : [message.disabled ? 'take-in' as const : 'leave-out' as const]),
-    'copy-link',
-    ...(isMine || meeting ? [] : ['open-request' as const]),
-  ];
+  const inMenu = messageMenuActions({ message, isMine, readAloud, onlyForward, meeting });
   return (
     <div className={styles.actions} role="toolbar" aria-label={t('chat.talk.actions')}>
       {shown.map(action => {

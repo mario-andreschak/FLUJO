@@ -112,12 +112,15 @@ export async function inFolderOf<T>(
 }
 
 /** What the agent or the AI of an automation is called. */
-export async function nameOfWorker({ flowId, modelId }: PlannedExecution): Promise<string | undefined> {
+export async function nameOfWorker({ flowId, modelId, personaId }: PlannedExecution): Promise<string | undefined> {
+  const { nameOfPersona } = await import('@/backend/services/flow/listedAgents');
+  if (personaId) return nameOfPersona(personaId);
   if (modelId) {
     const { modelService } = await import('@/backend/services/model');
     const model = (await modelService.loadModels()).find(({ id }) => id === modelId);
     return model && (model.displayName || model.name);
   }
   const { flowService } = await import('@/backend/services/flow');
-  return (await flowService.getFlow(flowId))?.name;
+  const flow = await flowService.getFlow(flowId);
+  return flow?.personaOwnership ? (await nameOfPersona(flow.personaOwnership.personaId)) ?? flow.name : flow?.name;
 }

@@ -156,6 +156,7 @@ import type { AiGateVerdict } from './triggers/llmGate';
 import {
   BehaviorSlotKeySchema,
   EnduringAgentIdSchema,
+  MEMORY_UPKEEP_ROLE,
 } from '@/shared/types/enduringAgent';
 import {
   classifySchedulerSkip,
@@ -2211,6 +2212,9 @@ export class SchedulerService {
         await finishPersonaProvisioning(input.personaId);
       }
       const slotKey = input.behaviorSlotKey ?? 'primary';
+      if (slotKey === MEMORY_UPKEEP_ROLE) {
+        return `Persona "${input.personaId}" cannot use internal memory upkeep`;
+      }
       const binding = (await listBehaviorBindings(input.personaId))
         .find((candidate) => candidate.slotKey === slotKey);
       if (!binding) {

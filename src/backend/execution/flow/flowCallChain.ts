@@ -16,7 +16,15 @@ export function callsGoInACircle(flowIds: readonly string[], length = flowIds.le
 
 /** Whether the run of this state is one round too many of flows that start each other. */
 export function startsInACircle(state: SharedState, flowId = state.flowId): boolean {
-  return callsGoInACircle([...state.callerFlowIds ?? [], flowId], (state.runDepth ?? 0) + 1);
+  const chain = [...state.callerFlowIds ?? [], flowId];
+  return callsGoInACircle(chain, Math.max(chain.length, (state.runDepth ?? 0) + 1));
+}
+
+/** Who waits for the work of this run: the agents that led to it and its own one. An agent with memory is there with its own id too. */
+export function callersWith(state: SharedState): string[] {
+  const chain = [...state.callerFlowIds ?? [], state.flowId];
+  const withMemory = state.personaAttribution?.personaId ?? state.personaTargetId;
+  return withMemory && !chain.includes(withMemory) ? [...chain, withMemory] : chain;
 }
 
 export const CIRCLE_MESSAGE = 'These agents keep starting each other in a circle, so FLUJO stopped here. Change one of them so that the work comes to an end.';

@@ -699,6 +699,8 @@ describe('a place in the talk', () => {
     const actions = await actionsOf('1');
     expect(actions.getByRole('button', { name: 'Copy' })).toBeTruthy();
     for (const name of ['Edit', 'Go back to here', 'Branch from here']) expect(actions.queryByRole('button', { name })).toBeNull();
+    await click('More', actions);
+    expect(screen.queryByRole('menuitem', { name: 'Leave out for the AI' })).toBeNull();
   });
 
   it('is read by the AIs the person chooses, with a question of their own', async () => {

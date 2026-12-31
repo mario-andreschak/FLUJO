@@ -34,7 +34,6 @@ import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } fr
  * mcpService back, and this file must not be pulled into index.ts's module-init.
  */
 import { createLogger } from '@/utils/logger';
-import { AsyncLocalStorage } from 'async_hooks';
 import type { Tool, CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { appCalled, type MCPServerConfig, type MCPServiceResponse, type MCPToolResponse } from '@/shared/types/mcp';
 import type { ToolCallSource, ToolListAudience } from './appsProtocol';
@@ -56,7 +55,6 @@ import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
 import { plannedNextRun, scheduleNextRuns } from '@/backend/services/scheduler/triggers/schedule';
 import { restsUntilLater, type PlannedExecution, type TriggerConfig } from '@/shared/types/plannedExecution';
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowCallChain';
 import { randomUUID } from 'node:crypto';
 import partition from 'lodash/partition';
 import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
@@ -65,7 +63,10 @@ import { handOverWaitingRun } from './flowToolContinuations';
 import { runOfOwnerScope } from './ownerScope';
 import { choicesOfChat, type ChosenForAutomation } from '@/backend/services/scheduler/choicesOfAutomation';
 import { inFolderOfAsker } from '@/backend/services/projects/chatFolder';
+import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { chatOfPerson, zoneOfPerson } from '@/backend/services/scheduler/personOfChat';
+import { callersWith } from '@/backend/execution/flow/flowCallChain';
+import { answersOnlyAfter, cannotAnswerNow, whileWaiting } from '@/backend/services/enduringAgents/waitingAgents';
 import { concernsAgentWithMemory, ownAgentsMeantBy, type OwnAgent } from '@/backend/services/scheduler/wholeAgent';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
 import { toolCallInFlightOf, withToolCallOfRun } from './toolCallsInFlight';
@@ -123,13 +124,6 @@ import {
 
 import { harnessToolDefinitions, isHarnessTool, callHarnessTool } from './harnessTools';
 const log = createLogger('backend/services/mcp/internalTools');
-
-declare global {
-  var __flujo_execute_flow_chain: AsyncLocalStorage<string[]> | undefined;
-}
-
-/** The flows that started each other through execute_flow, in the calls of one run; Next.js loads this file more than once. */
-const executeFlowChain = global.__flujo_execute_flow_chain ??= new AsyncLocalStorage<string[]>();
 
 /** read_conversation bounds (same rationale as the terminal output cap). */
 const READ_CONVERSATION_DEFAULT_LIMIT = 50;
@@ -682,16 +676,19 @@ async function requireFlow(ref: string, flows?: readonly Flow[]): Promise<Flow> 
   const flow = theOneMeant(ref, flowsMeantBy(ref, all));
   if (flow) return flow;
   throw new NotOneMeantError(
-    `No flow named or with id "${ref}".${closestNamesHint(ref, all.map(({ name }) => name))} Use list_flows to see all of them.`,
+    `No flow named or with id "${ref}".${closestNamesHint(ref, agentsToChoose(all).map(({ name }) => name))} Use list_flows to see all of them.`,
   );
 }
 
 /** An agent that can work for an automation. An inner part of an agent with memory means that agent. */
-async function requireOwnAgent(ref: string): Promise<OwnAgent> {
+async function requireOwnAgent(ref: string, isOwner = true): Promise<OwnAgent> {
   const agent = theOneMeant(ref, await ownAgentsMeantBy(ref));
   if (agent) return agent;
-  const flow = await requireFlow(ref);
-  return { id: flow.id, name: flow.name, flow };
+  const { listPersonas } = await import('@/backend/services/enduringAgents/store');
+  const [all, personas] = await Promise.all([flowService.loadFlows(), isOwner ? listPersonas() : Promise.resolve([])]);
+  throw new NotOneMeantError(
+    `No flow named or with id "${ref}".${closestNamesHint(ref, [...agentsToChoose(all).map(({ name }) => name), ...personas.map(({ name }) => name)])} Use list_flows to see all of them.`,
+  );
 }
 
 /** What an agent with memory does belongs to the person of this FLUJO, for an AI as for a browser. */
@@ -700,45 +697,117 @@ async function assertMayUse(work: Partial<PlannedExecution>, isOwner: boolean): 
   throw new NotOneMeantError('Only the person this FLUJO belongs to can use an agent with memory in an automation, on the page Automations. Do not take another flow instead, it would work without the memory.');
 }
 
-async function executeFlow(args: Record<string, unknown>, ownerScope?: string, signal?: AbortSignal): Promise<CallToolResult> {
+/** The agents in whose work this tool is called. The call comes from another program, so only its run says who that is. */
+function callersOf(ownerScope: string | undefined, chat: SharedState | undefined): string[] {
+  const source = runOfOwnerScope(ownerScope);
+  const run = source && liveRunState(source);
+  const callers = run ? callersWith(run) : [];
+  const withMemory = chat?.personaAttribution?.personaId ?? chat?.personaTargetId;
+  return withMemory && !callers.includes(withMemory) ? [...callers, withMemory] : callers;
+}
+
+async function executeFlow(args: Record<string, unknown>, ownerScope?: string, signal?: AbortSignal, isOwner = true): Promise<CallToolResult> {
   const ref = String(args?.flow ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   }
-  const flow = await requireFlow(ref);
-
-  const chain = [...executeFlowChain.getStore() ?? [], flow.id];
-  if (callsGoInACircle(chain)) return textResult({ error: CIRCLE_MESSAGE }, true);
+  const worker = await requireOwnAgent(ref, isOwner);
+  if (worker.isPersona) {
+    if (!isOwner) {
+      throw new NotOneMeantError('Only the person this FLUJO belongs to can run an agent with memory.');
+    }
+    const conversationId = randomUUID();
+    const asker = await chatOfPerson(ownerScope);
+    const callers = callersOf(ownerScope, asker);
+    if (answersOnlyAfter(worker.id, callers)) {
+      return textResult({ error: cannotAnswerNow(worker.name) }, true);
+    }
+    return whileWaiting(callers, worker.id, async () => {
+      await assertBundledFlujoWorkloadEffectCurrent();
+      const {
+        cancelPersonaFlowDispatchById,
+        submitPersonaFlowDispatch,
+        waitForPersonaFlowDispatch,
+      } = await import('@/backend/services/enduringAgents/personaDispatcher');
+      const { loadConversationState } = await import('@/backend/execution/flow/loadConversationState');
+      const record = await inFolderOfAsker(asker?.conversationId, conversationId, async () => {
+        const submission = await submitPersonaFlowDispatch({
+          personaId: worker.id,
+          idempotencyKey: `execute-flow:${conversationId}`,
+          kind: 'interactive_chat',
+          source: { kind: 'chat', sourceId: conversationId },
+          relationKey: conversationId,
+          relatedAction: 'steer',
+          summary: 'Agent delegation',
+          flowInput: {
+            prompt: String(args?.input ?? ''),
+            source: 'internal',
+            mode: 'conversation',
+            conversationId,
+            userTurn: true,
+            flujo: true,
+            requireApproval: false,
+          },
+        }, { waitForCompletion: false });
+        const cur = submission.dispatch;
+        if (cur.state === 'completed' || cur.state === 'error' || cur.state === 'cancelled' || cur.state === 'waiting') {
+          return cur;
+        }
+        const onAbort = () => {
+          void cancelPersonaFlowDispatchById({
+            personaId: worker.id,
+            dispatchId: cur.id,
+            reason: 'Caller cancelled execute_flow.',
+          }).catch(() => undefined);
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        try {
+          return await waitForPersonaFlowDispatch(cur.id, { untilAtRest: true });
+        } finally {
+          signal?.removeEventListener('abort', onAbort);
+        }
+      });
+      if (record.state === 'error' || record.state === 'cancelled') {
+        return textResult({ error: record.error?.message ?? 'Unknown error during flow execution.' }, true);
+      }
+      if (record.state === 'waiting' || record.outcome?.status === 'awaiting_tool_approval') {
+        const sharedState = await loadConversationState(conversationId);
+        return textResult((await handOverWaitingRun(conversationId, sharedState, ownerScope)).text);
+      }
+      return textResult(record.outcome?.outputText ?? '');
+    });
+  }
+  const flow = worker.flow ?? await requireFlow(ref);
 
   // A flow that may wait for a person runs saved, so it can stop and come back (#1095).
   const isSaved = !getHarnessExecution() && await runMayWaitForPerson(flow, (id) => resolveFlow(id));
   const conversationId = isSaved ? randomUUID() : undefined;
   const asker = await chatOfPerson(ownerScope);
-  return executeFlowChain.run(chain, async () => {
-    await assertBundledFlujoWorkloadEffectCurrent();
-    const result = await inFolderOfAsker(asker?.conversationId, conversationId, (runId) => runFlow({
-      flowId: flow.id,
-      prompt: String(args?.input ?? ''),
-      source: 'internal',
-      mode: isSaved ? 'conversation' : 'ephemeral',
-      ...(runId ? { conversationId: runId } : {}),
-      ...(isSaved ? { userTurn: true } : {}),
-      flujo: true,
-      requireApproval: false,
-      ...(signal ? { abortSignal: signal } : {}),
-    }));
-    if (result.flowNotFound) {
-      return textResult({ error: result.error?.message ?? `Flow not found: ${result.flowNotFound.name}` }, true);
-    }
-    if (result.status === 'error') {
-      return textResult({ error: result.error?.message ?? 'Unknown error during flow execution.' }, true);
-    }
-    if (result.status === 'awaiting_tool_approval' && conversationId) {
-      // Stopped for a person: say so, never an empty success. It goes on in FLUJO.
-      return textResult((await handOverWaitingRun(conversationId, result.sharedState, ownerScope)).text);
-    }
-    return textResult(result.outputText ?? '');
-  });
+  const callers = callersOf(ownerScope, asker);
+  await assertBundledFlujoWorkloadEffectCurrent();
+  const result = await inFolderOfAsker(asker?.conversationId, conversationId, (runId) => runFlow({
+    flowId: flow.id,
+    prompt: String(args?.input ?? ''),
+    source: 'internal',
+    mode: isSaved ? 'conversation' : 'ephemeral',
+    ...(runId ? { conversationId: runId } : {}),
+    ...(isSaved ? { userTurn: true } : {}),
+    flujo: true,
+    requireApproval: false,
+    ...(callers.length > 0 ? { callerFlowIds: callers } : {}),
+    ...(signal ? { abortSignal: signal } : {}),
+  }));
+  if (result.flowNotFound) {
+    return textResult({ error: result.error?.message ?? `Flow not found: ${result.flowNotFound.name}` }, true);
+  }
+  if (result.status === 'error') {
+    return textResult({ error: result.error?.message ?? 'Unknown error during flow execution.' }, true);
+  }
+  if (result.status === 'awaiting_tool_approval' && conversationId) {
+    // Stopped for a person: say so, never an empty success. It goes on in FLUJO.
+    return textResult((await handOverWaitingRun(conversationId, result.sharedState, ownerScope)).text);
+  }
+  return textResult(result.outputText ?? '');
 }
 
 async function deleteFlow(args: Record<string, unknown>): Promise<CallToolResult> {
@@ -807,12 +876,35 @@ function formatFlowDefinition(flow: Flow): Record<string, unknown> {
   };
 }
 
-async function readFlow(args: Record<string, unknown>): Promise<CallToolResult> {
+async function personaCoreFlow(worker: OwnAgent): Promise<Flow | undefined> {
+  if (worker.flow) return worker.flow;
+  const { resolvePersonaCoreRevision } = await import('@/backend/services/enduringAgents/personaCoreResolver');
+  return resolvePersonaCoreRevision(worker.id).then(revision => revision.flowSnapshot, () => undefined);
+}
+
+async function readFlow(args: Record<string, unknown>, isOwner = true): Promise<CallToolResult> {
   const ref = String(args?.flow ?? '').trim();
   if (!ref) {
     return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   }
-  const flow = await requireFlow(ref);
+  const flows = await flowService.loadFlows();
+  if (isOwner && !flows.some(candidate => candidate.id === ref)) {
+    const worker = theOneMeant(ref, await ownAgentsMeantBy(ref));
+    const core = worker?.isPersona ? await personaCoreFlow(worker) : undefined;
+    if (worker?.isPersona && core) {
+      return textResult({
+        ...formatFlowDefinition({
+          ...core,
+          id: worker.id,
+          name: worker.name,
+          ...(worker.mission ? { description: worker.mission } : {}),
+        }),
+        hasMemory: true,
+        note: 'This agent has memory. Call execute_flow with its name or id so it runs with its memory.',
+      });
+    }
+  }
+  const flow = await requireFlow(ref, flows);
   return textResult({
     ...formatFlowDefinition(flow),
     note: 'This is the compiled flow (node ids, not FlowSpec keys). To change it, author a fresh FlowSpec and call update_flow — it replaces the whole definition while keeping this flow id.',
@@ -857,11 +949,15 @@ async function listFlowVersionsTool(args: Record<string, unknown>): Promise<Call
   };
 }
 
-async function explainFlow(args: Record<string, unknown>): Promise<CallToolResult> {
+async function explainFlow(args: Record<string, unknown>, isOwner = true): Promise<CallToolResult> {
   const ref = String(args?.flow ?? '').trim();
   if (!ref) return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   const flows = await flowService.loadFlows();
-  const flow = await requireFlow(ref, flows);
+  const worker = isOwner ? theOneMeant(ref, await ownAgentsMeantBy(ref)) : undefined;
+  const core = worker?.isPersona ? await personaCoreFlow(worker) : undefined;
+  const flow = worker?.isPersona && core
+    ? { ...core, name: worker.name, ...(worker.mission ? { description: worker.mission } : {}) }
+    : await requireFlow(ref, flows);
   const executions = await getSchedulerService().list().catch((error) => {
     log.warn('explain_flow could not load planned executions; omitting Waves context', error);
     return [];
@@ -1086,6 +1182,7 @@ async function discoverCapabilities(
   args: Record<string, unknown>,
   source: ToolCallSource,
   options?: { serverTimeoutMs?: number },
+  isOwner = true,
 ): Promise<CallToolResult> {
   const query = String(args?.query ?? '').trim();
   if (!query) return textResult({ error: 'Provide a non-empty "query" describing the capability you need.' }, true);
@@ -1116,7 +1213,25 @@ async function discoverCapabilities(
   const skippedServers: Array<{ server: string; status: string }> = [];
 
   if (kinds.includes('flow')) {
-    const flows = agentsToChoose(await flowService.loadFlows());
+    const { listPersonas } = await import('@/backend/services/enduringAgents/store');
+    const [rawFlows, withMemory] = await Promise.all([
+      flowService.loadFlows(),
+      isOwner ? listPersonas() : Promise.resolve([]),
+    ]);
+    for (const persona of withMemory) {
+      const relevance = score(persona.name, `${persona.name} ${persona.mission ?? ''} ${persona.folder ?? ''}`);
+      if (relevance < 0) continue;
+      results.push({ score: relevance, item: {
+        kind: 'flow',
+        id: persona.id,
+        name: persona.name,
+        hasMemory: true,
+        ...(persona.mission ? { description: truncate(persona.mission, MAX_FLOW_DESCRIPTION_CHARS) } : {}),
+        invocation: { tool: 'execute_flow', arguments: { flow: persona.id, input: '<user request>' } },
+        explanation: { tool: 'explain_flow', arguments: { flow: persona.id } },
+      } });
+    }
+    const flows = agentsToChoose(rawFlows);
     for (const flow of flows) {
       const relevance = score(flow.name, `${flow.name} ${flow.description ?? ''} ${flow.folder ?? ''}`);
       if (relevance < 0) continue;
@@ -1635,7 +1750,7 @@ async function updatePlannedExecution(args: Record<string, unknown>, ownerScope:
   let worker: Flow | undefined;
   const flowRef = String(args?.flowId ?? args?.flow ?? '').trim();
   if (flowRef) {
-    const { id, flow } = await requireOwnAgent(flowRef);
+    const { id, flow } = await requireOwnAgent(flowRef, isOwner);
     Object.assign(patch, { flowId: id, modelId: undefined }, target.personaId && { personaId: undefined, behaviorSlotKey: undefined });
     worker = flow;
   }
@@ -1695,7 +1810,7 @@ async function createPlannedExecution(args: Record<string, unknown>, ownerScope:
   if (!flowRef && fromChat?.flowId === undefined) {
     return textResult({ error: 'Provide "flow": a flow name or id to run.' }, true);
   }
-  const worker = flowRef || fromChat?.flowId ? await requireOwnAgent(flowRef || fromChat!.flowId!) : undefined;
+  const worker = flowRef || fromChat?.flowId ? await requireOwnAgent(flowRef || fromChat!.flowId!, isOwner) : undefined;
   const flow = worker?.flow;
   const whoAndWhere: ChosenForAutomation = worker && worker.id !== fromChat?.flowId
     ? { flowId: worker.id, workFolder: fromChat?.workFolder, approvalPolicy: fromChat?.approvalPolicy }
@@ -2067,13 +2182,13 @@ export async function internalCallTool(
       case 'list_flows':
         return await listFlows(args, isOwner);
       case 'discover_capabilities':
-        return await discoverCapabilities(service, args, source);
+        return await discoverCapabilities(service, args, source, undefined, isOwner);
       case 'execute_flow':
-        return await executeFlow(args, ownerScope, signal);
+        return await executeFlow(args, ownerScope, signal, isOwner);
       case 'explain_flow':
-        return await explainFlow(args);
+        return await explainFlow(args, isOwner);
       case 'read_flow':
-        return await readFlow(args);
+        return await readFlow(args, isOwner);
       case 'update_flow':
         return await updateFlow(args);
       case 'list_flow_versions':
