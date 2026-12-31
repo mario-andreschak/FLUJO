@@ -170,3 +170,21 @@ it('deletes one item for good', async () => {
   expect(await deleteTrashItemForGood(id)).toBe(false);
   expect(await deleteTrashItemForGood('../../models')).toBe(false);
 });
+
+it('brings a thing back where the first try wanted it, and only once', async () => {
+  const { id } = await putInTrash({ kind: 'flow', itemId: 'digest', label: 'Digest', payload: { id: 'digest' } });
+  const agents = new Set(['digest']);
+  const places: Array<{ id: string; isThere: boolean }> = [];
+  const tryToRestore = (endsInBetween: boolean) => restoreTrashItem(id, async (_payload, _entry, placeFor) => {
+    const place = await placeFor(`digest-${places.length + 2}`, wanted => agents.has(wanted));
+    places.push(place);
+    agents.add(place.id);
+    if (endsInBetween) throw new Error('FLUJO ended');
+  });
+
+  await expect(tryToRestore(true)).rejects.toThrow('FLUJO ended');
+  await tryToRestore(false);
+
+  expect(places).toEqual([{ id: 'digest-2', isThere: false }, { id: 'digest-2', isThere: true }]);
+  expect([...agents]).toEqual(['digest', 'digest-2']);
+});

@@ -43,7 +43,15 @@ export interface TrashOptions {
 
 export interface StoredTrashItem<T = unknown> extends TrashEntry {
   payload: T;
+  /** The id or name it comes back under, written down by the first try before the thing is there. */
+  comesBackAs?: string;
 }
+
+/**
+ * Says where a thing comes back: at `place` on the first try, and after that wherever the first try wanted it. So a try
+ * after a restart, or by a second FLUJO on the same folder, finds the thing instead of bringing it back twice.
+ */
+export type PlaceFor = (place: string, isInUse: (id: string) => boolean | Promise<boolean>) => Promise<{ id: string; isThere: boolean }>;
 
 function metadata({ payload: _payload, ...entry }: StoredTrashItem): TrashEntry {
   return entry;
@@ -151,13 +159,21 @@ export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<Sto
   return [...members, item];
 }
 
+const placeForThingOf = (trashId: string): PlaceFor => async (place, isInUse) => {
+  const entry = await loadTrashItem(trashId);
+  if (!entry) return { id: place, isThere: true };
+  if (entry.comesBackAs) return { id: entry.comesBackAs, isThere: await isInUse(entry.comesBackAs) };
+  await updateTrashItem({ ...entry, comesBackAs: place });
+  return { id: place, isThere: false };
+};
+
 /**
  * Hands an entry and its members back to their owner, and lets go of each one that is back. When one fails, the
  * others still come back and the entry stays, so that restoring it again brings back the rest.
  */
 export function restoreTrashItem<T>(
   id: string,
-  restore: (payload: T, entry: TrashEntry) => Promise<void>,
+  restore: (payload: T, entry: TrashEntry, placeFor: PlaceFor) => Promise<void>,
 ): Promise<TrashEntry | null> {
   return inTrashTurn(id, async () => {
     const item = await loadTrashItem<T>(id);
@@ -166,7 +182,7 @@ export function restoreTrashItem<T>(
     for (const member of await withTrashMembers(item)) {
       if (member === item && failures.length > 0) break;
       try {
-        await restore(member.payload, metadata(member));
+        await restore(member.payload, metadata(member), placeForThingOf(member.id));
         await deleteCollectionItem(StorageKey.TRASH, member.id);
       } catch (error) {
         failures.push(error);

@@ -267,7 +267,7 @@ describe('a start that waits', () => {
     const execution = await create({ id: 'inbox' });
     const { undoId } = await scheduler.delete(execution.id);
     await create({ id: 'inbox', name: 'New inbox' });
-    await restoreTrashItem<PlannedExecution>(undoId!, (payload, { deletedAt }) => scheduler.restore(payload, deletedAt));
+    await restoreTrashItem<PlannedExecution>(undoId!, (payload, { deletedAt }, placeFor) => scheduler.restore(payload, deletedAt, placeFor));
     const names = (await scheduler.list()).map(entry => entry.execution.name);
     expect(names).toEqual(['New inbox', 'Inbox']);
   });

@@ -62,18 +62,18 @@ function bringBack(id: string): Promise<TrashEntry | null> {
     const itemId = await restored;
     await noteRestored(kind, itemId).catch(error => log.warn(`Could not note that ${kind} ${itemId} was restored`, error));
   };
-  return restoreTrashItem<unknown>(id, async (payload, entry) => {
+  return restoreTrashItem<unknown>(id, async (payload, entry, placeFor) => {
     const { kind, deletedAt } = entry;
-    if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution, deletedAt);
+    if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution, deletedAt, placeFor);
     if (kind === 'automation-starts') return getSchedulerService().restoreStarts(payload as ClearedStarts);
     if (kind === 'ticket') return ticketService.restoreTickets(payload as Ticket[]);
     if (kind === 'persona') return restorePersona(payload as Persona, deletedAt);
     if (kind === 'persona-draft') return restorePersonaCreationDraft(payload as PersonaCreationDraft);
     if (kind === 'persona-role') return restoreRoleFromTrash(payload as RoleDefinition);
     if (kind === 'persona-task') return restorePersonaWorkItems(payload as DeletedPersonaTasks);
-    if (kind === 'flow') return shared(kind, agentAsNow(payload as Flow, deletedAt).then(agent => flowService.restoreFlow(agent, entry)));
-    if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig));
-    if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel));
+    if (kind === 'flow') return shared(kind, agentAsNow(payload as Flow, deletedAt).then(agent => flowService.restoreFlow(agent, entry, placeFor)));
+    if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig, placeFor));
+    if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel, placeFor));
     if (kind === 'harness-run') return restoreHarnessRun(payload as HarnessRun);
     if (kind === 'outside-agent') return restoreA2APeer(payload as StoredA2APeerRecord);
     if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage, deletedAt);
