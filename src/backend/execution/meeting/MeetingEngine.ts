@@ -116,8 +116,13 @@ import {
   getPersonaDeletionTombstone,
   listBehaviorBindings,
 } from '@/backend/services/enduringAgents/store';
+import {
+  BehaviorFlowResolutionError,
+  resolveEffectiveBehaviorRevision,
+} from '@/backend/services/enduringAgents/behaviorFlowResolver';
 import { BehaviorDependencyValidationError } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { PersonaCoreResolutionError, resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
+import { MEMORY_UPKEEP_ROLE } from '@/shared/types/enduringAgent';
 import { finishPersonaProvisioning } from '@/backend/services/enduringAgents/domainMutation';
 import type { Persona } from '@/shared/types/enduringAgent';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
@@ -247,6 +252,9 @@ async function resolvePersonaBehaviorRevisionPins(
       throw new MeetingInputError(`Participant Persona ${participant.personaId} was not found.`);
     }
     const slotKey = participant.behaviorSlotKey ?? 'primary';
+    if (slotKey === MEMORY_UPKEEP_ROLE) {
+      throw new MeetingInputError(`Participant ${participant.name} cannot use internal memory upkeep.`);
+    }
     // The visible Core Flow is authoritative for the primary slot. Resolve it
     // before freezing the meeting pin so mailbox admission cannot immediately
     // advance the binding to a different revision for the same Flow state.
@@ -256,7 +264,7 @@ async function resolvePersonaBehaviorRevisionPins(
         throw isUnusable ? new MeetingInputError(`${participant.name}: ${error.message}`) : error;
       });
     }
-    const matchingBindings = (await listBehaviorBindings(participant.personaId))
+    let matchingBindings = (await listBehaviorBindings(participant.personaId))
       .filter((candidate) => candidate.slotKey === slotKey);
     if (matchingBindings.length === 0) {
       throw new MeetingInputError(
@@ -267,6 +275,14 @@ async function resolvePersonaBehaviorRevisionPins(
       throw new MeetingInputError(
         `Participant Persona ${participant.personaId} has multiple Behaviors for slot ${slotKey}.`,
       );
+    }
+    if (slotKey !== 'primary') {
+      await resolveEffectiveBehaviorRevision(participant.personaId, slotKey).catch((error) => {
+        const isUnusable = error instanceof BehaviorFlowResolutionError || error instanceof BehaviorDependencyValidationError;
+        throw isUnusable ? new MeetingInputError(`${participant.name}: ${error.message}`) : error;
+      });
+      matchingBindings = (await listBehaviorBindings(participant.personaId))
+        .filter((candidate) => candidate.slotKey === slotKey);
     }
     const binding = matchingBindings[0];
     const revision = await getBehaviorRevision(binding.activeRevisionId);
@@ -1554,11 +1570,24 @@ async function validateMeetingPersonaBehaviorPins(
     if (canGoOnWithout(participant) && await isSwitchedOff(participant.personaId)) return isAway(participant, 'switched-off');
 
     const slotKey = participant.behaviorSlotKey ?? 'primary';
+    if (slotKey === MEMORY_UPKEEP_ROLE) return isAway(participant, 'gone');
     if (slotKey === 'primary') {
       await resolvePersonaCoreRevision(participant.personaId);
     }
-    const matchingBindings = (await listBehaviorBindings(participant.personaId))
+    let matchingBindings = (await listBehaviorBindings(participant.personaId))
       .filter((candidate) => candidate.slotKey === slotKey);
+    if (slotKey !== 'primary' && matchingBindings.length === 1) {
+      try {
+        await resolveEffectiveBehaviorRevision(participant.personaId, slotKey);
+        matchingBindings = (await listBehaviorBindings(participant.personaId))
+          .filter((candidate) => candidate.slotKey === slotKey);
+      } catch (error) {
+        if (error instanceof BehaviorFlowResolutionError || error instanceof BehaviorDependencyValidationError) {
+          return isAway(participant, 'gone');
+        }
+        throw error;
+      }
+    }
     const [binding, another] = matchingBindings;
     const revision = binding && !another ? await getBehaviorRevision(binding.activeRevisionId) : null;
     if (

@@ -32,6 +32,7 @@ import { readPlainFile } from '@/utils/readPlainFile';
 import { shortTurn } from '@/utils/shortTurn';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { currentAgentNameOf, listedPersonaName, openListedPersonas } from '@/backend/services/flow/listedAgents';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import { knownConversationSummaries } from '@/backend/execution/flow/conversationIndex';
@@ -107,11 +108,14 @@ function conversationsDir(): string {
 function resolveConversation(summary: ConversationSummary): ResolvedConversation {
   const live = FlowExecutor.conversationStates.get(summary.id);
   const flowId = live?.flowId ?? summary.flowId ?? null;
-  const flowName = projectedFlowName(
-    flowId,
-    live?.flowSnapshot?.name,
-    live?.statisticsFlowName,
-  );
+  const personaId = live?.personaAttribution?.personaId ?? live?.personaTargetId ?? summary.personaId;
+  const flowName = personaId
+    ? currentAgentNameOf({ ...summary, personaId }) ?? live?.personaInstructionContext?.personaName
+    : projectedFlowName(
+      flowId,
+      live?.flowSnapshot?.name,
+      live?.statisticsFlowName,
+    );
   const rawStatus = live?.status ?? summary.status;
   const recovery = live?.recovery ?? summary.recovery;
   let status: ConversationChainNodeStatus | undefined = resolveDisplayConversationStatus({
@@ -179,11 +183,14 @@ async function resolvePreview(
   const { id } = conversation;
   const live = FlowExecutor.conversationStates.get(id);
   if (live && Array.isArray(live.messages)) {
-    const flowName = projectedFlowName(
-      live.flowId ?? conversation.flowId,
-      live.flowSnapshot?.name,
-      live.statisticsFlowName,
-    ) ?? conversation.flowName;
+    const livePersonaId = live.personaAttribution?.personaId ?? live.personaTargetId;
+    const flowName = (livePersonaId
+      ? listedPersonaName(livePersonaId) ?? live.personaInstructionContext?.personaName
+      : projectedFlowName(
+        live.flowId ?? conversation.flowId,
+        live.flowSnapshot?.name,
+        live.statisticsFlowName,
+      )) ?? conversation.flowName;
     return {
       lastMessage: extractLatestDisplayableMessage(live.messages, CHAIN_MESSAGE_PREVIEW_MAX_CHARS),
       messageCount: countDisplayableConversationSteps(live.messages),
@@ -224,11 +231,14 @@ async function resolvePreview(
     }
     const lastMessage = extractLatestDisplayableMessage(messages, CHAIN_MESSAGE_PREVIEW_MAX_CHARS);
     const readWhole = newest.size === segments.length;
-    const flowName = projectedFlowName(
-      state?.flowId ?? conversation.flowId,
-      state?.flowSnapshot?.name,
-      state?.statisticsFlowName,
-    ) ?? conversation.flowName;
+    const statePersonaId = state?.personaAttribution?.personaId ?? state?.personaTargetId;
+    const flowName = (statePersonaId
+      ? listedPersonaName(statePersonaId) ?? state?.personaInstructionContext?.personaName
+      : projectedFlowName(
+        state?.flowId ?? conversation.flowId,
+        state?.flowSnapshot?.name,
+        state?.statisticsFlowName,
+      )) ?? conversation.flowName;
     return {
       lastMessage,
       ...(readWhole ? { messageCount: countDisplayableConversationSteps(messages) } : {}),
@@ -318,6 +328,7 @@ async function GET_handler(request: NextRequest) {
   }
 
   try {
+    await openListedPersonas().catch(() => undefined);
     const summaries = (await knownConversationSummaries()).filter((summary) => (
       personaControlAllowed
       || (

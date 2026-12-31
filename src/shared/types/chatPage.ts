@@ -116,6 +116,8 @@ export interface ConversationListItem {
   };
   ai?: string;
   agentName?: string;
+  /** An agent with memory answers there. Its chats cannot be copied. */
+  withMemory?: true;
   machine?: string;
   /** A meeting that began in a chat, in another meeting or on another machine: the name of that. */
   from?: string;

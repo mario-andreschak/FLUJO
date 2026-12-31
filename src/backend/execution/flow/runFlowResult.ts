@@ -3,6 +3,7 @@
 import type { FlowDecision } from '@/utils/shared/decisionRules';
 import { TOOL_CALL_ACTION, type ErrorDetails, type SharedState } from '@/backend/execution/flow/types';
 import { latestAssistantMedia, upsertMessageById, type NewMessages } from './conversationMessages';
+import { usageSince } from './runUsage';
 import { withoutHelperNotes } from '@/shared/utils/helperResult';
 import type { FlowRunInput } from './runFlowContract';
 
@@ -12,7 +13,7 @@ export function stateOfResult(sharedState: SharedState, conversationId: string, 
     conversationId: sharedState.conversationId || conversationId,
     messages: sharedState.messages,
     outputLimitReached: newMessages.sinceStart(sharedState.messages).some(({ role, cutOff }) => role === 'assistant' && cutOff === 'length'),
-    usage: sharedState.usage,
+    usage: usageSince(sharedState.statisticsRunUsageBefore, sharedState.usage),
     finalAction,
     sharedState,
   };

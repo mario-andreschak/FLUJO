@@ -14,6 +14,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
+import { accumulateUsage } from '@/backend/execution/flow/runUsage';
 import { exchangeSaved, savedUpTo, type SavedBySteps } from '@/backend/execution/flow/savedBySteps';
 import { eventsOfShownMessages, isInModelContext, LoggedMessages, shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { ChatEnd, SharedState } from '@/backend/execution/flow/types';
@@ -298,6 +299,7 @@ async function undoRestore(conversationId: string, state: SharedState, operation
     const own = restoredMessages.filter(message => !message.depth);
     const back = restoredMessages.filter(message => isInModelContext(message) && !inChat.has(message.id));
     if (back.length > 0) state.messages = [...state.messages, ...back];
+    for (const message of own) accumulateUsage(state, () => undefined, message);
     state.currentNodeId = own.findLast(message => message.processNodeId)?.processNodeId ?? state.currentNodeId;
     state.lastUserMessageAt = state.messages.findLast(message => message.role === 'user')?.timestamp;
     if (operation.versionBefore) state.versionOf = structuredClone(operation.versionBefore);

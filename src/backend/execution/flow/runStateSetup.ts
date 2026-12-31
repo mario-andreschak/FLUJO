@@ -1,6 +1,7 @@
 // Opens the state object a run works on and installs this invocation's inputs on it.
 import type { RequestedApproval } from '@/shared/types/approval';
 import { recordVariableSource } from '@/utils/shared/edgeConditions';
+import { callersWith } from './flowCallChain';
 import { seedTodoItems } from './handlers/todoTool';
 import { installUltracodeTurn } from './ultracode/ultracodeTurn';
 import { installExecutionExtensionContext } from '@/backend/execution/extensions';
@@ -350,11 +351,12 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   // Record the spawning run's id so cancellation propagates down the run tree
   // (issue #109): the loop guard below walks this chain, and cancelling the
   // top conversation stops every descendant subflow at its next iteration.
+  if (input.callerFlowIds) sharedState.callerFlowIds = input.callerFlowIds;
   if (input.parentRunId) {
     sharedState.parentRunId = input.parentRunId;
     const caller = FlowExecutor.conversationStates.get(input.parentRunId);
     sharedState.parentLogicalRunId = caller?.logicalRunId;
-    if (caller) sharedState.callerFlowIds = [...caller.callerFlowIds ?? [], caller.flowId];
+    if (caller) sharedState.callerFlowIds = callersWith(caller);
     // Conversation-level parent link (issue #182): formalize the subflow
     // parentage at the conversation record so the chat sidebar can render
     // Flow->Subflow->... chains without reverse-engineering run internals.
@@ -389,6 +391,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     sharedState.temperatureOverrideOnce = undefined;
     sharedState.logicalRunId = input.runId ?? crypto.randomUUID();
     sharedState.statisticsRunStartedAt = Date.now();
+    sharedState.statisticsRunUsageBefore = sharedState.usage ? structuredClone(sharedState.usage) : undefined;
     sharedState.statisticsRunStarted = false;
     sharedState.statisticsRunFinished = false;
     sharedState.statisticsFlowName = input.flowDefinition?.name

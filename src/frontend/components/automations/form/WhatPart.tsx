@@ -11,7 +11,7 @@ import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNa
 import type { Agents } from '../page/useAutomationNames';
 import NotRead from '../start/NotRead';
 import type { AutomationDraft } from './automationDraft';
-import type { MemoryAgentSkills, Skill } from './useMemoryAgent';
+import { skillKeyOf, type MemoryAgentSkills, type Skill } from './useMemoryAgent';
 
 export interface WorkerChoice {
   kind: 'ai' | 'agent' | 'memory';
@@ -75,7 +75,8 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
   const worker = workerOf(draft);
   const { skills, isFailed, readAgain } = memoryAgent;
   const listed = choices.find(({ kind, id }) => kind === worker?.kind && id === worker.id);
-  const skill = skills?.find(({ key }) => key === behaviorSlotKey);
+  const selectedKey = skillKeyOf(behaviorSlotKey);
+  const skill = skills?.find(({ key }) => key === selectedKey);
   const isRead = Boolean({ memory: agents.withMemory, ai: agents.ais, agent: agents.flows }[worker?.kind ?? 'agent']);
   const { value: unlisted, failure } = useReading(
     isRead && !listed && worker?.kind === 'agent' ? worker.id : null, id => flowService.getFlow(id), ['agents'],
@@ -131,7 +132,7 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
           select
           label={t('automations.form.skill')}
           help={skill?.description}
-          value={behaviorSlotKey ?? ''}
+          value={selectedKey ?? ''}
           onChange={({ target }) => onChange({ behaviorSlotKey: target.value || undefined })}
           slotProps={{ select: { displayEmpty: true } }}
         >

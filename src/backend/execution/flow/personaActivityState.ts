@@ -94,6 +94,7 @@ export function installPersonaActivitySnapshot(
 
   // Statistics describe this Activity's snapshot, never its predecessor.
   sharedState.statisticsRunStartedAt = undefined;
+  sharedState.statisticsRunUsageBefore = undefined;
   sharedState.statisticsRunStarted = false;
   sharedState.statisticsRunFinished = false;
   sharedState.statisticsFlowName = undefined;

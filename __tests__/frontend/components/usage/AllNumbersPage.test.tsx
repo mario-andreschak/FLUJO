@@ -208,3 +208,20 @@ it('says so when the numbers below are not those of the last choice', async () =
   act(() => window.history.pushState(null, '', '/statistics/all?show=flows&flowId=flow-1'));
   expect(await screen.findByText(/What you see here may be out of date\./)).toBeInTheDocument();
 });
+
+it('shows helper call counts and time on the Helpers tab without an untrue 0 tokens column', async () => {
+  answers(() => aggregate({
+    summary: summary({ subflowCalls: 2 }),
+    rankings: {
+      subflows: [row('helper-1', {
+        name: 'Field Scout',
+        subflowCalls: 2,
+        subflowDuration: { count: 2, totalMs: 1_400, averageMs: 700 },
+      })],
+    },
+  }));
+  open('/statistics/all?show=helpers');
+  const helpersTable = await screen.findByRole('table', { name: 'Helpers' });
+  expect(within(helpersTable).getByText('Field Scout')).toBeInTheDocument();
+  expect(within(helpersTable).queryByRole('columnheader', { name: 'Tokens' })).not.toBeInTheDocument();
+});

@@ -4,7 +4,7 @@ import { continueWorkOf } from '@/backend/services/accounts/context';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { createLogger } from '@/utils/logger';
 import { ChatRequestError } from './chatRequestError';
-import { loadConversationState } from './loadConversationState';
+import { loadConversationState, loadConversationStateReadOnly } from './loadConversationState';
 import { saveChats } from './pendingInputs';
 import { describeRunError } from './runFlowResult';
 import { isAtWorkElsewhere } from './runOwner';
@@ -53,7 +53,8 @@ function cameTo(state: SharedState): string {
 async function bring(state: SharedState, { conversationId, messageId, startedBy, linkedMachine }: ResultReceiver): Promise<void> {
   const { writeToAgent } = await import('./chatMessages');
   const senderConversationId = state.conversationId!;
-  const senderName = state.title ?? senderConversationId;
+  const { personaNameOfState } = await import('@/backend/services/flow/listedAgents');
+  const senderName = (await personaNameOfState(state)) ?? state.title ?? senderConversationId;
   const receiver = await chatThatListens(conversationId);
   const result = await resultForChat(receiver.state, receiver.id, messageId, cameTo(state));
   await continueWorkOf({ startedBy }, () => runForLinkedMachine(linkedMachine, () => writeToAgent(receiver.id, {
@@ -66,7 +67,7 @@ async function bring(state: SharedState, { conversationId, messageId, startedBy,
 /** Brings what this chat came to, to every agent that waits for it. Does nothing before the chat has ended. */
 export async function bringResult(conversationId: string): Promise<void> {
   try {
-    const state = await loadConversationState(conversationId);
+    const state = await loadConversationStateReadOnly(conversationId);
     if (!state || !owesResult(state) || await isAtWorkElsewhere(state.recovery)) return;
     const receivers = state.resultFor!;
     for (const receiver of receivers) {

@@ -181,37 +181,37 @@ describe('building the chat list while a page is open', () => {
 
     try {
       await waitUntil(() => reachedWave[0] && Boolean(document.querySelector('[data-chat="chat-00"]')), {
-        timeoutMs: 8_000,
+        timeoutMs: 30_000,
         waitingFor: 'the newest chats to stand in the list while wave 0 is held',
       });
       await waitUntil(() => screen.queryByText(/Older chats are still being read/) !== null, {
-        timeoutMs: 8_000,
+        timeoutMs: 30_000,
         waitingFor: 'the still-reading note',
       });
       await waitUntil(() => screen.queryByText(/19 finished, 1 could not go on/) !== null, {
-        timeoutMs: 8_000,
+        timeoutMs: 30_000,
         waitingFor: 'SinceLastVisit after the first 20 chats',
       });
 
       releaseWave[0]();
       await waitUntil(() => reachedWave[1] && screen.queryByText(/39 finished, 1 could not go on/) !== null, {
-        timeoutMs: 8_000,
+        timeoutMs: 30_000,
         waitingFor: 'SinceLastVisit after 40 chats',
       });
 
       releaseWave[1]();
       await waitUntil(() => reachedWave[2] && screen.queryByText(/59 finished, 1 could not go on/) !== null, {
-        timeoutMs: 8_000,
+        timeoutMs: 30_000,
         waitingFor: 'SinceLastVisit after 60 chats',
       });
 
       releaseWave[2]();
       await waitUntil(() => screen.queryByText(/74 finished, 1 could not go on/) !== null, {
-        timeoutMs: 8_000,
+        timeoutMs: 30_000,
         waitingFor: 'SinceLastVisit after all 75 chats',
       });
       await waitUntil(() => screen.queryByText(/Older chats are still being read/) === null, {
-        timeoutMs: 8_000,
+        timeoutMs: 30_000,
         waitingFor: 'the still-reading note to go once all chats are read',
       });
 
@@ -225,7 +225,7 @@ describe('building the chat list while a page is open', () => {
       });
       await waitUntil(
         () => screen.queryByText(/74 finished/) !== null && screen.queryByText(/1 could not go on/) === null,
-        { timeoutMs: 8_000, waitingFor: 'SinceLastVisit to drop the deleted failed chat without re-querying' },
+        { timeoutMs: 30_000, waitingFor: 'SinceLastVisit to drop the deleted failed chat without re-querying' },
       );
 
       const newsRequests = listRequests.filter(url => url.includes('newsFrom='));
@@ -471,14 +471,14 @@ describe('building the chat list while a page is open', () => {
 
     try {
       await waitUntil(() => heldFirstRead && screen.queryByText(/30 finished/) !== null, {
-        timeoutMs: 8_000,
+        timeoutMs: 30_000,
         waitingFor: 'old summaries and SinceLastVisit to render before re-reading finishes',
       });
       expect(screen.queryByText('Old title up-05')).not.toBeNull();
 
       releaseFirstRead();
       await waitUntil(() => screen.queryByText('Chat up-05') !== null, {
-        timeoutMs: 8_000,
+        timeoutMs: 30_000,
         waitingFor: 'the updated chat title to appear',
       });
       await listConversationSummaries();

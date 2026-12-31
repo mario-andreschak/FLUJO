@@ -11,7 +11,7 @@ import RunsWhileOpen from '../RunsWhileOpen';
 import { changesOf, inputOf, missingIn, patchOf, suggestedName, type AutomationDraft } from './automationDraft';
 import GivenPart from './GivenPart';
 import RulesPart from './RulesPart';
-import { useMemoryAgent } from './useMemoryAgent';
+import { skillKeyOf, useMemoryAgent } from './useMemoryAgent';
 import WhatPart, { doneBy, firstWorker, useWorkerChoices, workerOf } from './WhatPart';
 import WhenPart from './WhenPart';
 import WherePart from './WherePart';
@@ -55,7 +55,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, timezone
   const first = firstWorker(choices, agents, work.usualId);
   const started = !work.isSaved && first && !workerOf(filledIn) ? { ...filledIn, ...doneBy(first, filledIn) } : filledIn;
   const memoryAgent = useMemoryAgent(started.personaId);
-  const skill = memoryAgent.skills?.find(({ key }) => key === started.behaviorSlotKey);
+  const skill = memoryAgent.skills?.find(({ key }) => key === skillKeyOf(started.behaviorSlotKey));
   const draft = memoryAgent.skills ? { ...started, flowId: skill?.isReady ? skill.flowId : '' } : started;
   const agent = choices.find(({ id }) => id === workerOf(draft)?.id)?.name;
   const name = draft.name.trim() || suggestedName(draft, agent) || t(`automations.form.when.${draft.trigger.type}`);

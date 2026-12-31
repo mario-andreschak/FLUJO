@@ -101,6 +101,9 @@ describe('chat slash commands (#1225)', () => {
     expect(persona.availability('compact')).toEqual({
       available: false, reason: expect.stringContaining('looks after its own memory'),
     });
+    expect(persona.availability('fork')).toEqual({
+      available: false, reason: expect.stringContaining('keeps its own chats'),
+    });
 
     const empty = setup({ ...flowChat, messageCount: 0 }).host;
     expect(empty.availability('compact').available).toBe(false);
@@ -109,6 +112,11 @@ describe('chat slash commands (#1225)', () => {
     const archived = setup({ ...personaChat, readOnly: true }).host;
     expect(archived.availability('goal')).toEqual({ available: false, reason: 'This chat is read-only.' });
     expect(archived.availability('new').available).toBe(false);
+
+    const anonymizedArchive = setup({ ...flowChat, personaId: undefined, readOnly: true }).host;
+    for (const cmd of ['new', 'fork', 'compact', 'goal', 'ultrateam'] as const) {
+      expect(anonymizedArchive.availability(cmd)).toEqual({ available: false, reason: 'This chat is read-only.' });
+    }
 
     const none = setup({ ...flowChat, conversationId: null }).host;
     expect(none.availability('status').available).toBe(false);
@@ -256,6 +264,7 @@ describe('chat slash commands (#1225)', () => {
     expect(lines.at(-1)).toContain('//goal');
     const personaLines = (await setup(personaChat).host.run('help', ''))?.lines ?? [];
     expect(personaLines.some(line => line.startsWith('/compact'))).toBe(false);
+    expect(personaLines.some(line => line.startsWith('/fork'))).toBe(false);
   });
 
   it('answers an unavailable command with its reason instead of running it', async () => {
