@@ -84,9 +84,11 @@ export async function noteTouched(restore: Restore): Promise<boolean> {
   const [now, names, archived, chatsNow] = await Promise.all([recordsNow(restore.selections), namesIn(restore), chatsIn(restore), listConversationIds()]);
   const wasHere = new Set(before.chats);
   const isHere = new Set(chatsNow);
-  const isAdded = (selection: string, name: string) => !(name in before.records[selection]) && names.get(selection)?.has(name);
+  const isAdded = (selection: string, name: string, record: unknown) =>
+    !(name in before.records[selection])
+    && (RECORDS[selection].namesOf?.(name, record) ?? [name]).some(one => names.get(selection)?.has(one));
   const isChanged = (selection: string, name: string) => name in before.records[selection] && !isEqual(before.records[selection][name], now[selection][name]);
-  const after = mapValues(now, (records, selection) => pickBy(records, (_record, name) => isAdded(selection, name) || isChanged(selection, name)));
+  const after = mapValues(now, (records, selection) => pickBy(records, (record, name) => isAdded(selection, name, record) || isChanged(selection, name)));
   const touched: Touched = {
     before: mapValues(before.records, (records, selection) => pickBy(records, (_record, name) => name in after[selection])),
     after,

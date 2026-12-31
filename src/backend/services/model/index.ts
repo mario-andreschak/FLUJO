@@ -67,7 +67,7 @@ import { withFollowedFleetModelNames } from '@/backend/services/fleet/fleetModel
 import { newRecordId } from '@/shared/recordId';
 import type { Flow } from '@/shared/types/flow';
 import type { DeletedSummary } from '@/shared/types/trash';
-import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import { discardTrashItem, putInTrash, type PlaceFor } from '@/backend/services/trash';
 import { deletedSummary, firstNames } from '@/backend/services/trash/deletedSummary';
 import { stepModelIds } from '@/utils/shared/flowModelBoundary';
 import { aisOfAutomation } from '@/shared/types/plannedExecution';
@@ -557,15 +557,17 @@ class ModelService {
   }
 
   /** Brings a deleted model back to its place. A new one under the same id keeps it; the old one then gets its own. */
-  async restoreModel({ model, position }: DeletedModel): Promise<string> {
+  async restoreModel({ model, position }: DeletedModel, placeFor: PlaceFor): Promise<string> {
     const restoredId = await withModelCatalogEdit(async () => {
       const { models } = await loadStoredModels();
-      const restored = models.some(other => other.id === model.id) ? { ...model, id: uuidv4() } : model;
-      const named = withModelApiName(restored, models);
+      const isInUse = (place: string) => models.some(other => other.id === place);
+      const { id, isThere } = await placeFor(isInUse(model.id) ? uuidv4() : model.id, isInUse);
+      if (isThere) return id;
+      const named = withModelApiName({ ...model, id }, models);
       await saveItem(StorageKey.MODELS, [...models.slice(0, position), named, ...models.slice(position)]);
       await placesChosen({}, { models: [named] });
       await noteModelSave(null, named);
-      return restored.id;
+      return id;
     });
     if (!isWorkerMode()) {
       const { adoptSavedModelForDefaultAgent } = await import('@/backend/services/flow/defaultAgent');

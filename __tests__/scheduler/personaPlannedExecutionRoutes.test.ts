@@ -302,7 +302,7 @@ describe('planned execution Persona trust boundary', () => {
 
     assertLocalRequestMock.mockReturnValueOnce(null);
     expect((await restoreTrash(request('/api/trash/undo-1/restore'), trash)).status).toBe(200);
-    expect(restoreMock).toHaveBeenCalledWith({ id: 'execution_1', personaId: 'persona_1' }, 5);
+    expect(restoreMock.mock.calls[0].slice(0, 2)).toEqual([{ id: 'execution_1', personaId: 'persona_1' }, 5]);
 
     loadTrashItemMock.mockResolvedValue(null);
     expect((await deleteTrash(request('/api/trash/undo-1'), trash)).status).toBe(404);

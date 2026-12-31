@@ -147,7 +147,7 @@ import {
   type SchedulerStart,
 } from './startLine';
 import type { EventSteeringRequest } from './eventSteering';
-import { deleteTrashItemForGood, discardTrashItem, putInTrash, readTrashItems } from '@/backend/services/trash';
+import { deleteTrashItemForGood, discardTrashItem, putInTrash, readTrashItems, type PlaceFor } from '@/backend/services/trash';
 import { agentsInTrash } from './agentsInTrash';
 import type { FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
@@ -1909,17 +1909,19 @@ export class SchedulerService {
   }
 
   /** Brings a deleted automation back. A new one under the same id keeps it; the old one then gets its own. */
-  async restore(deleted: PlannedExecution, at: number): Promise<void> {
+  async restore(deleted: PlannedExecution, at: number, placeFor: PlaceFor): Promise<void> {
     const back = await forTheWholeAgent(await withAppsAsNow(deleted, at));
     const restored = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
-      const taken = file.executions.some((execution) => execution.id === back.id);
-      const execution = { ...back, ...(taken ? { id: uuidv4() } : {}), updatedAt: new Date().toISOString() };
+      const inUse = (id: string) => file.executions.find((execution) => execution.id === id);
+      const { id, isThere } = await placeFor(inUse(back.id) ? uuidv4() : back.id, (place) => Boolean(inUse(place)));
+      if (isThere) return inUse(id);
+      const execution = { ...back, id, updatedAt: new Date().toISOString() };
       await lock.assertOwned();
       await this.saveFile({ ...file, executions: [...file.executions, execution] });
       return execution;
     });
-    await this.reconcileCommitted(restored);
+    if (restored) await this.reconcileCommitted(restored);
   }
 
   /**

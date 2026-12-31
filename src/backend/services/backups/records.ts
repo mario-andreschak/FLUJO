@@ -24,6 +24,7 @@ type Records = Record<string, unknown>;
 interface Kind {
   /** What a backup holds of it, by the same names as `read`. */
   inBackup(stored: unknown, key: StorageKey): string[];
+  namesOf?(name: string, record: unknown): string[];
   read(): Promise<Records>;
   put(records: Records): Promise<unknown>;
   /** Records from that time with the names their apps have now, and with what FLUJO alone keeps up to date in them. */
@@ -90,6 +91,12 @@ export const RECORDS: Readonly<Record<string, Kind>> = {
   },
   mcpServers: {
     inBackup: namesIn,
+    namesOf: (name, record) => [
+      name,
+      ...(isRecord(record) && Array.isArray(record.formerNames)
+        ? record.formerNames.flatMap(former => isRecord(former) && typeof former.name === 'string' ? [former.name] : [])
+        : []),
+    ],
     read: () => loadItemForBackup<Records>(StorageKey.MCP_SERVERS, {}),
     put: records => putServerConfigs(records as Record<string, MCPServerConfig>),
     async asNow(records, at) {

@@ -93,6 +93,7 @@ declare global {
   var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_go_on_cron: Cron | undefined;
   var __flujo_backup_cron: Cron | undefined;
+  var __flujo_deletion_cron: Cron | undefined;
   var __flujo_chat_import_cron: Cron | undefined;
   var __flujo_app_installation_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
@@ -370,6 +371,24 @@ function armRetentionSweep(): void {
     global.__flujo_backup_cron = new Cron('* * * * *', { unref: true }, () => { void sweepBackups(); });
     void sweepBackups();
     log.info('Armed backup sweep (every minute)');
+  }
+  if (!global.__flujo_deletion_cron) {
+    const sweepDeletions = () => sweepEveryWorkspace('deletion', async () => {
+      if (isWorkerMode() || process.env.FLUJO_OWNER_AUTH_FILE !== undefined || await isEncryptionLocked()) return { resumed: 0 };
+      const [{ getExposureMode }, { loadAccountsState }] = await Promise.all([
+        import('@/utils/http/exposureMode'),
+        import('@/backend/services/accounts/store'),
+      ]);
+      if (getExposureMode() !== 'localhost' || (await loadAccountsState()).mode !== 'off') return { resumed: 0 };
+      const [{ resumeInterruptedDeletions }, { localHandsOfWorkspace }] = await Promise.all([
+        import('@/backend/services/trash/deletions'),
+        import('@/app/api/deletions/addresses'),
+      ]);
+      return resumeInterruptedDeletions(localHandsOfWorkspace(getCurrentWorkspace()));
+    });
+    global.__flujo_deletion_cron = new Cron('* * * * *', { unref: true }, () => { void sweepDeletions(); });
+    void sweepDeletions();
+    log.info('Armed deletion sweep (every minute)');
   }
   // An update or installation of an app goes on after a restart, right before the apps start.
   if (!global.__flujo_app_installation_cron) {

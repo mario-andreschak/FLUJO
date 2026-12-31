@@ -1980,8 +1980,8 @@ export class MCPService {
     return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName, beforeChange);
   }
 
-  restoreServerConfig(deleted: MCPServerConfig): Promise<string> {
-    return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted);
+  restoreServerConfig(deleted: MCPServerConfig, placeFor: Parameters<typeof serverConfigUpdate.restoreServerConfig>[2]): Promise<string> {
+    return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted, placeFor);
   }
 
   /**
