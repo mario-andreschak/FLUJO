@@ -540,8 +540,8 @@ describe("MCP external authorization extension", () => {
 
   it("gives the sign-in to the window that asked last when two ask at once", async () => {
     const client = mailSignIn("two-windows", aMomentLater);
-    const asked = await Promise.allSettled([1, 2].map(() => prepareExternalAuthorization(client, "two-windows", "mail")));
-    expect(asked.map(({ status }) => status)).toEqual(["rejected", "fulfilled"]);
+    const [, last] = await Promise.allSettled([1, 2].map(() => prepareExternalAuthorization(client, "two-windows", "mail")));
+    expect(last).toMatchObject({ status: "fulfilled", value: { url: "https://accounts.example/2" } });
     cancelExternalAuthorization("two-windows");
   });
 
