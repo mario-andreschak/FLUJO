@@ -776,8 +776,8 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
   const ledgerCreated: LedgerCreated = {
     flows: [...flowIdentity.ownedCreatedIds],
     models: [...previous?.created?.models ?? []],
-    servers: [...previous?.created?.servers ?? []],
-    plannedExecutions: [...previous?.created?.plannedExecutions ?? []],
+    servers: previous ? serverNamesRemovedByUninstall(previous) : [],
+    plannedExecutions: previous ? plannedExecutionIdsRemovedByUninstall(previous) : [],
   };
 
   const changes = new PackageChanges(previous?.packaged, previous?.agentsSavedAt);
@@ -888,7 +888,8 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
   }
 
   // An app that kept its old version keeps the update on offer, so the person can try it again.
-  const oldAppStays = summary.servers.some((server) => server.error && previous?.created?.servers.includes(server.localName))
+  const previousCreatedServers = previous ? serverNamesRemovedByUninstall(previous) : [];
+  const oldAppStays = summary.servers.some((server) => server.error && previousCreatedServers.includes(server.localName))
     || Object.values(changes.kept).some(({ oldApp }) => oldApp);
 
   // 8. Persist the ledger (idempotency + last-summary for the status endpoint).
@@ -966,6 +967,19 @@ function isNotFoundError(error: string | undefined): boolean {
   return /not found|no planned execution with id|does not exist/i.test(error);
 }
 
+function serverNamesRemovedByUninstall(record: PackageInstallRecord): string[] {
+  const names = Array.isArray(record.entities?.servers)
+    ? record.entities.servers.filter((name): name is string => typeof name === 'string')
+    : [];
+  if (record.created === undefined) return [...new Set(names)];
+  const createdNames = new Set(
+    Array.isArray(record.created.servers)
+      ? record.created.servers.filter((name): name is string => typeof name === 'string')
+      : [],
+  );
+  return [...new Set(names.filter((name) => createdNames.has(name)))];
+}
+
 function plannedExecutionIdsRemovedByUninstall(record: PackageInstallRecord): string[] {
   const ids = Array.isArray(record.entities?.plannedExecutions)
     ? record.entities.plannedExecutions.filter((id): id is string => typeof id === 'string')
@@ -1019,7 +1033,7 @@ function leavingFor(
   );
   return {
     flowIds: createdOnly(Object.values(record.entities?.flows ?? {}), created?.flows),
-    serverNames: createdOnly(record.entities?.servers ?? [], created?.servers).filter((id) => !shared.servers.has(id)),
+    serverNames: serverNamesRemovedByUninstall(record).filter((id) => !shared.servers.has(id)),
     executionIds: plannedExecutionIdsRemovedByUninstall(record),
   };
 }
@@ -1801,7 +1815,7 @@ const registryVersion = ({ source }: Partial<MCPServerConfig>) => source?.type =
 /** The new state of an app this package installed before, or undefined when it stays as it is or belongs to the person. */
 async function replacementFor(server: PackagedMcpServer, ctx: InstallCtx, prepare: () => Promise<PreparedServer>): Promise<PreparedServer | undefined> {
   const installed = ctx.existingServerConfigs.get(server.name);
-  if (!installed || !ctx.previous?.created?.servers.includes(server.name)) return undefined;
+  if (!installed || !ctx.previous || !serverNamesRemovedByUninstall(ctx.previous).includes(server.name)) return undefined;
   if (comesFromElsewhere(server, installed)) return prepare();
   if (server.installOrigin.sourceType === 'github') return undefined;
   const prepared = await prepare();
@@ -2516,7 +2530,7 @@ async function turnOffDroppedAutomations(
   const present = new Set((manifest.plannedExecutions ?? []).map((pe) => deterministicExecutionId(manifest.name, pe.name)));
   const scheduler = getSchedulerService();
   const turnedOff: Array<{ name: string; id: string }> = [];
-  for (const id of previous?.created?.plannedExecutions ?? []) {
+  for (const id of previous ? plannedExecutionIdsRemovedByUninstall(previous) : []) {
     const dropped = present.has(id) ? null : await scheduler.get(id);
     if (!dropped?.enabled || isPersonaControlledPlannedExecution(dropped)) continue;
     const { execution } = await scheduler.update(id, { enabled: false });

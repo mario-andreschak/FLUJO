@@ -711,10 +711,6 @@ afterAll(async () => {
     }).catch(() => undefined);
     await realFetch(`/api/workspaces/deleted/${encodeURIComponent(ws)}`, { method: 'DELETE' }).catch(() => undefined);
   }
-  await flujo
-    .part<typeof import('@/backend/init')>('backend/init')
-    .shutdownBackendServices('test-close')
-    .catch(() => undefined);
   await flujo.close();
   await directory.close();
   remoteAppServer.closeAllConnections();
@@ -1990,6 +1986,242 @@ const ROWS: FurtherSharingRow[] = [
         expect(await screen.findByRole('button', { name: 'Update to 1.1.0' })).toBeInTheDocument();
 
         page.unmount();
+      });
+    },
+  },
+  {
+    what: 'updates a year-old legacy install across two open windows even after its helper was deleted, its app was renamed and another package vanished from the directory, turns off a dropped legacy automation, and removes its app and automations cleanly while preserving legacy models',
+    run: async () => {
+      const authorWs = await createWorkspace(nextId('Legacy Author'));
+      const ws = await createWorkspace(nextId('Year Old FLUJO'));
+      const baseUrl = await playedBaseUrl();
+
+      let legacyV1!: FlujoPackage;
+      let legacyV2!: FlujoPackage;
+
+      await withWorkspace(authorWs, async () => {
+        await modelSvc().addModel({
+          id: 'legacy-ai',
+          name: 'played',
+          displayName: 'Legacy AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+          temperature: '0.3',
+        } as Model);
+        await mcpSvc().createServerConfig({
+          name: 'legacy-desk',
+          transport: 'streamable',
+          serverUrl: remoteAppUrl,
+          source: { type: 'remote' },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+        await flowSvc().addFlow({
+          id: 'legacy-helper',
+          name: 'Legacy Helper',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('work', 'process', { boundModel: 'legacy-ai', promptTemplate: 'Recreated helper v2.' }),
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+        } as unknown as Flow);
+        await flowSvc().addFlow({
+          id: 'legacy-main',
+          name: 'Legacy Main',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('mcp-l', 'mcp', { boundServer: 'legacy-desk', enabledTools: 'all' }),
+            mkNode('work', 'process', { boundModel: 'legacy-ai', promptTemplate: 'Legacy main v2.' }),
+            mkNode('sub', 'subflow', { name: 'Helper', subflowId: 'legacy-helper' }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'mcp-l', target: 'work', data: { edgeType: 'mcp' } },
+            { id: 'e3', source: 'work', target: 'sub', data: { edgeType: 'standard' } },
+          ],
+        } as unknown as Flow);
+        const keptAuto = await plannedSvc().create({
+          name: 'Legacy Daily',
+          flowId: 'legacy-main',
+          prompt: 'Daily v2',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 9 * * *' },
+        });
+        const droppedAuto = await plannedSvc().create({
+          name: 'Old Weekly Report',
+          flowId: 'legacy-main',
+          prompt: 'Weekly v1',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 10 * * 1' },
+        });
+        const built1 = await packageSvc().build(
+          {
+            flowIds: ['legacy-main'],
+            modelIds: ['legacy-ai'],
+            mcpServerNames: ['legacy-desk'],
+            plannedExecutionIds: [keptAuto.execution!.id, droppedAuto.execution!.id],
+          },
+          { id: 'pkg-year-old', name: 'Year Old Suite', version: '1.0.0' },
+        );
+        expect(built1.ok).toBe(true);
+        legacyV1 = JSON.parse(built1.json!) as FlujoPackage;
+
+        const built2 = await packageSvc().build(
+          {
+            flowIds: ['legacy-main'],
+            modelIds: ['legacy-ai'],
+            mcpServerNames: ['legacy-desk'],
+            plannedExecutionIds: [keptAuto.execution!.id],
+          },
+          { id: 'pkg-year-old', name: 'Year Old Suite', version: '2.0.0' },
+        );
+        expect(built2.ok).toBe(true);
+        legacyV2 = JSON.parse(built2.json!) as FlujoPackage;
+      });
+
+      // Seed 2.0.0 in the directory; note "Vanished Pack" is NOT in the directory at all (gone from directory)!
+      directory.seedPackage('archive', legacyV2);
+
+      await withWorkspace(ws, async () => {
+        expect((await registrySvc().saveSettings(directory.url)).success).toBe(true);
+
+        const { StorageKey } = require('@/shared/types/storage') as typeof import('@/shared/types/storage');
+        const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+        const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+
+        // Install 1.0.0, enable both automations, and rewrite the ledger into a year-old pre-#211 record (no packageId, no created, no packaged)
+        const v1Installed = await packageSvc().install({ from: { manifest: legacyV1 }, consentGranted: true });
+        expect(v1Installed.ok).toBe(true);
+        const initialFlows = await flowSvc().readFlows();
+        const helperFlowId = initialFlows.find(f => f.name === 'Legacy Helper')!.id;
+        const initialModels = await modelSvc().loadModels();
+        const legacyModelId = initialModels.find(m => m.displayName === 'Legacy AI')!.id;
+        const initialAutos = await listAutomations();
+        const keptAutoId = initialAutos.find(a => a.name === 'Legacy Daily')!.id;
+        const droppedAutoId = initialAutos.find(a => a.name === 'Old Weekly Report')!.id;
+        await plannedSvc().update(keptAutoId, { enabled: true });
+        await plannedSvc().update(droppedAutoId, { enabled: true });
+
+        const yearAgoIso = '2025-12-30T00:00:00.000Z';
+        await runWithWorkspace(ws, async () => {
+          const current = await loadItem<Record<string, Record<string, unknown>>>(StorageKey.PACKAGE_INSTALLS, {});
+          const oldEntry = { ...current['Year Old Suite'] };
+          delete oldEntry.file;
+          delete oldEntry.packageId;
+          delete oldEntry.created;
+          delete oldEntry.packaged;
+          delete oldEntry.kept;
+          delete oldEntry.agentsSavedAt;
+          oldEntry.installedAt = yearAgoIso;
+          await saveItem(StorageKey.PACKAGE_INSTALLS, {
+            'Year Old Suite': oldEntry,
+            'Vanished Pack': {
+              packageName: 'Vanished Pack',
+              packageId: 'gone/vanished-pack',
+              version: '1.0.0',
+              installedAt: yearAgoIso,
+              summary: oldEntry.summary,
+              entities: { flows: {}, models: {}, servers: [], plannedExecutions: [] },
+            },
+          });
+        });
+
+        // Meanwhile, somebody deleted Legacy Helper and renamed legacy-desk -> legacy-desk-custom!
+        const { deletionsService } = require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions');
+        for await (const _ of deletionsService.delete(nextId('del-legacy-helper'), [{ kind: 'agent', id: helperFlowId }])) {
+          // consume deletion stream
+        }
+        await mcpSvc().updateServerConfig('legacy-desk', { name: 'legacy-desk-custom' } as Partial<MCPServerConfig>);
+
+        // Open TWO windows simultaneously showing InstalledPackages!
+        const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+        const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+        const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+        const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
+        const InstalledPackages = (
+          require('@/frontend/components/Agents/create/InstalledPackages') as typeof import('@/frontend/components/Agents/create/InstalledPackages')
+        ).default;
+
+        const boxTwo = document.createElement('div');
+        document.body.appendChild(boxTwo);
+        let winTwoView!: ReturnType<typeof render>;
+        await act(async () => {
+          winTwoView = render(
+            h(
+              I18nProvider,
+              null,
+              h(
+                ThemeProvider,
+                { theme: createAppTheme('light') },
+                h(
+                  LookOnly,
+                  null,
+                  h(InstalledPackages, {
+                    onInstall: () => undefined,
+                    onRemoved: () => undefined,
+                    onRecentlyDeleted: () => undefined,
+                  }),
+                ),
+              ),
+            ),
+            { container: boxTwo },
+          );
+        });
+
+        const winOne = await mountAgentsPage('/flows?new=package');
+
+        try {
+          // Both windows show Vanished Pack (unaffected by 404 in directory) and discover "Update to 2.0.0" for Year Old Suite by name!
+          expect(await within(boxTwo).findByText('Vanished Pack')).toBeInTheDocument();
+          let winOneUpdateBtn!: HTMLElement;
+          await waitUntil(
+            () => {
+              const buttons = screen.queryAllByRole('button', { name: 'Update to 2.0.0' });
+              const inWinOne = buttons.find(btn => !boxTwo.contains(btn));
+              const inWinTwo = buttons.find(btn => boxTwo.contains(btn));
+              if (!inWinOne || !inWinTwo) return false;
+              winOneUpdateBtn = inWinOne;
+              return true;
+            },
+            { waitingFor: 'both open windows to show Update to 2.0.0' },
+          );
+
+          // Window 1 clicks Update to 2.0.0 (choosing "Add Legacy AI" / packaged model update by leaving mapping on packaged model '')
+          fireEvent.click(winOneUpdateBtn);
+          expect(await screen.findByText('Update Year Old Suite')).toBeInTheDocument();
+          fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+          expect(await screen.findByText(/Year Old Suite is installed\./)).toBeInTheDocument();
+
+          // Recreated missing Legacy Helper, kept renamed app, AND switched off dropped legacy automation Old Weekly Report!
+          expect((await flowSvc().readFlows()).some(f => f.name === 'Legacy Helper')).toBe(true);
+          expect(((await mcpSvc().loadServerConfigs()) as MCPServerConfig[]).some(c => c.name === 'legacy-desk-custom')).toBe(true);
+          expect((await listAutomations()).find(a => a.id === droppedAutoId)?.enabled).toBe(false);
+
+          // Window 2 automatically updated live via workspace changes to version 2.0.0!
+          await waitUntil(() => within(boxTwo).queryByText(/version 2\.0\.0/i) !== null, {
+            waitingFor: 'second window to update live to version 2.0.0',
+          });
+
+          fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+          // Window 2 deletes Year Old Suite -> Window 1 updates live, renamed app & kept automation are removed, while legacy model without provenance is preserved!
+          fireEvent.click(within(boxTwo).getByRole('button', { name: 'More for Year Old Suite' }));
+          fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+          await waitUntil(() => within(boxTwo).queryByText('Year Old Suite') === null, {
+            waitingFor: 'Year Old Suite to be removed in Window 2',
+          });
+
+          expect((await flowSvc().readFlows()).some(f => f.name === 'Legacy Main')).toBe(false);
+          expect(((await mcpSvc().loadServerConfigs()) as MCPServerConfig[]).some(c => c.name === 'legacy-desk-custom')).toBe(false);
+          expect((await listAutomations()).some(a => a.id === keptAutoId)).toBe(false);
+          // Pre-#211 legacy model without provenance is conservatively preserved!
+          expect((await modelSvc().loadModels()).some(m => m.id === legacyModelId)).toBe(true);
+        } finally {
+          winOne.unmount();
+          winTwoView.unmount();
+          boxTwo.remove();
+        }
       });
     },
   },
