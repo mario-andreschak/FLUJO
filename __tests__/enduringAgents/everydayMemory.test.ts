@@ -617,8 +617,9 @@ const rows: EverydayMemoryRow[] = [
       await flujo.ai.goOn('to-messenger-1', 'messenger-done-1');
       await hears('messenger-done-1');
       await flujo.ai.goOn('to-otto-1', 'otto-done-1');
-      await hears('otto-done-1');
-      await flujo.ai.goOn('otto-done-1', 'The week is planned.');
+      await hears('plan-1');
+      expect(flujo.ai.told.some(told => told.includes('plan-1') && told.includes('otto-done-1'))).toBe(true);
+      await flujo.ai.goOn('plan-1', 'The week is planned.');
       await waitForAssistant(chatId, 'The week is planned.');
       flujo.ai.finishAll();
       await personasAtRest();
