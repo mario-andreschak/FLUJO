@@ -200,5 +200,5 @@ it('says in the language of the page why something stays and why something canno
   fireEvent.click(screen.getByRole('button', { name: 'Details' }));
   expect(screen.getByText(/Raw words/).textContent).toBe('Raw words\nin two lines');
   fireEvent.click(undoButton());
-  expect(await screen.findByText(/This is not in the trash any more/)).toBeInTheDocument();
+  expect(await screen.findByText(/This is not under “Recently deleted” any more/)).toBeInTheDocument();
 });
