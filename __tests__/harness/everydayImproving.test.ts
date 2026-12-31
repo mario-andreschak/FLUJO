@@ -326,7 +326,7 @@ async function harnessAtRest(): Promise<void> {
       !mem().__flujoHarnessRounds?.size &&
       !mem().__flujoHarnessComparisons?.size &&
       [...(mem().__flujoHarnessWorkers?.values() ?? [])].every(w => !w.running),
-    { waitingFor: 'open harness drivers and background rounds to settle', timeoutMs: 30_000 },
+    { waitingFor: 'open harness drivers and background rounds to settle' },
   );
   const dispatcher = () =>
     flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
@@ -337,7 +337,7 @@ async function harnessAtRest(): Promise<void> {
       (await dispatcher().listPersonaFlowDispatches()).every(
         ({ state }) => state !== 'queued' && state !== 'running',
       ),
-    { waitingFor: 'the agents with memory to finish', timeoutMs: 30_000 },
+    { waitingFor: 'the agents with memory to finish' },
   );
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
@@ -367,7 +367,7 @@ async function talkOf(chatId: string): Promise<string[]> {
 async function waitForAssistant(chatId: string, expectedSubstring: string): Promise<void> {
   await waitUntil(
     async () => (await talkOf(chatId)).some(line => line.startsWith('assistant: ') && line.includes(expectedSubstring)),
-    { waitingFor: `assistant to say "${expectedSubstring}" in ${chatId}`, timeoutMs: 15_000 },
+    { waitingFor: `assistant to say "${expectedSubstring}" in ${chatId}` },
   );
 }
 
@@ -751,7 +751,7 @@ const rows: EverydayRow[] = [
 
       await waitUntil(
         () => screen.queryAllByRole('textbox', { name: 'What is asked' }).length === 4,
-        { waitingFor: 'all four picture and PDF chat turns to become examples', timeoutMs: 25_000 },
+        { waitingFor: 'all four picture and PDF chat turns to become examples' },
       );
 
       const askedCountBefore = ai.asked.length;
@@ -768,14 +768,12 @@ const rows: EverydayRow[] = [
       await act(async () => { fireEvent.blur(cooldownBox); });
       await waitUntil(() => !(screen.getByRole('switch', { name: 'Improve by itself' }) as HTMLInputElement).disabled, {
         waitingFor: 'cooldown save to finish',
-        timeoutMs: 15_000,
       });
 
       const autoSwitch = screen.getByRole('switch', { name: 'Improve by itself' });
       await act(async () => { fireEvent.click(autoSwitch); });
       await waitUntil(() => (screen.getByRole('switch', { name: 'Improve by itself' }) as HTMLInputElement).checked, {
         waitingFor: 'Improve by itself to switch on',
-        timeoutMs: 15_000,
       });
 
       for (const idx of [1, 2, 3, 4]) {
@@ -797,7 +795,7 @@ const rows: EverydayRow[] = [
           const prompt = String(current?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate ?? '');
           return prompt.includes('Always say please.');
         },
-        { waitingFor: 'automatic improvement to adopt the better version from picture chats', timeoutMs: 30_000 },
+        { waitingFor: 'automatic improvement to adopt the better version from picture chats' },
       );
 
       const reloaded = await page.reload(`/harness?flowId=${encodeURIComponent(reader.id)}`);
@@ -901,7 +899,7 @@ const rows: EverydayRow[] = [
       });
       await waitUntil(
         () => screen.queryAllByRole('textbox', { name: 'What is asked' }).length === 1,
-        { waitingFor: 'the contract chat example to appear', timeoutMs: 15_000 },
+        { waitingFor: 'the contract chat example to appear' },
       );
 
       const reqBox = screen.getByRole('textbox', { name: /The answer has to contain/i });
@@ -920,12 +918,10 @@ const rows: EverydayRow[] = [
       });
       await waitUntil(() => Boolean(page.container.textContent?.includes('Summary: thirty-day notice ARCHIVE_CODE_5544 please.')), {
         waitingFor: 'the expanded example answer to show both read_resource findings',
-        timeoutMs: 15_000,
       });
       await act(async () => { fireEvent.click(useBtn); });
       await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
         waitingFor: 'the better version of Contract Inspector to be active',
-        timeoutMs: 15_000,
       });
       page.unmount();
     },
@@ -958,7 +954,6 @@ const rows: EverydayRow[] = [
       await act(async () => { fireEvent.click(useBtn); });
       await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
         waitingFor: 'Support Writer better version to be active',
-        timeoutMs: 15_000,
       });
 
       // Clicking "New test" right after promoting must NOT mark the empty form as dirty ("Start over")
@@ -987,7 +982,7 @@ const rows: EverydayRow[] = [
           const f = (await flowSvc().readFlow(support.id))!;
           return instructionsOf(f, f.nodes.find(n => n.id === stepId)!) === 'Always say please.';
         },
-        { waitingFor: 'Support Writer to go back to Version 2', timeoutMs: 15_000 },
+        { waitingFor: 'Support Writer to go back to Version 2' },
       );
 
       const useForwardBtn = await screen.findByRole('button', { name: 'Use these instructions' });
@@ -997,7 +992,7 @@ const rows: EverydayRow[] = [
           const f = (await flowSvc().readFlow(support.id))!;
           return instructionsOf(f, f.nodes.find(n => n.id === stepId)!) === 'My custom hand-written instructions.';
         },
-        { waitingFor: 'Support Writer to move forward to hand-written Version 3', timeoutMs: 15_000 },
+        { waitingFor: 'Support Writer to move forward to hand-written Version 3' },
       );
       page.unmount();
 
@@ -1035,7 +1030,6 @@ const rows: EverydayRow[] = [
       await act(async () => { fireEvent.click(pUse); });
       await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
         waitingFor: 'Nora better version to be active',
-        timeoutMs: 15_000,
       });
 
       const comp = await personasService.getComposition(persona.id);
@@ -1071,7 +1065,6 @@ const rows: EverydayRow[] = [
       await act(async () => { fireEvent.click(noraForwardBtn); });
       await waitUntil(() => screen.queryAllByRole('button', { name: 'Go back to these instructions' }).length === 2, {
         waitingFor: 'Nora to move forward to hand-edited Version 3',
-        timeoutMs: 15_000,
       });
       const noraHandChat = nextId('nora-hand-chat');
       await flujo.api().sendMessage(noraHandChat, {
@@ -1179,13 +1172,11 @@ const rows: EverydayRow[] = [
       await act(async () => { fireEvent.click(formFold); });
       await waitUntil(() => Boolean(page.container.textContent?.includes('"action":"cancel"')), {
         waitingFor: 'expanded example to show auto-cancelled form elicitation result',
-        timeoutMs: 15_000,
       });
 
       await act(async () => { fireEvent.click(useBtn); });
       await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
         waitingFor: 'Shipping Helper better version to be active',
-        timeoutMs: 15_000,
       });
       page.unmount();
     },
@@ -1266,13 +1257,11 @@ const rows: EverydayRow[] = [
         await act(async () => { fireEvent.click(exFold); });
         await waitUntil(() => Boolean(page.container.textContent?.includes('Stock is stand-in-42 please.')), {
           waitingFor: 'expanded example to show stand-in-42 answer',
-          timeoutMs: 15_000,
         });
 
         await act(async () => { fireEvent.click(useBtn); });
         await waitUntil(() => Boolean(screen.queryByText(/The agent has the better version/)), {
           waitingFor: 'better version to be active',
-          timeoutMs: 15_000,
         });
         page.unmount();
       }
@@ -1395,7 +1384,7 @@ const rows: EverydayRow[] = [
             const btn = screen.queryByText('Change and test again')?.closest('button');
             return Boolean(btn && !btn.disabled);
           },
-          { waitingFor: 'Change and test again button to be enabled', timeoutMs: 15_000 },
+          { waitingFor: 'Change and test again button to be enabled' },
         );
         await act(async () => { fireEvent.click(screen.getByText('Change and test again').closest('button')!); });
 
@@ -1405,12 +1394,12 @@ const rows: EverydayRow[] = [
             const btn = screen.queryByText('Start the test')?.closest('button');
             return Boolean(btn && !btn.disabled);
           },
-          { waitingFor: 'Start the test button to be enabled', timeoutMs: 15_000 },
+          { waitingFor: 'Start the test button to be enabled' },
         );
         await act(async () => { fireEvent.click(screen.getByText('Start the test').closest('button')!); });
         await waitUntil(
           () => Boolean(screen.queryByText('Change and test again')?.closest('button')),
-          { waitingFor: 're-run of legacy test with active model to finish', timeoutMs: 15_000 },
+          { waitingFor: 're-run of legacy test with active model to finish' },
         );
         page.unmount();
       } finally {
@@ -1495,7 +1484,7 @@ const rows: EverydayRow[] = [
           const prompt = String(restored?.nodes.find(n => n.id === stepId)?.data.properties?.promptTemplate ?? '');
           return prompt.includes('Always say please.');
         },
-        { waitingFor: 'restored agent to automatically adopt improved instructions from preserved queue', timeoutMs: 25_000 },
+        { waitingFor: 'restored agent to automatically adopt improved instructions from preserved queue' },
       );
 
       // Also verify deleting and Undoing an agent with memory that has Improve by itself on + 4 queued observations
@@ -1569,7 +1558,7 @@ const rows: EverydayRow[] = [
           const active = updated?.versions.find(v => v.id === updated.activeVersionId);
           return Boolean(active?.prompt.includes('Always say please.'));
         },
-        { waitingFor: 'restored agent with memory to automatically adopt improved instructions', timeoutMs: 25_000 },
+        { waitingFor: 'restored agent with memory to automatically adopt improved instructions' },
       );
     },
   },
@@ -1791,7 +1780,6 @@ const rows: EverydayRow[] = [
       const targetSelect = screen.getByRole('combobox', { name: 'Agent and step' });
       await waitUntil(() => targetSelect.getAttribute('aria-disabled') !== 'true', {
         waitingFor: 'Agent and step combobox to be enabled',
-        timeoutMs: 15_000,
       });
       fireEvent.mouseDown(targetSelect);
       const betaOpt = await screen.findByRole('option', { name: /Agent Beta/ });
@@ -1824,7 +1812,7 @@ const rows: EverydayRow[] = [
           const list = (await (await fetch('/api/harness')).json()) as { runs: Array<{ name: string; status: string }> };
           return list.runs.some(r => r.name === 'Agent Beta / Beta Step' && r.status === 'completed');
         },
-        { waitingFor: 'Beta test to finish in the background', timeoutMs: 15_000 },
+        { waitingFor: 'Beta test to finish in the background' },
       );
 
       page = await page.restartAndReload('/harness');
@@ -1864,7 +1852,6 @@ const rows: EverydayRow[] = [
       const scratchSelect = screen.getByRole('combobox', { name: 'Agent and step' });
       await waitUntil(() => scratchSelect.getAttribute('aria-disabled') !== 'true', {
         waitingFor: 'Agent and step combobox enabled for scratch',
-        timeoutMs: 15_000,
       });
       fireEvent.mouseDown(scratchSelect);
       await act(async () => { fireEvent.click(await screen.findByRole('option', { name: 'No agent, only instructions' })); });
