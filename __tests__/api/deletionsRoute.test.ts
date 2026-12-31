@@ -62,7 +62,7 @@ it('deletes things of several kinds in one request, leaves out what it does not 
   expect([status, json.isDone, json.deleted.length]).toEqual([200, true, 2]);
   expect(json.kept.map(({ id }: { id: string }) => id)).toEqual(['m', 'undefined']);
   expect([await ais(), await automations()]).toEqual([['two'], []]);
-  expect(await (await GET()).json()).toEqual([]);
+  expect(await (await GET(new Request('http://localhost:4200/api/deletions'))).json()).toEqual([]);
 
   expect((await undo('several')).undo).toEqual({ done: 2, isDone: true, failed: [] });
   expect([await ais(), await automations()]).toEqual([['one', 'two'], ['Morning']]);
