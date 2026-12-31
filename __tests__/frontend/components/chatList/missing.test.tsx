@@ -95,7 +95,7 @@ describe('an agent that others need was deleted', () => {
     expect(rowOf(title)).toHaveTextContent('1 automation waits');
     fireEvent.click(linkOf(title));
     await pass();
-    expect(within(screen.getByRole('region', { name: title })).getByText(/^An administrator can switch a person on again .* “People”\.$/)).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: title })).getByText(/^An admin can turn a person on again .* “People”\.$/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Use my rights' })).not.toBeInTheDocument();
   });
 

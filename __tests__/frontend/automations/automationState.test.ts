@@ -134,8 +134,8 @@ describe('what the list says about an automation', () => {
     const waits = (mayNotRun: object) => stateOf('a', {}, { lastRun: run('1', { status: 'skipped' }), mayNotRun: mayNotRun as never });
     expect(waits({ who: 'starter', name: 'Hans' })).toEqual({ state: 'paused', text: 'Waits', detail: 'Hans, who set it up, can no longer run things here' });
     expect(waits({ who: 'starter' }).detail).toBe('Whoever set it up can no longer run things here');
-    expect(waits({ who: 'owner', name: 'Hans' }).detail).toBe('This workspace belongs to Hans, who is switched off');
-    expect(waits({ who: 'owner' }).detail).toBe('Nobody who may run things here is switched on');
+    expect(waits({ who: 'owner', name: 'Hans' }).detail).toBe('This workspace belongs to Hans, whose account is turned off');
+    expect(waits({ who: 'owner' }).detail).toBe('Everybody who may run things here is turned off');
   });
 
   it('asks for another agent when its agent was deleted', () => {
