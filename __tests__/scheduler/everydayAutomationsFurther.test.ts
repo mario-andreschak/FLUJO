@@ -166,7 +166,7 @@ async function allAtRest(): Promise<void> {
         ({ state }) => state !== 'queued' && state !== 'running',
       );
     },
-    { waitingFor: 'agents with memory to finish', timeoutMs: 25_000 },
+    { waitingFor: 'agents with memory to finish' },
   );
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
@@ -203,7 +203,7 @@ async function waitForRuns(
       latest = page?.runs ?? [];
       return predicate(latest);
     },
-    { waitingFor, timeoutMs: 25_000 },
+    { waitingFor },
   );
   return latest;
 }
@@ -289,15 +289,15 @@ async function mountAutomationsPage(address?: string): Promise<MountedAutomation
   };
 }
 
-const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number) =>
-  waitUntil(reached, { waitingFor, timeoutMs });
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
+  waitUntil(reached, { waitingFor });
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string): Promise<T> {
   let latest: T | null | undefined | false;
   await waitUntil(() => {
     latest = find();
     return Boolean(latest);
-  }, { waitingFor, timeoutMs });
+  }, { waitingFor });
   return latest as T;
 }
 
@@ -960,7 +960,6 @@ const rows: EverydayAutomationFurtherRow[] = [
         await until(
           () => (document.body.textContent ?? '').includes('Left out'),
           'DayPlan immediately marks skipped start as Left out',
-          2_500,
         );
         const undoSkipBtn = await untilFound(
           () => screen.queryByRole('button', { name: 'Undo' }),
@@ -970,7 +969,6 @@ const rows: EverydayAutomationFurtherRow[] = [
         await until(
           () => !(document.body.textContent ?? '').includes('Left out'),
           'Undo immediately restores skipped start on DayPlan',
-          2_500,
         );
         if (!nextIsTomorrow) {
           await clickEl(screen.getByRole('button', { name: 'Next day' }));

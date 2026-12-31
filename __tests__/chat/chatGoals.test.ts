@@ -43,6 +43,8 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { GET, PATCH, POST, DELETE } from '@/app/v1/chat/conversations/[conversationId]/goal/route';
+
+jest.setTimeout(180_000);
 import { POST as CANCEL } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { loadChatGoal, mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { checkChatGoal, ensureChatGoalListener, scheduleChatGoalCheck, type ChatGoalCheck } from '@/backend/services/chatGoals/chatGoalRuntime';
@@ -161,10 +163,10 @@ const personTurn = (conversationId: string, prompt: string) => runFlow({
   source: 'chat', mode: 'conversation', userTurn: true, resumeAsNewTurn: true,
 });
 
-async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, what: string, timeoutMs = 45_000): Promise<T> {
+async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, what: string): Promise<T> {
   let last!: T;
   try {
-    await waitUntil(async () => done(last = await read()), { timeoutMs, waitingFor: what });
+    await waitUntil(async () => done(last = await read()), { waitingFor: what });
   } catch (error) {
     throw new Error(`${(error as Error).message}; last value: ${JSON.stringify(last)}`);
   }

@@ -431,15 +431,15 @@ async function mountChatWindow(options: {
   };
 }
 
-const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number) =>
-  waitUntil(reached, { waitingFor, timeoutMs });
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
+  waitUntil(reached, { waitingFor });
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string): Promise<T> {
   let latest: T | null | undefined | false;
   await waitUntil(() => {
     latest = find();
     return Boolean(latest);
-  }, { waitingFor, timeoutMs });
+  }, { waitingFor });
   return latest as T;
 }
 

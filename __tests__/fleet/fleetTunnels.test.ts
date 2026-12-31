@@ -8,6 +8,8 @@ import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 import { makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
 
+jest.setTimeout(180_000);
+
 let fake: FakePrograms;
 const TARGET = 'http://127.0.0.1:4210';
 
@@ -143,24 +145,24 @@ describe('Cloudflare tunnel (fake cloudflared)', () => {
   it('starts a quick tunnel to the listener and reads its address', async () => {
     await fake.setCloudflared({ names: ['calm-river-glow'] });
     supervisor = new TunnelSupervisor({ mode: 'quick', program: 'cloudflared', port: 4210 }, status => statuses.push(status), fake.cloudflared);
-    await waitUntil(() => supervisor!.status().state === 'on', { waitingFor: 'the quick tunnel', timeoutMs: 10_000 });
+    await waitUntil(() => supervisor!.status().state === 'on', { waitingFor: 'the quick tunnel' });
     expect(supervisor.status()).toMatchObject({ state: 'on', address: 'https://calm-river-glow.trycloudflare.com', restarts: 0 });
     const [start] = (await fake.cloudflaredState()).starts;
     expect(start.args).toEqual(['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:4210']);
     expect(start.token).toBe(false);
     await supervisor.stop();
-    await waitUntil(() => !isRunning(start.pid), { waitingFor: 'cloudflared to stop', timeoutMs: 10_000 });
+    await waitUntil(() => !isRunning(start.pid), { waitingFor: 'cloudflared to stop' });
     expect(supervisor.status().state).toBe('off');
   });
 
   it('starts it again after a pause when it stops, with its new address', async () => {
     await fake.setCloudflared({ crashFirst: true, names: ['first-name', 'second-name'] });
     supervisor = new TunnelSupervisor({ mode: 'quick', program: 'cloudflared', port: 4210 }, status => statuses.push(status), fake.cloudflared);
-    await waitUntil(() => statuses.some(status => status.state === 'restarting'), { waitingFor: 'the tunnel to stop', timeoutMs: 10_000 });
+    await waitUntil(() => statuses.some(status => status.state === 'restarting'), { waitingFor: 'the tunnel to stop' });
     const stopped = statuses.find(status => status.state === 'restarting');
     expect(stopped?.problem?.detail).toContain('failed to connect');
     expect(stopped?.address).toBeUndefined();
-    await waitUntil(() => supervisor!.status().state === 'on', { waitingFor: 'the restarted tunnel', timeoutMs: 15_000 });
+    await waitUntil(() => supervisor!.status().state === 'on', { waitingFor: 'the restarted tunnel' });
     expect(supervisor.status()).toMatchObject({ address: 'https://second-name.trycloudflare.com', restarts: 1 });
   });
 
@@ -171,7 +173,7 @@ describe('Cloudflare tunnel (fake cloudflared)', () => {
       status => statuses.push(status),
       fake.cloudflared,
     );
-    await waitUntil(() => supervisor!.status().state === 'on', { waitingFor: 'the named tunnel', timeoutMs: 10_000 });
+    await waitUntil(() => supervisor!.status().state === 'on', { waitingFor: 'the named tunnel' });
     expect(supervisor.status().address).toBe('https://flujo.example.com');
     const [start] = (await fake.cloudflaredState()).starts;
     expect(start).toMatchObject({ args: ['tunnel', '--no-autoupdate', 'run'], token: true });

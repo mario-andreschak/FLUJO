@@ -122,7 +122,7 @@ describe('a computer without a key store', () => {
     try {
       const pending = machine.run(() => getFleetOverview()).then(overview => { settled = true; return overview; });
       await waitUntil(() => reads.mock.calls.some(([read]) => String(read) === file), {
-        timeoutMs: 1_000, waitingFor: 'the Fleet overview to start loading saved activity',
+        waitingFor: 'the Fleet overview to start loading saved activity',
       });
       expect(settled).toBe(false);
       release();

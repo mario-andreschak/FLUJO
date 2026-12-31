@@ -284,12 +284,12 @@ it('tells an open window what came and what went', async () => {
   ends.push(phone.watch((word) => onPhone.push(...word.opened, ...word.closed)));
   mockFleetJson.mockResolvedValue(says(matter('q')));
   open();
-  await waitUntil(() => words.length === 1, { waitingFor: 'the matter', timeoutMs: 5_000 });
+  await waitUntil(() => words.length === 1, { waitingFor: 'the matter' });
   expect(words[0].opened.map(({ id }) => id)).toEqual([`${machineId(1)}~chat-9~q`]);
   mockFleetJson.mockResolvedValue(says());
   await setLinks([]);
   recordFleetEvent({ kind: 'machine.unlinked', machineId: machineId(1), text: 'gone' });
-  await waitUntil(() => words.length === 2, { waitingFor: 'its end', timeoutMs: 5_000 });
+  await waitUntil(() => words.length === 2, { waitingFor: 'its end' });
   expect(words[1].closed).toEqual([`${machineId(1)}~chat-9~q`]);
   expect(onPhone).toEqual([]);
 });

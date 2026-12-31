@@ -54,6 +54,7 @@ import removeTestFoldersPatiently from './rules/remove-test-folders-patiently.mj
 import routeOriginThroughHelper from './rules/route-origin-through-helper.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
+import testWaitsWithoutTimes from './rules/test-waits-without-times.mjs';
 import uiTextFromCatalogs from './rules/ui-text-from-catalogs.mjs';
 import visuallyHiddenFromMui from './rules/visually-hidden-from-mui.mjs';
 import websitesThroughDoor from './rules/websites-through-door.mjs';
@@ -116,6 +117,7 @@ const flujoPlugin = {
     'route-origin-through-helper': routeOriginThroughHelper,
     'route-request-required': routeRequestRequired,
     'single-tool-approval-gate': singleToolApprovalGate,
+    'test-waits-without-times': testWaitsWithoutTimes,
     'ui-text-from-catalogs': uiTextFromCatalogs,
     'visually-hidden-from-mui': visuallyHiddenFromMui,
     'websites-through-door': websitesThroughDoor,

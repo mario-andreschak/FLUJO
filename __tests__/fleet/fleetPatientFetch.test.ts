@@ -116,7 +116,7 @@ describe('fleet calls use it', () => {
       pairedAt: new Date().toISOString(),
     };
     await machine.run(() => mutateLinks(links => ({ links: [...links, link], result: undefined })));
-    await machine.run(() => fleetFetch(PEER, '/v1/models', { method: 'POST', body: '{}', timeoutMs: 1000 })).catch(() => undefined);
+    await machine.run(() => fleetFetch(PEER, '/v1/models', { method: 'POST', body: '{}' })).catch(() => undefined);
     expect(jest.mocked(patientFetch).mock.calls.map(([input]) => String(input))).toContainEqual(expect.stringContaining(`${PEER_ADDRESS}/api/fleet/protocol/card`));
   });
 
@@ -174,10 +174,12 @@ describe('the call a machine makes to itself to answer one', () => {
     }) as typeof fetch;
     jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate', 'Date'] });
     try {
+      // eslint-disable-next-line flujo/test-waits-without-times -- stopping once the caller's timeoutMs expires is what is tested here
       const outcome = machine.run(() => runFleetRpc({ id: 'never-starts', method: 'GET', path: '/v1/models', headers: {}, timeoutMs: 1000 }, caller, new AbortController().signal, {
         onUnlinkNotice: async () => undefined, onRelink: async () => [], fetcher,
       })).catch((caught: unknown) => caught);
       await started;
+      // eslint-disable-next-line flujo/test-waits-without-times -- advancing fake timers past the caller's timeoutMs is what is tested here
       await jest.advanceTimersByTimeAsync(answerStartsWithinMs({ timeoutMs: 1000 }));
       expect(((await outcome) as FleetError).problem.code).toBe('PEER_TIMEOUT');
     } finally {

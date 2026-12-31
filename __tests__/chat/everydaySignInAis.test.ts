@@ -17,6 +17,8 @@ import { StorageKey } from '@/shared/types/storage';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(240_000);
+
 let flujo: RealChatServer;
 let standIns: SignInAiStandIns;
 let setups: Record<AiKind, ChatSetup>;
@@ -159,7 +161,7 @@ beforeEach(() => {
 async function restChat() {
   await waitUntil(
     () => (globalThis.__flujoChatDelivery?.starts.size ?? 0) === 0 && (globalThis.__flujoChatDelivery?.deliveries.size ?? 0) === 0,
-    { timeoutMs: 12_000, waitingFor: 'chat starts and deliveries to settle' },
+    { waitingFor: 'chat starts and deliveries to settle' },
   );
   await flujo.rest();
 }
@@ -470,7 +472,6 @@ describe('session continuity, app tool media, steering with files, and mid-chat 
       toolCalls: [{ name: 'read_resource', args: { uri: branchPicUri } }],
     });
     await waitUntil(() => (standIns.lastTurn()?.pictures.length ?? 0) > 0 && standIns.isThinkingAbout('read_resource') || standIns.held.length > 0, {
-      timeoutMs: 8_000,
       waitingFor: 'read_resource to deliver image pixels to sign-in AI',
     });
     const inspectTurn = standIns.held[0]?.turn ?? standIns.lastTurn()!;
@@ -506,7 +507,7 @@ describe('session continuity, app tool media, steering with files, and mid-chat 
 
     await waitUntil(
       () => standIns.turns.some(t => t.steered.some(s => s.text.includes(`Steer with pic ${tag}`))),
-      { timeoutMs: 8_000, waitingFor: 'live steer with picture to arrive' },
+      { waitingFor: 'live steer with picture to arrive' },
     );
     const activeTurn = standIns.turns.find(t => t.steered.some(s => s.text.includes(`Steer with pic ${tag}`)))!;
     const steeredPic = activeTurn.steered.find(s => s.text.includes(`Steer with pic ${tag}`))!;
@@ -546,7 +547,7 @@ describe('session continuity, app tool media, steering with files, and mid-chat 
     });
     await waitUntil(
       () => standIns.turns.some(t => t.steered.some(s => s.text.includes(`Steer with pdf ${tag}`))),
-      { timeoutMs: 8_000, waitingFor: 'live steer with pdf to arrive' },
+      { waitingFor: 'live steer with pdf to arrive' },
     );
     const activePdfTurn = standIns.turns.find(t => t.steered.some(s => s.text.includes(`Steer with pdf ${tag}`)))!;
     const steeredPdf = activePdfTurn.steered.find(s => s.text.includes(`Steer with pdf ${tag}`))!;
@@ -741,7 +742,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
             await flujo.goOnWithLeftWork();
             return (await open(fbChat)).row.status === 'completed';
           },
-          { timeoutMs: 8_000, waitingFor: 'durable plan-limit wait to auto-resume once limit passes' },
+          { waitingFor: 'durable plan-limit wait to auto-resume once limit passes' },
         );
         await restChat();
         const codexTurn = standIns.lastTurn('codex')!;
@@ -903,12 +904,12 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         const working = (await open(chat)).run?.steps.find(s => s.state === 'working');
         if (working) stepId = working.id;
         return Boolean(stepId);
-      }, { timeoutMs: 8_000, waitingFor: 'slow_step working in run.steps' });
+      }, { waitingFor: 'slow_step working in run.steps' });
 
       await flujo.api().stopStep(chat, stepId);
       await waitUntil(
         () => standIns.held.length > 0,
-        { timeoutMs: 8_000, waitingFor: 'AI to receive cancelled tool result' },
+        { waitingFor: 'AI to receive cancelled tool result' },
       );
       standIns.held.splice(0)[0]!.resolve({ text: `Step cancelled cleanly ${tag}` });
       standIns.thinks = false;
@@ -938,7 +939,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         const found = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'approval');
         if (found) approvalId = found.id;
         return Boolean(approvalId);
-      }, { timeoutMs: 10_000, waitingFor: 'approval matter' });
+      }, { waitingFor: 'approval matter' });
 
       await flujo.api().answerMatter(approvalId, { action: 'approve' });
       await standIns.goOn(`QUICK_NOTE_${tag}`, `Approved ${tag}`);
@@ -956,7 +957,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         const found = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'approval');
         if (found) rejectId = found.id;
         return Boolean(found);
-      }, { timeoutMs: 10_000, waitingFor: 'second approval matter' });
+      }, { waitingFor: 'second approval matter' });
       await flujo.api().answerMatter(rejectId, { action: 'reject', reason: `DoNotRun_${tag}` });
       await standIns.goOn(`DoNotRun_${tag}`, `Understood rejection ${tag}`);
       standIns.thinks = false;
@@ -979,7 +980,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         const found = (await flujo.api().needsYou()).matters.find(m => m.chat === chat && m.kind === 'form');
         if (found) formId = found.id;
         return Boolean(found);
-      }, { timeoutMs: 10_000, waitingFor: 'form matter' });
+      }, { waitingFor: 'form matter' });
       await flujo.api().answerMatter(formId, { action: 'submit', content: { city: `Lima_${tag}` } });
       await standIns.goOn(`Lima_${tag}`, `Form done ${tag}`);
       standIns.thinks = false;
@@ -1000,7 +1001,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         await standIns.goOn(`Call big output ${tag}`, {
           toolCalls: [{ name: 'big_output', args: { tag } }],
         });
-        await waitUntil(() => standIns.held.length > 0, { timeoutMs: 10_000, waitingFor: 'spilled big_output result' });
+        await waitUntil(() => standIns.held.length > 0, { waitingFor: 'spilled big_output result' });
         const previewTurn = standIns.held[0]!.turn;
         expect(previewTurn.text).not.toContain(`SECRET_MIDDLE_${tag}`);
         const uriMatch = previewTurn.text.match(/flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/);
@@ -1057,7 +1058,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         const found = (await flujo.api().needsYou()).matters.find(m => m.chat === qChat && m.kind === 'question');
         if (found) qMatterId = found.id;
         return Boolean(found);
-      }, { timeoutMs: 10_000, waitingFor: 'question matter' });
+      }, { waitingFor: 'question matter' });
       await flujo.api().answerMatter(qMatterId, { action: 'answer', answers: [['Teal']] });
       await standIns.goOn('Teal', `Picked Teal ${tag}`);
       standIns.thinks = false;
@@ -1082,7 +1083,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
           });
       await waitUntil(
         async () => (await flujo.api().needsYou()).matters.some(m => m.chat === qChat && m.kind === 'question'),
-        { timeoutMs: 10_000, waitingFor: 'second question matter' },
+        { waitingFor: 'second question matter' },
       );
       const overrideTxt = await upload(`ov-${tag}.txt`, `OverridePayload_${tag}`, 'text/plain');
       await flujo.api().sendMessage(qChat, {
@@ -1149,7 +1150,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
 
         standIns.thinks = true;
         await flujo.api().sendMessage(branchId, { clientId: 'ef4', text: `Search archive ${tag}`, when: 'now' });
-        await waitUntil(() => standIns.isThinkingAbout(`Search archive ${tag}`), { timeoutMs: 10_000, waitingFor: 'branch archive turn' });
+        await waitUntil(() => standIns.isThinkingAbout(`Search archive ${tag}`), { waitingFor: 'branch archive turn' });
         const branchTurn = standIns.held.find(h => h.turn.text.includes(`Search archive ${tag}`))!.turn;
         const archiveMatch = `${branchTurn.systemPrompt ?? ''}\n${branchTurn.text}`.match(
           /(?:Every one of them is in|the archive) (flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+)/,
@@ -1203,7 +1204,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
       standIns.flags.agyMissing = false;
 
       await flujo.api().answerMatter(matterOfEnd(chat), { action: 'retry' });
-      await waitUntil(async () => (await open(chat)).row.status === 'completed', { timeoutMs: 10_000, waitingFor: 'retry after binary install' });
+      await waitUntil(async () => (await open(chat)).row.status === 'completed', { waitingFor: 'retry after binary install' });
       await restChat();
       expect(standIns.lastTurn()!.pictures.length).toBeGreaterThanOrEqual(1);
 
@@ -1246,7 +1247,6 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
       if (ai === 'antigravity-sign-in') {
         // agy_stopped is transient: FLUJO auto-restarts agy and completes the turn!
         await waitUntil(async () => (await open(chat)).row.status === 'completed', {
-          timeoutMs: 15_000,
           waitingFor: 'antigravity auto-recovery after mid-turn process exit',
         });
         await restChat();
@@ -1255,7 +1255,6 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         if ((await open(chat)).row.status === 'error') {
           await flujo.api().answerMatter(matterOfEnd(chat), { action: 'retry' });
           await waitUntil(async () => (await open(chat)).row.status === 'completed', {
-            timeoutMs: 12_000,
             waitingFor: 'retry after CLI process exit',
           });
           await restChat();
@@ -1273,7 +1272,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         when: 'now',
         setup: setupWith(ai),
       });
-      await waitUntil(() => standIns.isThinkingAbout(`Silent hang ${tag}`), { timeoutMs: 10_000, waitingFor: 'silent hang start' });
+      await waitUntil(() => standIns.isThinkingAbout(`Silent hang ${tag}`), { waitingFor: 'silent hang start' });
       await standIns.goOn(`Silent hang ${tag}`, { hang: true });
       const runningSnap = await open(hangChat);
       await flujo.api().stopChat(hangChat, { run: runningSnap.run?.id, messages: ['hg1'] });
@@ -1305,7 +1304,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
       ]);
       await waitUntil(
         () => standIns.isThinkingAbout(`SecretAlpha_${tag}`) && standIns.isThinkingAbout(`SecretBeta_${tag}`),
-        { timeoutMs: 12_000, waitingFor: 'both concurrent sign-in chats to run simultaneously' },
+        { waitingFor: 'both concurrent sign-in chats to run simultaneously' },
       );
 
       const turnA = standIns.held.find(h => h.turn.text.includes(`SecretAlpha_${tag}`))!.turn;
@@ -1397,12 +1396,12 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
       setup: { answerer: { kind: 'agent', id: threeStepId, name: `Three Sign-In ${tag}` }, apps: [], level: 'never' },
     });
     await standIns.goOn(`Run three steps ${tag}`, { toolCalls: [{ name: 'handoff_to_step2', args: {} }] });
-    await waitUntil(() => standIns.held.some(h => h.turn.provider === 'antigravity'), { timeoutMs: 10_000, waitingFor: 'step2 antigravity' });
+    await waitUntil(() => standIns.held.some(h => h.turn.provider === 'antigravity'), { waitingFor: 'step2 antigravity' });
     expect(standIns.held.find(h => h.turn.provider === 'antigravity')!.turn.pictures.length).toBeGreaterThanOrEqual(1);
     standIns.held.splice(0)[0]!.resolve({ toolCalls: [{ name: 'handoff_to_step3', args: {} }] });
     await standIns.goOn('Handing off', 'Handed off to step 3.');
 
-    await waitUntil(() => standIns.held.some(h => h.turn.provider === 'codex'), { timeoutMs: 10_000, waitingFor: 'step3 codex' });
+    await waitUntil(() => standIns.held.some(h => h.turn.provider === 'codex'), { waitingFor: 'step3 codex' });
     expect(standIns.held.find(h => h.turn.provider === 'codex')!.turn.pictures.length).toBeGreaterThanOrEqual(1);
     standIns.held.splice(0)[0]!.resolve({ text: `All 3 sign-in steps done ${tag}` });
     standIns.thinks = false;
@@ -1508,7 +1507,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
         const rec = await flujo.api().meeting(chat).catch(() => undefined);
         return rec !== undefined && rec.status !== 'running';
       },
-      { timeoutMs: 25_000, waitingFor: '4-AI meeting round 1 to finish' },
+      { waitingFor: '4-AI meeting round 1 to finish' },
     );
     await restChat();
 
@@ -1577,7 +1576,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
       await dispatcher.reconcilePersonaFlowDispatches();
       const dispatches = await dispatcher.listPersonaFlowDispatches(persona.id);
       return dispatches.length > 0 && dispatches.every(d => d.state !== 'queued' && d.state !== 'running');
-    }, { timeoutMs: 20_000, waitingFor: 'Persona on antigravity-sign-in to finish turn' });
+    }, { waitingFor: 'Persona on antigravity-sign-in to finish turn' });
 
     const agyPersonaTurn = standIns.turns.find(t => t.provider === 'antigravity' && t.text.includes(`Hello Mira ${tag}`));
     expect(agyPersonaTurn).toBeDefined();
@@ -1605,7 +1604,7 @@ describe('sign-in runtime states, plan limits, fallback policies, talk controls 
       text: `Mid answer crash ${tag}`,
       when: 'now',
     });
-    await waitUntil(() => standIns.isThinkingAbout(`Mid answer crash ${tag}`), { timeoutMs: 10_000, waitingFor: 'kr2 in flight' });
+    await waitUntil(() => standIns.isThinkingAbout(`Mid answer crash ${tag}`), { waitingFor: 'kr2 in flight' });
 
     standIns.thinks = false;
     await restartFlujo();

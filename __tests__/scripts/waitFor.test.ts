@@ -27,7 +27,9 @@ it('has patience with a busy machine: a check that takes long hardly uses up the
     checks += 1;
     return checks === 4;
   };
+  // eslint-disable-next-line flujo/test-waits-without-times -- waitUntil's own timeoutMs option is what is tested here
   await waitUntil(slowly, { timeoutMs: 350, waitingFor: 'the fourth look' });
   expect(checks).toBe(4);
+  // eslint-disable-next-line flujo/test-waits-without-times -- waitUntil's own timeoutMs option is what is tested here
   await expect(waitUntil(() => false, { timeoutMs: 350, waitingFor: 'what never comes' })).rejects.toThrow('what never comes');
 });

@@ -91,42 +91,21 @@ const openStream = async (
   return { reader, abort };
 };
 
-/** reader.read() with a timeout that doesn't leave a live timer behind. */
-const readWithTimeout = async (
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  timeoutMs: number
-): Promise<ReadableStreamReadResult<Uint8Array> | null> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      reader.read(),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), Math.max(1, timeoutMs));
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-};
-
 /**
- * Read SSE frames until `count` data events arrived, the stream closed, or the
- * timeout elapsed. Returns the parsed events and whether the stream closed.
+ * Read SSE frames until `count` data events arrived or the stream closed.
+ * Returns the parsed events and whether the stream closed.
  */
 const readEvents = async (
   reader: ReadableStreamDefaultReader<Uint8Array>,
   count: number,
-  timeoutMs = 2000
 ): Promise<{ events: ExecutionEvent[]; closed: boolean }> => {
   const decoder = new TextDecoder();
   const events: ExecutionEvent[] = [];
   let buffer = '';
   let closed = false;
-  const deadline = Date.now() + timeoutMs;
 
-  while (events.length < count && Date.now() < deadline) {
-    const chunk = await readWithTimeout(reader, deadline - Date.now());
-    if (chunk === null) break; // timed out waiting on read()
+  while (events.length < count) {
+    const chunk = await reader.read();
     if (chunk.done) {
       closed = true;
       break;
@@ -149,15 +128,11 @@ const readEvents = async (
 /** Drain until close (used to assert a stream DID terminate). */
 const readUntilClosed = async (
   reader: ReadableStreamDefaultReader<Uint8Array>,
-  timeoutMs = 2000
 ): Promise<boolean> => {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const chunk = await readWithTimeout(reader, deadline - Date.now());
-    if (chunk === null) return false;
+  for (;;) {
+    const chunk = await reader.read();
     if (chunk.done) return true;
   }
-  return false;
 };
 
 const emit = (conversationId: string, raw: Record<string, unknown>): ExecutionEvent =>

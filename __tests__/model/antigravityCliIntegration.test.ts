@@ -224,7 +224,7 @@ async function allAgyStopped(): Promise<void> {
   for (const child of mockAgyChildren) {
     if (child.exitCode === null && child.signalCode === null) await new Promise(resolve => child.once('exit', resolve));
   }
-  await waitUntil(async () => !(await workerPids()).some(alive), { timeoutMs: 15_000, waitingFor: 'every agy worker process to end' });
+  await waitUntil(async () => !(await workerPids()).some(alive), { waitingFor: 'every agy worker process to end' });
 }
 
 function killTree(pid: number): void {

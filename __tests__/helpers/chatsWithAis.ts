@@ -154,7 +154,7 @@ export class ChatsWithAis {
   }
 
   async settle(): Promise<void> {
-    await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { timeoutMs: 30_000, waitingFor: 'the answers to be saved' });
+    await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { waitingFor: 'the answers to be saved' });
   }
 
   /** What a new FLUJO knows of a chat: nothing but what was saved. */

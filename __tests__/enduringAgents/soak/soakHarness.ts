@@ -658,7 +658,6 @@ async function completeWorkloadBatch(
     try {
       completed = await withWallClockTimeout(
         dispatcher.wait(dispatch.id, {
-          timeoutMs: waitTimeoutMs,
           signal: waitController.signal,
         }),
         waitTimeoutMs,
@@ -977,7 +976,7 @@ export async function exerciseHardCrashProcessBoundary(seed: number): Promise<Js
     await first.kill();
     // The restarted process may only take over once the dead holder's lease has expired.
     await waitUntil(() => Date.now() > before.lease.expiresAt, {
-      timeoutMs: 10_000, waitingFor: 'the killed holder\'s lease to expire',
+      waitingFor: 'the killed holder\'s lease to expire',
     });
 
     const restarted = await restartPersonaProcess(environment);

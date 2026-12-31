@@ -8,6 +8,8 @@ import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 const jim = chatWithJim();
 const node = (id: string, type: string, properties: Record<string, unknown> = {}) =>
   ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
@@ -98,7 +100,9 @@ describe('work of the automation itself that comes back over the web address of 
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'helper', arguments: { input: 'stranger 2' }, _meta: { flujo: { runPass: old } } } }),
     });
-    await expect(waitUntil(() => jim.flujo.ai.isThinkingAbout('stranger'), { timeoutMs: 1_500 })).rejects.toThrow();
+    const { heldBackWaiters } = jim.flujo.part<typeof import('@/backend/execution/flow/runBarrier')>('backend/execution/flow/runBarrier');
+    await waitUntil(() => heldBackWaiters() === 3, { waitingFor: 'all three calls to wait behind the automation' });
+    expect(jim.flujo.ai.isThinkingAbout('stranger')).toBe(false);
     await jim.flujo.ai.goOn('work of not-by-others');
     await running;
     for (const index of [0, 1, 2]) await jim.flujo.ai.goOn(`stranger ${index}`);
@@ -119,9 +123,10 @@ it('gives its helper a place at once, however many chats wait for one', async ()
     const second = start(await automation('needs-places-again', { ...alone, flowId: 'asks-by-app' }));
     await isAskedAbout('work of needs-places-again');
     const waiting = [0, 1, 2, 3].map(index => ask({ messages: [{ role: 'user', content: `waiting ${index}` }] }));
-    await waitUntil(() => jim.flujo.part<typeof import('@/utils/http/chatIngress')>('utils/http/chatIngress').getChatIngressDiagnostics().active >= 4,
-      { waitingFor: 'the four chats to arrive' });
-    await expect(waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns > 1, { timeoutMs: 300 })).rejects.toThrow();
+    const { heldBackWaiters } = jim.flujo.part<typeof import('@/backend/execution/flow/runBarrier')>('backend/execution/flow/runBarrier');
+    await waitUntil(() => heldBackWaiters() === 4,
+      { waitingFor: 'the four chats to wait behind the automation' });
+    expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(1);
     const { encodeToolName } = jim.flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>('backend/execution/flow/handlers/toolNamespace');
     await jim.flujo.ai.goOn('work of needs-places-again', [{ name: encodeToolName('own-flows', 'helper'), args: { input: 'the helper of it' } }]);
     await jim.flujo.ai.goOn('the helper of it');

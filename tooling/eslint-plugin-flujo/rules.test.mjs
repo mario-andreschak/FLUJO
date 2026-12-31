@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import tsParser from '@typescript-eslint/parser';
 import { ESLint, RuleTester } from 'eslint';
 import plugin from './index.mjs';
+import { COMMON_TEST_TIMEOUT_MS } from './rules/test-waits-without-times.mjs';
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -426,7 +427,62 @@ describe('no-fixed-sleep-in-tests coverage', () => {
     for (const file of ['__tests__/a-new-folder/new.test.ts', '__tests__/top-level.test.tsx', '__tests__/a-new-folder/fixtures/peer.cjs']) {
       const config = await eslint.calculateConfigForFile(file);
       assert.deepEqual(config.rules['flujo/no-fixed-sleep-in-tests'], [2], file);
+      assert.deepEqual(config.rules['flujo/test-waits-without-times'], [2], file);
     }
+  });
+});
+
+tester.run('test-waits-without-times', rules['test-waits-without-times'], {
+  valid: [
+    'await waitUntil(() => done(), { waitingFor: "the run to finish" });',
+    'await waitUntil(() => done());',
+    'jest.setTimeout(180_000);',
+    'jest.setTimeout(5 * 60_000);',
+    'if (outFile) jest.setTimeout(900_000);',
+    'const LONG_MS = 240_000; it("walks through all steps", async () => {}, LONG_MS);',
+    'beforeAll(async () => {}, 180_000);',
+    'it.each([1, 2])("handles %d", async () => {}, 240_000);',
+    'const runs = Number(process.env.RUNS ?? 60); it("scales", async () => {}, runs * 5_000);',
+    'await execute("subflow_wait", { timeoutMs: 0 });',
+    'await run(task, { timeoutMs: Infinity });',
+    'await assign({ timeoutMs: undefined });',
+    'const mockModule = { timeoutMs: () => 2_000 };',
+    'expect(fleetJson).toHaveBeenCalledWith("m1", "/v1/models", expect.objectContaining({ timeoutMs: 30_000 }));',
+    'expect(client._versionNegotiation).toEqual({ mode: "auto", probe: { timeoutMs: 20_000 } });',
+    'await withWorkspaceRecoveryCapture(task, { timeoutMs: command.timeoutMs });',
+    "import { LONGEST_CALL_MS } from '@/backend/services/fleet/patientFetch';\nawait sendThroughInbox(peer, call, { timeoutMs: LONGEST_CALL_MS });",
+    'const answer = (body, status) => [body, status]; answer({}, 200);',
+    'function reduce(list) { return list.reduce((sum, item) => sum + item, 0); }',
+  ],
+  invalid: [
+    { code: 'await waitUntil(() => done(), { timeoutMs: 15_000, waitingFor: "done" });', errors: [{ messageId: 'waitWithTime' }] },
+    { code: "import { waitUntil as poll } from '../helpers/waitFor';\nawait poll(() => done(), { timeoutMs: 5_000 });", errors: [{ messageId: 'waitWithTime' }] },
+    { code: 'const STUCK_MS = 45_000;\nawait waitUntil(() => done(), { waitingFor: "done", timeoutMs: STUCK_MS });', errors: [{ messageId: 'waitWithTime' }] },
+    { code: 'const until = (fn, waitingFor, timeoutMs) => waitUntil(fn, { waitingFor, timeoutMs });', errors: [{ messageId: 'waitWithTime' }] },
+    { code: 'async function waitFor(fn, timeoutMs = 30_000) { return fn(timeoutMs); }', errors: [{ messageId: 'waitWithTime' }] },
+    { code: 'await dispatcher.submit(input, { waitForCompletion: true, timeoutMs: 2_000 });', errors: [{ messageId: 'waitWithTime' }] },
+    { code: 'await fleetJson(id, "/v1/models", { timeoutMs: 3_000 });', errors: [{ messageId: 'waitWithTime' }] },
+    { code: 'await expect(waitUntil(() => done(), { timeoutMs: 1_500 })).rejects.toThrow();', errors: [{ messageId: 'waitWithTime' }] },
+    { code: 'jest.setTimeout(60_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: 'jest.setTimeout(120_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: 'jest.setTimeout(outFile ? 900_000 : 120_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: 'it("is quick", async () => {}, 20_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: 'test.skip("is quick", async () => {}, 120_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: 'it.each([1, 2])("row %d", async () => {}, 45_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: 'beforeAll(async () => {}, 60_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: 'afterEach(async () => {}, 10_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: 'const CASE_MS = process.platform === "win32" ? 90_000 : 30_000;\nit("runs", async () => {}, CASE_MS);', errors: [{ messageId: 'shortLimit' }] },
+    { code: '(isWin ? it.skip : it)("runs", async () => {}, 20_000);', errors: [{ messageId: 'shortLimit' }] },
+    { code: 'const liveIt = hasKey ? it : it.skip;\nliveIt("runs", async () => {}, 60_000);', errors: [{ messageId: 'shortLimit' }] },
+  ],
+});
+
+describe('test-waits-without-times common limit', () => {
+  it('matches the common limit in jest.setup.ts', () => {
+    const setup = readFileSync(path.resolve(import.meta.dirname, '../../jest.setup.ts'), 'utf8');
+    const match = /\bjest\.setTimeout\(([0-9_]+)\)/.exec(setup);
+    assert.ok(match, 'jest.setup.ts must call jest.setTimeout(<number>)');
+    assert.equal(Number(match[1].replaceAll('_', '')), COMMON_TEST_TIMEOUT_MS);
   });
 });
 

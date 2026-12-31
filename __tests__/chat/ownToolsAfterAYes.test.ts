@@ -10,6 +10,7 @@ import { waitUntil } from '../helpers/waitFor';
 import { makeLocalRequest } from '../utils/localRequest';
 
 jest.mock('@/utils/logger', () => ({ ...jest.requireActual('@/utils/logger'), createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
+jest.setTimeout(180_000);
 let chats: ChatsWithAis;
 let rings = 0;
 const dropBell = registerToolSet('bell', {
@@ -54,7 +55,7 @@ const goesOn = async (chat: string, answered: string) => {
   await waitUntil(async () => {
     const { status, pendingToolCalls } = await stateOf(chat);
     return status === 'completed' || (status === 'awaiting_tool_approval' && Boolean(pendingToolCalls?.length) && pendingToolCalls!.every(({ id }) => id !== answered));
-  }, { timeoutMs: 30_000, waitingFor: 'the chat to go on' });
+  }, { waitingFor: 'the chat to go on' });
   await chats.settle();
   return (await stateOf(chat)).status;
 };
@@ -87,7 +88,7 @@ describe.each([['at once', false], ['after FLUJO was restarted', true]])('answer
     expect(await respond(chat, 'approve')).toBe('completed');
     const results = await resultsOf(chat);
     expect(results).toHaveLength(1);
-    if (tool.name.endsWith('_helper')) await waitUntil(() => helped() > 0, { timeoutMs: 30_000, waitingFor: 'the helper' });
+    if (tool.name.endsWith('_helper')) await waitUntil(() => helped() > 0, { waitingFor: 'the helper' });
     expect([helped(), rings]).toEqual([tool.name.endsWith('_helper') ? 1 : 0, tool.name === 'ring_bell' ? 1 : 0]);
   });
 

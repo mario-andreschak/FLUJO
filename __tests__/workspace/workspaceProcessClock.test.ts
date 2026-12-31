@@ -25,6 +25,7 @@ it('drains contended filesystem writers and enforces capture deadlines while the
       const writer = withWorkspaceProcessMutation(async () => { entered(); await held; });
       await ready;
       try {
+        // eslint-disable-next-line flujo/test-waits-without-times -- enforcing the capture deadline is what is tested here
         await expect(withWorkspaceProcessSnapshot(async () => 'must not capture', { timeoutMs: 100 }))
           .rejects.toThrow('Timed out');
       } finally {
