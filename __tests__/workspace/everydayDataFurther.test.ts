@@ -936,7 +936,7 @@ const rows: DataRow[] = [
         // 3) On Settings (?section=restore) in targetWs: selectively restore ONLY `flows` first!
         let targetSettings = await mountSettings(targetWs, 'restore');
         const restoreSection = await waitUntil(
-          () => document.getElementById('restore'),
+          () => Boolean(document.getElementById('restore')),
           { waitingFor: 'Settings restore section to mount' },
         ).then(() => document.getElementById('restore') as HTMLElement);
 
@@ -1157,7 +1157,7 @@ const rows: DataRow[] = [
         // 1) Prepare recovery archive on Settings -> Transfer in sourceWs, download its .zip bytes, and restore from kept row into existingDestWs.
         const srcTransfer = await mountTransferSettings(sourceWs);
         const transferSection = await waitUntil(
-          () => document.getElementById('transfer'),
+          () => Boolean(document.getElementById('transfer')),
           { waitingFor: 'Settings transfer section to mount' },
         ).then(() => document.getElementById('transfer') as HTMLElement);
 
@@ -1199,7 +1199,7 @@ const rows: DataRow[] = [
         // 2) Now mount Settings -> Transfer in uploaderWs, choose the downloaded .zip File, enter a brand-new destination workspace, and click Inspect!
         const uploadTransfer = await mountTransferSettings(uploaderWs);
         const uploadSection = await waitUntil(
-          () => document.getElementById('transfer'),
+          () => Boolean(document.getElementById('transfer')),
           { waitingFor: 'Settings transfer section to mount in uploaderWs' },
         ).then(() => document.getElementById('transfer') as HTMLElement);
 
@@ -1283,19 +1283,23 @@ const rows: DataRow[] = [
             when: 'after',
             setup: realSetup,
           });
-          await flujo.api().sendMessage(
-            deletedThenBroughtId,
-            {
-              clientId: 'bk-del-1',
-              text: 'Chat with two attached files from backup',
-              when: 'after',
-              setup: realSetup,
-            },
-            [
-              new File([onePixelPng], 'first-chart.png', { type: 'image/png' }),
-              new File([Buffer.from('quarterly notes utf8')], 'notes.txt', { type: 'text/plain' }),
-            ],
+          const chartRef = await flujo.api().uploadFile(
+            { id: randomUUID(), name: 'first-chart.png', type: 'image/png' },
+            new Blob([Buffer.from(onePixelPng)], { type: 'image/png' }),
+            { signal: new AbortController().signal, onProgress: () => undefined },
           );
+          const notesRef = await flujo.api().uploadFile(
+            { id: randomUUID(), name: 'notes.txt', type: 'text/plain' },
+            new Blob([Buffer.from('quarterly notes utf8')], { type: 'text/plain' }),
+            { signal: new AbortController().signal, onProgress: () => undefined },
+          );
+          await flujo.api().sendMessage(deletedThenBroughtId, {
+            clientId: 'bk-del-1',
+            text: 'Chat with two attached files from backup',
+            when: 'after',
+            setup: realSetup,
+            files: [chartRef, notesRef],
+          });
           for (let i = 1; i <= 25; i += 1) {
             const cid = nextId(`bringin-bchat-${String(i).padStart(2, '0')}`);
             backupChatIds.push(cid);
@@ -1383,7 +1387,7 @@ const rows: DataRow[] = [
         const firstInput = await waitForSheetFileInput();
         act(() => {
           fireEvent.change(firstInput, {
-            target: { files: [new File([backupZipBytes], 'flujo-chats-backup.zip', { type: 'application/zip' })] },
+            target: { files: [new File([Buffer.from(backupZipBytes)], 'flujo-chats-backup.zip', { type: 'application/zip' })] },
           });
         });
 
@@ -1521,7 +1525,7 @@ const rows: DataRow[] = [
         const secondInput = await waitForSheetFileInput();
         act(() => {
           fireEvent.change(secondInput, {
-            target: { files: [new File([partialBytes], 'partial-chatgpt.zip', { type: 'application/zip' })] },
+            target: { files: [new File([Buffer.from(partialBytes)], 'partial-chatgpt.zip', { type: 'application/zip' })] },
           });
         });
 
@@ -1624,7 +1628,7 @@ const rows: DataRow[] = [
         const thirdInput = await waitForSheetFileInput();
         act(() => {
           fireEvent.change(thirdInput, {
-            target: { files: [new File([tenkBytes], 'ten-thousand-chats.zip', { type: 'application/zip' })] },
+            target: { files: [new File([Buffer.from(tenkBytes)], 'ten-thousand-chats.zip', { type: 'application/zip' })] },
           });
         });
 
@@ -1720,6 +1724,835 @@ const rows: DataRow[] = [
         flujo.ai.refusesWith = undefined;
         await cleanupWorkspace(backupSrcWs);
         await cleanupWorkspace(importWs);
+      }
+    },
+  },
+  {
+    what: 'discovers local coding-agent sessions via BringInLine and ChooseChats, reports unknown versions, selectively imports one year-old session, appends external growth while keeping locally continued chats untouched, and stays dismissed across restart',
+    state: 'Start-page BringInLine and ChooseChats with recent, year-old, damaged-line, rolled-back-turn and future-version sessions, selective search-and-tick, external session growth vs local continuation, and restart',
+    async run() {
+      const localWs = await makeWorkspace(nextId('local-sessions-ws'));
+      const claudeProjectDir = path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects', nextId('proj-shop'));
+      const codexSessionDir = path.join(process.env.CODEX_HOME!, 'sessions', '2025', '01', '15');
+      const projectWorkDir = await makeTempDir('local-project-folder');
+      try {
+        await seedWorkspaceDefaults(localWs);
+        await fs.mkdir(claudeProjectDir, { recursive: true });
+        await fs.mkdir(codexSessionDir, { recursive: true });
+
+        const nowIso = new Date().toISOString();
+        const yearAgoMs = Date.now() - YEAR_MS - 5 * 24 * 60 * 60 * 1_000;
+        const yearAgoIso = new Date(yearAgoMs).toISOString();
+
+        // 1) Recent session with umlauts + Chinese + inline damaged JSON line + sidechain helper
+        const recentSessionId = 'a2222222-2222-4222-8222-222222222222';
+        const recentFile = path.join(claudeProjectDir, `${recentSessionId}.jsonl`);
+        const claudeEvent = (uuid: string, parentUuid: string | null, role: 'user' | 'assistant', content: unknown, extra: object = {}) =>
+          JSON.stringify({
+            uuid,
+            parentUuid,
+            type: role,
+            timestamp: nowIso,
+            sessionId: recentSessionId,
+            cwd: projectWorkDir,
+            version: '1.0.3',
+            isSidechain: false,
+            message: { role, content, ...(role === 'assistant' ? { id: `msg_${uuid}`, model: 'claude-sonnet-4' } : {}) },
+            ...extra,
+          });
+        await fs.writeFile(
+          recentFile,
+          [
+            claudeEvent('u1', null, 'user', 'Refactor Ümläut & 中文 Router'),
+            '{"uuid": "broken-damaged-line-in-middle',
+            claudeEvent('a1', 'u1', 'assistant', [{ type: 'text', text: 'Router refactored cleanly.' }]),
+            claudeEvent('h1', null, 'user', 'Check router helper', { isSidechain: true }),
+            claudeEvent('h2', 'h1', 'assistant', [{ type: 'text', text: 'Helper verified.' }], { isSidechain: true }),
+          ].join('\n') + '\n',
+        );
+
+        // 2) Unknown future format session -> surfaces CannotRead alert in ChooseChats
+        await fs.writeFile(
+          path.join(claudeProjectDir, 'future-unknown.jsonl'),
+          `${JSON.stringify({ kind: 'turn', version: '9.9.0', body: 'unrecognized future schema' })}\n`,
+        );
+
+        // 3) Year-old session with a rolled-back turn that must be omitted
+        const codexSessionId = '01946a00-0000-7000-8000-000000000099';
+        const codexFile = path.join(codexSessionDir, `rollout-2025-01-15T10-00-00-${codexSessionId}.jsonl`);
+        const codexEvent = (type: string, payload: object, ts = yearAgoIso) => JSON.stringify({ timestamp: ts, type, payload });
+        const initialCodexLines = [
+          codexEvent('session_meta', { id: codexSessionId, cwd: projectWorkDir, cli_version: '0.40.0', originator: 'codex_cli_rs' }),
+          codexEvent('response_item', {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Audit Invoice Pipeline' }],
+          }),
+          codexEvent('response_item', {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Keep this invoice rule.' }],
+          }),
+          codexEvent('response_item', {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Rolled back mistake turn' }],
+          }),
+          codexEvent('response_item', {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Rolled back mistake reply' }],
+          }),
+          codexEvent('event_msg', { type: 'thread_rolled_back', num_turns: 1 }),
+        ];
+        await fs.writeFile(codexFile, `${initialCodexLines.join('\n')}\n`);
+        await fs.utimes(codexFile, new Date(yearAgoMs), new Date(yearAgoMs));
+
+        // Mount BringInLine on the start page in localWs
+        const mountLine = () =>
+          mountInWorkspace(localWs, '/', () => {
+            const { BringInLine } = require('@/frontend/components/BringIn/BringInLine') as typeof import('@/frontend/components/BringIn/BringInLine');
+            return h(BringInLine);
+          });
+
+        const lineView = await mountLine();
+        const lineBtn = await waitUntil(
+          () => {
+            const buttons = within(lineView.container).queryAllByRole('button');
+            return buttons.some(b => (b.textContent ?? '').includes('Claude Code') || (b.textContent ?? '').includes('Codex'));
+          },
+          { waitingFor: 'BringInLine to discover local sessions and show start-page notice', timeoutMs: 20_000 },
+        ).then(() =>
+          within(lineView.container)
+            .getAllByRole('button')
+            .find(b => (b.textContent ?? '').includes('Claude Code') || (b.textContent ?? '').includes('Codex'))!,
+        );
+        await clickButton(lineBtn);
+
+        // Clicking BringInLine opens BringInSheet (ChooseChats) and permanently dismisses BringInLine!
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'BringInSheet to open from BringInLine',
+          timeoutMs: 15_000,
+        });
+        const dialog = () => document.querySelector('[role="dialog"]') as HTMLElement;
+
+        await waitUntil(
+          () =>
+            (dialog().textContent ?? '').includes('9.9.0') &&
+            (dialog().textContent ?? '').includes('Refactor Ümläut & 中文 Router') &&
+            (dialog().textContent ?? '').includes('Audit Invoice Pipeline'),
+          { waitingFor: 'ChooseChats to render discovered sessions and CannotRead notice for 9.9.0', timeoutMs: 20_000 },
+        );
+
+        // Recent session is pre-ticked while year-old session is unticked (All is indeterminate: 1st click ticks all, 2nd click unticks all)!
+        const allCheckbox = () => within(dialog()).getByLabelText(pageWords('bringIn.all')) as HTMLInputElement;
+        if (allCheckbox().indeterminate) await clickButton(allCheckbox());
+        if (allCheckbox().checked) await clickButton(allCheckbox());
+        await waitUntil(
+          () => !(within(dialog()).getByLabelText('Refactor Ümläut & 中文 Router') as HTMLInputElement).checked,
+          { waitingFor: 'All checkbox to untick pre-selected recent session', timeoutMs: 10_000 },
+        );
+
+        const searchInput = dialog().querySelector('input[type="search"], input[type="text"]') as HTMLInputElement;
+        await changeInput(searchInput, 'Audit Invoice');
+        const codexCheckbox = await waitUntil(
+          () => Boolean(within(dialog()).queryByLabelText('Audit Invoice Pipeline')),
+          { waitingFor: 'filtered ChooseChats list to show Audit Invoice Pipeline checkbox', timeoutMs: 10_000 },
+        ).then(() => within(dialog()).getByLabelText('Audit Invoice Pipeline') as HTMLInputElement);
+        await clickButton(codexCheckbox);
+
+        const bringOneBtn = within(dialog())
+          .getAllByRole('button')
+          .find(b => (b.textContent ?? '').includes('1') && !(b as HTMLButtonElement).disabled)!;
+        await clickButton(bringOneBtn);
+
+        let importedCodexChatId = '';
+        await waitUntil(async () => {
+          const now = (
+            await apiJson<{ imports: Array<{ state: string; came: Array<{ chat: string; title: string; isNew: boolean }> }> }>(
+              localWs,
+              '/api/chat-imports',
+            )
+          ).body;
+          if (now.imports[0]?.state === 'finished' && now.imports[0].came.length === 1) {
+            importedCodexChatId = now.imports[0].came[0].chat;
+            return true;
+          }
+          return false;
+        }, { waitingFor: 'selective import of only Audit Invoice Pipeline to finish', timeoutMs: 20_000 });
+
+        await withWorkspaceFetch(localWs, async () => {
+          const snap = await flujo.api().openChat(importedCodexChatId, {});
+          const joined = snap.messages.map(m => String(m.content)).join('\n');
+          expect(joined).toContain('Keep this invoice rule.');
+          expect(joined).not.toContain('Rolled back mistake');
+        });
+
+        // Dismiss first summary card, then bring in "Refactor Ümläut & 中文 Router" (which has 1 damaged JSONL line)
+        const fineBtn1 = await waitUntil(
+          () => Boolean(within(dialog()).queryByRole('button', { name: pageWords('bringIn.fine') })),
+          { waitingFor: 'Fine button after selective import', timeoutMs: 15_000 },
+        ).then(() => within(dialog()).getByRole('button', { name: pageWords('bringIn.fine') }));
+        await clickButton(fineBtn1);
+
+        const recentCheckbox = await waitUntil(
+          () => Boolean(within(dialog()).queryByLabelText('Refactor Ümläut & 中文 Router')),
+          { waitingFor: 'ChooseChats to return and show Refactor Ümläut & 中文 Router', timeoutMs: 15_000 },
+        ).then(() => within(dialog()).getByLabelText('Refactor Ümläut & 中文 Router') as HTMLInputElement);
+        if (!recentCheckbox.checked) await clickButton(recentCheckbox);
+        const bringRecentBtn = within(dialog())
+          .getAllByRole('button')
+          .find(b => (b.textContent ?? '').includes('1') && !(b as HTMLButtonElement).disabled)!;
+        await clickButton(bringRecentBtn);
+
+        let importedRecentChatId = '';
+        await waitUntil(async () => {
+          const now = (
+            await apiJson<{ imports: Array<{ state: string; damaged: number; came: Array<{ chat: string; title: string }> }> }>(
+              localWs,
+              '/api/chat-imports',
+            )
+          ).body;
+          if (now.imports[0]?.state === 'finished' && now.imports[0].came[0]?.title === 'Refactor Ümläut & 中文 Router') {
+            expect(now.imports[0].damaged).toBe(1);
+            importedRecentChatId = now.imports[0].came[0].chat;
+            return true;
+          }
+          return false;
+        }, { waitingFor: 'import of Refactor Ümläut & 中文 Router with damaged line count to finish', timeoutMs: 20_000 });
+
+        const fineBtn2 = await waitUntil(
+          () => Boolean(within(dialog()).queryByRole('button', { name: pageWords('bringIn.fine') })),
+          { waitingFor: 'Fine button after second import', timeoutMs: 15_000 },
+        ).then(() => within(dialog()).getByRole('button', { name: pageWords('bringIn.fine') }));
+        await clickButton(fineBtn2);
+        lineView.unmount();
+
+        // Grow codexFile outside FLUJO, while continuing importedRecentChatId locally INSIDE FLUJO!
+        const grownIso = new Date().toISOString();
+        await fs.appendFile(
+          codexFile,
+          [
+            codexEvent(
+              'response_item',
+              { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'External follow-up turn in Codex' }] },
+              grownIso,
+            ),
+            codexEvent(
+              'response_item',
+              { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'External follow-up answer from Codex.' }] },
+              grownIso,
+            ),
+          ].join('\n') + '\n',
+        );
+
+        await withWorkspaceFetch(localWs, async () => {
+          await flujo.api().sendMessage(importedRecentChatId, {
+            clientId: 'local-cont-1',
+            text: 'Continue locally inside FLUJO after import',
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.rest();
+        });
+
+        // Open Settings -> bringIn, open BringInSheet: verify "grown" vs "alreadyHere", and re-import the grown session!
+        const settingsView = await mountInWorkspace(localWs, '/settings?section=bringIn', () => {
+          const Settings = (require('@/frontend/components/Settings') as typeof import('@/frontend/components/Settings')).default;
+          return h(Settings);
+        });
+        const openBtn = await waitUntil(
+          () => Boolean(within(settingsView.container).queryByRole('button', { name: pageWords('bringIn.choose') })),
+          { waitingFor: 'Settings bringIn button', timeoutMs: 15_000 },
+        ).then(() => within(settingsView.container).getByRole('button', { name: pageWords('bringIn.choose') }));
+        await clickButton(openBtn);
+
+        await waitUntil(
+          () => {
+            const d = document.querySelector('[role="dialog"]');
+            return (
+              Boolean(d) &&
+              (d!.textContent ?? '').includes(pageWords('bringIn.grown')) &&
+              (d!.textContent ?? '').includes(pageWords('bringIn.alreadyHere'))
+            );
+          },
+          { waitingFor: 'ChooseChats to show grown badge for Audit Invoice Pipeline and alreadyHere badge for locally continued chat', timeoutMs: 20_000 },
+        );
+
+        // The grown chat is now recent (ticked automatically); click Bring in 1 chat to append only the new turns!
+        const growActBtn = within(dialog())
+          .getAllByRole('button')
+          .find(b => (b.textContent ?? '').includes('1') && !(b as HTMLButtonElement).disabled)!;
+        await clickButton(growActBtn);
+
+        await waitUntil(async () => {
+          const now = (
+            await apiJson<{ imports: Array<{ state: string; came: Array<{ chat: string; isNew: boolean }> }> }>(
+              localWs,
+              '/api/chat-imports',
+            )
+          ).body;
+          return (
+            now.imports[0]?.state === 'finished' &&
+            now.imports[0].came.some(c => c.chat === importedCodexChatId && c.isNew === false)
+          );
+        }, { waitingFor: 'grown session to append new turns in place (isNew: false)', timeoutMs: 20_000 });
+        settingsView.unmount();
+
+        await restartFlujo();
+        const lineAfterRestart = await mountLine();
+        expect((await apiJson<{ apps: string[] }>(localWs, '/api/chat-imports/here?apps=1')).body.apps).toEqual([]);
+        expect(lineAfterRestart.container.textContent ?? '').toBe('');
+        lineAfterRestart.unmount();
+
+        await withWorkspaceFetch(localWs, async () => {
+          const grownSnap = await flujo.api().openChat(importedCodexChatId, {});
+          const grownJoined = grownSnap.messages.map(m => String(m.content)).join('\n');
+          expect(grownJoined).toContain('Keep this invoice rule.');
+          expect(grownJoined).toContain('External follow-up answer from Codex.');
+
+          const localSnap = await flujo.api().openChat(importedRecentChatId, {});
+          const localJoined = localSnap.messages.map(m => String(m.content)).join('\n');
+          expect(localJoined).toContain('Router refactored cleanly.');
+          expect(localJoined).toContain('Continue locally inside FLUJO after import');
+        });
+      } finally {
+        await removeWithRetry(claudeProjectDir).catch(() => undefined);
+        await removeWithRetry(codexSessionDir).catch(() => undefined);
+        await cleanupWorkspace(localWs);
+      }
+    },
+  },
+  {
+    what: 'creates, renames, switches, deletes and recovers workspaces across two open windows while chats stream in both, handles umlauts, Chinese, duplicate and 200-letter workspace names, and copies an agent and app into another workspace with same-name items',
+    state: 'WorkspaceMenu, WorkspaceElsewhereNotice and WorkspaceBootstrap across two windows with streaming chats, Unicode/200-char/duplicate titles, active deleted workspace recovery, and cross-workspace package copy over same-name agent',
+    async run() {
+      const createdSlugs: string[] = [];
+      const rootFolder = await makeTempDir('ws-project-root');
+      try {
+        const longWsTitle = `W${'ö'.repeat(188)}rkspace200!`;
+        expect(longWsTitle.length).toBe(200);
+
+        // 1) Mount WorkspaceMenu + WorkspaceElsewhereNotice in Window 1 on default-workspace; create workspaces with umlauts/spaces, Chinese, duplicate title, and 200 letters!
+        const win1 = await mountInWorkspace('default-workspace', '/chat', () => {
+          const WorkspaceMenu = (require('@/frontend/components/WorkspaceMenu') as typeof import('@/frontend/components/WorkspaceMenu')).default;
+          const WorkspaceElsewhereNotice = (require('@/frontend/components/WorkspaceElsewhereNotice') as typeof import('@/frontend/components/WorkspaceElsewhereNotice')).default;
+          return h('div', null, h(WorkspaceElsewhereNotice), h(WorkspaceMenu));
+        });
+
+        const createViaMenu = async (titleToType: string) => {
+          const trigger = await waitUntil(
+            () => Boolean(within(win1.container).queryByRole('button', { expanded: false })),
+            { waitingFor: 'WorkspaceMenu trigger button', timeoutMs: 15_000 },
+          ).then(() => within(win1.container).getAllByRole('button')[0]);
+          await clickButton(trigger);
+
+          const menuDialog = await waitUntil(
+            () => Boolean(document.querySelector('[role="dialog"]')),
+            { waitingFor: 'WorkspaceMenu popover to open', timeoutMs: 15_000 },
+          ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
+
+          await clickButton(within(menuDialog).getByRole('button', { name: pageWords('workspace.create') }));
+          await waitUntil(
+            () => Boolean(document.querySelector('[role="dialog"]') && within(document.querySelector('[role="dialog"]') as HTMLElement).queryByLabelText(pageWords('workspace.name'))),
+            { waitingFor: 'NewWorkspace dialog input to open', timeoutMs: 15_000 },
+          );
+          const createDialog = document.querySelector('[role="dialog"]') as HTMLElement;
+          await changeInput(within(createDialog).getByLabelText(pageWords('workspace.name')) as HTMLInputElement, titleToType);
+          await clickButton(within(createDialog).getByRole('button', { name: pageWords('workspace.create.action') }));
+          await waitUntil(() => document.querySelector('[role="dialog"]') === null, {
+            waitingFor: 'NewWorkspace dialog to close after creation',
+            timeoutMs: 15_000,
+          });
+        };
+
+        await createViaMenu('  Büro München & Zürich  ');
+        await createViaMenu('研发工作区 · 北京');
+        await createViaMenu('Büro München & Zürich'); // Duplicate display title!
+        await createViaMenu(longWsTitle);
+
+        const allWs = (await apiJson<{ workspaces: Array<{ name: string; title?: string }> }>('default-workspace', '/api/workspaces')).body.workspaces;
+        const munichWorkspaces = allWs.filter(w => (w.title ?? w.name) === 'Büro München & Zürich');
+        expect(munichWorkspaces).toHaveLength(2);
+        const cjkWs = allWs.find(w => w.title === '研发工作区 · 北京')!;
+        const longWs = allWs.find(w => w.title === longWsTitle)!;
+        expect(cjkWs).toBeDefined();
+        expect(longWs).toBeDefined();
+        for (const w of [...munichWorkspaces, cjkWs, longWs]) createdSlugs.push(w.name);
+
+        const wsA = munichWorkspaces[0].name;
+        const wsB = cjkWs.name;
+        const played = await seedWorkspaceDefaults(wsA);
+        await seedWorkspaceDefaults(wsB);
+
+        // Attach a root folder to wsA and rename wsA via WorkspaceMenu's Edit sheet!
+        expect((await apiJson(wsA, '/api/workspaces', 'PATCH', { name: wsA, roots: [rootFolder] })).status).toBe(200);
+        const triggerEdit = within(win1.container).getAllByRole('button')[0];
+        await clickButton(triggerEdit);
+        const popForEdit = await waitUntil(
+          () => Boolean(document.querySelector('[role="dialog"]')),
+          { waitingFor: 'WorkspaceMenu popover for edit', timeoutMs: 15_000 },
+        ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
+        const editBtns = within(popForEdit)
+          .getAllByRole('button')
+          .filter(b => (b.getAttribute('aria-label') ?? '').startsWith(`${pageWords('workspace.edit')}:`));
+        const editTargetBtn =
+          editBtns.find(b => (b.getAttribute('aria-label') ?? '').includes(wsA)) ??
+          editBtns.find(b => (b.getAttribute('aria-label') ?? '').includes('Büro München'))!;
+        await clickButton(editTargetBtn);
+
+        const editSheet = await waitUntil(
+          () => {
+            const d = document.querySelector('[role="dialog"]');
+            return Boolean(
+              d &&
+                within(d as HTMLElement).queryByLabelText(pageWords('workspace.name')) &&
+                (d.textContent ?? '').includes(rootFolder),
+            );
+          },
+          { waitingFor: 'DescribeWorkspace sheet to open with attached rootFolder', timeoutMs: 15_000 },
+        ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
+        const titleField = within(editSheet).getByLabelText(pageWords('workspace.name')) as HTMLInputElement;
+        await changeInput(titleField, 'Büro München Nord');
+        act(() => {
+          fireEvent.blur(titleField);
+        });
+        await waitUntil(async () => {
+          const listNow = (await apiJson<{ workspaces: Array<{ name: string; title?: string }> }>('default-workspace', '/api/workspaces')).body.workspaces;
+          return listNow.find(w => w.name === wsA)?.title === 'Büro München Nord';
+        }, { waitingFor: 'DescribeWorkspace rename to persist', timeoutMs: 15_000 });
+        win1.unmount();
+
+        // 2) Start streaming chats concurrently in BOTH wsA and wsB while another tab switches workspace -> WorkspaceElsewhereNotice offers Stay/Switch!
+        flujo.ai.thinks = true;
+        const chatA = nextId('ws-a-live');
+        const chatB = nextId('ws-b-live');
+        await withWorkspaceFetch(wsA, async () => {
+          await flujo.api().sendMessage(chatA, { clientId: 'a1', text: `stream-in-wsA-${chatA}`, when: 'after', setup: realSetup });
+          await flujo.ai.begin(`stream-in-wsA-${chatA}`, 'Working in Munich... ');
+        });
+        await withWorkspaceFetch(wsB, async () => {
+          await flujo.api().sendMessage(chatB, { clientId: 'b1', text: `stream-in-wsB-${chatB}`, when: 'after', setup: realSetup });
+          await flujo.ai.begin(`stream-in-wsB-${chatB}`, 'Working in Beijing... ');
+        });
+
+        const tabOnWsA = await mountInWorkspace(wsA, '/chat', () => {
+          const WorkspaceElsewhereNotice = (require('@/frontend/components/WorkspaceElsewhereNotice') as typeof import('@/frontend/components/WorkspaceElsewhereNotice')).default;
+          const WorkspaceMenu = (require('@/frontend/components/WorkspaceMenu') as typeof import('@/frontend/components/WorkspaceMenu')).default;
+          return h('div', null, h(WorkspaceElsewhereNotice), h(WorkspaceMenu));
+        });
+
+        act(() => {
+          const { WORKSPACE_STORAGE_KEY } = require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+          window.localStorage.setItem(WORKSPACE_STORAGE_KEY, wsB);
+          window.dispatchEvent(new StorageEvent('storage', { key: WORKSPACE_STORAGE_KEY, oldValue: wsA, newValue: wsB }));
+        });
+
+        const stayBtn = await waitUntil(
+          () => Boolean(within(tabOnWsA.container).queryByRole('button', { name: pageWords('shell.workspaceElsewhere.stay') })),
+          { waitingFor: 'WorkspaceElsewhereNotice to appear when other tab switches to wsB', timeoutMs: 15_000 },
+        ).then(() => within(tabOnWsA.container).getByRole('button', { name: pageWords('shell.workspaceElsewhere.stay') }));
+        expect(tabOnWsA.container.textContent ?? '').toContain('研发工作区 · 北京');
+        await clickButton(stayBtn);
+        await waitUntil(
+          () => !within(tabOnWsA.container).queryByRole('button', { name: pageWords('shell.workspaceElsewhere.stay') }),
+          { waitingFor: 'WorkspaceElsewhereNotice to dismiss on clicking Stay here', timeoutMs: 10_000 },
+        );
+        tabOnWsA.unmount();
+
+        await flujo.ai.goOn(`stream-in-wsA-${chatA}`, 'Munich stream finished.');
+        await flujo.ai.goOn(`stream-in-wsB-${chatB}`, 'Beijing stream finished.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        // 3) Copy an agent + MCP app from wsA into wsB (which ALREADY has a different agent with the same display name!) via /api/packages/build + /api/packages/install, and run it!
+        const sharedAgentTitle = 'Cross-Workspace Analyst';
+        const agentInA = newAgent(sharedAgentTitle, {
+          name: 'Analyze',
+          model: played,
+          instructions: 'Copied analyst instructions from Munich.',
+        });
+        const agentInB = newAgent(sharedAgentTitle, {
+          name: 'ExistingB',
+          model: played,
+          instructions: 'Pre-existing analyst in Beijing.',
+        });
+        await withWorkspaceFetch(wsA, async () => {
+          expect((await flowService.addFlow(agentInA)).success).toBe(true);
+        });
+        await withWorkspaceFetch(wsB, async () => {
+          expect((await flowService.addFlow(agentInB)).success).toBe(true);
+        });
+        expect(
+          (
+            await apiJson(wsA, '/api/mcp/servers', 'POST', {
+              name: 'munich-docs',
+              transport: 'streamable',
+              serverUrl: 'https://docs.munich.example/mcp',
+              headers: {},
+              disabled: true,
+            })
+          ).status,
+        ).toBe(201);
+
+        const builtPkg = await apiJson<{ ok: boolean; json?: string }>(wsA, '/api/packages/build', 'POST', {
+          selection: { flowIds: [agentInA.id], mcpServerNames: ['munich-docs'], modelIds: [] },
+          metadata: { id: 'munich-analyst-pkg', name: 'Munich Analyst Package', version: '1.0.0' },
+        });
+        expect(builtPkg.status).toBe(200);
+        expect(builtPkg.body.ok).toBe(true);
+        const manifestJson = builtPkg.body.json!;
+        const parsedManifest = JSON.parse(manifestJson) as {
+          flows: Array<{ flow: { id: string } }>;
+          models?: Array<{ id: string }>;
+        };
+        const manifestFlowId = parsedManifest.flows[0].flow.id;
+        const modelMappings = Object.fromEntries((parsedManifest.models ?? []).map(m => [m.id, played.id]));
+
+        const dryPreview = await apiJson<{ ok: boolean; dryRun: boolean; reviewDigest?: string }>(wsB, '/api/packages/install', 'POST', {
+          source: 'file',
+          manifest: parsedManifest,
+          consentGranted: false,
+        });
+        expect(dryPreview.status).toBe(200);
+        expect(dryPreview.body.reviewDigest).toBeDefined();
+
+        const installedPkg = await apiJson<{ ok: boolean; errors: unknown[] }>(
+          wsB,
+          '/api/packages/install',
+          'POST',
+          {
+            source: 'file',
+            manifest: parsedManifest,
+            consentGranted: true,
+            reviewDigest: dryPreview.body.reviewDigest,
+            modelMappings,
+            renames: { flows: { [manifestFlowId]: 'Cross-Workspace Analyst (Munich)' } },
+          },
+        );
+        expect(installedPkg.status).toBe(200);
+        expect(installedPkg.body.errors).toEqual([]);
+
+        let copiedFlowId = '';
+        await withWorkspaceFetch(wsB, async () => {
+          const flowsInB = await flowService.loadFlows();
+          expect(flowsInB.some(f => f.name === sharedAgentTitle)).toBe(true);
+          const copied = flowsInB.find(f => f.name === 'Cross-Workspace Analyst (Munich)')!;
+          expect(copied).toBeDefined();
+          copiedFlowId = copied.id;
+
+          const copiedChatId = nextId('copied-agent-chat');
+          await flujo.api().sendMessage(copiedChatId, {
+            clientId: 'cp-1',
+            text: 'Run copied Munich analyst in Beijing',
+            when: 'after',
+            setup: { answerer: { kind: 'agent', id: copiedFlowId, name: copied.name }, apps: [], level: 'never' },
+          });
+          await flujo.rest();
+          expect(flujo.ai.told.some(t => t.includes('Copied analyst instructions from Munich.'))).toBe(true);
+        });
+        const appsInB = (await apiJson<Array<{ name: string }>>(wsB, '/api/mcp/servers')).body;
+        expect(appsInB.some(a => a.name === 'munich-docs')).toBe(true);
+
+        // 4) Delete wsB in Window 1 while Window 2 opens wsB -> WorkspaceBootstrap renders WaitingRoom deleted-workspace recovery and brings wsB right back!
+        expect((await apiJson('default-workspace', '/api/workspaces', 'DELETE', { name: wsB })).status).toBe(200);
+
+        const win2Deleted = await mountInWorkspace(wsB, `/chat?workspace=${encodeURIComponent(wsB)}`, () => {
+          const WorkspaceBootstrap = (require('@/frontend/components/WorkspaceBootstrap') as typeof import('@/frontend/components/WorkspaceBootstrap')).default;
+          return h(WorkspaceBootstrap, null, h('div', { 'data-testid': 'ws-b-inside' }, 'Recovered Beijing Workspace Ready'));
+        });
+
+        const recoverBtn = await waitUntil(
+          () => Boolean(within(win2Deleted.container).queryByRole('button', { name: pageWords('gone.bringBack') })),
+          { waitingFor: 'WorkspaceBootstrap WaitingRoom to offer Bring it back button for deleted active workspace wsB', timeoutMs: 15_000 },
+        ).then(() => within(win2Deleted.container).getByRole('button', { name: pageWords('gone.bringBack') }));
+        await clickButton(recoverBtn);
+
+        await waitUntil(
+          () => (win2Deleted.container.textContent ?? '').includes('Recovered Beijing Workspace Ready'),
+          { waitingFor: 'WorkspaceBootstrap to restore deleted workspace wsB and mount children', timeoutMs: 15_000 },
+        );
+        win2Deleted.unmount();
+
+        await restartFlujo();
+        await withWorkspaceFetch(wsB, async () => {
+          const snapB = await flujo.api().openChat(chatB, {});
+          expect(snapB.messages.some(m => String(m.content).includes('Beijing stream finished.'))).toBe(true);
+          const flowsAfter = await flowService.loadFlows();
+          expect(flowsAfter.some(f => f.id === copiedFlowId)).toBe(true);
+        });
+      } finally {
+        flujo.ai.thinks = false;
+        for (const slug of createdSlugs) await cleanupWorkspace(slug);
+      }
+    },
+  },
+  {
+    what: 'inspects candidate data folders on Settings, stops an in-flight data-folder move cleanly, moves the data folder and rewrites stored paths on restart, shows OtherFolderNotice and GoBackToFolder, and falls back with LeftOutNotice when the chosen drive is gone',
+    state: 'Settings DataFolderSettings, OtherFolderNotice, GoBackToFolder and LeftOutNotice across real whereToStart launcher restarts, stopped mid-move cleanup, path rewriting, and disconnected data folder drive',
+    async run() {
+      const originalDataDir = process.env.FLUJO_DATA_DIR!;
+      const originalRuntimeEnvDir = process.env.FLUJO_RUNTIME_ENV_DIR;
+      const originalStart = process.env.FLUJO_START;
+      const runtimeEnvDir = await makeTempDir('runtime-env');
+      const nonEmptyParent = await makeTempDir('drive-with-photos');
+      const stoppedDest = path.join(await makeTempDir('stopped-move-root'), 'flujo-stopped');
+      const movedDest = path.join(await makeTempDir('second-drive'), 'flujo-moved');
+      const goneDrivePath = path.join(await makeTempDir('gone-drive-parent'), 'unplugged-drive', 'flujo-data');
+      const moveTestWs = await makeWorkspace(nextId('data-move-ws'));
+
+      const setStartEnv = (folder: string, how: 'there' | 'taken' | 'empty', leftOut: unknown[] = []) => {
+        process.env.FLUJO_DATA_DIR = folder;
+        process.env.FLUJO_RUNTIME_ENV_DIR = runtimeEnvDir;
+        process.env.FLUJO_START = JSON.stringify({
+          port: '4200',
+          given: [],
+          leftOut,
+          usualFolder: originalDataDir,
+          how,
+        });
+        const startCache = (globalThis as { __flujoStart?: Record<string, unknown> }).__flujoStart;
+        if (startCache) for (const k of Object.keys(startCache)) delete startCache[k];
+      };
+
+      try {
+        await seedWorkspaceDefaults(moveTestWs);
+        // Save an MCP server in moveTestWs whose args reference a path inside originalDataDir so takeAlong rewrites it to movedDest!
+        const appInsideDataPath = path.join(originalDataDir, 'workspaces', moveTestWs, 'mcp-servers', 'local-helper', 'index.js');
+        expect(
+          (
+            await apiJson(moveTestWs, '/api/mcp/servers', 'POST', {
+              name: 'path-bound-app',
+              transport: 'stdio',
+              command: process.execPath,
+              args: [appInsideDataPath],
+              env: {},
+              disabled: true,
+            })
+          ).status,
+        ).toBe(201);
+        const chatInMovedWs = nextId('data-move-chat');
+        await withWorkspaceFetch(moveTestWs, async () => {
+          await flujo.api().sendMessage(chatInMovedWs, {
+            clientId: 'dm-1',
+            text: 'Message stored before moving the data folder to another drive',
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.rest();
+        });
+
+        await fs.writeFile(path.join(nonEmptyParent, 'family-photo.jpg'), 'jpeg-bytes');
+        setStartEnv(originalDataDir, 'there');
+        await flujo.part<typeof import('@/backend/services/theStart')>('backend/services/theStart').noteThisStart();
+
+        const mountDataFolder = () =>
+          mountInWorkspace(moveTestWs, '/settings?section=dataFolder', () => {
+            const OtherFolderNotice = (require('@/frontend/components/OtherFolderNotice') as typeof import('@/frontend/components/OtherFolderNotice')).default;
+            const LeftOutNotice = (require('@/frontend/components/LeftOutNotice') as typeof import('@/frontend/components/LeftOutNotice')).default;
+            const Settings = (require('@/frontend/components/Settings') as typeof import('@/frontend/components/Settings')).default;
+            return h('div', null, h(LeftOutNotice), h(OtherFolderNotice), h(Settings));
+          });
+
+        // 1) Open DataFolderSettings sheet, inspect current folder (same), inside folder (inside), and non-empty folder (<folder>/FLUJO)
+        let view = await mountDataFolder();
+        const moveBtn = await waitUntil(
+          () => Boolean(within(view.container).queryByRole('button', { name: pageWords('dataFolder.move') })),
+          { waitingFor: 'DataFolderSettings Change folder button', timeoutMs: 15_000 },
+        ).then(() => within(view.container).getByRole('button', { name: pageWords('dataFolder.move') }));
+        await clickButton(moveBtn);
+
+        const sheet = await waitUntil(
+          () => Boolean(document.querySelector('[role="dialog"]')),
+          { waitingFor: 'DataFolderSettings ChooseFolder sheet to open', timeoutMs: 15_000 },
+        ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
+        const pathInput = within(sheet).getByLabelText(pageWords('dataFolder.title')) as HTMLInputElement;
+
+        await changeInput(pathInput, originalDataDir);
+        await waitUntil(
+          () => (sheet.textContent ?? '').includes(pageWords('problem.data-folder-same')),
+          { waitingFor: 'ChooseFolder to refuse choosing the current data folder', timeoutMs: 10_000 },
+        );
+
+        await changeInput(pathInput, path.join(originalDataDir, 'workspaces', moveTestWs));
+        await waitUntil(
+          () => (sheet.textContent ?? '').includes(pageWords('problem.data-folder-inside')),
+          { waitingFor: 'ChooseFolder to refuse choosing a path inside workspaces/', timeoutMs: 10_000 },
+        );
+
+        await changeInput(pathInput, nonEmptyParent);
+        await waitUntil(
+          () => (sheet.textContent ?? '').includes(path.join(nonEmptyParent, 'FLUJO')),
+          { waitingFor: 'ChooseFolder to place data into <nonEmptyParent>/FLUJO beside other files', timeoutMs: 10_000 },
+        );
+
+        // 2) Start moving to stoppedDest and stop it (if still copying) or verify stop route cleans up when cancelled!
+        await changeInput(pathInput, stoppedDest);
+        const takeAlongBtn1 = await waitUntil(
+          () => Boolean(within(sheet).queryByRole('button', { name: pageWords('dataFolder.takeAlong') })),
+          { waitingFor: 'Take my data along button for stoppedDest', timeoutMs: 10_000 },
+        ).then(() => within(sheet).getByRole('button', { name: pageWords('dataFolder.takeAlong') }));
+
+        // Add a batch of files in originalDataDir/workspaces so takeAlong copy runs across multiple files and Stop cancels mid-copy!
+        const bulkScratchDir = path.join(originalDataDir, 'workspaces', moveTestWs, 'db', 'scratch-copy-load');
+        await fs.mkdir(bulkScratchDir, { recursive: true });
+        await Promise.all(
+          Array.from({ length: 150 }, (_, idx) =>
+            fs.writeFile(path.join(bulkScratchDir, `blob-${idx}.bin`), Buffer.alloc(16 * 1024, idx % 251)),
+          ),
+        );
+
+        await clickButton(takeAlongBtn1);
+        expect((await apiJson(moveTestWs, '/api/data-folder', 'POST', { action: 'stop' })).status).toBe(200);
+        await waitUntil(async () => {
+          const news = (await apiJson<{ moving?: unknown }>(moveTestWs, '/api/data-folder')).body;
+          return !news.moving;
+        }, { waitingFor: 'stopped data-folder move to settle', timeoutMs: 15_000 });
+        await removeWithRetry(bulkScratchDir).catch(() => undefined);
+
+        // Reset any saved FLUJO_DATA_DIR in case fast disk finished right before stop arrived, then perform the full move to movedDest!
+        {
+          const { saveRuntimeValue } = flujo.part<typeof import('@/backend/services/runtimeEnvironment')>('backend/services/runtimeEnvironment');
+          const { writeLastStart, readLastStart } = require('../../bin/start-values.mjs') as typeof import('../../bin/start-values.mjs');
+          await saveRuntimeValue('FLUJO_DATA_DIR', '');
+          await writeLastStart(runtimeEnvDir, { ...(await readLastStart(runtimeEnvDir)), take: undefined });
+        }
+
+        // 3) Move data folder via DataFolderSettings UI to movedDest ("Take my data along"), then restart FLUJO through real whereToStart()!
+        view = await view.reload('/settings?section=dataFolder');
+        const moveBtn2 = await waitUntil(
+          () => Boolean(within(view.container).queryByRole('button', { name: pageWords('dataFolder.move') })),
+          { waitingFor: 'DataFolderSettings Change folder button before real move', timeoutMs: 15_000 },
+        ).then(() => within(view.container).getByRole('button', { name: pageWords('dataFolder.move') }));
+        await clickButton(moveBtn2);
+
+        const sheet2 = await waitUntil(
+          () => Boolean(document.querySelector('[role="dialog"]')),
+          { waitingFor: 'ChooseFolder sheet for movedDest', timeoutMs: 15_000 },
+        ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
+        await changeInput(within(sheet2).getByLabelText(pageWords('dataFolder.title')) as HTMLInputElement, movedDest);
+        const takeAlongBtn2 = await waitUntil(
+          () => Boolean(within(sheet2).queryByRole('button', { name: pageWords('dataFolder.takeAlong') })),
+          { waitingFor: 'Take my data along button for movedDest', timeoutMs: 10_000 },
+        ).then(() => within(sheet2).getByRole('button', { name: pageWords('dataFolder.takeAlong') }));
+        await clickButton(takeAlongBtn2);
+
+        await waitUntil(async () => {
+          const news = (await apiJson<{ moving?: unknown; isWaiting: boolean }>(moveTestWs, '/api/data-folder')).body;
+          return !news.moving && news.isWaiting;
+        }, { waitingFor: 'background takeAlong copy to finish and mark FLUJO waiting for restart', timeoutMs: 30_000 });
+        view.unmount();
+
+        // Simulate the launcher's next start via real whereToStart() -> completes final delta sync + renamePlaces()!
+        const { whereToStart } = require('../../bin/start-values.mjs') as typeof import('../../bin/start-values.mjs');
+        const nextLaunch = await whereToStart({
+          directory: runtimeEnvDir,
+          load: () => undefined,
+          given: { NODE_ENV: 'test' },
+          givenPort: '4200',
+          usualFolder: originalDataDir,
+          isRunning: async () => false,
+        });
+        const realMovedDest = await fs.realpath(movedDest);
+        expect(nextLaunch.dataRoot).toBe(realMovedDest);
+        expect(nextLaunch.start.how).toBe('taken');
+
+        await restartFlujo(async () => {
+          setStartEnv(nextLaunch.dataRoot, nextLaunch.start.how, nextLaunch.start.leftOut);
+        });
+        await flujo.part<typeof import('@/backend/services/theStart')>('backend/services/theStart').noteThisStart();
+
+        // Mount page after restart into movedDest: OtherFolderNotice renders, chats & rewritten app paths are intact, and GoBackToFolder is offered!
+        view = await mountDataFolder();
+        await waitUntil(
+          () =>
+            (view.container.textContent ?? '').includes(realMovedDest) &&
+            Boolean(within(view.container).queryAllByRole('button', { name: pageWords('dataFolder.goBack') }).length > 0),
+          { waitingFor: 'OtherFolderNotice and DataFolderSettings to show new folder and Go back button', timeoutMs: 15_000 },
+        );
+
+        const appsInMoved = (await apiJson<Array<{ name: string; args?: string[] }>>(moveTestWs, '/api/mcp/servers')).body;
+        const rewrittenApp = appsInMoved.find(a => a.name === 'path-bound-app')!;
+        expect(rewrittenApp.args?.[0]?.startsWith(realMovedDest)).toBe(true);
+
+        await withWorkspaceFetch(moveTestWs, async () => {
+          const snapMoved = await flujo.api().openChat(chatInMovedWs, {});
+          expect(
+            snapMoved.messages.some(m => String(m.content).includes('Message stored before moving the data folder to another drive')),
+          ).toBe(true);
+        });
+
+        // Click "Go back to the previous folder" in GoBackToFolder and confirm!
+        const goBackBtns = within(view.container).getAllByRole('button', { name: pageWords('dataFolder.goBack') });
+        await clickButton(goBackBtns[0]);
+        const goBackDialog = await waitUntil(
+          () => Boolean(document.querySelector('[role="dialog"]')),
+          { waitingFor: 'GoBackToFolder confirmation dialog to open', timeoutMs: 15_000 },
+        ).then(() => document.querySelector('[role="dialog"]') as HTMLElement);
+        await clickButton(within(goBackDialog).getByRole('button', { name: pageWords('dataFolder.goBack') }));
+        await waitUntil(async () => {
+          const news = (await apiJson<{ isWaiting: boolean }>(moveTestWs, '/api/data-folder')).body;
+          return news.isWaiting;
+        }, { waitingFor: 'GoBackToFolder to schedule return to originalDataDir on next start', timeoutMs: 15_000 });
+        view.unmount();
+
+        // 4) Now simulate the configured data folder being on an unplugged/gone drive (empty mount point after previously working):
+        //    whereToStart() falls back to the last working folder and LeftOutNotice warns on the page until the person clicks Keep!
+        {
+          const { saveRuntimeValue } = flujo.part<typeof import('@/backend/services/runtimeEnvironment')>('backend/services/runtimeEnvironment');
+          const { writeLastStart, readLastStart } = require('../../bin/start-values.mjs') as typeof import('../../bin/start-values.mjs');
+          await saveRuntimeValue('FLUJO_DATA_DIR', goneDrivePath);
+          const prevLast = await readLastStart(runtimeEnvDir);
+          await writeLastStart(runtimeEnvDir, {
+            ...prevLast,
+            worked: { ...prevLast.worked, FLUJO_DATA_DIR: goneDrivePath },
+            place: realMovedDest,
+            take: undefined,
+          });
+          // Simulate an unmounted drive directory (exists as empty mountpoint without workspaces/)
+          await fs.mkdir(goneDrivePath, { recursive: true });
+        }
+
+        const fallbackLaunch = await whereToStart({
+          directory: runtimeEnvDir,
+          load: () => undefined,
+          given: { NODE_ENV: 'test' },
+          givenPort: '4200',
+          usualFolder: originalDataDir,
+          isRunning: async () => false,
+        });
+        expect(fallbackLaunch.dataRoot).toBe(await fs.realpath(originalDataDir));
+        expect(fallbackLaunch.start.leftOut).toEqual([
+          expect.objectContaining({ name: 'FLUJO_DATA_DIR', value: goneDrivePath, why: 'gone' }),
+        ]);
+
+        await restartFlujo(async () => {
+          setStartEnv(fallbackLaunch.dataRoot, fallbackLaunch.start.how, fallbackLaunch.start.leftOut);
+        });
+        await flujo.part<typeof import('@/backend/services/theStart')>('backend/services/theStart').noteThisStart();
+
+        view = await mountDataFolder();
+        await waitUntil(
+          () => (view.container.textContent ?? '').includes(goneDrivePath),
+          { waitingFor: 'LeftOutNotice warning banner to report the gone drive path on the page', timeoutMs: 15_000 },
+        );
+        const keepBtns = within(view.container).getAllByRole('button', { name: pageWords('start.left.keep') });
+        await clickButton(keepBtns[0]);
+        await waitUntil(
+          () => !(view.container.textContent ?? '').includes(goneDrivePath),
+          { waitingFor: 'clicking Keep on LeftOutNotice to adopt fallback folder and dismiss warning', timeoutMs: 15_000 },
+        );
+        view.unmount();
+      } finally {
+        process.env.FLUJO_DATA_DIR = originalDataDir;
+        if (originalRuntimeEnvDir === undefined) delete process.env.FLUJO_RUNTIME_ENV_DIR;
+        else process.env.FLUJO_RUNTIME_ENV_DIR = originalRuntimeEnvDir;
+        if (originalStart === undefined) delete process.env.FLUJO_START;
+        else process.env.FLUJO_START = originalStart;
+        const startCache = (globalThis as { __flujoStart?: Record<string, unknown> }).__flujoStart;
+        if (startCache) for (const k of Object.keys(startCache)) delete startCache[k];
+        await restartFlujo();
+        await cleanupWorkspace(moveTestWs);
       }
     },
   },

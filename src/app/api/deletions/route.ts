@@ -8,9 +8,9 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 import { handsOf, isThingToDelete } from './addresses';
 
 /** GET /api/deletions: what this person deletes or brings back right now, for a page that was opened anew meanwhile. */
-async function GET_handler(request: Request) {
+async function GET_handler(request?: Request) {
   const locked = await assertUnlocked();
-  return locked ?? Response.json(await runningDeletions(handsOf(request)));
+  return locked ?? Response.json(await runningDeletions(request ? handsOf(request) : undefined));
 }
 
 /**
