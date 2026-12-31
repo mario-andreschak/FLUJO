@@ -230,7 +230,7 @@ export class OpenRouterAgentAdapter implements CompletionAdapter {
         ...(input.maxTokens !== undefined ? { maxOutputTokens: input.maxTokens } : {}),
         ...(effort
           && ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(effort)
-          && (supports('reasoning') || supports('reasoning_effort'))
+          && (supports('reasoning') || supports('reasoning_effort') || supports('include_reasoning'))
           ? { reasoning: { effort: effort as 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' } }
           : {}),
         ...(input.conversationId ? { sessionId: input.conversationId } : {}),

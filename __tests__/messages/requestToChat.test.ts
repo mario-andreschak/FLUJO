@@ -58,21 +58,45 @@ describe('translateMessagesRequest', () => {
 
   it.each([
     ['max_tokens', 0], ['temperature', 'warm'], ['stream', 'yes'], ['stop_sequences', ['']],
-    ['thinking', 'yes'], ['output_config', 'json'],
   ])('refuses an unreadable %s by name', (param, value) => {
     expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], [param]: value }))
       .toThrow(expect.objectContaining({ param }));
   });
 
-  it('refuses malformed thinking and output_config settings by name', () => {
-    expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], thinking: { type: 'enabled', budget_tokens: 0 } }))
-      .toThrow(expect.objectContaining({ param: 'thinking.budget_tokens' }));
-    expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], thinking: { type: 'unknown' } }))
-      .toThrow(expect.objectContaining({ param: 'thinking.type' }));
-    expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], output_config: { effort: '' } }))
-      .toThrow(expect.objectContaining({ param: 'output_config.effort' }));
-    expect(() => translateMessagesRequest({ model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }], output_config: { format: { type: 'json_schema' } } }))
-      .toThrow(expect.objectContaining({ param: 'output_config.format' }));
+  it('ignores unreadable thinking and output_config settings without failing requests that worked before', () => {
+    expect(translateMessagesRequest({
+      model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }],
+      thinking: 'yes', output_config: 'json',
+    })).toMatchObject({
+      ignoredSettings: ['thinking', 'output_config'],
+      chat: { messages: [{ role: 'user', content: 'Hi' }] },
+    });
+
+    const withEffortAndBadThinking = translateMessagesRequest({
+      model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }],
+      thinking: { type: 'enabled', budget_tokens: 0 }, output_config: { effort: 'high' },
+    });
+    expect(withEffortAndBadThinking.ignoredSettings).toEqual(['thinking']);
+    expect(withEffortAndBadThinking.chat.requestedThinking).toEqual({
+      kind: 'effort', effort: 'high', param: 'output_config.effort',
+    });
+
+    expect(translateMessagesRequest({
+      model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }],
+      thinking: { type: 'unknown' }, output_config: { effort: '', format: 'bad' },
+    }).ignoredSettings).toEqual(['thinking', 'output_config.effort', 'output_config.format']);
+
+    expect(translateMessagesRequest({
+      model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }],
+      output_config: { format: { type: 'json_schema' } },
+    }).chat.requestedResponseFormat).toEqual({ type: 'json_object' });
+
+    const plainText = translateMessagesRequest({
+      model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Hi' }],
+      output_config: { format: { type: 'text' } },
+    });
+    expect(plainText.ignoredSettings).toEqual([]);
+    expect(plainText.chat.requestedResponseFormat).toBeUndefined();
   });
 
   it('tells a model which tool it must call, forwards format and thinking only to direct models, and leaves an agent untouched', () => {

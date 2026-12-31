@@ -183,33 +183,21 @@ function withIgnoredSettings(response: Response, ignoredSettings: readonly strin
   return response;
 }
 
-function responseFormatOf(raw: unknown): RequestedResponseFormat | undefined | Response {
+function responseFormatOf(raw: unknown, ignoredSettings: string[]): RequestedResponseFormat | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (!isPlainObject(raw)) {
-    return openAiApiError(400, 'response_format must be an object.', 'invalid_request', 'response_format');
+    ignoredSettings.push('response_format');
+    return undefined;
   }
   if (raw.type === 'text') return undefined;
   if (raw.type === 'json_object') return { type: 'json_object' };
   if (raw.type !== 'json_schema') {
-    return openAiApiError(400, 'response_format.type must be text, json_object or json_schema.', 'invalid_request', 'response_format.type');
+    ignoredSettings.push('response_format');
+    return undefined;
   }
-  if (!isPlainObject(raw.json_schema)) {
-    return openAiApiError(400, 'response_format.json_schema must be an object.', 'invalid_request', 'response_format.json_schema');
-  }
-  const spec = raw.json_schema;
-  const name = typeof spec.name === 'string' ? spec.name.trim() : '';
-  if (!name) {
-    return openAiApiError(400, 'response_format.json_schema.name must be a non-empty string.', 'invalid_request', 'response_format.json_schema.name');
-  }
-  if (!isPlainObject(spec.schema)) {
-    return openAiApiError(400, 'response_format.json_schema.schema must be a JSON Schema object.', 'invalid_request', 'response_format.json_schema.schema');
-  }
-  if (spec.strict !== undefined && spec.strict !== null && typeof spec.strict !== 'boolean') {
-    return openAiApiError(400, 'response_format.json_schema.strict must be true or false.', 'invalid_request', 'response_format.json_schema.strict');
-  }
-  if (spec.description !== undefined && spec.description !== null && typeof spec.description !== 'string') {
-    return openAiApiError(400, 'response_format.json_schema.description must be a string.', 'invalid_request', 'response_format.json_schema.description');
-  }
+  const spec = isPlainObject(raw.json_schema) ? raw.json_schema : raw;
+  if (!isPlainObject(spec.schema)) return { type: 'json_object' };
+  const name = (typeof spec.name === 'string' ? spec.name.trim() : '') || 'response';
   return {
     type: 'json_schema',
     json_schema: {
@@ -225,14 +213,11 @@ function thinkingOf(
   data: ChatCompletionRequest,
   isDirect: boolean,
   ignoredSettings: string[],
-): RequestedThinking | undefined | Response {
+): RequestedThinking | undefined {
   if (data.requestedThinking) return isDirect ? data.requestedThinking : undefined;
   if (data.reasoning_effort !== undefined && data.reasoning_effort !== null) {
     const effort = typeof data.reasoning_effort === 'string' ? data.reasoning_effort.trim() : '';
-    if (!effort) {
-      return openAiApiError(400, 'reasoning_effort must be a non-empty string.', 'invalid_request', 'reasoning_effort');
-    }
-    if (!isDirect) {
+    if (!effort || !isDirect) {
       ignoredSettings.push('reasoning_effort');
       return undefined;
     }
@@ -293,15 +278,12 @@ function resolveChatRequestSettings(
     if (isDirect) responseFormat = data.requestedResponseFormat;
   } else if (data.response_format !== undefined && data.response_format !== null) {
     if (isDirect) {
-      const parsed = responseFormatOf(data.response_format);
-      if (parsed instanceof Response) return parsed;
-      responseFormat = parsed;
+      responseFormat = responseFormatOf(data.response_format, ignoredSettings);
     } else if (!isPlainObject(data.response_format) || data.response_format.type !== 'text') {
       ignoredSettings.push('response_format');
     }
   }
   const thinking = thinkingOf(data, isDirect, ignoredSettings);
-  if (thinking instanceof Response) return thinking;
   const maxTokens = data.max_completion_tokens ?? data.max_tokens ?? undefined;
   let tools = data.tools;
   const words: string[] = [];
@@ -922,15 +904,20 @@ async function processAdmittedChatCompletion(
   }
 
   if (personaTarget) {
-    return processPersonaChatCompletion(
-      data,
-      personaTarget,
-      flujo,
-      requireApproval,
-      flujodebug,
-      conversationId,
-      continueDebug,
-      userTurn,
+    const personaSettings = resolveChatRequestSettings(data, false);
+    if (personaSettings instanceof Response) return personaSettings;
+    return withIgnoredSettings(
+      await processPersonaChatCompletion(
+        data,
+        personaTarget,
+        flujo,
+        requireApproval,
+        flujodebug,
+        conversationId,
+        continueDebug,
+        userTurn,
+      ),
+      personaSettings.ignoredSettings,
     );
   }
 

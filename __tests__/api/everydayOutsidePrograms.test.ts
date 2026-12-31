@@ -2025,6 +2025,11 @@ describe('JSON format and thinking depth from coding programs across stand-in wi
         }
       }
       const rf = body.response_format as { type?: string; json_schema?: { schema?: unknown } } | undefined;
+      if (rf?.type === 'json_object' && !/\bjson\b/i.test(JSON.stringify(body.messages))) {
+        schemasReceived.push({ status: 400, body });
+        writeOpenAi400(res, "Invalid parameter: 'messages' must contain the word 'json' in some form, to use 'response_format' of type 'json_object'.", 'messages');
+        return;
+      }
       if (rf?.type === 'json_schema' && findSchemaKeyword(rf.json_schema?.schema, 'minLength')) {
         schemasReceived.push({ status: 400, body });
         writeOpenAi400(res, "Invalid schema for response_format: keyword 'minLength' is not supported.", 'response_format');
@@ -2499,6 +2504,18 @@ describe('JSON format and thinking depth from coding programs across stand-in wi
         expect(jsonObjReply.parsed).toEqual({ city: 'Vienna', ok: true });
         expect(schemasReceived.slice(jsonObjStart)[0]?.body.response_format).toEqual({ type: 'json_object' });
 
+        const noJsonWordStart = schemasReceived.length;
+        const noJsonWordReply = await openAiClient().chat.completions.create({
+          model: 'model-SchemasWire',
+          messages: [{ role: 'user', content: 'Capital of Austria?' }],
+          response_format: { type: 'json_object' },
+        });
+        expect(JSON.parse(noJsonWordReply.choices[0]?.message?.content ?? '')).toEqual({ city: 'Vienna', ok: true });
+        const noJsonWordCalls = schemasReceived.slice(noJsonWordStart);
+        expect(noJsonWordCalls.map(c => c.status)).toEqual([200]);
+        expect(noJsonWordCalls[0]?.body.response_format).toEqual({ type: 'json_object' });
+        expect(JSON.stringify(noJsonWordCalls[0]?.body.messages)).toContain('JSON');
+
         const refusedSchemaStart = schemasReceived.length;
         const fallbackReply = await askCodingProgram({
           model: 'model-SchemasWire',
@@ -2620,10 +2637,23 @@ describe('JSON format and thinking depth from coding programs across stand-in wi
         expect(jsonObjectCalls).toHaveLength(1);
         expect((jsonObjectCalls[0]!.body as { output_config?: { format?: unknown } }).output_config?.format).toBeUndefined();
         expect(JSON.stringify((jsonObjectCalls[0]!.body as { system?: unknown }).system ?? '')).toContain('JSON object');
+
+        const smallBudgetStart = anthropicStandIn.requests.length;
+        const smallBudgetReply = await anthropicClient().messages.create({
+          model: 'model-AnthropicBudgetWire',
+          max_tokens: 4096,
+          thinking: { type: 'enabled', budget_tokens: 500 },
+          messages: [{ role: 'user', content: 'Return Vienna JSON' }],
+        } as unknown as Anthropic.MessageCreateParamsNonStreaming);
+        const smallBudgetText = smallBudgetReply.content[0]?.type === 'text' ? smallBudgetReply.content[0].text : '';
+        expect(JSON.parse(smallBudgetText)).toEqual({ city: 'Vienna', ok: true });
+        const smallBudgetCalls = anthropicStandIn.requests.slice(smallBudgetStart).filter(r => r.path === '/v1/messages');
+        expect(smallBudgetCalls.map(c => c.status)).toEqual([200]);
+        expect((smallBudgetCalls[0]!.body as { thinking?: unknown }).thinking).toEqual({ type: 'enabled', budget_tokens: 1024 });
       },
     },
     {
-      name: 'agents keep their own step settings and malformed thinking is refused only where the real service refuses it',
+      name: 'agents keep their own step settings and unreadable or partial format and thinking settings never break requests that answered before',
       run: async () => {
         const chatFlow = await openAiClient().chat.completions.create({
           model: 'flow-OutsideChatFlow',
@@ -2657,24 +2687,32 @@ describe('JSON format and thinking depth from coding programs across stand-in wi
         expect(msgFlow.response.headers.get('x-flujo-ignored-settings')).toContain('output_config.effort');
         expect(msgFlow.response.headers.get('x-flujo-ignored-settings')).toContain('output_config.format');
 
-        await expect(anthropicClient().messages.create({
+        const msgMalformedThinking = await anthropicClient().messages.create({
           model: 'model-NeitherWire',
           max_tokens: 256,
           thinking: 'yes',
-          messages: [{ role: 'user', content: 'Malformed Anthropic thinking' }],
-        } as unknown as Anthropic.MessageCreateParamsNonStreaming)).rejects.toMatchObject({ status: 400 });
+          output_config: { format: { type: 'json_object' } },
+          messages: [{ role: 'user', content: 'Malformed Anthropic thinking still answers' }],
+        } as unknown as Anthropic.MessageCreateParamsNonStreaming).withResponse();
+        expect(msgMalformedThinking.response.status).toBe(200);
+        expect(msgMalformedThinking.response.headers.get('x-flujo-ignored-settings')).toContain('thinking');
 
-        await expect(openAiClient().responses.create({
+        const respMalformedReasoning = await openAiClient().responses.create({
           model: 'model-NeitherWire',
-          input: 'Malformed Responses reasoning',
+          input: 'Malformed Responses reasoning still answers',
           reasoning: 'hard',
-        } as unknown as OpenAI.Responses.ResponseCreateParamsNonStreaming)).rejects.toMatchObject({ status: 400, param: 'reasoning' });
+        } as unknown as OpenAI.Responses.ResponseCreateParamsNonStreaming).withResponse();
+        expect(respMalformedReasoning.response.status).toBe(200);
+        expect(respMalformedReasoning.response.headers.get('x-flujo-ignored-settings')).toContain('reasoning');
 
-        await expect(openAiClient().chat.completions.create({
-          model: 'model-NeitherWire',
-          messages: [{ role: 'user', content: 'Malformed Chat reasoning_effort' }],
+        const chatMalformedEffortAndNamelessSchema = await openAiClient().chat.completions.create({
+          model: 'model-SchemasWire',
+          messages: [{ role: 'user', content: 'Empty Chat reasoning_effort and nameless json_schema still answer' }],
           reasoning_effort: '' as OpenAI.ReasoningEffort,
-        })).rejects.toMatchObject({ status: 400, param: 'reasoning_effort' });
+          response_format: { type: 'json_schema', json_schema: { schema: STRICT_CITY_SCHEMA } } as unknown as OpenAI.ResponseFormatJSONSchema,
+        }).withResponse();
+        expect(chatMalformedEffortAndNamelessSchema.response.status).toBe(200);
+        expect(chatMalformedEffortAndNamelessSchema.response.headers.get('x-flujo-ignored-settings')).toContain('reasoning_effort');
 
         const chatWithUnknownThinking = await openAiClient().chat.completions.create({
           model: 'model-NeitherWire',

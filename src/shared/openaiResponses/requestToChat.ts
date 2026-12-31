@@ -59,11 +59,10 @@ const SKIPPED_HISTORY_ITEMS = new Set([
   'mcp_call', 'mcp_list_tools', 'mcp_approval_request',
 ]);
 const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
-const FLOW_SETTINGS: ReadonlySet<string> = new Set([
+const SETTINGS: ReadonlySet<string> = new Set([
   'input', 'instructions', 'max_output_tokens', 'metadata', 'model', 'previous_response_id',
-  'stream', 'temperature', 'text', 'tool_choice', 'tools',
+  'reasoning', 'stream', 'temperature', 'text', 'tool_choice', 'tools',
 ]);
-const DIRECT_SETTINGS: ReadonlySet<string> = new Set([...FLOW_SETTINGS, 'reasoning']);
 const REASONING_SETTINGS: ReadonlySet<string> = new Set(['effort']);
 const TEXT_SETTINGS: ReadonlySet<string> = new Set(['format']);
 const PLAIN_TEXT = { type: 'text' };
@@ -118,49 +117,57 @@ function refuseUnreadableSettings(body: JsonObject): void {
   }
 }
 
-function parseTextFormat(value: unknown): { echoFormat: JsonObject; responseFormat: RequestedResponseFormat } | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (!isObject(value)) throw invalid('text', 'text must be an object.');
-  if (value.format === undefined || value.format === null) return undefined;
-  if (!isObject(value.format)) throw invalid('text.format', 'text.format must be an object.');
+function parseTextFormat(
+  value: unknown,
+  isDirect: boolean,
+): { echoFormat?: JsonObject; responseFormat?: RequestedResponseFormat; ignored: string[] } {
+  if (value === undefined || value === null) return { ignored: [] };
+  if (!isObject(value)) return { ignored: ['text'] };
+  const extraIgnored = settingsWithoutEffect(value, TEXT_SETTINGS, 'text.');
+  if (value.format === undefined || value.format === null) return { ignored: extraIgnored };
+  if (!isObject(value.format)) return { ignored: ['text.format', ...extraIgnored] };
   const format = value.format;
-  if (format.type === 'text') return undefined;
+  if (format.type === 'text') return { ignored: extraIgnored };
+  if (!isDirect) return { ignored: ['text.format', ...extraIgnored] };
   if (format.type === 'json_object') {
-    return { echoFormat: format, responseFormat: { type: 'json_object' } };
+    return { echoFormat: format, responseFormat: { type: 'json_object' }, ignored: extraIgnored };
   }
-  if (format.type !== 'json_schema') {
-    throw invalid('text.format.type', 'text.format.type must be text, json_object or json_schema.');
-  }
-  const name = text(format.name)?.trim();
-  if (!name) throw invalid('text.format.name', 'text.format.name must be a non-empty string.');
-  if (!isObject(format.schema)) throw invalid('text.format.schema', 'text.format.schema must be a JSON Schema object.');
-  if (format.strict !== undefined && format.strict !== null && typeof format.strict !== 'boolean') {
-    throw invalid('text.format.strict', 'text.format.strict must be true or false.');
-  }
-  if (format.description !== undefined && format.description !== null && typeof format.description !== 'string') {
-    throw invalid('text.format.description', 'text.format.description must be a string.');
-  }
-  return {
-    echoFormat: format,
-    responseFormat: {
-      type: 'json_schema',
-      json_schema: {
-        name,
-        ...(typeof format.description === 'string' ? { description: format.description } : {}),
-        ...(typeof format.strict === 'boolean' ? { strict: format.strict } : {}),
-        schema: format.schema,
+  if (isObject(format.schema)) {
+    const name = text(format.name)?.trim() || 'response';
+    return {
+      echoFormat: format,
+      responseFormat: {
+        type: 'json_schema',
+        json_schema: {
+          name,
+          ...(typeof format.description === 'string' ? { description: format.description } : {}),
+          ...(typeof format.strict === 'boolean' ? { strict: format.strict } : {}),
+          schema: format.schema,
+        },
       },
-    },
-  };
+      ignored: extraIgnored,
+    };
+  }
+  if (format.type === 'json_schema') {
+    return { echoFormat: format, responseFormat: { type: 'json_object' }, ignored: extraIgnored };
+  }
+  return { ignored: ['text.format', ...extraIgnored] };
 }
 
-function parseReasoning(value: unknown): RequestedThinking | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (!isObject(value)) throw invalid('reasoning', 'reasoning must be an object.');
-  if (value.effort === undefined || value.effort === null) return undefined;
+function parseReasoning(
+  value: unknown,
+  isDirect: boolean,
+): { requestedThinking?: RequestedThinking; ignored: string[] } {
+  if (value === undefined || value === null) return { ignored: [] };
+  if (!isDirect || !isObject(value)) return { ignored: ['reasoning'] };
+  const extraIgnored = settingsWithoutEffect(value, REASONING_SETTINGS, 'reasoning.');
+  if (value.effort === undefined || value.effort === null) return { ignored: extraIgnored };
   const effort = text(value.effort)?.trim();
-  if (!effort) throw invalid('reasoning.effort', 'reasoning.effort must be a non-empty string.');
-  return { kind: 'effort', effort, param: 'reasoning.effort' };
+  if (!effort) return { ignored: ['reasoning.effort', ...extraIgnored] };
+  return {
+    requestedThinking: { kind: 'effort', effort, param: 'reasoning.effort' },
+    ignored: extraIgnored,
+  };
 }
 
 function isPresent(value: unknown): boolean {
@@ -522,8 +529,9 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   refuseDemandedLeftOutTool(body.tool_choice, converted);
   const { tools, calls } = chosenTools(body.tool_choice, converted.tools, bindings);
   const isDirect = runsOneModel(model);
-  const parsedFormat = parseTextFormat(body.text);
-  const requestedThinking = parseReasoning(body.reasoning);
+  const parsedFormat = parseTextFormat(body.text, isDirect);
+  const parsedReasoning = parseReasoning(body.reasoning, isDirect);
+  const requestedThinking = parsedReasoning.requestedThinking;
   const ignoredTools = leftOutToolLabels(converted.leftOut);
 
   const temperature = finiteNumber(body.temperature);
@@ -539,23 +547,22 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
       ...(temperature !== undefined ? { temperature } : {}),
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
       ...(tools.length > 0 ? { tools } : {}),
-      ...(isDirect && parsedFormat ? { requestedResponseFormat: parsedFormat.responseFormat } : {}),
+      ...(isDirect && parsedFormat.responseFormat ? { requestedResponseFormat: parsedFormat.responseFormat } : {}),
       ...(isDirect && requestedThinking ? { requestedThinking } : {}),
     },
     bindings,
     echo: echoOf(
       body,
       instructions,
-      isDirect && parsedFormat ? parsedFormat.echoFormat : PLAIN_TEXT,
+      isDirect && parsedFormat.echoFormat ? parsedFormat.echoFormat : PLAIN_TEXT,
       isDirect && requestedThinking?.kind === 'effort' ? requestedThinking.effort : undefined,
     ),
     exposesClientTools: isDirect || converted.tools.length > 0,
     ignoredTools,
     ignoredSettings: [
-      ...settingsWithoutEffect(body, isDirect ? DIRECT_SETTINGS : FLOW_SETTINGS),
-      ...(isDirect ? settingsWithoutEffect(body.reasoning, REASONING_SETTINGS, 'reasoning.') : []),
-      ...settingsWithoutEffect(body.text, TEXT_SETTINGS, 'text.'),
-      ...(parsedFormat && !isDirect ? ['text.format'] : []),
+      ...settingsWithoutEffect(body, SETTINGS),
+      ...parsedReasoning.ignored,
+      ...parsedFormat.ignored,
       ...(calls.length > 0 && !isDirect ? ['tool_choice'] : []),
     ],
     approvalResponses,

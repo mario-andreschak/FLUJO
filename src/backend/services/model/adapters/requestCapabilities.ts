@@ -22,10 +22,12 @@ import {
   resolveModelAdapter,
   type GeminiThinkingLevel,
   type KnownModelReasoningEffort,
+  type ModelAdapter,
   type ModelReasoningEffort,
 } from '@/shared/types/model/provider';
 import { isRecord, propertyOf } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
+import { isAntigravityProblem } from './antigravityAcpErrors';
 import { resolveCompletionAdapterRoute } from './completionRoute';
 import { isContextOverflowText } from './contextOverflow';
 import { resolveOpenRouterMediaRoute } from './openrouterMediaRouting';
@@ -48,6 +50,7 @@ const EFFORT_RANKS: Readonly<Record<string, number>> = {
 };
 
 const rejectedThinkingModels = new Set<string>();
+const knownModelEffortLevels = new Map<string, readonly string[]>();
 
 function thinkingModelKey(model: Pick<Model, 'provider' | 'adapter' | 'baseUrl' | 'name'>): string {
   const adapter = resolveModelAdapter(model.provider, model.adapter);
@@ -56,6 +59,7 @@ function thinkingModelKey(model: Pick<Model, 'provider' | 'adapter' | 'baseUrl' 
 
 export function __resetRequestCapabilityNegotiation(): void {
   rejectedThinkingModels.clear();
+  knownModelEffortLevels.clear();
 }
 
 function hasReasoningParameter(supportedParameters: readonly string[] | undefined): boolean {
@@ -124,10 +128,10 @@ function modelKnowsOpenAiEffort(model: Model): boolean {
 }
 
 function modelKnowsOpenRouterAgentEffort(model: Model): boolean {
-  if (typeof model.reasoningEffort === 'string' && model.reasoningEffort.trim()) return true;
   if (model.supportedParameters !== undefined) {
     return hasReasoningParameter(model.supportedParameters);
   }
+  if (typeof model.reasoningEffort === 'string' && model.reasoningEffort.trim()) return true;
   return (
     isOpenAiReasoningModel(model.name)
     || claudeTakesEffort(model.name)
@@ -262,6 +266,7 @@ export function resolveRequestedThinking(
     }
 
     if (takesBudget) {
+      const budgetTokens = Math.max(1024, thinking.budget_tokens);
       if (typeof maxTokens === 'number' && maxTokens <= 1024) {
         if (requested.effort && takesEffort && caps.effortLevels?.length) {
           const mapped = nearestEffortLevel(requested.effort, caps.effortLevels);
@@ -279,14 +284,14 @@ export function resolveRequestedThinking(
         const mapped = nearestEffortLevel(requested.effort, caps.effortLevels);
         return {
           model: mapped ? { ...model, reasoningEffort: mapped as ModelReasoningEffort } : model,
-          anthropicThinking: { type: 'enabled', budget_tokens: thinking.budget_tokens },
+          anthropicThinking: { type: 'enabled', budget_tokens: budgetTokens },
           sentThinking: true,
           ignoredSettings: !mapped && requested.effortParam ? [requested.effortParam] : [],
         };
       }
       return {
         model: takesEffort ? model : { ...model, reasoningEffort: undefined },
-        anthropicThinking: { type: 'enabled', budget_tokens: thinking.budget_tokens },
+        anthropicThinking: { type: 'enabled', budget_tokens: budgetTokens },
         sentThinking: true,
         ignoredSettings: requested.effortParam ? [requested.effortParam] : [],
       };
@@ -311,7 +316,11 @@ export function resolveRequestedThinking(
 
   let knowsEffort = false;
   let allowedLevels: readonly string[] = caps.effortLevels ?? [];
-  if (resolvedAdapter === 'openrouter-agent') {
+  const learnedLevels = knownModelEffortLevels.get(thinkingModelKey(model));
+  if (learnedLevels !== undefined) {
+    knowsEffort = learnedLevels.length > 0;
+    allowedLevels = learnedLevels;
+  } else if (resolvedAdapter === 'openrouter-agent') {
     knowsEffort = modelKnowsOpenRouterAgentEffort(model);
     allowedLevels = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
   } else if (caps.customEffortConfig) {
@@ -348,6 +357,33 @@ function schemaOf(format: RequestedResponseFormat): Record<string, unknown> | un
   return format.type === 'json_schema' ? format.json_schema.schema : undefined;
 }
 
+function messagesMentionJson(messages: CompletionInput['messages']): boolean {
+  return /\bjson\b/i.test(JSON.stringify(messages));
+}
+
+function withFormatWords(
+  resolvedAdapter: ModelAdapter,
+  messages: CompletionInput['messages'],
+  words: readonly string[],
+): CompletionInput['messages'] {
+  if (words.length === 0 || messages.length === 0) return messages;
+  if (resolvedAdapter !== 'fleet') return withWordsForModel(messages, words);
+  const note = words.join('\n\n');
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const msg = messages[index];
+    if (msg.role !== 'user') continue;
+    const updated = typeof msg.content === 'string'
+      ? { ...msg, content: msg.content ? `${msg.content}\n\n${note}` : note }
+      : Array.isArray(msg.content)
+        ? { ...msg, content: [...msg.content, { type: 'text' as const, text: note }] }
+        : undefined;
+    if (updated) {
+      return [...messages.slice(0, index), updated, ...messages.slice(index + 1)];
+    }
+  }
+  return withWordsForModel(messages, words);
+}
+
 interface ResolvedFormatState {
   messages: CompletionInput['messages'];
   responseFormat?: RequestedResponseFormat;
@@ -361,9 +397,10 @@ function resolveRequestedFormat(
   responseFormat: RequestedResponseFormat,
   existingOutputSchema: Record<string, unknown> | undefined,
 ): ResolvedFormatState {
+  const resolvedAdapter = resolveModelAdapter(model.provider, model.adapter);
   if (!resolveOpenRouterMediaRoute(model).useMediaRoute) {
-    const resolvedAdapter = resolveModelAdapter(model.provider, model.adapter);
-    if (modelHasStructuredOutput(model)) {
+    const azureStructured = resolvedAdapter === 'azure' && Boolean(model.supportedParameters?.includes('structured_outputs'));
+    if (modelHasStructuredOutput(model) || azureStructured) {
       if (model.adapter === 'codex-cli') {
         if (responseFormat.type === 'json_schema') {
           return {
@@ -374,8 +411,11 @@ function resolveRequestedFormat(
           };
         }
       } else {
+        const ensuredMessages = responseFormat.type === 'json_object' && !messagesMentionJson(messages)
+          ? withFormatWords(resolvedAdapter, messages, [mustAnswerInJson()])
+          : messages;
         return {
-          messages,
+          messages: ensuredMessages,
           responseFormat,
           outputSchema: existingOutputSchema,
           sentNativeFormat: true,
@@ -396,11 +436,22 @@ function resolveRequestedFormat(
   }
 
   return {
-    messages: withWordsForModel(messages, [mustAnswerInJson(schemaOf(responseFormat))]),
+    messages: withFormatWords(resolvedAdapter, messages, [mustAnswerInJson(schemaOf(responseFormat))]),
     responseFormat: undefined,
     outputSchema: existingOutputSchema,
     sentNativeFormat: false,
   };
+}
+
+const OPENROUTER_PARAMETER_ENDPOINT_MISS = /no endpoints found.*requested parameters/i;
+
+function isCodexRpcParamRejection(err: unknown): boolean {
+  return (
+    isRecord(err)
+    && (err.code === -32602 || err.code === -32600)
+    && typeof err.message === 'string'
+    && err.message.toLowerCase().includes('codex rejected the request')
+  );
 }
 
 interface ErrorInspection {
@@ -416,10 +467,6 @@ function inspectError(err: unknown): ErrorInspection | undefined {
   const innerError = nestedError && isRecord(nestedError.error) ? nestedError.error : nestedError;
   const details = isRecord(record.details) ? record.details : undefined;
 
-  const rawStatus = record.status ?? record.statusCode ?? details?.status ?? innerError?.code;
-  const status = typeof rawStatus === 'number' && Number.isInteger(rawStatus) ? rawStatus : undefined;
-  if (status !== undefined && status !== 400 && status !== 422) return undefined;
-
   const message = typeof record.message === 'string' ? record.message : '';
   const haystack = [
     message,
@@ -428,7 +475,15 @@ function inspectError(err: unknown): ErrorInspection | undefined {
   ].join(' ').toLowerCase();
 
   if (isContextOverflowText(haystack)) return undefined;
-  if (status === undefined && !/\b400\b|\b422\b|invalid_request|invalid schema|codex run failed|openrouter agent sdk/i.test(haystack)) {
+
+  const rawStatus = record.status ?? record.statusCode ?? details?.status ?? innerError?.code;
+  const status = typeof rawStatus === 'number' && Number.isInteger(rawStatus) ? rawStatus : undefined;
+  if (status !== undefined && status !== 400 && status !== 422
+    && !(status === 404 && OPENROUTER_PARAMETER_ENDPOINT_MISS.test(haystack))) {
+    return undefined;
+  }
+
+  if (status === undefined && !/\b400\b|\b422\b|invalid_request|invalid schema|unsupported parameter|unrecognized request argument|codex run failed|claude subscription run failed|openrouter agent sdk/i.test(haystack)) {
     return undefined;
   }
 
@@ -477,9 +532,11 @@ function isExclusivelyFormatMention(info: ErrorInspection): boolean {
 }
 
 export function isThinkingRejection(err: unknown, sentFormatToo = false): boolean {
+  if (isAntigravityProblem(err) && err.code === 'effort_unavailable') return true;
   const info = inspectError(err);
   if (!info || isExclusivelyFormatMention(info)) return false;
   const { param, haystack } = info;
+  if (!sentFormatToo && OPENROUTER_PARAMETER_ENDPOINT_MISS.test(haystack)) return true;
   if (param && (
     param === 'thinking'
     || param.startsWith('thinking.')
@@ -534,6 +591,7 @@ export function isSchemaRejection(err: unknown): boolean {
   const info = inspectError(err);
   if (!info) return false;
   const { param, haystack } = info;
+  if (OPENROUTER_PARAMETER_ENDPOINT_MISS.test(haystack)) return true;
   if (param?.startsWith('tools') || haystack.includes('input_schema') || /\btools(?:\[\d+\]|\.\d+)/.test(haystack)) {
     return false;
   }
@@ -599,9 +657,10 @@ export function withRequestedCapabilities(model: Model, adapter: CompletionAdapt
     );
 
     let dropThinking = false;
+    let narrowedEffort = false;
     let fallbackSchemaToWords = false;
 
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       const thinkingState: ResolvedThinkingState = !input.requestedThinking
         ? { model: input.model, sentThinking: false, ignoredSettings: [] }
         : dropThinking
@@ -612,6 +671,7 @@ export function withRequestedCapabilities(model: Model, adapter: CompletionAdapt
             }
           : resolveRequestedThinking(input.model, input.requestedThinking, input.maxTokens);
 
+      const resolvedAdapter = resolveModelAdapter(thinkingState.model.provider, thinkingState.model.adapter);
       const formatState: ResolvedFormatState = !input.responseFormat
         ? {
             messages: input.messages,
@@ -621,7 +681,7 @@ export function withRequestedCapabilities(model: Model, adapter: CompletionAdapt
           }
         : fallbackSchemaToWords
           ? {
-              messages: withWordsForModel(input.messages, [mustAnswerInJson(schemaOf(input.responseFormat))]),
+              messages: withFormatWords(resolvedAdapter, input.messages, [mustAnswerInJson(schemaOf(input.responseFormat))]),
               responseFormat: undefined,
               outputSchema: undefined,
               sentNativeFormat: false,
@@ -671,6 +731,29 @@ export function withRequestedCapabilities(model: Model, adapter: CompletionAdapt
         return result;
       } catch (error) {
         if (singleAttempt || emittedDelta || input.signal?.aborted) throw error;
+        if (thinkingState.sentThinking && !dropThinking && isAntigravityProblem(error) && error.code === 'effort_unavailable') {
+          const key = thinkingModelKey(input.model);
+          if (error.levels?.length && !narrowedEffort) {
+            knownModelEffortLevels.set(key, error.levels);
+            narrowedEffort = true;
+            continue;
+          }
+          knownModelEffortLevels.set(key, []);
+          rejectedThinkingModels.add(key);
+          dropThinking = true;
+          continue;
+        }
+        if (isCodexRpcParamRejection(error)) {
+          if (thinkingState.sentThinking && !dropThinking) {
+            rejectedThinkingModels.add(thinkingModelKey(input.model));
+            dropThinking = true;
+            continue;
+          }
+          if (formatState.sentNativeFormat && !fallbackSchemaToWords) {
+            fallbackSchemaToWords = true;
+            continue;
+          }
+        }
         if (thinkingState.sentThinking && !dropThinking && isThinkingRejection(error, formatState.sentNativeFormat)) {
           if (shouldRememberThinkingRejection(error)) {
             rejectedThinkingModels.add(thinkingModelKey(input.model));

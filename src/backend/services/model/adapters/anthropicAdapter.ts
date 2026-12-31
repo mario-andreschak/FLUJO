@@ -664,14 +664,17 @@ export class AnthropicAdapter implements CompletionAdapter {
     const anthropicTools = toAnthropicTools(tools);
     const endpoint = endpointKey(model.provider, model.baseUrl);
     const baseDefaultMaxTokens = anthropicDefaultMaxTokens(reasoningEffort, model.name);
-    const defaultMaxTokens = anthropicThinking?.type === 'enabled'
-      ? Math.max(baseDefaultMaxTokens, anthropicThinking.budget_tokens + ANTHROPIC_PLAIN_MAX_TOKENS)
+    const enabledBudget = anthropicThinking?.type === 'enabled'
+      ? Math.max(1024, anthropicThinking.budget_tokens)
+      : undefined;
+    const defaultMaxTokens = enabledBudget !== undefined
+      ? Math.max(baseDefaultMaxTokens, enabledBudget + ANTHROPIC_PLAIN_MAX_TOKENS)
       : baseDefaultMaxTokens;
     const resolvedMaxTokens = maxTokens ?? defaultMaxTokens;
     const thinkingParam: Anthropic.ThinkingConfigParam | undefined =
-      anthropicThinking?.type === 'enabled' && anthropicThinking.budget_tokens >= resolvedMaxTokens
+      enabledBudget !== undefined
         ? resolvedMaxTokens > 1024
-          ? { type: 'enabled', budget_tokens: resolvedMaxTokens - 1 }
+          ? { type: 'enabled', budget_tokens: Math.min(enabledBudget, resolvedMaxTokens - 1) }
           : undefined
         : anthropicThinking;
 

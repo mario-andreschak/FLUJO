@@ -49,21 +49,20 @@ describe('translateResponsesRequest', () => {
   it.each([
     ['max_output_tokens', 0], ['temperature', 'warm'], ['stream', 'yes'],
     ['metadata', 'tagged'], ['metadata', { valid: 'yes', invalid: 2 }],
-    ['reasoning', 'hard'], ['text', 'json'],
   ])('refuses an invalid supported %s value by name', (param, value) => {
     const error = failure({ model: 'model-Test', input: 'Hi', [param]: value });
     expect(error).toMatchObject({ code: 'invalid_request', param });
   });
 
-  it('refuses malformed reasoning.effort and text.format values by name while leaving unknown fields like thinking: "yes" ignored', () => {
-    expect(failure({ model: 'model-Test', input: 'Hi', reasoning: { effort: '' } }))
-      .toMatchObject({ code: 'invalid_request', param: 'reasoning.effort' });
-    expect(failure({ model: 'model-Test', input: 'Hi', text: { format: { type: 'json_schema', name: 'city' } } }))
-      .toMatchObject({ code: 'invalid_request', param: 'text.format.schema' });
-    expect(failure({ model: 'model-Test', input: 'Hi', text: { format: { type: 'json_schema', schema: { type: 'object' } } } }))
-      .toMatchObject({ code: 'invalid_request', param: 'text.format.name' });
-    expect(translateResponsesRequest({ model: 'model-Test', input: 'Hi', thinking: 'yes' }).ignoredSettings)
-      .toEqual(['thinking']);
+  it('ignores unreadable reasoning and text settings without stopping the request, and fills defaults for partial json_schema formats', () => {
+    expect(translateResponsesRequest({ model: 'model-Test', input: 'Hi', reasoning: 'hard', text: 'json', thinking: 'yes' }).ignoredSettings)
+      .toEqual(['thinking', 'reasoning', 'text']);
+    expect(translateResponsesRequest({ model: 'model-Test', input: 'Hi', reasoning: { effort: '', summary: 'auto' }, text: { format: 'json', verbosity: 'low' } }).ignoredSettings)
+      .toEqual(['reasoning.effort', 'reasoning.summary', 'text.format', 'text.verbosity']);
+    expect(translateResponsesRequest({ model: 'model-Test', input: 'Hi', text: { format: { type: 'json_schema', schema: { type: 'object' } } } }).chat.requestedResponseFormat)
+      .toEqual({ type: 'json_schema', json_schema: { name: 'response', schema: { type: 'object' } } });
+    expect(translateResponsesRequest({ model: 'model-Test', input: 'Hi', text: { format: { type: 'json_schema', name: 'city' } } }).chat.requestedResponseFormat)
+      .toEqual({ type: 'json_object' });
   });
 
   it('refuses conversation with a clear way to send its history', () => {

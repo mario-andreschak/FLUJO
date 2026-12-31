@@ -93,11 +93,13 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
 export class AntigravityProblem extends Error {
   readonly status: number;
   readonly transient: boolean;
+  readonly levels?: readonly string[];
   constructor(readonly code: AntigravityProblemCode, detail: AntigravityProblemDetail = {}) {
     super(detail.answer ? `${problemText(code, detail)} Google's answer: "${detail.answer}"` : problemText(code, detail));
     this.name = 'AntigravityProblem';
     this.status = STATUS[code] ?? 502;
     this.transient = TRANSIENT.has(code);
+    if (detail.levels) this.levels = [...detail.levels];
   }
 }
 
