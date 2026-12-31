@@ -1054,7 +1054,10 @@ const rows: FurtherRow[] = [
           async () => (await modelService.readModels()).some(m => m.id === primaryAi.id),
           'Primary Studio AI restored from trash',
         );
-        expect(newChatAiOf(await flowService.loadFlows({ refresh: true }))).toBe(primaryAi.id);
+        await wait(
+          async () => newChatAiOf(await flowService.loadFlows({ refresh: true })) === primaryAi.id,
+          'new chats to answer with Primary Studio AI again',
+        );
 
         view.unmount();
         await restartFlujo(ws, `/models?workspace=${encodeURIComponent(ws)}`);

@@ -1850,6 +1850,10 @@ const ROWS: FurtherSharingRow[] = [
         await waitUntil(async () => (await flowSvc().readFlows()).filter(f => f.name === 'Live Lead').length === 2, {
           waitingFor: 'restored Live Lead to appear beside newly installed Live Lead',
         });
+        await waitUntil(async () => {
+          const prompts = (await listAutomations()).map(a => a.prompt);
+          return prompts.includes('Hourly V1') && prompts.includes('Followup V1');
+        }, { waitingFor: 'both restored automations to follow their agents' });
 
         const allFlows = await flowSvc().readFlows();
         const restoredLead = allFlows.find(f => JSON.stringify(f.nodes).includes('My Custom Lead V1.'))!;
