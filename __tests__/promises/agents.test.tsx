@@ -677,6 +677,43 @@ const rows: PromiseRow[] = [
       expect(flujo.ai.told.some(t => t.includes('VERSION_TWO_PROMPT'))).toBe(true);
     },
   },
+  {
+    entry: 'agents-steps',
+    promise: 'With several steps, "For every step" stands first and ended ways say so.',
+    async run() {
+      const multi = await saveAgent({
+        name: 'Two Steps',
+        nodes: [
+          { id: 'start', type: 'start', position: { x: 0, y: 0 }, data: { label: 'Start', type: 'start', properties: {} } },
+          { id: 's1', type: 'process', position: { x: 200, y: 0 }, data: { label: 'Router', type: 'process', properties: { boundModel: 'played', promptTemplate: 'First.' } } },
+          { id: 's2', type: 'process', position: { x: 400, y: 0 }, data: { label: 'Continue', type: 'process', properties: { boundModel: 'played', promptTemplate: 'Second.' } } },
+          { id: 's3', type: 'process', position: { x: 600, y: 0 }, data: { label: 'After', type: 'process', properties: { boundModel: 'played', promptTemplate: 'Third.' } } },
+          { id: 'finish', type: 'finish', position: { x: 800, y: 0 }, data: { label: 'Finish', type: 'finish', properties: {} } },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 's1', data: { edgeType: 'standard' } },
+          { id: 'e2', source: 's1', target: 's2', data: { edgeType: 'standard' } },
+          { id: 'e-early', source: 's1', target: 'finish', data: { edgeType: 'standard' } },
+          { id: 'e3', source: 's2', target: 's3', data: { edgeType: 'standard' } },
+          { id: 'e4', source: 's3', target: 'finish', data: { edgeType: 'standard' } },
+        ],
+      });
+
+      const view = await mountAgentsPage(`/flows?flow=${encodeURIComponent(multi.id)}&mode=edit`);
+      expect(await screen.findByRole('button', { name: 'Add instructions for every step' })).toBeInTheDocument();
+      expect(screen.getAllByText('The agent is done here.').length).toBeGreaterThan(0);
+      view.unmount();
+
+      const withShared = {
+        ...multi,
+        nodes: multi.nodes.map(n => n.id === 'start' ? { ...n, data: { ...n.data, properties: { promptTemplate: 'Always be brief.' } } } : n),
+      };
+      await flowSvc().saveChanges(multi, withShared);
+      flowSvc().forgetFlows();
+      await mountAgentsPage(`/flows?flow=${encodeURIComponent(multi.id)}&mode=edit`);
+      expect(await screen.findByText('For every step')).toBeInTheDocument();
+    },
+  },
 ];
 
 describe('docs/feature-map/agents.md promises', () => {
