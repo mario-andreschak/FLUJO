@@ -324,8 +324,9 @@ describe('standalone stdio MCP packages', () => {
 
       const screenshot = await client.callTool({
         name: 'browser_screenshot',
-        arguments: {},
+        arguments: { timeoutMs: 60_000 },
       });
+      if (screenshot.isError) throw new Error(`browser_screenshot failed: ${JSON.stringify(screenshot.structuredContent)}`);
       const screenshotArtifact = screenshot.structuredContent as { path: string; artifactId: string };
       const screenshotPath = screenshotArtifact.path;
       expect(path.isAbsolute(screenshotPath)).toBe(true);

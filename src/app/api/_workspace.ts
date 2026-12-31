@@ -180,6 +180,12 @@ export async function withWorkspace<T>(
   });
 }
 
+/** The production build refuses an address whose request may be missing, long after every other check passed. */
+type RequestIsThere<A extends unknown[]> = A extends [] ? unknown
+  : unknown extends A[0] ? unknown
+    : undefined extends A[0] ? 'Write `request: Request` without a question mark: withWorkspaceRoute always hands a request over'
+      : unknown;
+
 /**
  * Wrap a Next.js route handler so it runs inside the requested workspace.
  *
@@ -190,7 +196,7 @@ export async function withWorkspace<T>(
  * workspace-aware services.
  */
 export function withWorkspaceRoute<A extends unknown[]>(
-  handler: (...args: A) => Promise<Response> | Response,
+  handler: ((...args: A) => Promise<Response> | Response) & RequestIsThere<A>,
 ): (...args: A) => Promise<Response> {
   return async (...args: A): Promise<Response> => {
     const [request, ...rest]: unknown[] = args;

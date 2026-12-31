@@ -137,7 +137,7 @@ it('keeps an app whose repository is gone, and installs it when the repository i
   expect(await tryAgain('notes')).toBe(202);
   await works('notes');
   expect(await mcpService.loadServerConfigs()).toEqual([expect.objectContaining({ name: 'notes', command: 'node', args: ['app.js', '--as=${global:acme_user}'], folder: 'tools' })]);
-  expect((await status('notes')).installation).toBeUndefined();
+  await waitUntil(async () => !(await status('notes')).installation, { waitingFor: 'the installation of notes to be over' });
 });
 
 it('does not start an app that is not installed yet when its last value is saved', async () => {
