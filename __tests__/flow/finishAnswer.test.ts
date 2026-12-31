@@ -52,20 +52,25 @@ describe('markNoAnswer and latestTurnHasNoAnswer', () => {
     const messages = [user, handoff, silent];
 
     expect(latestTurnHasNoAnswer(messages)).toBe(false);
-    markNoAnswer(messages, 'process');
-    expect(messages[2]).toMatchObject({ id: silent.id, noAnswer: true });
+    const marked = markNoAnswer(messages, 'process');
+    expect(marked).toMatchObject({ id: silent.id, noAnswer: true });
+    expect(messages[2]).toBe(marked);
     expect(messages[2]).not.toBe(silent);
     expect(handoff.noAnswer).toBeUndefined();
     expect(latestTurnHasNoAnswer(messages)).toBe(true);
     expect(latestTurnHasNoAnswer([...messages, message({ role: 'user', content: 'Hello?' })])).toBe(false);
   });
 
-  it('never marks a reply that has text, or one from another step', () => {
+  it('never marks a reply that has text, media, a length cut-off, or one from another step', () => {
     const answered = message({ content: 'Open 8 to 18.', processNodeId: 'process' });
-    markNoAnswer([answered], 'process');
+    expect(markNoAnswer([answered], 'process')).toBeUndefined();
     expect(answered.noAnswer).toBeUndefined();
+    const cutOff = message({ content: '', cutOff: 'length', processNodeId: 'process' });
+    expect(markNoAnswer([cutOff], 'process')).toBeUndefined();
+    const picture = message({ content: '', media: [{ type: 'image', url: 'flujo://run/image/1' }], processNodeId: 'process' });
+    expect(markNoAnswer([picture], 'process')).toBeUndefined();
     const other = message({ content: '', processNodeId: 'other' });
-    markNoAnswer([other], 'process');
+    expect(markNoAnswer([other], 'process')).toBeUndefined();
     expect(other.noAnswer).toBeUndefined();
   });
 });

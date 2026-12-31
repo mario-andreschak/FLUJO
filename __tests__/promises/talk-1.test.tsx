@@ -2,14 +2,22 @@
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]} */
 import '../../jest.setup.jsdom';
 import React from 'react';
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChatStore } from '@/frontend/chat/store';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+import type { Flow } from '@/shared/types/flow';
+import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { StorageKey, type Settings } from '@/shared/types/storage';
+import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { letTheBrowserMeasure } from '../helpers/browserParts';
-import { RealChatServer } from '../helpers/realChatServer';
+import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -53,6 +61,7 @@ jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
 
 let holdConversionGate: (() => Promise<void>) | undefined;
+let failFirstUploadChunk = false;
 
 class FetchXmlHttpRequest {
   method = 'GET';
@@ -83,6 +92,10 @@ class FetchXmlHttpRequest {
   send(body?: Blob | null): void {
     void (async () => {
       try {
+        if (this.url.includes('/api/uploads/') && failFirstUploadChunk) {
+          failFirstUploadChunk = false;
+          throw new Error('upload connection lost');
+        }
         const bytes = body ? Buffer.from(await body.arrayBuffer()) : undefined;
         if (this.url.includes('/api/chat/attachments/') && holdConversionGate) {
           await holdConversionGate();
@@ -107,7 +120,174 @@ class FetchXmlHttpRequest {
   }
 }
 
+const SKILL_URI = 'skill://formapp/tidy-code/SKILL.md';
+const SKILL_BODY = [
+  '---',
+  'name: tidy-code',
+  'description: Tidy up code cleanly',
+  '---',
+  'Always follow tidy-code rule 7.',
+].join('\n');
+const SKILL_DIGEST = `sha256:${createHash('sha256').update(SKILL_BODY).digest('hex')}` as const;
+
+function buildFormAppSource(handbookFileUri: string): string {
+  return `
+import { createInterface } from 'node:readline';
+const pending = new Map();
+let nextId = 9000;
+const skillUri = ${JSON.stringify(SKILL_URI)};
+const skillBody = ${JSON.stringify(SKILL_BODY)};
+const handbookUri = ${JSON.stringify(handbookFileUri)};
+const skillEntry = {
+  uri: skillUri,
+  frontmatter: { name: 'tidy-code', description: 'Tidy up code cleanly' },
+  resources: [{ uri: skillUri, digest: ${JSON.stringify(SKILL_DIGEST)}, size: Buffer.byteLength(skillBody, 'utf8') }],
+};
+const send = msg => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\\n');
+createInterface({ input: process.stdin }).on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.id !== undefined && !msg.method && pending.has(msg.id)) {
+    const resolve = pending.get(msg.id);
+    pending.delete(msg.id);
+    resolve(msg);
+    return;
+  }
+  const { id, method, params } = msg;
+  if (method === 'initialize') {
+    send({
+      id,
+      result: {
+        protocolVersion: params.protocolVersion,
+        capabilities: {
+          tools: {},
+          resources: {},
+          extensions: { 'io.modelcontextprotocol/skills': {} },
+        },
+        serverInfo: { name: 'formapp', version: '1.0.0' },
+      },
+    });
+  } else if (method === 'skills/list') {
+    send({ id, result: { resultType: 'complete', skills: [skillEntry] } });
+  } else if (method === 'skills/get') {
+    send({ id, result: { resultType: 'complete', skill: skillEntry } });
+  } else if (method === 'resources/list') {
+    send({ id, result: { resources: [
+      { uri: handbookUri, name: 'handbook.md', mimeType: 'text/markdown', description: 'Project handbook' },
+      { uri: 'formapp://guide', name: 'Shipping guide', mimeType: 'text/plain', description: 'Zones and rates' },
+    ] } });
+  } else if (method === 'resources/read') {
+    const text = params?.uri === skillUri ? skillBody : 'Shipping guide body';
+    send({ id, result: { contents: [{ uri: params?.uri, mimeType: 'text/markdown', text }] } });
+  } else if (method === 'tools/list') {
+    send({ id, result: { tools: [
+      { name: 'ping_app', description: 'Return pong', inputSchema: { type: 'object', properties: {} } },
+      { name: 'find_invoice', description: 'Reconcile quarterly ledger statements across suppliers', inputSchema: { type: 'object', properties: {} } },
+      { name: 'ask_form', description: 'Ask a shipping form', inputSchema: { type: 'object', properties: {} } },
+      { name: 'ask_page', description: 'Ask person to open a page', inputSchema: { type: 'object', properties: {} } },
+    ] } });
+  } else if (method === 'tools/call' && params.name === 'ping_app') {
+    send({ id, result: { content: [{ type: 'text', text: 'pong-from-formapp' }] } });
+  } else if (method === 'tools/call' && params.name === 'find_invoice') {
+    send({ id, result: { content: [{ type: 'text', text: 'invoice-42' }] } });
+  } else if (method === 'tools/call' && params.name === 'ask_form') {
+    const elicitId = ++nextId;
+    pending.set(elicitId, reply => {
+      send({ id, result: { content: [{ type: 'text', text: JSON.stringify(reply.result ?? reply.error) }] } });
+    });
+    send({ id: elicitId, method: 'elicitation/create', params: {
+      mode: 'form',
+      message: 'Enter shipping city',
+      requestedSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
+    } });
+  } else if (method === 'tools/call' && params.name === 'ask_page') {
+    const elicitId = ++nextId;
+    pending.set(elicitId, reply => {
+      send({ id, result: { content: [{ type: 'text', text: JSON.stringify(reply.result ?? reply.error) }] } });
+    });
+    send({ id: elicitId, method: 'elicitation/create', params: {
+      mode: 'url',
+      message: 'Confirm access in your browser',
+      url: 'https://xn--pple-43d.example/authorize?ticket=7',
+      elicitationId: 'url-elicit-1',
+    } });
+  } else if (method === 'ping') {
+    send({ id, result: {} });
+  } else if (id !== undefined) {
+    send({ id, error: { code: -32601, message: 'Method not found' } });
+  }
+}).on('close', () => process.exit(0));
+`;
+}
+
+const extraState = {
+  transcript: 'Spoken words from microphone',
+  failTranscription: false,
+  finishReason: 'stop' as 'stop' | 'length',
+  replyText: 'Extra reply.',
+  chatRequests: [] as string[],
+};
+
+let extraProvider: Server;
+let extraPort = 0;
+
+async function readStreamText(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function handleExtraProvider(req: IncomingMessage, res: ServerResponse): void {
+  void (async () => {
+    const url = req.url ?? '/';
+    if (url.includes('/audio/transcriptions')) {
+      await readStreamText(req);
+      if (extraState.failTranscription) {
+        res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'Transcription unavailable' } }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ text: extraState.transcript }));
+      return;
+    }
+    if (url.includes('/.well-known/agent-card.json') || url.includes('/agent-card.json')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        name: 'Outside helper',
+        description: 'Answers outside questions',
+        url: `http://127.0.0.1:${extraPort}/a2a`,
+        version: '1.0.0',
+        capabilities: {},
+        defaultInputModes: ['text/plain'],
+        defaultOutputModes: ['text/plain'],
+        skills: [{ id: 'research', name: 'Research papers', description: 'Finds papers' }],
+      }));
+      return;
+    }
+    if (url.includes('/chat/completions')) {
+      const raw = await readStreamText(req);
+      extraState.chatRequests.push(raw);
+      const parsed = JSON.parse(raw) as { stream?: boolean; messages?: unknown[] };
+      const msgText = JSON.stringify(parsed.messages ?? []);
+      const isNaming = msgText.includes(CHAT_NAME_INSTRUCTION);
+      const content = isNaming && extraState.replyText === '' ? 'Chat title' : extraState.replyText;
+      const reason = isNaming ? 'stop' : extraState.finishReason;
+      if (parsed.stream) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ id: 'ex', object: 'chat.completion.chunk', created: 1, model: 'extra', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] })}\n\n`);
+        res.write(`data: ${JSON.stringify({ id: 'ex', object: 'chat.completion.chunk', created: 1, model: 'extra', choices: [{ index: 0, delta: {}, finish_reason: reason }] })}\n\n`);
+        res.end('data: [DONE]\n\n');
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+          id: 'ex', object: 'chat.completion', created: 1, model: 'extra',
+          choices: [{ index: 0, finish_reason: reason, message: { role: 'assistant', content } }],
+        }));
+      }
+      return;
+    }
+    res.writeHead(404).end();
+  })();
+}
+
 let flujo: RealChatServer;
+let projectDir = '';
 let chat = '';
 let chats = 0;
 let restoreMedia: (() => void) | undefined;
@@ -127,7 +307,7 @@ async function mountPage(options: {
   chatId?: string | null;
   device?: StandInDevice;
   settings?: Partial<Settings>;
-  globalEnvVars?: Record<string, { value: string; isSecret?: boolean }>;
+  globalEnvVars?: Record<string, { value: string; metadata?: { isSecret?: boolean } }>;
 } = {}): Promise<MountedPage> {
   const device = options.device ?? new StandInDevice();
   if (options.chatId !== undefined) {
@@ -162,8 +342,9 @@ async function mountPage(options: {
     device,
     unmount: close,
     async reload(atChatId) {
+      const target = atChatId === undefined ? openedChatInUrl() : atChatId;
       close();
-      return mountPage({ ...options, chatId: atChatId, device });
+      return mountPage({ ...options, chatId: target, device });
     },
     async restartAndReload(atChatId) {
       const target = atChatId === undefined ? openedChatInUrl() : atChatId;
@@ -208,32 +389,126 @@ async function typeInField(field: HTMLElement, value: string) {
   });
 }
 
+async function clickButton(element: HTMLElement) {
+  await act(async () => {
+    fireEvent.pointerDown(element);
+    fireEvent.mouseDown(element);
+    element.focus();
+    fireEvent.click(element);
+  });
+}
+
+async function ensureModelsAndApp() {
+  const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  const models = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+  const played = models.find(m => m.id === 'played') ?? models[0];
+  const next = [
+    played,
+    { ...played, id: 'played-two', name: 'Played Two', displayName: 'Played Two' },
+    {
+      id: 'extra-model',
+      name: 'extra-model',
+      displayName: 'Extra Model',
+      provider: 'openai',
+      adapter: 'openai',
+      ApiKey: 'extra',
+      baseUrl: `http://127.0.0.1:${extraPort}/v1`,
+      visionInputCapability: 'supported',
+      inputModalities: ['text', 'image'],
+    },
+  ];
+  await saveItem(StorageKey.MODELS, next);
+}
+
 beforeAll(async () => {
   configure({ getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
   letTheBrowserMeasure();
+  window.PointerEvent ??= class extends MouseEvent {
+    readonly pointerId: number;
+    constructor(type: string, options: PointerEventInit) {
+      super(type, options);
+      this.pointerId = options.pointerId ?? 0;
+    }
+  } as unknown as typeof PointerEvent;
   URL.createObjectURL = jest.fn(() => 'blob:flujo-promise-test');
   URL.revokeObjectURL = jest.fn();
-  Object.assign(globalThis, { XMLHttpRequest: FetchXmlHttpRequest });
-  Object.assign(window, { XMLHttpRequest: FetchXmlHttpRequest });
+  const nodeGlobal = (Buffer.constructor as FunctionConstructor)('return globalThis')() as typeof globalThis;
+  Object.assign(globalThis, {
+    XMLHttpRequest: FetchXmlHttpRequest,
+    Blob: nodeGlobal.Blob,
+    File: nodeGlobal.File,
+    FormData: nodeGlobal.FormData,
+  });
+  Object.assign(window, {
+    XMLHttpRequest: FetchXmlHttpRequest,
+    Blob: nodeGlobal.Blob,
+    File: nodeGlobal.File,
+    FormData: nodeGlobal.FormData,
+  });
+
+  extraProvider = createServer(handleExtraProvider);
+  await new Promise<void>(resolve => extraProvider.listen(0, '127.0.0.1', resolve));
+  extraPort = (extraProvider.address() as AddressInfo).port;
+
   flujo = await RealChatServer.start();
+  await ensureModelsAndApp();
+
+  projectDir = flujo.inDb('..', 'promise-project');
+  await fs.mkdir(path.join(projectDir, 'docs'), { recursive: true });
+  await fs.writeFile(path.join(projectDir, 'docs', 'handbook.md'), '# Project Handbook\nWelcome.', 'utf8');
+  await fs.writeFile(path.join(projectDir, 'alpha.ts'), 'export const alpha = 1;\n', 'utf8');
+  await fetch('/api/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'add', path: projectDir }),
+  });
+
+  const appFolder = flujo.inDb('..', 'mcp-servers', 'formapp');
+  await fs.mkdir(appFolder, { recursive: true });
+  const program = path.join(appFolder, 'server.mjs');
+  const handbookUri = pathToFileURL(path.join(projectDir, 'docs', 'handbook.md')).href;
+  await fs.writeFile(program, buildFormAppSource(handbookUri), 'utf8');
+  await flujo.withApps(apps => apps.updateServerConfig('formapp', {
+    name: 'formapp',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [program],
+    rootPath: appFolder,
+    disabled: false,
+    enableMcpSkills: true,
+  } as unknown as MCPServerConfig, { add: true }));
 });
 
 afterAll(async () => {
   cleanup();
   await flujo?.close();
+  if (extraProvider) {
+    extraProvider.closeAllConnections();
+    await new Promise<void>(resolve => extraProvider.close(() => resolve()));
+  }
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   chat = `promise-talk-1-${chats += 1}`;
   holdConversionGate = undefined;
+  failFirstUploadChunk = false;
+  extraState.transcript = 'Spoken words from microphone';
+  extraState.failTranscription = false;
+  extraState.finishReason = 'stop';
+  extraState.replyText = 'Extra reply.';
+  extraState.chatRequests.length = 0;
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState(null, '', '/chat');
   restoreMedia = stubMatchMedia(query => query.includes('min-width: 1000px'));
+  await ensureModelsAndApp();
 });
 
 afterEach(async () => {
   holdConversionGate = undefined;
+  failFirstUploadChunk = false;
+  delete process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS;
+  delete process.env.FLUJO_RUN_ADMISSION_MAX_RSS_BYTES;
   cleanup();
   restoreMedia?.();
   restoreMedia = undefined;
@@ -244,6 +519,52 @@ afterEach(async () => {
   const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
   await saveItem(StorageKey.SPEECH_SETTINGS, {});
 });
+
+function installFakeMicrophone(audioBytes = new Uint8Array([1, 2, 3, 4])) {
+  const originalMediaDevices = navigator.mediaDevices;
+  const originalMediaRecorder = globalThis.MediaRecorder;
+  const stopTrack = jest.fn();
+
+  class FakeMediaRecorder {
+    static isTypeSupported(mime: string) {
+      return mime === 'audio/webm';
+    }
+    state: 'inactive' | 'recording' = 'inactive';
+    mimeType = 'audio/webm';
+    stream: { getTracks: () => Array<{ stop: () => void }> };
+    ondataavailable?: (event: { data: Blob }) => void;
+    onstop?: () => void;
+    constructor(stream: { getTracks: () => Array<{ stop: () => void }> }) {
+      this.stream = stream;
+    }
+    start() {
+      this.state = 'recording';
+      this.ondataavailable?.({ data: new Blob([audioBytes], { type: 'audio/webm' }) });
+    }
+    stop() {
+      this.state = 'inactive';
+      this.onstop?.();
+    }
+  }
+
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: {
+      getUserMedia: async () => ({ getTracks: () => [{ stop: stopTrack }] }),
+    },
+  });
+  Object.defineProperty(globalThis, 'MediaRecorder', {
+    configurable: true,
+    value: FakeMediaRecorder,
+  });
+
+  return () => {
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices });
+    Object.defineProperty(globalThis, 'MediaRecorder', { configurable: true, value: originalMediaRecorder });
+  };
+}
+
+const TINY_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 interface PromiseRow {
   promise: string;
@@ -323,14 +644,13 @@ const PROMISE_ROWS: PromiseRow[] = [
           { waitingFor: 'Start page answerer ready' },
         );
         await typeInField(messageField(), '/');
-        const listOnStart = await waitUntil(
+        await waitUntil(
           () => {
             const box = screen.queryByRole('listbox');
             return box && within(box).queryByRole('option', { name: /\/goal/ }) ? box : false;
           },
           { waitingFor: 'slash command suggestions on Start' },
         );
-        expect(listOnStart).toBeUndefined();
         const startListbox = screen.getByRole('listbox');
         expect(within(startListbox).queryByRole('option', { name: /\/goal/ })).not.toBeNull();
         expect(within(startListbox).queryByRole('option', { name: /\/help/ })).not.toBeNull();
@@ -449,6 +769,71 @@ const PROMISE_ROWS: PromiseRow[] = [
         );
         expect(lastAiHeard(`Check notes ${tag}`)).not.toContain(`TAIL_ONLY_${tag}`);
       } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    promise: 'Cut-off answers and answers ending without words show an explanatory line in the talk',
+    run: async () => {
+      const tag = `cutoff-empty-${chats}`;
+      extraState.finishReason = 'length';
+      extraState.replyText = `Half answer ${tag}`;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'c1',
+        text: `Write essay ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'extra-model', name: 'Extra Model' }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+
+      const { OpenAiAdapter } = flujo.part<typeof import('@/backend/services/model/adapters/openaiAdapter')>('backend/services/model/adapters/openaiAdapter');
+      const origStream = OpenAiAdapter.prototype.createStreamCompletion;
+      const silentSpy = jest.spyOn(OpenAiAdapter.prototype, 'createStreamCompletion').mockImplementation(async function (this: InstanceType<typeof OpenAiAdapter>, input) {
+        if (JSON.stringify(input.messages).includes(CHAT_NAME_INSTRUCTION)) {
+          return origStream.call(this, input);
+        }
+        const id = `silent-${tag}`;
+        const msg = { id, timestamp: Date.now(), role: 'assistant' as const, content: '' };
+        input.onTranscriptMessage?.(msg);
+        return {
+          liveMessageId: id,
+          media: [],
+          contextUsage: null,
+          transcript: [msg],
+          completion: {
+            id: 'ex-silent',
+            object: 'chat.completion',
+            created: 1,
+            model: input.model.name,
+            choices: [{ index: 0, finish_reason: 'stop', logprobs: null, message: { role: 'assistant', content: '', refusal: null } }],
+          },
+        };
+      });
+
+      let page = await mountPage({ chatId: chat });
+      try {
+        await waitUntil(
+          () => screen.queryByText('The answer was cut off because it hit the length limit. Ask it to continue.') !== null,
+          { waitingFor: 'cut-off length limit line in talk' },
+        );
+
+        await typeInField(messageField(), `Say nothing ${tag}`);
+        await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
+        await waitUntil(
+          () => screen.queryByText('The AI finished without writing an answer. Ask again.') !== null,
+          { waitingFor: 'empty answer remark live in talk' },
+        );
+        await flujo.rest();
+
+        page = await page.reload(chat);
+        await waitUntil(
+          () => screen.queryByText('The answer was cut off because it hit the length limit. Ask it to continue.') !== null
+            && screen.queryByText('The AI finished without writing an answer. Ask again.') !== null,
+          { waitingFor: 'both explanatory lines after reload' },
+        );
+      } finally {
+        silentSpy.mockRestore();
         page.unmount();
       }
     },

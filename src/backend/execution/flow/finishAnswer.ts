@@ -114,15 +114,20 @@ export function finalAnswerOfTurn(
 }
 
 /** Marks the step's latest empty model message, so the chat explains why there is no answer. */
-export function markNoAnswer(messages: FlujoChatMessage[], nodeId: string | undefined): void {
+export function markNoAnswer(messages: FlujoChatMessage[], nodeId: string | undefined): FlujoChatMessage | undefined {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
     if (message.depth) continue;
-    if (message.role === 'user') return;
+    if (message.role === 'user') return undefined;
     if (message.role !== 'assistant' || message.processNodeId !== nodeId) continue;
-    if (!hasText(message.content) && !message.tool_calls?.length) messages[index] = { ...message, noAnswer: true };
-    return;
+    if (!hasText(message.content) && !message.tool_calls?.length && !message.cutOff && !message.media?.length) {
+      const marked: FlujoChatMessage = { ...message, noAnswer: true };
+      messages[index] = marked;
+      return marked;
+    }
+    return undefined;
   }
+  return undefined;
 }
 
 /** True when the person's latest turn ended without an answer (see `markNoAnswer`). */
