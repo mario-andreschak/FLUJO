@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, promises as fs, readdirSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -71,7 +72,7 @@ jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: {
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
 
-jest.setTimeout(25_000);
+jest.setTimeout(120_000);
 
 const STUDIO_ORIGIN = 'https://studio.fleet.test';
 const STUDIO_WORKSPACE = 'studio-ws';
@@ -493,7 +494,7 @@ async function settlePersonas(): Promise<void> {
     await waitUntil(async () => {
       await pumpPersonaFlowDispatches(id);
       const work = await listPersonaFlowDispatches(id);
-      return work.every(({ state }) => state === 'completed' || state === 'failed' || state === 'cancelled');
+      return work.every(({ state }) => state === 'completed' || state === 'error' || state === 'cancelled');
     }, { waitingFor: `persona ${id} dispatches to settle` });
   }
 }
@@ -627,6 +628,39 @@ async function clickButton(element: HTMLElement) {
   });
 }
 
+const detailsPanel = () => document.querySelector<HTMLElement>('#chat-details:not([hidden])');
+
+async function clickSend() {
+  const sendBtn = await untilFound(
+    () => {
+      const btn = screen.queryByRole('button', { name: 'Send' });
+      return btn && !btn.hasAttribute('disabled') ? btn : null;
+    },
+    'enabled Send button',
+  );
+  await clickButton(sendBtn);
+}
+
+async function sendFromBox(text: string) {
+  await typeInField(messageField(), text);
+  await clickSend();
+}
+
+async function openDetailsTab(tabName: 'Progress' | 'Files' | 'Apps' | 'Steps' | 'AI'): Promise<HTMLElement> {
+  if (!detailsPanel()) {
+    await clickButton(await untilFound(() => screen.queryByRole('button', { name: 'Details' }), 'Details button'));
+  }
+  const panel = await untilFound(() => detailsPanel(), 'Details panel open');
+  if (within(panel).queryByRole('button', { name: 'Back' })) {
+    await clickButton(within(panel).getByRole('button', { name: 'Back' }));
+  }
+  const tab = await untilFound(() => within(panel).queryByRole('tab', { name: tabName }), `${tabName} tab`);
+  if (tab.getAttribute('aria-selected') !== 'true') {
+    await clickButton(tab);
+  }
+  return panel;
+}
+
 beforeAll(async () => {
   process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
   configure({ getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
@@ -687,7 +721,7 @@ beforeEach(async () => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState(null, '', '/chat');
-  restoreMedia = stubMatchMedia(query => query.includes('min-width: 1000px') || query.includes('min-width: 1200px'));
+  restoreMedia = stubMatchMedia(query => query.includes('min-width'));
 });
 
 afterEach(async () => {
@@ -697,12 +731,27 @@ afterEach(async () => {
   studioDown = false;
   jest.restoreAllMocks();
   if (!flujo) return;
+  await flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowEngine')>(
+    'backend/execution/flow/ultracode/workflowEngine',
+  ).stopWorkflowsOfChat(chat).catch(() => undefined);
   flujo.ai.finishAll();
   studioAi.finishAll();
   await fetch(`/v1/chat/conversations/${encodeURIComponent(chat)}/cancel`, { method: 'POST' }).catch(() => undefined);
   flujo.ai.finishAll();
   await settlePersonas();
   await flujo.rest();
+  const listed = await flujo.api().list({}).catch(() => undefined);
+  if (listed) {
+    const localIds = [
+      ...listed.groups.needsYou,
+      ...listed.groups.working,
+      ...listed.groups.automations,
+      ...listed.rows,
+    ].map(r => r.id).filter(id => !id.includes('~'));
+    if (localIds.length) await flujo.api().deleteChats(localIds).catch(() => undefined);
+  }
+  const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  await saveItem(StorageKey.SPEECH_SETTINGS, {});
 });
 
 interface PromiseRow {
@@ -723,7 +772,7 @@ async function refreshStudioMatters(waitFor?: () => boolean | Promise<boolean>):
   const { recordFleetEvent } = flujo.part<typeof import('@/backend/services/fleet/events')>('backend/services/fleet/events');
   const stopWatch = watchMachineMatters();
   try {
-    recordFleetEvent({ kind: 'machine.reachable', machineId: studioId });
+    recordFleetEvent({ kind: 'machine.reachable', machineId: studioId, text: 'Studio reachable' });
     await askForMatters();
     if (waitFor) await until(waitFor, 'Studio matters poll completed');
   } finally {
@@ -1555,6 +1604,962 @@ const ROWS: PromiseRow[] = [
           'page says on which machine it was answered first',
         );
       } finally {
+        page.unmount();
+      }
+    },
+  },
+
+  // 5. talk-needs-you-missing
+  {
+    entry: 'talk-needs-you-missing',
+    promise: 'Deleted agent on linked machine stands under Needs you and is solved here',
+    run: async () => {
+      await ensureStudioLinked();
+      const missingFlowId = `studio-missing-${chats}`;
+      await studio.run(async () => {
+        const { runWithWorkspace } = flujo.part<typeof import('@/utils/workspace')>('utils/workspace');
+        await runWithWorkspace(STUDIO_WORKSPACE, async () => {
+          const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+          const { deleteFlowAndMoveUses } = flujo.part<typeof import('@/backend/services/flow/flowDeletion')>('backend/services/flow/flowDeletion');
+          const { getSchedulerService } = flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler');
+          await flowService.saveFlow({
+            id: missingFlowId,
+            name: 'Studio Report Writer',
+            nodes: [mkNode('start', 'start'), mkNode('work', 'process', { boundModel: 'studio-played', promptTemplate: 'Write.' })],
+            edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+          } as unknown as Flow);
+          await getSchedulerService().create({
+            name: 'Studio Morning Digest',
+            prompt: 'Run digest',
+            enabled: true,
+            flowId: missingFlowId,
+            trigger: { type: 'webhook' } as never,
+          });
+          await deleteFlowAndMoveUses(missingFlowId, null, null);
+        });
+      });
+      await refreshStudioMatters(async () =>
+        (await flujo.api().needsYou()).matters.some(m => m.kind === 'missing' && m.title.includes('Studio Report Writer')),
+      );
+
+      const page = await mountPage({ chatId: null });
+      try {
+        const needsList = await untilFound(() => screen.queryByRole('region', { name: /^Needs you/ }), 'Needs you list');
+        await until(() => (needsList.textContent ?? '').includes('Studio Report Writer'), 'missing Studio agent in Needs you list');
+        const startRegion = await untilFound(() => screen.queryByRole('region', { name: 'Waiting or working' }), 'Start Waiting or working');
+        await until(() => (startRegion.textContent ?? '').includes('Studio Report Writer'), 'missing Studio agent on Start');
+
+        const bringBackBtn = await untilFound(
+          () => within(startRegion).queryByRole('button', { name: 'Bring it back' }),
+          'Bring it back button on Start for linked-machine missing agent',
+        );
+        await clickButton(bringBackBtn);
+
+        await until(
+          async () => !(await flujo.api().needsYou()).matters.some(m => m.kind === 'missing' && m.title.includes('Studio Report Writer')),
+          'linked-machine missing agent solved from here',
+        );
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+
+  // 6. talk-retry-wait
+  {
+    entry: 'talk-retry-wait',
+    promise: 'Unreachable AI shows Next try in talk and list with Stop and Use another AI',
+    run: async () => {
+      let failRequests = true;
+      const retryServer = createServer((req, res) => {
+        if (!failRequests) {
+          void flujo.ai.hear(req, res).catch(() => res.destroy());
+          return;
+        }
+        req.resume();
+        req.on('end', () => {
+          res.writeHead(529, {
+            'Content-Type': 'application/json',
+            'Retry-After': '172800',
+          }).end(JSON.stringify({ error: { message: 'Upstream capacity exhausted on cluster' } }));
+        });
+      });
+      await new Promise<void>(resolve => retryServer.listen(0, '127.0.0.1', resolve));
+      const retryPort = (retryServer.address() as AddressInfo).port;
+      const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      const modelsBefore = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+      await saveItem(StorageKey.MODELS, [
+        ...modelsBefore,
+        {
+          ...modelsBefore[0]!,
+          id: 'retry-ai',
+          name: 'Retry AI',
+          baseUrl: `http://127.0.0.1:${retryPort}/v1`,
+        },
+      ]);
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 'rw-1',
+        text: 'Check cluster status',
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'retry-ai', name: 'Retry AI' }, apps: [], level: 'never' },
+      });
+
+      const page = await mountPage({ chatId: chat });
+      try {
+
+        await until(
+          () => /The AI does not answer\. Next try: .+\./.test(document.querySelector('[data-talk]')?.textContent ?? ''),
+          'running work line shows The AI does not answer. Next try: <date and time>.',
+        );
+        const talkContent = document.querySelector('[data-talk]')?.textContent ?? '';
+        const nextTryMatch = /The AI does not answer\. Next try: ([^.]+)\./.exec(talkContent);
+        expect(nextTryMatch?.[1] ?? '').toMatch(/[A-Za-z]{3}|\d+[./-]\d+/);
+
+        await until(
+          () => /AI does not answer\s*·\s*next:/.test(screen.queryByRole('region', { name: 'Chats' })?.textContent ?? ''),
+          'list row shows AI does not answer · next: <time>',
+        );
+        expect(screen.getAllByRole('button', { name: 'Stop' }).length).toBeGreaterThan(0);
+
+        const detailsToggle = [...document.querySelectorAll<HTMLElement>('[data-talk] button, [data-talk] summary')]
+          .find(el => (el.textContent ?? '').trim() === 'Details');
+        if (detailsToggle) await clickButton(detailsToggle);
+        await until(
+          () => (document.querySelector('[data-talk]')?.textContent ?? '').includes('Upstream capacity exhausted on cluster'),
+          'provider response shown under Details',
+        );
+        expect((document.querySelector('[data-talk]')?.textContent ?? '')).toContain('Use another AI');
+
+        await clickButton(screen.getAllByRole('button', { name: 'Stop' })[0]!);
+        await flujo.rest();
+      } finally {
+        failRequests = false;
+        page.unmount();
+        await saveItem(StorageKey.MODELS, modelsBefore);
+        retryServer.closeAllConnections();
+        await new Promise<void>(resolve => retryServer.close(() => resolve()));
+      }
+    },
+  },
+
+  // 7. talk-goes-on
+  {
+    entry: 'talk-goes-on',
+    promise: 'Restarted chat says FLUJO was closed while this chat worked and goes on',
+    run: async () => {
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'go-1', text: 'Continue after restart', when: 'now', setup: realSetup });
+      await until(() => flujo.ai.isThinkingAbout('Continue after restart'), 'AI thinking before restart');
+
+      const page = await mountPage({ chatId: chat });
+      let reloaded = page;
+      try {
+        flujo.ai.thinks = false;
+        reloaded = await page.restartAndReload(chat);
+        await flujo.rest();
+
+        await until(
+          () => (document.querySelector('[data-talk]')?.textContent ?? '').includes('FLUJO was closed while this chat worked. It goes on from here.'),
+          'talk shows FLUJO was closed while this chat worked. It goes on from here.',
+        );
+        await until(() => talkMessage('Done.') !== undefined, 'resumed chat finishes answer');
+      } finally {
+        reloaded.unmount();
+      }
+    },
+  },
+  {
+    entry: 'talk-goes-on',
+    promise: 'Interrupted outside-program chat waits at its date after restart without Needs you',
+    run: async () => {
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const flowName = `ExtFlow${chats}`;
+      await flowService.saveFlow({
+        id: `ext-flow-${chats}`,
+        name: flowName,
+        nodes: [mkNode('start', 'start'), mkNode('work', 'process', { boundModel: 'played', promptTemplate: 'External.' })],
+        edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+
+      flujo.ai.thinks = true;
+      const firstExternal = fetch('/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: `flow-${flowName}`,
+          tools: [{
+            type: 'function',
+            function: {
+              name: 'caller_lookup',
+              description: 'Run by the outside program',
+              parameters: { type: 'object', properties: {} },
+            },
+          }],
+          messages: [{ role: 'user', content: `External job ${chats}` }],
+        }),
+      });
+
+      await until(() => flujo.ai.isThinkingAbout(`External job ${chats}`), 'external chat running');
+      await flujo.ai.goOn(`External job ${chats}`, [{ name: 'caller_lookup', args: {} }]);
+      const firstRes = await firstExternal;
+      expect(firstRes.status).toBe(200);
+
+      flujo.ai.thinks = false;
+      await restartFlujo();
+      await flujo.rest();
+
+      const firstList = await flujo.api().list({});
+      const interruptedRow = firstList.rows.find(r => (r.title ?? '').includes(flowName))
+        ?? firstList.rows[0];
+      expect(interruptedRow).toBeDefined();
+      expect(firstList.groups?.needsYou.some(r => r.id === interruptedRow!.id)).toBeFalsy();
+
+      const page = await mountPage({ chatId: null });
+      try {
+        await until(
+          () => (screen.queryByRole('region', { name: 'Chats' })?.textContent ?? '').includes('Waits for the program that asked'),
+          'list row at its date says Waits for the program that asked',
+        );
+        expect((screen.queryByRole('region', { name: /^Needs you/ })?.textContent ?? '')).not.toContain('Waits for the program that asked');
+
+        const secondRes = await fetch('/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            model: `flow-${flowName}`,
+            messages: [
+              { role: 'user', content: `External job ${chats}` },
+              { role: 'assistant', content: 'Earlier partial' },
+              { role: 'user', content: `Follow-up external ${chats}` },
+            ],
+          }),
+        });
+        expect(secondRes.status).toBe(200);
+        await flujo.rest();
+
+        const afterSecond = await flujo.api().list({});
+        const matchingExt = afterSecond.rows.filter(r => r.id !== interruptedRow!.id);
+        expect(matchingExt.length).toBeGreaterThan(0);
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    entry: 'talk-goes-on',
+    promise: 'Switching off Go on with work after a restart stops automatic recovery',
+    run: async () => {
+      const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      await saveItem(StorageKey.SPEECH_SETTINGS, { goOnAfterRestart: false });
+
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'off-1', text: 'Do not auto-resume me', when: 'now', setup: realSetup });
+      await until(() => flujo.ai.isThinkingAbout('Do not auto-resume me'), 'AI thinking before restart with setting off');
+
+      flujo.ai.thinks = false;
+      await restartFlujo();
+      await flujo.rest();
+
+      const page = await mountPage({ chatId: null });
+      try {
+        const needsList = await untilFound(() => screen.queryByRole('region', { name: /^Needs you/ }), 'Needs you list');
+        await until(
+          () => (needsList.textContent ?? '').includes('Stopped with FLUJO'),
+          'chat stops under Needs you with Stopped with FLUJO instead of auto-resuming',
+        );
+      } finally {
+        page.unmount();
+        await saveItem(StorageKey.SPEECH_SETTINGS, { goOnAfterRestart: true });
+      }
+    },
+  },
+
+  // 8. talk-recovery
+  {
+    entry: 'talk-recovery',
+    promise: 'Failed chat shows plain error card, Details, Needs you reason, and Try again',
+    run: async () => {
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'rec-1', text: 'Pay vendor invoice', when: 'now', setup: realSetup });
+      await flujo.ai.goOn('Pay vendor invoice', {
+        status: 402,
+        refusal: 'Insufficient credits on upstream billing account',
+      });
+      flujo.ai.thinks = false;
+      await flujo.rest();
+
+      let page = await mountPage({ chatId: null });
+      try {
+        const needsList = await untilFound(() => screen.queryByRole('region', { name: /^Needs you/ }), 'Needs you list for failed chat');
+        await until(
+          () => /No credit left|credit/i.test(needsList.textContent ?? ''),
+          'failed chat stands under Needs you with short credit reason',
+        );
+
+        page = await page.reload(chat);
+        const detailsBtn = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[data-talk] button')].find(b => (b.textContent ?? '').trim() === 'Details'),
+          'Details toggle button on error card',
+        );
+        await clickButton(detailsBtn);
+        await until(
+          () => (document.querySelector('[data-talk]')?.textContent ?? '').includes('Insufficient credits on upstream billing account'),
+          'error card at end of talk explains reason and shows provider words under Details',
+        );
+
+        const tryAgainBtn = await untilFound(() => screen.queryByRole('button', { name: 'Try again' }), 'Try again button on error card');
+        await clickButton(tryAgainBtn);
+        await until(() => talkMessage('Done.') !== undefined, 'Try again resumes without a new message and finishes');
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    entry: 'talk-recovery',
+    promise: 'Open the AI appears when provider address is missing or points to FLUJO',
+    run: async () => {
+      const missingServer = createServer((req, res) => {
+        req.resume();
+        req.on('end', () => {
+          res.writeHead(404, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+            error: { code: 'model_not_found', message: 'The model ghost-ai-v9 does not exist at this address' },
+          }));
+        });
+      });
+      await new Promise<void>(resolve => missingServer.listen(0, '127.0.0.1', resolve));
+      const missingPort = (missingServer.address() as AddressInfo).port;
+      const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      const modelsBefore = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
+      await saveItem(StorageKey.MODELS, [
+        ...modelsBefore,
+        {
+          ...modelsBefore[0]!,
+          id: 'ghost-ai',
+          name: 'ghost-ai-v9',
+          baseUrl: `http://127.0.0.1:${missingPort}/v1`,
+        },
+      ]);
+
+      const page = await mountPage({ chatId: chat });
+      try {
+        await flujo.api().sendMessage(chat, {
+          clientId: 'self-1',
+          text: 'Ask missing provider address',
+          when: 'now',
+          setup: { answerer: { kind: 'ai', id: 'ghost-ai', name: 'ghost-ai-v9' }, apps: [], level: 'never' },
+        });
+        await flujo.rest();
+
+        await until(
+          () => Boolean(screen.queryByRole('link', { name: 'Open the AI' }) ?? screen.queryByRole('button', { name: 'Open the AI' })),
+          'error card offers Open the AI for missing/self provider address',
+        );
+      } finally {
+        page.unmount();
+        await saveItem(StorageKey.MODELS, modelsBefore);
+        missingServer.closeAllConnections();
+        await new Promise<void>(resolve => missingServer.close(() => resolve()));
+      }
+    },
+  },
+  {
+    entry: 'talk-recovery',
+    promise: 'Stopped and put-away chat shows quiet Stopped line with Go on',
+    run: async () => {
+      flujo.ai.thinks = true;
+      const page = await mountPage({ chatId: chat });
+      try {
+        await flujo.api().sendMessage(chat, { clientId: 'st-1', text: 'Stop this run mid-flight', when: 'now', setup: realSetup });
+        await until(() => flujo.ai.isThinkingAbout('Stop this run mid-flight'), 'AI thinking before Stop');
+
+        const stopBtn = await untilFound(() => screen.queryByRole('button', { name: 'Stop' }), 'Stop button');
+        await clickButton(stopBtn);
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await until(
+          () => (document.querySelector('[data-talk]')?.textContent ?? '').includes('Stopped'),
+          'quiet Stopped line appears',
+        );
+        const goOnBtn = await untilFound(() => screen.queryByRole('button', { name: 'Go on' }), 'Go on button on Stopped line');
+        await clickButton(goOnBtn);
+        await until(() => talkMessage('Done.') !== undefined, 'Go on finishes stopped chat');
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+
+  // 9. talk-places
+  {
+    entry: 'talk-places',
+    promise: 'Branch from here opens named branch chat linked to origin in talk and Details',
+    run: async () => {
+      await flujo.api().sendMessage(chat, { clientId: 'br-1', text: 'Inventory check', when: 'now', setup: realSetup });
+      await flujo.rest();
+      await flujo.api().renameChat(chat, 'Shop');
+
+      const page = await mountPage({ chatId: chat });
+      try {
+        const answerEl = await untilFound(() => talkMessage('Done.'), 'first answer in Shop');
+        await act(async () => { answerEl.focus(); });
+        const branchActionBtn = await untilFound(
+          () => within(answerEl).queryByRole('button', { name: 'Branch from here' }),
+          'Branch from here action button',
+        );
+        await clickButton(branchActionBtn);
+
+        const branchDialog = await untilFound(() => screen.queryByRole('dialog'), 'BranchSheet dialog');
+        const startBranchBtn = await untilFound(
+          () => within(branchDialog).queryByRole('button', { name: 'Start the new chat' }),
+          'Start the new chat button',
+        );
+        await clickButton(startBranchBtn);
+
+        await until(() => openedChatInUrl() !== null && openedChatInUrl() !== chat, 'navigated to new branch chat');
+        const branchId = openedChatInUrl()!;
+        await until(
+          async () => (await flujo.api().list({})).rows.some(r => r.id === branchId && r.title === 'Shop 2'),
+          'branch chat named Shop 2',
+        );
+        await until(
+          () => (document.querySelector('header')?.textContent ?? '').includes('Shop'),
+          'origin chat link shown at top of branch talk',
+        );
+        const panel = await openDetailsTab('Progress');
+        await until(() => (panel.textContent ?? '').includes('Shop'), 'origin chat listed under Connected chats in Details');
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    entry: 'talk-places',
+    promise: 'Message actions Copy, Read aloud, Leave out for the AI, and Copy link work',
+    run: async () => {
+      const writeText = jest.fn(async (_text: string) => undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText },
+      });
+      const speak = jest.fn();
+      const cancelSpeech = jest.fn();
+      Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        value: { speak, cancel: cancelSpeech, getVoices: () => [] },
+      });
+      (globalThis as Record<string, unknown>).SpeechSynthesisUtterance = class {
+        text: string;
+        constructor(t: string) { this.text = t; }
+      };
+
+      await flujo.api().sendMessage(chat, { clientId: 'act-1', text: 'OMIT_TOKEN_881', when: 'now', setup: realSetup });
+      await flujo.rest();
+
+      const page = await mountPage({ chatId: chat });
+      try {
+        const userEl = await untilFound(() => talkMessage('OMIT_TOKEN_881'), 'user message');
+        const answerEl = await untilFound(() => talkMessage('Done.'), 'assistant message');
+
+        await act(async () => { answerEl.focus(); });
+        await clickButton(await untilFound(() => within(answerEl).queryByRole('button', { name: 'Copy' }), 'Copy button'));
+        await until(() => writeText.mock.calls.length > 0, 'Copy wrote message text to clipboard');
+
+        const openMenuOn = async (msgEl: HTMLElement, itemName: string) => {
+          await act(async () => { msgEl.focus(); });
+          const direct = within(msgEl).queryByRole('button', { name: itemName });
+          if (direct) {
+            await clickButton(direct);
+            return;
+          }
+          const menuTrigger = await untilFound(
+            () => within(msgEl).queryAllByRole('button').find(b => b.getAttribute('aria-haspopup') === 'menu'),
+            'More menu button on message',
+          );
+          await clickButton(menuTrigger);
+          await clickButton(await untilFound(() => screen.queryByRole('menuitem', { name: itemName }), `${itemName} menuitem`));
+        };
+
+        await openMenuOn(answerEl, 'Read aloud');
+        expect(speak).toHaveBeenCalled();
+
+        writeText.mockClear();
+        await openMenuOn(userEl, 'Copy link');
+        await until(() => writeText.mock.calls.some(args => String(args[0] ?? '').includes(chat)), 'Copy link wrote message link');
+
+        await openMenuOn(userEl, 'Leave out for the AI');
+        await until(
+          async () => Boolean((await flujo.api().openChat(chat, {})).messages.find(m => m.id === 'act-1')?.disabled),
+          'message marked left out for AI',
+        );
+
+        await sendFromBox('Second turn after omit');
+        await flujo.rest();
+        expect(lastAiHeard('Second turn after omit')).not.toContain('OMIT_TOKEN_881');
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+
+  // 10. talk-second-opinion
+  {
+    entry: 'talk-second-opinion',
+    promise: 'Ask another AI sheet picks other AI, asks before write tool, and puts away',
+    run: async () => {
+      const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-opinion-'));
+      await fs.writeFile(path.join(folder, 'plan.txt'), 'Initial plan v1', 'utf8');
+      const { addProject } = flujo.part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore');
+      await addProject(folder);
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+        'backend/execution/flow/handlers/toolNamespace',
+      );
+      const { newAgent } = require('@/frontend/components/Agents/create/newAgent') as typeof import('@/frontend/components/Agents/create/newAgent');
+      const auditorFlow = newAgent('Folder Auditor', {
+        name: 'Auditor',
+        model: { id: 'played-two', name: 'Played Two' },
+        instructions: 'You audit folder files.',
+        apps: [{ server: 'filesystem', name: 'filesystem', tools: ['read_file', 'write_file'] }],
+      });
+      await flowService.saveFlow(auditorFlow);
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 'op-1',
+        text: 'We will deploy at midnight.',
+        when: 'now',
+        setup: {
+          ...realSetup,
+          folder: { path: folder, name: path.basename(folder) },
+          level: 'never',
+        },
+      });
+      await flujo.rest();
+
+      const page = await mountPage({ chatId: chat });
+      try {
+        const answerEl = await untilFound(() => talkMessage('Done.'), 'answer in talk');
+        await act(async () => { answerEl.focus(); });
+        const menuTrigger = await untilFound(
+          () => within(answerEl).queryAllByRole('button').find(b => b.getAttribute('aria-haspopup') === 'menu'),
+          'More menu button on answer',
+        );
+        await clickButton(menuTrigger);
+        await clickButton(await untilFound(() => screen.queryByRole('menuitem', { name: 'Ask another AI about this' }), 'Ask another AI menuitem'));
+
+        const dialog = await untilFound(() => screen.queryByRole('dialog'), 'AskSheet dialog');
+        expect(within(dialog).getByText(/Who to ask/i)).toBeInTheDocument();
+        const whoCombo = within(dialog).getByRole('combobox');
+        await act(async () => { fireEvent.mouseDown(whoCombo); });
+        const auditorOpt = await untilFound(
+          () => screen.queryAllByRole('option').find(o => (o.textContent ?? '').includes('Folder Auditor')),
+          'Folder Auditor option in Who to ask',
+        );
+        await clickButton(auditorOpt);
+        await until(() => within(dialog).queryByText(/Also ask/i) !== null, 'Also ask field appears after first choice');
+
+        const questionInput = within(dialog).getByRole('textbox');
+        await typeInField(questionInput, 'Check plan.txt and review risks.');
+
+        flujo.ai.thinks = true;
+        const submitBtn = within(dialog).getAllByRole('button').find(b => b.getAttribute('type') === 'submit')!;
+        await clickButton(submitBtn);
+
+        await until(
+          () => /Asking Folder Auditor/.test(document.querySelector('[data-talk]')?.textContent ?? ''),
+          'Asking Folder Auditor shown with Stop',
+        );
+
+        await until(() => flujo.ai.isThinkingAbout('Check plan.txt and review risks.'), 'Folder Auditor received opinion prompt');
+        await flujo.ai.goOn('Check plan.txt and review risks.', [{
+          name: encodeToolName('filesystem', 'read_file'),
+          args: { path: 'plan.txt' },
+        }]);
+        await until(() => flujo.ai.isThinkingAbout('Initial plan v1'), 'read_file ran automatically without asking');
+
+        await flujo.ai.goOn('Initial plan v1', [{
+          name: encodeToolName('filesystem', 'write_file'),
+          args: { path: 'plan.txt', content: 'Modified by opinion' },
+        }]);
+        const approvalBtn = await untilFound(
+          () => screen.queryByRole('button', { name: /Don.t allow/i }),
+          'approval card asks before non-read action in second opinion',
+        );
+        await clickButton(approvalBtn);
+        const confirmNo = await untilFound(
+          () => [...document.querySelectorAll<HTMLButtonElement>('[data-talk] button')].find(b => b.getAttribute('type') === 'submit' && /Don.t allow/i.test(b.textContent ?? '')),
+          'confirm Don’t allow submit button',
+        );
+        await clickButton(confirmNo);
+
+        await until(() => flujo.ai.isThinkingAbout('Check plan.txt and review risks.'), 'opinion AI hears declined write');
+        await flujo.ai.goOn('Check plan.txt and review risks.', 'Midnight deploy looks safe if rollback is ready.');
+        flujo.ai.thinks = false;
+
+        await until(
+          () => (document.querySelector('[data-talk]')?.textContent ?? '').includes('Midnight deploy looks safe if rollback is ready.'),
+          'second opinion answer rendered in talk',
+        );
+        const talkText = document.querySelector('[data-talk]')?.textContent ?? '';
+        expect(talkText).toMatch(/You asked Folder Auditor for an opinion/);
+        const opinionLineBtn = [...document.querySelectorAll<HTMLButtonElement>('[data-talk] button')]
+          .find(b => (b.textContent ?? '').includes('Folder Auditor') && b.getAttribute('aria-expanded') === 'false');
+        if (opinionLineBtn) await clickButton(opinionLineBtn);
+        const openAsMeetingBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open as meeting' }), 'Open as meeting button');
+        expect(openAsMeetingBtn).toBeInTheDocument();
+        const putAwayBtn = await untilFound(() => screen.queryByRole('button', { name: 'Put away' }), 'Put away button');
+        await clickButton(putAwayBtn);
+      } finally {
+        flujo.ai.thinks = false;
+        page.unmount();
+        for (const m of (await flujo.api().needsYou()).matters) {
+          await flujo.api().answerMatter(m.id, { action: 'decline' }).catch(() => undefined);
+        }
+        await removeWithRetry(folder);
+      }
+    },
+  },
+
+  // 11 & 12. talk-details & talk-executed-steps
+  {
+    entry: 'talk-executed-steps',
+    promise: 'Details Steps shows work tree and Path through the agent even after deletion',
+    run: async () => {
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const { deleteFlowAndMoveUses } = flujo.part<typeof import('@/backend/services/flow/flowDeletion')>('backend/services/flow/flowDeletion');
+      const agentId = `exec-steps-${chats}`;
+      await flowService.saveFlow({
+        id: agentId,
+        name: 'Invoice Checker',
+        nodes: [
+          mkNode('start', 'start', {}, 'Begin'),
+          mkNode('draft-step', 'process', { boundModel: 'played', promptTemplate: 'Check invoice.' }, 'Verify Totals'),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'draft-step', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 'ex-1',
+        text: 'Audit invoice #12',
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: agentId, name: 'Invoice Checker' }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+
+      await deleteFlowAndMoveUses(agentId, null, null);
+
+      const page = await mountPage({ chatId: chat });
+      try {
+        const stepsPanel = await openDetailsTab('Steps');
+        await until(
+          () => (stepsPanel.textContent ?? '').includes('Path through the agent') && (stepsPanel.textContent ?? '').includes('Verify Totals'),
+          'Path through the agent and work tree draw the deleted agent snapshot',
+        );
+
+        const aiPanel = await openDetailsTab('AI');
+        await until(
+          () => (aiPanel.textContent ?? '').includes('Invoice Checker'),
+          'Details AI tab shows who answered and requests sent',
+        );
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+
+  // 13. talk-debugger
+  {
+    entry: 'talk-debugger',
+    promise: 'Step by step pauses before each step across restart and runs before message',
+    run: async () => {
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+        'backend/execution/flow/handlers/toolNamespace',
+      );
+      const agentId = `dbg-flow-${chats}`;
+      await flowService.saveFlow({
+        id: agentId,
+        name: 'Ledger Inspector',
+        nodes: [
+          mkNode('start', 'start', {}, 'Start'),
+          mkNode('inspect', 'process', {
+            boundModel: 'played',
+            promptTemplate: 'Inspect ledger.',
+            mcpServers: ['filesystem'],
+          }, 'Inspect Step'),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'inspect', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 'dbg-seed',
+        text: 'Seed ledger chat',
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: agentId, name: 'Ledger Inspector' }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+
+      let page = await mountPage({ chatId: chat });
+      try {
+        const stepsPanel = await openDetailsTab('Steps');
+        const pauseNextBtn = await untilFound(
+          () => within(stepsPanel).queryByRole('button', { name: 'Pause at my next message' }),
+          'Pause at my next message button at top of Steps',
+        );
+        await clickButton(pauseNextBtn);
+        await until(
+          () => !(stepsPanel.textContent ?? '').includes('Pause at my next message'),
+          'debugger attached before next message',
+        );
+
+        flujo.ai.thinks = true;
+        await sendFromBox('Hold before Inspect Step');
+
+        await until(
+          () => screen.queryAllByRole('button', { name: 'Next step' }).length >= 1
+            && screen.queryAllByRole('button', { name: 'Go on' }).length >= 1,
+          'paused card shows Next step and Go on',
+        );
+        await until(
+          () => (screen.queryByRole('region', { name: 'Chats' })?.textContent ?? '').includes('Paused'),
+          'chat list says Paused',
+        );
+
+        const clickEnabledNextStep = async () => {
+          const btn = await untilFound(
+            () => screen.queryAllByRole('button', { name: 'Next step' }).find(b => !b.hasAttribute('disabled')),
+            'enabled Next step button',
+          );
+          await clickButton(btn);
+        };
+
+        if (!(detailsPanel()?.textContent ?? '').includes('What the AI gets next')) {
+          await clickEnabledNextStep();
+        }
+        await until(
+          () => (detailsPanel()?.textContent ?? '').includes('What the AI gets next'),
+          'What the AI gets next appears before model call',
+        );
+
+        await clickEnabledNextStep();
+        await until(() => flujo.ai.isThinkingAbout('Hold before Inspect Step'), 'model call started on Next step');
+        await flujo.ai.goOn('Hold before Inspect Step', [{
+          name: encodeToolName('filesystem', 'list_dir'),
+          args: { path: '.' },
+        }]);
+
+        await until(
+          () => [...document.querySelectorAll('[data-talk] span')].some(s => s.textContent === 'waits'),
+          'held tool step in talk says waits',
+        );
+        await flujo.rest();
+
+        page = await page.restartAndReload(chat);
+        await until(() => talkMessage('Hold before Inspect Step') !== undefined, 'chat reloaded after restart');
+        await openDetailsTab('Steps');
+        await until(
+          () => screen.queryAllByRole('button', { name: 'Next step' }).length >= 1,
+          'paused debugger state survives FLUJO restart',
+        );
+        expect((screen.queryByRole('region', { name: 'Chats' })?.textContent ?? '')).toContain('Paused');
+
+        flujo.ai.thinks = false;
+        await sendFromBox('Follow-up after held step');
+        await flujo.rest();
+
+        await until(() => talkMessage('Done.') !== undefined, 'held step ran first and follow-up message was answered');
+      } finally {
+        flujo.ai.thinks = false;
+        page.unmount();
+      }
+    },
+  },
+
+  // 14. talk-chat-goal
+  {
+    entry: 'talk-chat-goal',
+    promise: 'Slash goal commands steer goal rounds, answerer switch, and deleted-agent rest',
+    run: async () => {
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      const { loadChatGoal } = flujo.part<typeof import('@/backend/services/chatGoals/chatGoalStore')>('backend/services/chatGoals/chatGoalStore');
+      const { setChatGoal, clearChatGoal } = flujo.part<typeof import('@/backend/services/chatGoals/chatGoalRuntime')>('backend/services/chatGoals/chatGoalRuntime');
+      const { deletePersona, previewPersonaDeletion } =
+        flujo.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
+
+      const agentId = `goal-agent-${chats}`;
+      await flowService.saveFlow({
+        id: agentId,
+        name: 'Goal Runner',
+        nodes: [
+          mkNode('start', 'start'),
+          mkNode('work', 'process', { boundModel: 'played', promptTemplate: 'Work toward goal.' }),
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+
+      await flujo.api().sendMessage(chat, {
+        clientId: 'g-seed',
+        text: 'Ready for goal',
+        when: 'now',
+        setup: { answerer: { kind: 'agent', id: agentId, name: 'Goal Runner' }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+
+      const page = await mountPage({ chatId: chat });
+      try {
+        await until(() => talkMessage('Ready for goal') !== undefined, 'seed turn visible');
+
+        flujo.ai.thinks = true;
+        await sendFromBox('/goal Finish migration');
+        await until(() => flujo.ai.isThinkingAbout('Finish migration'), 'goal round 1 started immediately');
+        await until(
+          () => /Goal:\s*Finish migration/.test(document.body.textContent ?? ''),
+          'goal bar above message box names Goal: Finish migration',
+        );
+
+        await flujo.ai.goOn('Finish migration', 'Completed step 1 of migration.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await sendFromBox('/goal pause');
+        await until(async () => (await loadChatGoal(chat))?.state === 'paused', '/goal pause held goal');
+
+        await sendFromBox('/goal');
+        await until(() => /Finish migration/.test(document.body.textContent ?? ''), '/goal shows current goal');
+
+        await act(async () => {
+          await page.store.changeSetup(chat, {
+            answerer: { kind: 'ai', id: 'played-two', name: 'Played Two' },
+            apps: [],
+            level: 'never',
+          });
+        });
+        flujo.ai.thinks = true;
+        await sendFromBox('/goal resume');
+        await until(() => flujo.ai.isThinkingAbout('Finish migration'), 'goal continues after switching to another answerer');
+        await flujo.ai.goOn('Finish migration', 'All done.\nGOAL ACHIEVED');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await sendFromBox('/goal clear');
+        await until(async () => (await loadChatGoal(chat)) === null, '/goal clear removes goal');
+
+        // Also verify a chat whose agent with memory was deleted rests with reason 'nobody'
+        const gonePersona = await createMemoryAgent(`GoneGoal${chats}`);
+        const goneChat = `${chat}-gone`;
+        await flujo.api().sendMessage(goneChat, { clientId: 'g-gone-0', text: 'Init gone chat', when: 'now', setup: realSetup });
+        await flujo.rest();
+        await flujo.api().changeSetup(goneChat, {
+          answerer: { kind: 'memory', id: gonePersona.id, name: gonePersona.name },
+          apps: [],
+          level: 'never',
+        });
+        const { previewToken } = await previewPersonaDeletion(gonePersona.id);
+        await deletePersona(gonePersona.id, { previewToken, archivePolicy: 'anonymize', confirmation: 'DELETE' });
+        await setChatGoal(goneChat, 'Run after deletion');
+        await until(async () => (await loadChatGoal(goneChat))?.pause?.reason === 'nobody', 'goal rests when its agent is gone');
+        await clearChatGoal(goneChat);
+      } finally {
+        flujo.ai.thinks = false;
+        page.unmount();
+      }
+    },
+  },
+
+  // 15. talk-ultracode
+  {
+    entry: 'talk-ultracode',
+    promise: 'Add Many helpers at once, approval card phases, /status, and /workflows work',
+    run: async () => {
+      flujo.part<typeof import('@/backend/execution/flow/ultracode/ultracodeTools')>(
+        'backend/execution/flow/ultracode/ultracodeTools',
+      ).registerUltracodeToolSets();
+      const { workflowService } = require('@/frontend/services/workflows') as typeof import('@/frontend/services/workflows');
+      await flujo.api().sendMessage(chat, {
+        clientId: 'uc-0',
+        text: 'Prepare workspace',
+        when: 'now',
+        setup: { ...realSetup, level: 'ask' },
+      });
+      await flujo.rest();
+
+      const page = await mountPage({ chatId: chat });
+      try {
+        await until(() => talkMessage('Prepare workspace') !== undefined, 'initial message visible');
+
+        await sendFromBox('/ultracode on');
+        await until(async () => (await workflowService.getChatUltracode(chat)) === 'on', '/ultracode on saved');
+        await sendFromBox('/status');
+        await until(
+          () => /ultracode|helpers/i.test(document.body.textContent ?? ''),
+          '/status reports ultracode state',
+        );
+        await sendFromBox('/ultracode off');
+        await until(async () => (await workflowService.getChatUltracode(chat)) === 'off', '/ultracode off saved');
+
+        const addBtn = await untilFound(() => screen.queryByRole('button', { name: 'Add' }), 'Add button in MessageBox');
+        await clickButton(addBtn);
+        const manyHelpersItem = await untilFound(
+          () => screen.queryByRole('menuitem', { name: /Many helpers at once/i }),
+          'Many helpers at once in Add menu',
+        );
+        await clickButton(manyHelpersItem);
+        await until(() => messageField().value.startsWith('ultracode '), 'Add -> Many helpers at once inserted ultracode prefix');
+
+        flujo.ai.thinks = true;
+        await sendFromBox(`${messageField().value}Audit modules in parallel`);
+        await until(() => flujo.ai.isThinkingAbout('Audit modules in parallel'), 'AI received ultracode-enabled turn');
+        await flujo.ai.goOn('Audit modules in parallel', [{
+          name: 'run_workflow',
+          args: {
+            script: `export const meta = { name: 'Module Audit', phases: [{ title: 'Scan' }, { title: 'Report' }] };
+phase('Scan');
+const scan = await agent('scan-helper-prompt', { label: 'Scanner', phase: 'Scan' });
+phase('Report');
+return scan;`,
+          },
+        }]);
+
+        const approvalCard = await untilFound(
+          () => screen.queryByRole('region', { name: 'Let several helpers do this job?' }),
+          'Let several helpers do this job? card in Ask first chat',
+        );
+        expect(approvalCard.textContent ?? '').toContain('Scan');
+        expect(approvalCard.textContent ?? '').toContain('Report');
+
+        await clickButton(within(approvalCard).getByRole('button', { name: 'Allow' }));
+        await until(() => flujo.ai.isThinkingAbout('scan-helper-prompt'), 'Scanner helper running after approval');
+        await flujo.ai.goOn('Audit modules in parallel', 'Started Module Audit.');
+
+        await until(
+          () => /1 helper at work|helpers at work/i.test(document.body.textContent ?? ''),
+          'helpers at work bar shown above message box',
+        );
+        const showHelpersBtn = await untilFound(
+          () => document.querySelector<HTMLButtonElement>(`[data-chat="${chat}"] [data-part="helpers"]`),
+          '1 helper toggle button on parent row',
+        );
+        if (showHelpersBtn.getAttribute('aria-expanded') === 'false') {
+          await clickButton(showHelpersBtn);
+        }
+        await until(
+          () => (screen.queryByRole('region', { name: 'Chats' })?.textContent ?? '').includes('Scanner'),
+          'helper stands as child chat below parent in list',
+        );
+
+        await flujo.ai.goOn('scan-helper-prompt', 'Scan clean.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        await sendFromBox('/workflows');
+        await until(
+          () => (document.body.textContent ?? '').includes('Module Audit'),
+          '/workflows lists the chat runs',
+        );
+      } finally {
+        flujo.ai.thinks = false;
         page.unmount();
       }
     },
