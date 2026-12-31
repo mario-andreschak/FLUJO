@@ -178,9 +178,29 @@ export async function undoDeletion(id: string, hands: Hands): Promise<void> {
 }
 
 /** What this person deletes or brings back right now. */
-export async function runningDeletions(): Promise<Deletion[]> {
+export async function runningDeletions(hands?: Hands): Promise<Deletion[]> {
   const by = currentAccountPrincipal()?.userId;
+  if (hands) {
+    const works = worksHere();
+    for (const saved of await listCollectionItems<Saved>(StorageKey.DELETIONS)) {
+      if (saved.by === by && !isOver(saved) && !works.has(saved.id)) {
+        await open(saved.id, saved.things, hands, Boolean(saved.undo));
+      }
+    }
+  }
   return (await Promise.all(worksHere().values())).filter(on => on.by === by && !isOver(on)).map(shown);
+}
+
+export async function resumeInterruptedDeletions(hands: Hands): Promise<{ resumed: number }> {
+  const works = worksHere();
+  let resumed = 0;
+  for (const saved of await listCollectionItems<Saved>(StorageKey.DELETIONS)) {
+    if (saved.by === undefined && !isOver(saved) && !works.has(saved.id)) {
+      await open(saved.id, saved.things, hands, Boolean(saved.undo));
+      resumed += 1;
+    }
+  }
+  return { resumed };
 }
 
 /** How far it is: at its end, or after a moment. */
