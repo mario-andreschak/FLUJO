@@ -13,8 +13,6 @@ jest.mock('@/backend/execution/flow/chatDelivery', () => ({ stopStart: async () 
 jest.mock('@/backend/services/enduringAgents', () => ({ listPersonaFlowDispatches: async () => [] }));
 jest.mock('@/backend/services/mcp', () => ({}));
 
-jest.setTimeout(60_000);
-
 let server: ChatServer;
 const all = () => true;
 const aMomentLater = () => { const now = Date.now(); return waitUntil(() => Date.now() > now); };

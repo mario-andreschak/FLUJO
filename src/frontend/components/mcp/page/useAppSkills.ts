@@ -3,7 +3,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import {
   getActiveMcpSkillConversation, getConversationMcpSkills, reconcileConversationMcpSkills, recordConversationMcpSkill, subscribeMcpSkillSession,
 } from '@/frontend/services/mcp/skillSessionStore';
-import { mcpSkillCacheKey, type McpSkillEntry } from '@/shared/types/mcp';
+import { appCalled, mcpSkillCacheKey, type McpSkillEntry, type NamedMcpApp } from '@/shared/types/mcp';
 
 const digestOf = ({ resources, uri }: McpSkillEntry) =>
   resources === 'dynamic' ? undefined : resources.find(resource => resource.uri === uri)?.digest;
@@ -24,6 +24,13 @@ async function* listSkills(name: string, signal: AbortSignal): AsyncGenerator<Li
   } while (cursor && !signal.aborted);
 }
 
+/** A new look takes skills away only once it is whole. While the app does not answer, what it said before stays. */
+const besideEarlier = (earlier: Listed | undefined, found: Listed): Listed => {
+  if (found.isWhole || earlier?.name !== found.name) return found;
+  const isFound = new Set(found.skills.map(({ uri }) => uri));
+  return { ...found, skills: [...found.skills, ...earlier.skills.filter(({ uri }) => !isFound.has(uri))] };
+};
+
 /** The open chat and the skills it uses, as one text that only changes with them. */
 const skillsInUse = () => {
   const chat = getActiveMcpSkillConversation();
@@ -31,11 +38,13 @@ const skillsInUse = () => {
     .map(({ identity, manifest }) => mcpSkillCacheKey(identity.serverName, identity.skillUri, manifest.digest))]);
 };
 
-/** The skills an app offers. One is only used in the chat the person loads it for. */
-export function useAppSkills(name: string | null) {
+/** The skills an app offers. `version` changes when the app has news. A skill is only used in the chat the person loads it for. */
+export function useAppSkills(target: NamedMcpApp | string | null, version: string) {
+  const app = typeof target === 'string' ? { name: target } : target;
+  const name = app?.name ?? null;
   const [chat, ...used] = JSON.parse(useSyncExternalStore(subscribeMcpSkillSession, skillsInUse, () => '[]')) as string[];
   const [listed, setListed] = useState<Listed>();
-  const value = listed?.name === name ? listed : undefined;
+  const value = listed && app && appCalled([app], listed.name) ? listed : undefined;
   const keyOf = useCallback((entry: McpSkillEntry) => {
     const digest = digestOf(entry);
     return digest && name ? mcpSkillCacheKey(name, entry.uri, digest) : undefined;
@@ -45,10 +54,10 @@ export function useAppSkills(name: string | null) {
     if (!name) return undefined;
     const gone = new AbortController();
     void (async () => {
-      for await (const found of listSkills(name, gone.signal)) if (!gone.signal.aborted) setListed(found);
+      for await (const found of listSkills(name, gone.signal)) if (!gone.signal.aborted) setListed(earlier => besideEarlier(earlier, found));
     })();
     return () => gone.abort();
-  }, [name]);
+  }, [name, version]);
 
   useEffect(() => {
     if (!chat || !name || !value?.isWhole) return;

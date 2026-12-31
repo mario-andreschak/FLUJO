@@ -405,7 +405,7 @@ describe('a new note joins a stored one only when both say the same (issues #467
       expect(incoming.id).toBe(oldest.id);
       expect(await listMemoryItems(personaId)).toHaveLength(202);
     });
-  }, 30_000);
+  });
 
   it('saves a sibling while the code-level dedup kill switch is disabled', async () => {
     await inFreshWorkspace(async (personaId) => {

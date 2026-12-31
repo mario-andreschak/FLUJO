@@ -55,7 +55,7 @@ afterEach(() => {
   }
   const relative = path.relative(fixtureParent, root);
   if (!/^flujo-host-consent-[A-Za-z0-9]+$/.test(relative) || fs.lstatSync(root).isSymbolicLink()) throw new Error('Unsafe owned fixture cleanup');
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('requires a separate grant and accepts the matching explicit package revision', async () => {
@@ -106,7 +106,7 @@ it('overlaps eight actual sibling reads while preserving the synchronous ordered
     expect(await outcome).toHaveProperty('value');
     expect(closed).toBe(8);
   } finally { clearTimeout(timer); release(); await outcome; spy.mockRestore(); }
-}, 120_000);
+});
 
 it('fresh private sets never return a set torn by a mutation during a genuine held read', async () => {
   const first = path.join(root, 'set-first.json'), second = path.join(root, 'set-second.json');

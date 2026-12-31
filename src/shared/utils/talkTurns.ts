@@ -54,13 +54,22 @@ function together(earlier: TurnFile | undefined, later: TurnFile): TurnFile | un
   return { ...both, status: isKind(earlier, 'R') && isKind(later, 'M') ? earlier.status : later.status, ...(from ? { from } : {}) };
 }
 
-const othersIn = ({ others }: TurnFile) => others && others.back === undefined ? others.count : 0;
+const othersIn = ({ others }: TurnFile) => others ? others.back === undefined ? others.count : others.left ?? 0 : 0;
 
 /** How many files were changed, without those the person took back. */
 export const countOfFiles = (files: readonly TurnFile[]): number =>
   files.reduce((count, file) => count + (file.back === undefined ? 1 : 0) + othersIn(file), 0);
 
 const asTurnFile = ({ call, ...change }: ChangedFileInTalk & TurnFile): TurnFile => (call === undefined ? change : { ...change, calls: [call] });
+
+function parentPaths(file: string): string[] {
+  const parents: string[] = [];
+  for (let at = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')); at > 0; at = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'))) {
+    file = file.slice(0, at);
+    parents.push(file);
+  }
+  return parents;
+}
 
 /** What changes made of files that others in the same turn had changed before. */
 export function withFiles(files: TurnFile[], changed: readonly (ChangedFileInTalk | TurnFile)[] | undefined): TurnFile[] {
@@ -70,12 +79,24 @@ export function withFiles(files: TurnFile[], changed: readonly (ChangedFileInTal
     const before = isKind(change, 'R') && change.from ? change.from : change.path;
     const earlier = all.get(before) ?? all.get(change.path);
     const now = together(earlier, change);
-    const others = (earlier ? othersIn(earlier) : 0) + othersIn(change);
+    const inForce = earlier?.others && change.others ? othersIn(earlier) + othersIn(change) : 0;
+    const others = inForce > 0 ? { count: inForce } : change.others ?? earlier?.others;
     all.delete(before);
-    if (now) all.set(now.path, others > 0 ? { ...now, others: { count: others } } : now);
+    if (now) all.set(now.path, others ? { ...now, others } : now);
     else all.delete(change.path);
   }
-  return [...all.values()];
+  const entries = [...all.values()];
+  const above = new Set(entries.flatMap(({ path }) => parentPaths(path)));
+  if (!entries.some(entry => above.has(entry.path) && !entry.others)) return entries;
+  return entries
+    .filter(entry => !above.has(entry.path) || Boolean(entry.others))
+    .map((entry) => {
+      const folderCalls = parentPaths(entry.path).flatMap((dir) => {
+        const folder = all.get(dir);
+        return folder && !folder.others && folder.back === entry.back ? folder.calls ?? [] : [];
+      });
+      return folderCalls.length > 0 ? { ...entry, calls: [...new Set([...folderCalls, ...entry.calls ?? []])] } : entry;
+    });
 }
 
 export function turnBeginningWith({ id, timestamp }: FlujoChatMessage): TurnBegin {

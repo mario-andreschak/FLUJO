@@ -16,8 +16,6 @@ import {
 import { lockServer } from '@/utils/encryption/session';
 import type { EncryptionMetadata } from '@/utils/encryption/format';
 
-jest.setTimeout(60_000);
-
 const workspace = 'worker-without-metadata';
 const environmentKeys = ['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_ENCRYPTION_SECRET_FILE', 'FLUJO_WORKER_MODE'] as const;
 let root: string;
@@ -40,7 +38,7 @@ afterEach(async () => {
     if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index];
   });
   global.__flujo_stored_ciphertext_checks = undefined;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const metadataFile = () => path.join(getWorkspaceDbDir(), `${StorageKey.ENCRYPTION_KEY}.json`);

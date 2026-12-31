@@ -14,8 +14,6 @@ import type { EncryptionMetadata } from '@/utils/encryption/format';
 import type { SystemKeyStore, SystemKeyStoreKind } from '@/utils/encryption/systemKeyStore';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 
-jest.setTimeout(120_000);
-
 let root: string;
 let previousDataDir: string | undefined;
 
@@ -102,7 +100,7 @@ afterEach(async () => {
   restart();
   if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = previousDataDir;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('fresh install', () => {
@@ -305,7 +303,7 @@ describe('when the system store has a problem', () => {
 
     // This computer's own FLUJO: a different data folder and system key.
     restart();
-    await fs.rm(path.join(root, 'keys'), { recursive: true, force: true });
+    await fs.rm(path.join(root, 'keys'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     const own = fakeStore();
     const { secure, systemKey } = await modules(own.store);
     const ownKey = (await systemKey.getSystemSecret({ create: true }))!;

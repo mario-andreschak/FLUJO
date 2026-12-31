@@ -33,7 +33,7 @@ async function bringBack(backup: Blob): Promise<void> {
 
 async function forgetAllChats(): Promise<void> {
   const chatFiles = (await fs.readdir(flujo.inDb())).filter(name => /chat|conversation/.test(name));
-  await Promise.all(chatFiles.map(name => fs.rm(flujo.inDb(name), { recursive: true, force: true })));
+  await Promise.all(chatFiles.map(name => fs.rm(flujo.inDb(name), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })));
 }
 
 it('brings chats back that worked or waited for their AI, and none of them asks an AI by itself', async () => {

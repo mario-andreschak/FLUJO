@@ -19,7 +19,7 @@ describe('the archive version of a native Original', () => {
   });
   afterEach(async () => {
     _setModelTurnArchiveDirForTests(previous);
-    await fs.rm(directory, { recursive: true, force: true });
+    await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const read = () => readModelTurnSnapshot(dispatch.conversationId, dispatch.id);
   const accepts = (snapshot: ModelTurnSnapshot | undefined) => ([undefined, 1, 2, 3] as const).filter(version => {

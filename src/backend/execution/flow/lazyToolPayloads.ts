@@ -6,6 +6,7 @@ import {
   listRunResources,
   readRunResource,
 } from '@/backend/services/runResources';
+import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
@@ -135,8 +136,9 @@ async function readExactPayload(
   ref: LazyToolPayloadRef,
   toolCallId: string,
   kind: 'arguments' | 'result',
+  conversationId?: string,
 ): Promise<{ text: string; entry: RunResourceEntry }> {
-  const read = await readRunResource(ref.uri);
+  const read = await readRunResource(await runResourceUriInChat(ref.uri, conversationId));
   const expectedSource = kind === 'arguments' ? 'tool-args' : 'tool-result';
   if (
     !read
@@ -183,7 +185,7 @@ export async function hydrateLazyToolPayloads(
         const canonicalArgs = canonicalCalls.get(call.id)?.function.arguments;
         const args = typeof canonicalArgs === 'string'
           ? canonicalArgs
-          : (await readExactPayload(ref, call.id, 'arguments')).text;
+          : (await readExactPayload(ref, call.id, 'arguments', targetConversationId)).text;
         return { ...call, function: { ...call.function, arguments: args } };
       }));
       const hydrated = { ...message, tool_calls: toolCalls };
@@ -202,7 +204,7 @@ export async function hydrateLazyToolPayloads(
         ) {
           content = canonical.content;
         } else {
-          const full = await readExactPayload(ref, message.tool_call_id, 'result');
+          const full = await readExactPayload(ref, message.tool_call_id, 'result', targetConversationId);
           const settings = await getRunResourceSettings();
           // The limit of the step that produced the result, for that step's model (#1226).
           const step = await resolveNodeToolResultLimit(durableContext, message.processNodeId);

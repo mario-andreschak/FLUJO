@@ -190,7 +190,23 @@ if ($confirm -cne 'DELETE') {
 # 5a. Close the running FLUJO of this folder the way the setup does: it may keep its data elsewhere, and saves first.
 Stop-FlujoInstallProcesses -InstallDir $installDir
 
-# 5b. Uninstall the chosen prerequisites via winget.
+# 5b. Remove the Claude Code CLI (npm global) if FLUJO installed it, while Node.js and its npm are still there: the ones of
+# this computer, or the private ones the setup fetched.
+if ($removeClaudeCli) {
+    $pkg = if ($manifest.claudeCli.npmPackage) { [string]$manifest.claudeCli.npmPackage } else { '@anthropic-ai/claude-code' }
+    Write-Step "Removing Claude Code CLI via npm ($pkg)"
+    $privateNode = @(Get-ChildItem -LiteralPath (Join-Path $binDir 'runtime') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'npm.cmd') } | ForEach-Object { $_.FullName })
+    if ($privateNode.Count -gt 0) { $env:Path = (@($privateNode) + @($env:Path)) -join ';' }
+    try {
+        npm uninstall -g $pkg | Out-Host
+        Write-Ok "Claude CLI removed (or removal started)."
+    } catch {
+        Write-Warn2 "Could not remove the Claude CLI: $($_.Exception.Message)"
+    }
+}
+
+# 5b-2. Uninstall the chosen prerequisites via winget.
 foreach ($p in $toRemove) {
     Write-Step "Removing $($p.displayName) via winget ($($p.wingetId))"
     try {
@@ -198,18 +214,6 @@ foreach ($p in $toRemove) {
         Write-Ok "$($p.displayName) removed (or removal started)."
     } catch {
         Write-Warn2 "Could not remove $($p.displayName): $($_.Exception.Message)"
-    }
-}
-
-# 5b-2. Remove the Claude Code CLI (npm global) if FLUJO installed it.
-if ($removeClaudeCli) {
-    $pkg = if ($manifest.claudeCli.npmPackage) { [string]$manifest.claudeCli.npmPackage } else { '@anthropic-ai/claude-code' }
-    Write-Step "Removing Claude Code CLI via npm ($pkg)"
-    try {
-        npm uninstall -g $pkg | Out-Host
-        Write-Ok "Claude CLI removed (or removal started)."
-    } catch {
-        Write-Warn2 "Could not remove the Claude CLI: $($_.Exception.Message)"
     }
 }
 

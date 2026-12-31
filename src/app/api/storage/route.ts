@@ -12,51 +12,17 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/storage/route');
 
-// These files hold secrets or are authoritative state machines, not generic
-// preferences. A raw read would hand out stored keys and passwords, and
-// replacing the encryption record would make every stored secret unreadable.
-// Raw replacement would also bypass scheduler target validation, Persona
-// admission, run-history invariants, approval lifecycle checks, and Persona
-// conversation ownership. They are accessible only through their dedicated
-// typed services/routes (or the preflighted backup/restore workflow).
-const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
-  StorageKey.ENCRYPTION_KEY,
-  StorageKey.GLOBAL_ENV_VARS,
-  StorageKey.MODELS,
-  StorageKey.MCP_SERVERS,
-  StorageKey.MCP_INTERNAL_OVERRIDES,
-  StorageKey.FLOWS,
-  StorageKey.REGISTRY_ACCOUNT,
-  StorageKey.PLANNED_EXECUTIONS,
-  StorageKey.SCHEDULER_STARTS,
-  StorageKey.TRASH,
-  StorageKey.DELETIONS,
-  StorageKey.PENDING_APPROVALS,
-  StorageKey.HUMAN_TASKS,
-  StorageKey.PACKAGE_INSTALLS,
-  StorageKey.CHAT_HISTORY,
-  StorageKey.PERSONA_RUNTIME_RETENTION_STATE,
-  StorageKey.PERSONA_RUNTIME_RETENTION_SET_ASIDE,
-  // The fleet address and its tokens: a raw write could point the tokens at another server (#1817).
-  StorageKey.FACTORY_FLEETS,
-  // Clearing it would bring back a subscription model the person deleted (#1740).
-  StorageKey.SUBSCRIPTION_AUTO_SETUP,
-  StorageKey.SAVED_CHATS_TIDIED,
-  // Their own routes check who may allow the screen, what the administrator set and the shape of the value.
-  StorageKey.AGENT_PERMISSIONS,
-  StorageKey.TOOL_PERMISSIONS,
-  StorageKey.LAST_CHOICES,
-  StorageKey.MCP_SKILL_APPROVALS,
-  StorageKey.AVATAR_VOICE,
-]);
+/**
+ * What FLUJO's own page keeps here. Everything else holds secrets or the state of a part of FLUJO, and is read and
+ * saved only by its own route.
+ */
+const PAGE_KEYS: readonly unknown[] = [
+  StorageKey.THEME,
+  StorageKey.LIVING_WORLD_ENABLED,
+  StorageKey.SPEECH_SETTINGS,
+];
 
-function isGenericStorageKey(key: string | null | undefined): key is StorageKey {
-  return Boolean(
-    key
-    && Object.values(StorageKey).includes(key as StorageKey)
-    && !RESERVED_INTERNAL_KEYS.has(key as StorageKey),
-  );
-}
+const isPageKey = (key: unknown): key is StorageKey => PAGE_KEYS.includes(key);
 
 /** The saved settings; undefined when they cannot be read, so a damaged file stays repairable by saving over it. */
 async function savedSettings(): Promise<{ value: unknown } | undefined> {
@@ -102,7 +68,7 @@ async function GET_handler(request: NextRequest) {
   
   log.debug(`Request parameters [${requestId}]`, { key, defaultValue });
 
-  if (!isGenericStorageKey(key)) {
+  if (!isPageKey(key)) {
     log.error(`Invalid storage key: ${key} [${requestId}]`);
     return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
   }
@@ -116,7 +82,7 @@ async function GET_handler(request: NextRequest) {
 
   try {
     log.debug(`Loading item with key: ${key} [${requestId}]`);
-    const value = await loadItem(key as StorageKey, fallback);
+    const value = await loadItem(key, fallback);
     log.info(`Successfully loaded item with key: ${key} [${requestId}]`);
     return NextResponse.json({ value });
   } catch (error) {
@@ -138,7 +104,7 @@ async function POST_handler(request: NextRequest) {
     const { key, value, base } = jsonBody.value;
     log.debug(`Request body [${requestId}]`, { key });
 
-    if (!isGenericStorageKey(key)) {
+    if (!isPageKey(key)) {
       log.error(`Invalid storage key: ${key} [${requestId}]`);
       return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
     }
@@ -169,7 +135,7 @@ async function DELETE_handler(request: NextRequest) {
   
   log.debug(`Request parameters [${requestId}]`, { key });
 
-  if (!isGenericStorageKey(key)) {
+  if (!isPageKey(key)) {
     log.error(`Invalid storage key: ${key} [${requestId}]`);
     return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
   }
@@ -178,7 +144,7 @@ async function DELETE_handler(request: NextRequest) {
     const refused = key === StorageKey.SPEECH_SETTINGS ? await settingsChangeRefused(await savedSettings(), null) : null;
     if (refused) return refused;
     log.debug(`Clearing item with key: ${key} [${requestId}]`);
-    await clearItem(key as StorageKey);
+    await clearItem(key);
     log.info(`Successfully cleared item with key: ${key} [${requestId}]`);
     return NextResponse.json({ success: true });
   } catch (error) {

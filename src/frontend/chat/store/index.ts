@@ -1,11 +1,12 @@
 import castArray from 'lodash/castArray';
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
+import { readWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { onCameBack } from '@/frontend/services/changes';
-import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import { chatTimeOf, type ChatHelper, type ChatNewsCount, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
+import { DEFAULT_WORKSPACE, getSelectedWorkspace, workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
+import { chatTimeOf, type ChatHelper, type ChatPageWord, type ConversationListItem, type Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
-import { createAsking, detailOf } from './asking';
+import { createAsking, detailOf, isRefusal } from './asking';
 import { createChanges } from './changes';
 import { createChats } from './chats';
 import { contentOf } from './chatWords';
@@ -35,6 +36,7 @@ export { OTHER_NOT_TAKEN } from './talkActions';
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
 const DEVICE_ANSWERS_WITHIN_MS = 1_000;
 const KEEPS_WATCH = 'flujo-keeps-watch-over-chats';
+const OLD_PINS = 'flujo-ui:chat-sidebar:pinned';
 
 /**
  * What the chat page knows, without React. The state is read-only: it changes by the actions below and by the
@@ -87,7 +89,7 @@ export function createChatStore(
           chats.copy(id)?.hasReached(at.chat!, before) ?? core.openedChat() !== id));
     },
     onStale() {
-      list.copy.reset();
+      list.reset();
       matters.copy.reset();
     },
   });
@@ -126,14 +128,14 @@ export function createChatStore(
   };
 
   const goOnFrom = (from: Positions, chat: string | undefined) => {
-    if (from.list !== undefined) list.copy.goesOnFrom(from.list);
+    if (from.list !== undefined) list.goesOnFrom(from.list);
     if (from.matters !== undefined) matters.copy.goesOnFrom(from.matters);
     if (from.chat !== undefined && chat !== undefined) chats.copy(chat)?.goesOnFrom(from.chat);
   };
 
   const take = (word: ChatPageWord, chat: string | undefined) => {
     switch (word.type) {
-      case 'list': return list.copy.take(word.data.from, word.data.version, word.data);
+      case 'list': return list.take(word.data);
       case 'matters': return matters.copy.take(word.data.from, word.data.version, word.data);
       case 'chat':
       case 'chat-reset':
@@ -158,7 +160,7 @@ export function createChatStore(
     onWord: take,
     onConnected: connected => core.setLocal({ connected }),
     onNewLife() {
-      list.copy.reset();
+      list.reset();
       matters.copy.reset();
       chats.resetAll();
     },
@@ -233,10 +235,28 @@ export function createChatStore(
 
     /** Reads what the page needs and follows the server until the returned function is called. */
     start(): () => void {
+      let isHere = true;
       if (!started) void readDevice();
       started = true;
       connectWhenNeeded();
       void list.copy.load();
+      const savedPins = readWorkspaceUiPreference<unknown>(OLD_PINS, []);
+      const oldPins = Array.isArray(savedPins)
+        ? savedPins.filter((id): id is string => typeof id === 'string' && id.length > 0)
+        : [];
+      if (oldPins.length > 0) {
+        const isDefaultWorkspace = getSelectedWorkspace() === DEFAULT_WORKSPACE;
+        const key = workspaceLocalStorageKey(OLD_PINS);
+        void asking.until(async () => {
+          const resetsBefore = list.copy.resets();
+          const { at } = await api.markChats([], {}, oldPins);
+          try {
+            window.localStorage.removeItem(key);
+            if (isDefaultWorkspace) window.localStorage.removeItem(OLD_PINS);
+          } catch { /* private mode */ }
+          if (at.list !== undefined && !list.copy.hasReached(at.list, resetsBefore)) await list.copy.refresh();
+        }, { isFinal: error => !isHere || isRefusal(error) }).catch(() => undefined);
+      }
       void matters.copy.load();
       const forgetNews = device.listen(news => {
         if ('draft' in news) drafts.takeNews(news.draft);
@@ -254,6 +274,7 @@ export function createChatStore(
       window.addEventListener('online', comeBack);
       window.addEventListener('pagehide', leave);
       return () => {
+        isHere = false;
         document.removeEventListener('visibilitychange', onVisibility);
         stopReturns();
         window.removeEventListener('online', comeBack);
@@ -277,9 +298,7 @@ export function createChatStore(
       return { ...row, children };
     },
     filterChoices: () => api.filterChoices(),
-    async newsBetween(newsFrom: number, newsTo: number): Promise<ChatNewsCount | undefined> {
-      return (await api.list({ newsFrom, newsTo, limit: 1 })).news;
-    },
+    followNews: list.followNews,
     /** The chat with the newest answer of an automation. */
     async findAnswerOf(automation: string): Promise<string | undefined> {
       const { groups, rows } = await api.list({ automation, view: 'all', limit: 1 });

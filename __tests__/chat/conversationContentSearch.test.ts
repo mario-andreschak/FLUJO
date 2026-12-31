@@ -66,7 +66,7 @@ afterEach(async () => {
   ownerFixture = undefined;
   await (await import('@/utils/storage/folderIndex')).saveIndexesNow();
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 afterAll(() => {
@@ -89,7 +89,7 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
   });
 
   it('preserves the paged and presence response shapes before the data directory exists', async () => {
-    await fs.rm(convDir, { recursive: true, force: true });
+    await fs.rm(convDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
     await expect(getJson('?paged=1')).resolves.toMatchObject({
       status: 200,

@@ -1,6 +1,7 @@
 // Saving, renaming and deleting an MCP server config, and bringing its live connection in line with the change.
 import { resolveEnvForSave, resolveHeadersForSave, resolveOAuthSecretForSave } from './serverConfigSave';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
+import { maySeeStoredKeys } from '../accounts/workspaceAdminStep';
 import { mayStartHostProgram } from '../accounts/hostAccess';
 import { runWithoutAccountPrincipal } from '../accounts/context';
 import { isDeepStrictEqual } from "node:util";
@@ -13,6 +14,7 @@ import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
 import { appCalled, formerNamesOf, freeNames, namesStillUsed, withFreeName } from "./appNames";
+import type { PlaceFor } from "@/backend/services/trash";
 import { forgetRetiringServer, retiringServerConfig } from "./retiringServers";
 import { ALWAYS_ON_PIN, forgetRuntime, peekRuntime } from "./lifecycleCoordinator";
 import { connectionGoesOnAs, connectionName, forgetName, isSameApp, laterNames } from "./connectionNames";
@@ -26,11 +28,14 @@ import {
   usesMcpHttpHeaders,
 } from "@/utils/mcp/headerDestination";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
+import { MCP_SIGN_IN_FIELDS } from '../sharedItems/secrets';
+import { placeOfSignIn } from '../sharedValues/places';
 import { launchChangeRefused } from './launchChange';
 import { isResting } from './restingApps';
 import { refusal } from '@/shared/refusal';
 import { appGone } from './appRefusals';
 import { hasNoProgramYet } from './startRefusal';
+import { placesChosen } from '@/backend/services/sharedValues/agreedPlaces';
 
 const log = createLogger('backend/services/mcp/serverConfigUpdate');
 
@@ -63,8 +68,12 @@ export type UpdateServerConfigOptions = { readonly add?: boolean; readonly creat
 
 /** What a page adds to an app while showing it. None of it belongs to the saved config. */
 const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth', 'tools', 'path'];
-const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) =>
-  Object.fromEntries(Object.entries(config).filter(([field]) => !SHOWN_ONLY.includes(field))) as T;
+const without = <T extends Partial<MCPServerConfig>>(fields: readonly string[], config: T) =>
+  Object.fromEntries(Object.entries(config).filter(([field]) => !fields.includes(field))) as T;
+const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) => without(SHOWN_ONLY, config);
+
+const signsInElsewhere = (saved: MCPServerConfig, next: object) =>
+  'serverUrl' in saved && placeOfSignIn({ ...saved, ...next }).address !== placeOfSignIn(saved).address;
 
 /** They change nothing about what starts an app or how it is reached, so an app that rests goes on resting. */
 const NEEDS_NO_START = new Set([
@@ -272,6 +281,8 @@ async function saveUpdate(
     return { success: false, error: MCP_HEADER_DESTINATION_CHANGED, statusCode: 400 };
   }
 
+  const keepsAppSecret = isNew || !signsInElsewhere(config, nextDestination) || await maySeeStoredKeys();
+
   // Encrypt all credential updates before saving or changing a live connection.
   // Bindings remain references and are resolved/decrypted at connect time.
   updates = { ...updates };
@@ -283,7 +294,7 @@ async function saveUpdate(
     if (incomingSecret !== undefined) {
       const existingSecret = (config as MCPStreamableConfig).oauthClientSecret;
       (updates as Partial<MCPStreamableConfig>).oauthClientSecret =
-        await resolveOAuthSecretForSave(incomingSecret, existingSecret);
+        await resolveOAuthSecretForSave(incomingSecret, keepsAppSecret ? existingSecret : undefined);
     }
 
     if (incomingHeaders !== undefined) {
@@ -296,7 +307,11 @@ async function saveUpdate(
   }
 
   // Update the config with the protected values.
-  const updatedConfig = { ...withoutShownState(config), ...updates } as MCPServerConfig;
+  const left = [
+    ...(isNew || isSameMcpHeaderDestination(nextDestination, config) ? [] : MCP_SIGN_IN_FIELDS),
+    ...(keepsAppSecret ? [] : ['oauthClientSecret']),
+  ];
+  const updatedConfig = { ...without(left, withoutShownState(config)), ...updates } as MCPServerConfig;
   const refused = await launchChangeRefused(config, updatedConfig);
   if (refused) return refused;
 
@@ -336,6 +351,7 @@ async function saveUpdate(
     );
     return saveResult;
   }
+  await placesChosen({ apps: isNew ? [] : [config] }, { apps: [updatedConfig] });
   await noteItemSave('app', {
     itemId: updatedConfig.name, name: updatedConfig.name, before: isNew ? null : config, after: updatedConfig,
     ...(isRename ? { renamedFrom: serverName } : {}),
@@ -433,13 +449,13 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     const configsResult = await host.loadServerConfigs();
     if (!Array.isArray(configsResult)) {
       log.warn(`deleteServerConfig: Failed to load configs:`, configsResult.error);
-      return { saveResult: configsResult, close: undefined };
+      return { saveResult: configsResult, close: undefined, removed: undefined };
     }
     const configs = configsResult;
-    const index = configs.findIndex((c) => c.name === serverName);
+    const index = configs.findIndex((config) => config.name === serverName);
     if (index === -1) {
       log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
-      return { saveResult: { success: false, ...appGone(serverName) }, close: undefined };
+      return { saveResult: { success: false, ...appGone(serverName) }, close: undefined, removed: undefined };
     }
     const [removed] = configs.splice(index, 1);
     log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);
@@ -449,16 +465,20 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
       await releaseServerFiles(removed);
     });
     const saveResult = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
-    if (saveResult.success) await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
-    return { saveResult, close };
+    if (saveResult.success) {
+      await placesChosen({ apps: [removed] }, {});
+      await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
+    }
+    return { saveResult, close, removed };
   });
-  const { saveResult, close } = removal;
-  if (!close) return saveResult;
+  const { saveResult, close, removed } = removal;
+  if (!close || !removed) return saveResult;
 
   if (saveResult.success) {
     log.info(`deleteServerConfig: Successfully deleted server ${serverName}`);
     unpinServer(serverName, ALWAYS_ON_PIN);
     await close();
+    return { ...saveResult, data: removed };
   } else {
     forgetRetiringServer(serverName);
     log.warn(
@@ -471,13 +491,16 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
 }
 
 /** Brings a deleted app back. */
-export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<string> {
+export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig, placeFor: PlaceFor): Promise<string> {
   await leaveNameToAnotherApp(deleted.name);
   const restored = await withServerConfigTurn(async (turn) => {
     const configs = await host.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error);
-    const config = withFreeName(deleted, configs);
-    const { name } = config;
+    const inUse = (wanted: string) => configs.find((app) => app.name === wanted);
+    const free = withFreeName(deleted, configs);
+    const { id: name, isThere } = await placeFor(free.name, (wanted) => Boolean(inUse(wanted)));
+    if (isThere) return inUse(name) ?? free;
+    const config = { ...free, name };
     if (!retiringServerConfig(name)) await freeForAnotherApp(host, name);
     const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
     if (!saved.success) throw new Error(saved.error);
@@ -486,7 +509,10 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
   });
   forgetRetiringServer(restored.name);
   if (restored.alwaysOn) pinServer(restored.name, ALWAYS_ON_PIN);
-  await handleConnectionStateChange(host, restored.name, restored)
-    .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
+  const { resumeRestoredInstallation } = await import('./appInstallations');
+  if (!await resumeRestoredInstallation(restored)) {
+    await handleConnectionStateChange(host, restored.name, restored)
+      .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
+  }
   return restored.name;
 }

@@ -8,8 +8,6 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { bundledMcpEntry } from '../helpers/bundledMcpEntry';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(45_000);
-
 type RecordingStatus = { audioBytes?: number; running?: boolean };
 
 async function recordingStatus(client: Client, args: Record<string, unknown>): Promise<RecordingStatus> {
@@ -131,7 +129,7 @@ describe('browser capture and recording process boundary', () => {
     } finally {
       await client?.close().catch(() => undefined);
       await closeServer(page.server);
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -197,7 +195,7 @@ describe('browser capture and recording process boundary', () => {
     } finally {
       await client?.close().catch(() => undefined);
       await closeServer(page.server);
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -256,7 +254,7 @@ describe('browser capture and recording process boundary', () => {
     } finally {
       await client?.close().catch(() => undefined);
       await closeServer(page.server);
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -354,7 +352,7 @@ describe('browser capture and recording process boundary', () => {
     } finally {
       await client?.close().catch(() => undefined);
       await closeServer(page.server);
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

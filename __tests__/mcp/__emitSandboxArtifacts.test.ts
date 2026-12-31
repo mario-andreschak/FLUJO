@@ -8,7 +8,7 @@ const SHOULD_CLEAN_OUT = !process.env.HARNESS_OUT_DIR;
 
 afterAll(() => {
   if (SHOULD_CLEAN_OUT) {
-    fs.rmSync(OUT, { recursive: true, force: true });
+    fs.rmSync(OUT, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

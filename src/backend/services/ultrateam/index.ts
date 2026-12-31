@@ -12,7 +12,7 @@ import { loadUltrateamChats, registerUltrateamTools } from './teamTools';
 export { checkUltrateamProposal } from './teamSpec';
 export { hasUltrateamEnded, listChatUltrateams, listMeetingUltrateams, listUltrateams, loadUltrateam, ultrateamIndex } from './teamStore';
 export {
-  deleteUltrateamsOfChat, holdTeamsOfChat, holdTeamsOfDeletedChat, holdUltrateam, pauseUltrateam, resumeTeamOfContinuedMeeting, resumeTeamsOfRestoredChat, resumeUltrateam, stopUltrateam, stopUltrateamMember, startUltrateam, ultrateamFleetSummary,
+  deleteUltrateamsOfChat, holdTeamsOfChat, holdTeamsOfDeletedChat, holdUltrateam, pauseUltrateam, resumeTeamOfContinuedMeeting, resumeTeamsOfRestoredChat, resumeTeamsOnUndo, resumeUltrateam, stopUltrateam, stopUltrateamMember, startUltrateam, ultrateamFleetSummary, wakeWaitingUltrateamMembers,
 } from './teamRunner';
 export {
   addUltrateamMember, addUltrateamTask, memberMachineChoices, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam,

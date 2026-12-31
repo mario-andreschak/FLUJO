@@ -59,11 +59,17 @@ function event(profile: HarnessProfile, action: HarnessEventAction, versionId?: 
   profile.events.push({ at: Date.now(), action, versionId, experimentId });
 }
 
+function matchesRuntimeSource(profile: HarnessProfile, runtime: HarnessRuntimeSnapshot, version: HarnessVersion | undefined): boolean {
+  if (!version) return false;
+  return profile.target.kind === 'persona'
+    ? version.behaviorRevisionId === runtime.baseRevision
+    : version.prompt === harnessTargetPrompt(runtime.flow, profile.target.nodeId);
+}
+
 /** Someone may have edited the agent since. Its instructions of now become a version too, so they are never lost. */
 function followSource(profile: HarnessProfile, runtime: HarnessRuntimeSnapshot) {
   const prompt = harnessTargetPrompt(runtime.flow, profile.target.nodeId);
-  const isSource = (version: HarnessVersion | undefined) => version !== undefined && (profile.target.kind === 'persona'
-    ? version.behaviorRevisionId === runtime.baseRevision : version.prompt === prompt);
+  const isSource = (version: HarnessVersion | undefined) => matchesRuntimeSource(profile, runtime, version);
   if (isSource(profile.versions.find(version => version.id === profile.activeVersionId))) return;
   let version = profile.versions.findLast(isSource);
   if (!version) {
@@ -73,6 +79,28 @@ function followSource(profile: HarnessProfile, runtime: HarnessRuntimeSnapshot) 
     event(profile, 'baseline_captured', version.id);
   }
   profile.activeVersionId = version.id;
+}
+
+export async function syncHarnessProfile(id: string): Promise<HarnessProfile | null> {
+  const current = await getHarnessProfile(id);
+  if (!current) return null;
+  const check = await captureHarnessTarget(current.target, undefined, 'source').catch(() => undefined);
+  if (!check || matchesRuntimeSource(current, check, current.versions.find(version => version.id === current.activeVersionId))) return current;
+  return profileLock(id, async () => {
+    const profile = await getHarnessProfile(id);
+    if (!profile) return null;
+    const runtime = await captureHarnessTarget(profile.target, undefined, 'source').catch(() => undefined);
+    if (!runtime) return profile;
+    const beforeActive = profile.activeVersionId, beforeCount = profile.versions.length;
+    followSource(profile, runtime);
+    if (profile.activeVersionId !== beforeActive || profile.versions.length !== beforeCount) await saveHarnessProfile(profile);
+    return profile;
+  });
+}
+
+export async function listSyncedHarnessProfiles(): Promise<HarnessProfile[]> {
+  const profiles = await listHarnessProfiles();
+  return (await Promise.all(profiles.map(({ id }) => syncHarnessProfile(id)))).filter((profile): profile is HarnessProfile => profile !== null);
 }
 
 export async function configureHarnessProfile(rawTarget: unknown, rawPolicy: unknown) {
@@ -109,6 +137,9 @@ async function activateWithinLock(profile: HarnessProfile, version: HarnessVersi
   const runtime = await captureHarnessTarget(target, undefined, 'source');
   followSource(profile, runtime);
   if (profile.activeVersionId !== version.id) {
+    if (runtime.authoredFlow) {
+      version.authoredFlow = { flowRef: runtime.authoredFlow.flowRef, contentHash: runtime.authoredFlow.contentHash };
+    }
     profile.pendingActivation = { versionId: version.id };
     await saveHarnessProfile(profile);
     if (target.kind === 'persona') {
@@ -194,11 +225,17 @@ async function personaRevision(run: HarnessRun, runtime: HarnessRuntimeSnapshot,
 /** Called after the existing Persona administration path releases its Persona lock. */
 export async function noteHarnessPersonaSelection(personaId: string, behaviorId: string, revisionId: string) {
   for (const item of await harnessProfilesForTarget({ kind: 'persona', personaId, behaviorId })) {
+    const runtime = await captureHarnessTarget(item.target, undefined, 'source').catch(() => undefined);
     await updateHarnessProfile(item.id, profile => {
       profile.policy.automatic = false;
       profile.pendingActivation = undefined;
       const selected = profile.versions.find(version => version.behaviorRevisionId === revisionId);
-      if (selected) profile.activeVersionId = selected.id;
+      if (selected) {
+        if (runtime?.authoredFlow) {
+          selected.authoredFlow = { flowRef: runtime.authoredFlow.flowRef, contentHash: runtime.authoredFlow.contentHash };
+        }
+        profile.activeVersionId = selected.id;
+      }
       event(profile, 'persona_selection', selected?.id);
     });
   }
@@ -211,6 +248,10 @@ export async function isHarnessBehaviorSelection(personaId: string, behaviorId: 
     const selected = profile.versions.find(item => (item.id === profile.activeVersionId || item.id === profile.pendingActivation?.versionId)
       && item.behaviorRevisionId === revisionId);
     if (selected?.behaviorRevisionId !== revisionId) continue;
+    if (selected.authoredFlow) {
+      if (selected.authoredFlow.flowRef === authoredFlowRef && selected.authoredFlow.contentHash === authoredHash) return true;
+      continue;
+    }
     const revisions = await listBehaviorRevisions(personaId);
     const evidence = revisions.find(item => item.id === revisionId)?.source;
     if (evidence?.kind === 'persona_override' && evidence.authoredFlowProvenance?.flowRef === authoredFlowRef

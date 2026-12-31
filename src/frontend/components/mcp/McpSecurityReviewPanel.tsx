@@ -2,11 +2,13 @@
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import Fold from '@/frontend/components/ui/Fold';
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { McpSecurityReview, SourceScannerState } from '@/shared/mcpSecurityReview';
+import type { McpSecurityReview, SourceLeftOut, SourceScannerState } from '@/shared/mcpSecurityReview';
 import { useInterval } from '@/frontend/hooks/timing';
+import { createDraftStore } from '@/frontend/hooks/useDrafts';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
 function repositoryTarget(value: string): string | null {
@@ -32,6 +34,7 @@ function isReview(value: unknown, target: string): value is McpSecurityReview {
     || !Number.isFinite(review.source.fileCount) || !Number.isFinite(review.source.bytes))) return false;
   if (review.scanner && (review.scanner.name !== 'SkillSpector' || review.scanner.version !== '2.12.0'
     || review.scanner.mode !== 'static' || review.scanner.dependencyLookup !== 'offline')) return false;
+  if (review.leftOut && (!Array.isArray(review.leftOut) || !review.leftOut.every(item => typeof item?.path === 'string'))) return false;
   if (review.risk && (!Number.isFinite(review.risk.score) || typeof review.risk.severity !== 'string')) return false;
   if (review.findings && (!Array.isArray(review.findings) || !review.findings.every(item => item
     && typeof item.severity === 'string' && typeof item.category === 'string' && typeof item.file === 'string'
@@ -47,6 +50,32 @@ const SCANNER_TEXT = {
   'not-prepared': 'mcp.securityReview.notPrepared',
   preparing: 'mcp.securityReview.preparing',
 } as const;
+
+const LEFT_OUT_TEXT = {
+  link: 'mcp.securityReview.leftOut.link',
+  'too-large': 'mcp.securityReview.leftOut.tooLarge',
+  name: 'mcp.securityReview.leftOut.name',
+  'too-many': 'mcp.securityReview.leftOut.tooMany',
+  'kept-elsewhere': 'mcp.securityReview.leftOut.keptElsewhere',
+  'not-delivered': 'mcp.securityReview.leftOut.notDelivered',
+} as const satisfies Record<SourceLeftOut['why'], string>;
+const FILES_NAMED = 10;
+
+function LeftOut({ files }: { files: SourceLeftOut[] }) {
+  const { t, formatList } = useI18n();
+  const reasons = Object.keys(LEFT_OUT_TEXT) as Array<keyof typeof LEFT_OUT_TEXT>;
+  return reasons.map((why) => {
+    const paths = files.filter(file => file.why === why).map(({ path }) => path);
+    if (paths.length === 0) return null;
+    const named = formatList(paths.slice(0, FILES_NAMED));
+    const more = paths.length - FILES_NAMED;
+    return (
+      <Typography key={why} variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+        {t(LEFT_OUT_TEXT[why], { files: more > 0 ? t('agents.andMore', { name: paths.slice(0, FILES_NAMED).join(', '), count: more }) : named })}
+      </Typography>
+    );
+  });
+}
 
 /** What is missing before a source can be checked here, and the one click that brings it. */
 function SourceScannerSetup({ scanner, onAsk }: {
@@ -82,11 +111,20 @@ function SourceScannerSetup({ scanner, onAsk }: {
   );
 }
 
+const { useDraft: useSavedSecurityReview } = createDraftStore<McpSecurityReview>({ warn: false });
+
+export function useHasSavedSecurityReview(repositoryUrl?: string): boolean {
+  const target = repositoryUrl ? repositoryTarget(repositoryUrl) : null;
+  const [saved] = useSavedSecurityReview(target ?? '');
+  return Boolean(target && saved);
+}
+
 /** Assistive evidence only: no install, consent, model, or tool callbacks. */
 export default function McpSecurityReviewPanel({ repositoryUrl, active = true }: { repositoryUrl: string; active?: boolean }) {
-  const { t } = useI18n();
+  const { t, formatNearTime } = useI18n();
   const headingId = useId();
   const target = repositoryTarget(repositoryUrl);
+  const [savedReview, setSavedReview] = useSavedSecurityReview(target ?? '');
   const currentUrl = useLatest(repositoryUrl);
   const request = useRef<AbortController | null>(null);
   const activeRef = useLatest(active);
@@ -97,9 +135,12 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
   const [scanner, setScanner] = useState<SourceScannerState | null>(null);
   const askScanner = useCallback((method: 'GET' | 'POST' = 'GET') =>
     fetch('/api/mcp/security-review/scanner', { method, cache: 'no-store' })
-      .then(async response => { if (response.ok) setScanner(await response.json() as SourceScannerState); })
-      .catch(() => undefined), []);
-  useEffect(() => { if (active) void askScanner(); }, [active, askScanner]);
+      .then(async response => {
+        if (response.ok) setScanner(await response.json() as SourceScannerState);
+        else setScanner(previous => previous ?? { state: 'ready' });
+      })
+      .catch(() => setScanner(previous => previous ?? { state: 'ready' })), []);
+  useEffect(() => { if (active && target) void askScanner(); }, [active, target, askScanner]);
   useInterval(() => void askScanner(), scanner?.state === 'preparing' ? 2000 : null);
 
   useResetOnChange(repositoryUrl, () => setState(null));
@@ -131,14 +172,15 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
 
   const visible = state?.url === repositoryUrl && state.workspace === getSelectedWorkspace() ? state : null;
   const pending = Boolean(visible?.pending);
-  const review = visible?.review;
+  const review = visible ? visible.review : (target ? savedReview : undefined);
 
   async function startReview() {
-    if (!activeRef.current || !target || request.current) return;
+    if (!activeRef.current || !target || scanner?.state !== 'ready' || request.current) return;
     const url = repositoryUrl;
     const workspace = getSelectedWorkspace();
     const controller = new AbortController();
     request.current = controller;
+    setSavedReview(undefined);
     setState({ url, workspace, pending: true });
     const isCurrent = () => activeRef.current && request.current === controller && !controller.signal.aborted
       && currentUrl.current === url && getSelectedWorkspace() === workspace;
@@ -150,7 +192,10 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
       const body: unknown = await response.json();
       const envelope = body as { success?: boolean; review?: unknown } | null;
       if (!response.ok || envelope?.success !== true || !isReview(envelope.review, target)) throw new Error('Review unavailable');
-      if (isCurrent()) setState({ url, workspace, review: envelope.review });
+      if (isCurrent()) {
+        if (envelope.review.status === 'reviewed' || envelope.review.status === 'partial') setSavedReview(envelope.review);
+        setState({ url, workspace, review: envelope.review });
+      }
     } catch {
       if (isCurrent()) setState({ url, workspace, review: { status: 'unavailable', message: '', limitations: [] } });
     } finally {
@@ -161,6 +206,7 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
   function cancelReview() {
     request.current?.abort();
     request.current = null;
+    setSavedReview(undefined);
     setState({ url: repositoryUrl, workspace: getSelectedWorkspace(), review: { status: 'cancelled', message: '', limitations: [] } });
   }
 
@@ -171,12 +217,12 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
   const severityLabel = (severity: string) => severity.toUpperCase() === 'SAFE' ? t('mcp.securityReview.lowestRisk') : severity;
 
   return (
-    <Box hidden={!active} inert={!active} component="section" aria-labelledby={headingId} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2, mb: 2 }}>
+    <Box hidden={!active} inert={!active} aria-busy={active && Boolean(target) && !scanner} component="section" aria-labelledby={headingId} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2, mb: 2 }}>
       <Stack spacing={1}>
         <Typography id={headingId} variant="subtitle2">{t('mcp.securityReview.title')}</Typography>
         <Typography variant="body2" color="text.secondary">{t('mcp.securityReview.description')}</Typography>
         {!target && <Typography variant="body2">{t('mcp.securityReview.unsupported')}</Typography>}
-        {scanner && scanner.state !== 'ready' && SCANNER_TEXT[scanner.state] ? <SourceScannerSetup scanner={scanner} onAsk={askScanner} /> : (
+        {target && !scanner ? null : scanner && scanner.state !== 'ready' && SCANNER_TEXT[scanner.state] ? <SourceScannerSetup scanner={scanner} onAsk={askScanner} /> : (
           <Box sx={{ display: 'flex', gap: 1 }}>
             <Button size="small" variant="outlined" disabled={!active || !target || pending} onClick={startReview}>
               {t(pending ? 'mcp.securityReview.reviewing' : 'mcp.securityReview.button')}
@@ -184,9 +230,12 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
             {pending && <Button size="small" onClick={cancelReview}>{t('mcp.securityReview.cancel')}</Button>}
           </Box>
         )}
+        {pending && <Typography variant="body2" color="text.secondary">{t('mcp.securityReview.takesLonger')}</Typography>}
         <Box role="status" aria-live="polite" aria-busy={pending}>
           {review && <Alert severity={review.status === 'partial' || review.status === 'unavailable' ? 'warning' : 'info'}>
-            {t(statusKeys[review.status])}
+            {review.githubAgainAt
+              ? t('mcp.securityReview.githubLimit', { time: formatNearTime(review.githubAgainAt) })
+              : t(statusKeys[review.status])}
           </Alert>}
         </Box>
         {review?.source && <Box sx={{ overflowWrap: 'anywhere' }}>
@@ -204,9 +253,13 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
             <Typography variant="body2">{finding.message}</Typography>
           </Box>)}
         </Box>}
-        {!!review?.limitations.length && <Box>
+        {!!(review?.limitations.length || review?.leftOut?.length) && <Box>
           <Typography variant="subtitle2">{t('mcp.securityReview.limitations')}</Typography>
-          <Box component="ul" sx={{ m: 0, pl: 2, overflowWrap: 'anywhere' }}>{review.limitations.map((limitation, index) => <Typography component="li" variant="body2" key={index}>{limitation}</Typography>)}</Box>
+          {review.outOfTime !== undefined && <Typography variant="body2">{t('mcp.securityReview.outOfTime', { count: review.outOfTime })}</Typography>}
+          <LeftOut files={review.leftOut ?? []} />
+          {review.limitations.length > 0 && <Fold title={t('mcp.securityReview.details')}>
+            <Box component="ul" sx={{ m: 0, pl: 2, overflowWrap: 'anywhere' }}>{review.limitations.map((limitation, index) => <Typography component="li" variant="body2" key={index}>{limitation}</Typography>)}</Box>
+          </Fold>}
         </Box>}
         <Typography variant="caption" color="text.secondary">{t('mcp.securityReview.disclaimer')}</Typography>
       </Stack>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { attemptFailures, failedJobsText, followRunToSuccess, isLoginError, isTransientGitHubError, readGitHub, readJobLog, reasonOf, watchRunToSuccess, writeGitHub } from './github-run-watch.mjs';
+import { attemptFailures, failedJobsText, followRunToSuccess, isLoginError, isTransientGitHubError, jobsOf, readGitHub, readJobLog, reasonOf, watchRunToSuccess, writeGitHub } from './github-run-watch.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 const badGateway = () => Object.assign(new Error('Command failed: gh run watch 7'),
@@ -102,7 +102,7 @@ test('a not-found or other client error is not retried', async () => {
 
 test('error kinds: server errors, timeouts and resets retry; login errors never do', () => {
   for (const stderr of ['HTTP 502: Server Error', 'HTTP 503: Service Unavailable', 'HTTP 504', 'read: connection reset by peer',
-    'net/http: TLS handshake timeout', 'dial tcp: i/o timeout', 'unexpected EOF', 'API rate limit exceeded',
+    'stream error: stream ID 1; CANCEL; received from peer', 'net/http: TLS handshake timeout', 'dial tcp: i/o timeout', 'unexpected EOF', 'API rate limit exceeded',
     'dial tcp 140.82.112.6:443: connect: connection refused', 'error connecting to api.github.com', 'lookup api.github.com: no such host',
     'context deadline exceeded', 'net/http: request canceled (Client.Timeout exceeded while awaiting headers)', 'Get "https://api.github.com/x": EOF']) {
     assert.equal(isTransientGitHubError({ message: 'Command failed', stderr }), true, stderr);
@@ -426,11 +426,35 @@ test('a job log with colour codes is read with a gh that refuses to print one an
   assert.equal(missing.calls.length, 1);
 });
 
+const root = new URL('../', import.meta.url);
+const scriptsAndWorkflows = () => ['scripts/', '.github/'].flatMap((folder) => readdirSync(new URL(folder, root), { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && /\.(?:[cm]?[jt]s|ya?ml|sh|ps1)$/.test(entry.name) && !/\.test\./.test(entry.name))
+  .map((entry) => `${entry.parentPath}/${entry.name}`));
+
+test('the jobs of a run are asked for in small groups, because GitHub gives up on a long answer', () => {
+  const jobs = Array.from({ length: 66 }, (_, id) => ({ id }));
+  const asked = [];
+  const run = (_command, [, url]) => {
+    const { searchParams } = new URL(`https://api/${url}`);
+    const [size, page] = [Number(searchParams.get('per_page')), Number(searchParams.get('page'))];
+    asked.push([searchParams.get('filter'), size, page]);
+    return JSON.stringify({ total_count: jobs.length, jobs: jobs.slice((page - 1) * size, page * size) });
+  };
+  assert.deepEqual(jobsOf(run, `repos/${REPOSITORY}/actions/runs/7/jobs?filter=all`), jobs);
+  assert.deepEqual(asked, [['all', 30, 1], ['all', 30, 2], ['all', 30, 3]]);
+  assert.deepEqual(jobsOf(run, `repos/${REPOSITORY}/actions/runs/7/attempts/2/jobs`), jobs);
+  assert.throws(() => jobsOf(() => '{}', 'repos/x/actions/runs/7/jobs'), /GitHub listed no jobs/);
+});
+
+test('scripts and workflows never ask GitHub for a hundred jobs at once', () => {
+  const asksForMany = (source) => /\/jobs\?[^'"`\s]*per_page=(?!30\b|1\b)/.test(source);
+  assert.equal(asksForMany('`repos/x/actions/runs/7/jobs?filter=all&per_page=100`'), true);
+  const readers = scriptsAndWorkflows().filter((file) => asksForMany(readFileSync(file, 'utf8'))).map((file) => file.replaceAll('\\', '/').split('/').at(-1));
+  assert.deepEqual(readers, [], 'List the jobs of a run with jobsOf or attemptJobs from scripts/github-run-watch.mjs: GitHub answers "502" when a long list takes it ten seconds.');
+});
+
 test('scripts and workflows read a job log only with readJobLog', () => {
-  const root = new URL('../', import.meta.url);
-  const files = ['scripts/', '.github/'].flatMap((folder) => readdirSync(new URL(folder, root), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && /\.(?:[cm]?[jt]s|ya?ml|sh|ps1)$/.test(entry.name) && !/\.test\./.test(entry.name))
-    .map((entry) => `${entry.parentPath}/${entry.name}`));
+  const files = scriptsAndWorkflows();
   // Quotes, commas, brackets, plus signs and line breaks are only how a call is written, so they do not hide it.
   const readsLog = (source) => /\brun view (?:[^;]{0,200}? )?--log(?:-failed)?\b|\bactions\/(?:jobs|runs)\/[^;]{0,120}?\/logs\b/.test(source.replace(/['"`\s,+()[\]{}$\\]+/g, ' '));
   for (const call of ["gh(['run', 'view', id, '--log-failed'])", "run('gh', [\n  'run', 'view', String(id),\n  '--repo', repo, '--log',\n]);", "'actions/jobs/' + id + '/logs'",

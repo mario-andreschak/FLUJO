@@ -232,14 +232,14 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     for (const host of hosts.splice(0)) {
       if (host.pid) { try { process.kill(host.pid, 'SIGKILL'); } catch { /* already stopped */ } }
       if (host.controlDir && /^flujo-mcp-isolation-[A-Za-z0-9]+$/.test(path.relative(os.tmpdir(), host.controlDir))) {
-        fs.rmSync(host.controlDir, { recursive: true, force: true });
+        fs.rmSync(host.controlDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     }
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
     if (!/^flujo-sandbox-shutdown-[A-Za-z0-9]+$/.test(path.relative(os.tmpdir(), fixture))) throw new Error('Unsafe fixture cleanup');
-    fs.rmSync(fixture, { recursive: true, force: true });
+    fs.rmSync(fixture, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('normal exit: the application shutdown removes the sandbox, its processes and its control folder', async () => {
@@ -247,7 +247,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     await shutdownBackendServices('normal exit');
     await expectCleanedUp(sandbox);
     await sandbox.closed;
-  }, 30_000);
+  });
 
   test('Ctrl+C: the SIGINT handler armed by startup finishes the same cleanup before it exits', async () => {
     // Armed with `on`: Ctrl+C arrives twice, from the terminal and from the launcher, and a second one
@@ -268,7 +268,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     armed[0]('SIGINT');
     expect(await atExit).toEqual({ code: 0, containers: [], controlFolder: false });
     await expectCleanedUp(sandbox);
-  }, 30_000);
+  });
 
   test('a tool server that still runs when the time for a clean end is over is ended before FLUJO exits', async () => {
     const on = jest.spyOn(process, 'on');
@@ -283,7 +283,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     timers.mockRestore();
     expect(await atExit).toBe(0);
     await eventually(() => sandbox.pids.every(pid => !isRunning(pid)), 'the tool server and its worker to end');
-  }, 30_000);
+  });
 
   test('the tool servers of all workspaces are closed at the same time', async () => {
     const other = path.join(getWorkspacesDir(), 'other-workspace');
@@ -298,9 +298,9 @@ posix('sandbox cleanup through the real shutdown paths', () => {
       await shutdownBackendServices('exit with two workspaces');
       expect(closing).toHaveLength(2);
     } finally {
-      fs.rmSync(other, { recursive: true, force: true });
+      fs.rmSync(other, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-  }, 30_000);
+  });
 
   test('the desktop stop request stops the tool servers while Fleet activity is still being saved, and exits after both', async () => {
     const messages = new Set(process.listeners('message'));
@@ -329,7 +329,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
       for (const listener of process.listeners('message')) if (!messages.has(listener)) process.removeListener('message', listener);
       for (const listener of process.listeners('disconnect')) if (!disconnects.has(listener)) process.removeListener('disconnect', listener);
     }
-  }, 30_000);
+  });
 
   test('crash of FLUJO itself: the next start removes the stopped sandbox and the control folder left behind', async () => {
     // Same key as the launch path: the workspace folder and the server name.
@@ -358,7 +358,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     expect(fs.existsSync(crashed.controlDir)).toBe(false);
     await shutdownBackendServices('exit after a start that followed a crash');
     await expectCleanedUp(restarted);
-  }, 30_000);
+  });
 
   test('a still running sandbox under the same name is never removed by a start', async () => {
     const live = await connect(false);
@@ -375,7 +375,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     expect(fs.existsSync(path.join(os.tmpdir(), refused))).toBe(false);
     await live.client.close();
     await expectCleanedUp(live);
-  }, 30_000);
+  });
 
   test('crash of a server: one that dies by itself is removed without a caller, and shutdown waits for that removal', async () => {
     const sandbox = await connect(false);
@@ -387,7 +387,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     expect(global.__flujo_mcp_isolated_generations?.size).toBe(1);
     await shutdownBackendServices('exit after a crash');
     await expectCleanedUp(sandbox);
-  }, 30_000);
+  });
 
   test('restart: a new launch of the same server waits for its predecessor removal instead of refusing', async () => {
     const first = await connect(false);
@@ -404,5 +404,5 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     fs.unlinkSync(path.join(bin, 'slow-removal'));
     await shutdownBackendServices('exit after a restart');
     await expectCleanedUp(second);
-  }, 30_000);
+  });
 });

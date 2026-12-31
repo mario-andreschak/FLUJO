@@ -3,46 +3,62 @@ import path from 'node:path';
 import {
   ACCOUNTS_BACKUP_FILE, ACCOUNTS_DIRECTORY, ACCOUNTS_FILE, ACCOUNTS_SCHEMA_VERSION, AUDIT_FILE, AUDIT_ROTATE_BYTES,
   SESSIONS_FILE, accountsFileSchema, auditEventSchema, sessionsFileSchema,
-  type AccountsFile, type AuditEvent, type SessionsFile,
+  type AccountsFile, type AuditEvent, type PeopleListProblem, type SessionsFile,
 } from '@/shared/types/accounts';
 import { getDataDir } from '@/utils/paths';
+import { getWorkspacesDir } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
-import { writePrivateFile } from '@/utils/privateFile';
-import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { preparePrivateFile, writePrivateFile, type WaitingFile } from '@/utils/privateFile';
+import { fileErrorCode, isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import {
+  SIGN_IN_NOTE_FILE, isAboutAnotherList, nextRevision, noteFits, parseSignInNote, peopleListProblem, signInNoteFor, type SignInNote,
+} from '../../../../scripts/sign-in-note.mjs';
 
 const log = createLogger('backend/services/accounts/store');
+
+const REPLACE = 'accounts-replace';
 
 /**
  * Reads and writes `<data>/accounts/` (#574). The formats are fixed in
  * `src/shared/types/accounts.ts`; the rules in
  * `docs/architecture/multi-user-contracts.md`.
  *
- * Multi-user mode is opt-in. While `accounts.json` does not exist, the only
- * thing this module does is one `stat` that answers "missing": it reads,
- * creates and writes nothing.
+ * Multi-user mode is opt-in. While it was never on, the only thing this module
+ * does is look for three files that are not there: it reads, creates and
+ * writes nothing.
  *
- * Every read checks the file's identity again, so a change made by the server
+ * Every read checks the files' identity again, so a change made by the server
  * command line (`node bin/flujo.mjs users …`) or a restored file counts from
  * the next request on, without a restart. Writes go through one in-process
  * queue per file and replace the file atomically; `accounts.json.bak` holds
- * the last good copy and is used when the main file is damaged.
+ * the last good copy and is used when the main file is missing or damaged.
+ *
+ * That sign-in is on is also noted beside the workspaces, see
+ * `scripts/sign-in-note.mjs`. While that note says so and its list of people is
+ * not there, nobody gets in, and it heals by itself once the list is back.
  */
 
 export type AccountsState =
-  /** No `accounts.json`: today's single-user FLUJO. */
+  /** Never turned on: a FLUJO for one person. */
   | { readonly mode: 'off'; readonly accounts: null }
   /** A valid file that says `"enabled": false`. Kept for turning the mode on again. */
   | { readonly mode: 'off'; readonly accounts: AccountsFile }
   | { readonly mode: 'on'; readonly accounts: AccountsFile }
-  /** The file exists but neither it nor its `.bak` copy can be read. Nobody can sign in until it is fixed. */
-  | { readonly mode: 'damaged'; readonly accounts: null };
+  /** Sign-in is on, but the list of people is not there or is not the one it was turned on with. Nobody can sign in until it is back. */
+  | { readonly mode: 'damaged'; readonly accounts: null; readonly problem: PeopleListProblem };
+
+const PROBLEM_TEXTS: Readonly<Record<PeopleListProblem, string>> = {
+  missing: 'The list of people of this FLUJO is missing. Until it is back, nobody can sign in.',
+  damaged: 'The list of people of this FLUJO cannot be read. Until it is back, nobody can sign in.',
+  other: 'The list of people that lies here is not the one sign-in was turned on with. Until the right one is back, nobody can sign in.',
+};
 
 export class AccountsDamagedError extends Error {
   readonly status = 503;
-  constructor() {
-    super('The accounts file is damaged. Restore accounts.json or run "node bin/flujo.mjs users off" on the server.');
+  constructor(readonly problem: PeopleListProblem) {
+    super(PROBLEM_TEXTS[problem]);
     this.name = 'AccountsDamagedError';
   }
 }
@@ -67,6 +83,10 @@ function backupFilePath(): string {
   return path.join(accountsDirectory(), ACCOUNTS_BACKUP_FILE);
 }
 
+function signInNotePath(): string {
+  return path.join(getWorkspacesDir(), SIGN_IN_NOTE_FILE);
+}
+
 function sessionsFilePath(): string {
   return path.join(accountsDirectory(), SESSIONS_FILE);
 }
@@ -79,15 +99,17 @@ interface CachedFile<T> {
   readonly file: string;
   readonly signature: string;
   readonly value: T;
-  /** Set when the main file was damaged and the value came from the `.bak` copy: that copy's identity. */
-  readonly backupSignature?: string | null;
 }
 
 interface StoreGlobals {
   accounts?: CachedFile<AccountsState>;
   sessions?: CachedFile<SessionsFile>;
   chains: Map<string, Promise<unknown>>;
-  reportedBackup?: string;
+  /** What the log already says about these files, so that every request does not say it again. */
+  reported: Set<string>;
+  /** The last list that let people sign in: what runs goes on with it while the list is gone. */
+  lastEnabled?: { readonly file: string; readonly accounts: AccountsFile };
+  noteRepair?: Promise<void>;
   followers: Set<() => void>;
 }
 
@@ -97,7 +119,7 @@ declare global {
 
 /** Shared by every bundle in the process (Next.js may load this module more than once, for example in the proxy). */
 function globals(): StoreGlobals {
-  global.__flujo_accounts_store ??= { chains: new Map(), followers: new Set() };
+  global.__flujo_accounts_store ??= { chains: new Map(), reported: new Set(), followers: new Set() };
   return global.__flujo_accounts_store;
 }
 
@@ -107,73 +129,143 @@ function signatureOf(stat: { ino: number; size: number; mtimeMs: number; ctimeMs
 
 async function statOrNull(file: string): Promise<string | null> {
   try {
-    const stat = await fs.stat(file);
-    return stat.isFile() ? signatureOf(stat) : null;
+    const stat = await retryTransientFileOperation(() => fs.stat(file), { label: 'accounts-stat' });
+    return stat.isFile() ? signatureOf(stat) : 'no file';
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
+    if (isNotThere(error)) return null;
+    return `unreadable ${fileErrorCode(error)}`;
   }
 }
 
-async function readJson(file: string): Promise<unknown> {
-  return JSON.parse(await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'accounts-read' }));
+async function readText(file: string): Promise<string> {
+  return retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'accounts-read' });
 }
 
-async function parseAccounts(file: string): Promise<AccountsFile | null> {
+export async function readPrivateJson(file: string): Promise<unknown> {
+  return JSON.parse(await readText(file));
+}
+
+async function parseAccounts(file: string): Promise<AccountsFile | 'missing' | 'unreadable'> {
   try {
-    return accountsFileSchema.parse(await readJson(file));
+    return accountsFileSchema.parse(await readPrivateJson(file));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn(`Could not use ${path.basename(file)}`, error);
-    return null;
+    if (isNotThere(error)) return 'missing';
+    reportOnce(`${file} ${await statOrNull(file)}`, () => log.warn(`Could not use ${path.basename(file)}`, error));
+    return 'unreadable';
   }
 }
+
+async function readSignInNote(): Promise<SignInNote | null> {
+  const text = await readText(signInNotePath()).catch(error => isNotThere(error) ? null : '');
+  return parseSignInNote(text);
+}
+
+const writeSignInNote = async (accounts: AccountsFile | null): Promise<WaitingFile> =>
+  preparePrivateFile(signInNotePath(), `${JSON.stringify(signInNoteFor(accounts, Date.now()))}\n`, REPLACE);
 
 function stateOf(accounts: AccountsFile): AccountsState {
   return accounts.enabled ? { mode: 'on', accounts } : { mode: 'off', accounts };
 }
 
-async function readAccountsState(): Promise<{ state: AccountsState; fromBackup: boolean }> {
-  const main = await parseAccounts(accountsFilePath());
-  if (main) return { state: stateOf(main), fromBackup: false };
-  const backup = await parseAccounts(backupFilePath());
-  if (backup) {
-    const shared = globals();
-    const key = `${accountsFilePath()}#${backup.revision}`;
-    if (shared.reportedBackup !== key) {
-      shared.reportedBackup = key;
-      log.error('accounts.json is damaged; using the last good copy accounts.json.bak until it is fixed.');
-    }
-    return { state: stateOf(backup), fromBackup: true };
+/** The last list that let people sign in here since FLUJO started. */
+function lastEnabledAccounts(): AccountsFile | undefined {
+  const last = globals().lastEnabled;
+  return last?.file === accountsFilePath() ? last.accounts : undefined;
+}
+
+interface PeopleOnDisk {
+  readonly state: AccountsState;
+  /** The list that lies there, also when it is not the one sign-in was turned on with. */
+  readonly list: AccountsFile | null;
+  readonly note: SignInNote | null;
+}
+
+async function readPeople(): Promise<PeopleOnDisk> {
+  const [main, backup, note] = await Promise.all([parseAccounts(accountsFilePath()), parseAccounts(backupFilePath()), readSignInNote()]);
+  const list = typeof main === 'object' ? main : typeof backup === 'object' ? backup : null;
+  const hasAllVanished = !list && !note && lastEnabledAccounts() !== undefined;
+  const problem = peopleListProblem(list, main === 'unreadable' || backup === 'unreadable', note) ?? (hasAllVanished ? 'missing' : null);
+  if (problem) {
+    reportOnce(`${accountsFilePath()} ${problem}`, () => log.error(`${PROBLEM_TEXTS[problem]} It belongs at ${accountsFilePath()}.`));
+    return { state: { mode: 'damaged', accounts: null, problem }, list, note };
   }
-  log.error('accounts.json and accounts.json.bak are both damaged; sign-in is unavailable until one is restored.');
-  return { state: { mode: 'damaged', accounts: null }, fromBackup: true };
+  if (list && list !== main) {
+    reportOnce(`${accountsFilePath()} ${list.revision}`,
+      () => log.error('accounts.json is missing or damaged; using the last good copy accounts.json.bak until it is fixed.'));
+  }
+  return { state: list ? stateOf(list) : { mode: 'off', accounts: null }, list, note };
+}
+
+function reportOnce(what: string, say: () => void): void {
+  const { reported } = globals();
+  if (reported.has(what)) return;
+  reported.add(what);
+  say();
+}
+
+const lookForFiles = (): Promise<Array<string | null>> =>
+  Promise.all([accountsFilePath(), backupFilePath(), signInNotePath()].map(statOrNull));
+
+/** Whether anything here says that sign-in is on or was turned off on purpose. */
+export async function hasSignInFiles(): Promise<boolean> {
+  return (await lookForFiles()).some(signature => signature !== null);
 }
 
 /**
- * The current accounts state. With no `accounts.json` this costs one `stat`
- * and nothing else. Otherwise the parsed file is reused until the file changes.
+ * The current accounts state. A FLUJO where sign-in was never turned on costs
+ * one look for three missing files and nothing else. Otherwise the parsed list
+ * is reused until a file changes. A list that is not there is looked for again every time.
+ * When the whole data folder is gone for a while (a drive or a network share), sign-in stays on.
  */
 export async function loadAccountsState(): Promise<AccountsState> {
   const file = accountsFilePath();
-  const signature = await statOrNull(file);
-  if (signature === null) return { mode: 'off', accounts: null };
+  const signatures = await lookForFiles();
+  if (signatures.every(signature => signature === null) && !lastEnabledAccounts()) return { mode: 'off', accounts: null };
+  const signature = signatures.join('|');
   const shared = globals();
-  const cached = shared.accounts;
-  if (cached?.file === file && cached.signature === signature
-      && (cached.backupSignature === undefined || cached.backupSignature === await statOrNull(backupFilePath()))) {
-    return cached.value;
+  if (shared.accounts?.file === file && shared.accounts.signature === signature) return shared.accounts.value;
+  const { state, note } = await readPeople();
+  if (state.mode === 'damaged') return state;
+  shared.lastEnabled = state.mode === 'on' ? { file, accounts: state.accounts } : undefined;
+  if (state.accounts && !noteFits(note, state.accounts)) {
+    await (shared.noteRepair ??= repairSignInNote(state.accounts).finally(() => { shared.noteRepair = undefined; }));
+  } else {
+    shared.reported.clear();
+    shared.accounts = { file, signature, value: state };
   }
-  const backupSignature = await statOrNull(backupFilePath());
-  const { state, fromBackup } = await readAccountsState();
-  shared.accounts = { file, signature, value: state, ...(fromBackup ? { backupSignature } : {}) };
   return state;
 }
 
-/** The parsed file when multi-user mode is on, `null` when it is off. Throws {@link AccountsDamagedError}. */
-export async function loadEnabledAccounts(): Promise<AccountsFile | null> {
-  const state = await loadAccountsState();
-  if (state.mode === 'damaged') throw new AccountsDamagedError();
+/** An older FLUJO kept no note, and FLUJO may have ended between the list and its note. */
+async function repairSignInNote(accounts: AccountsFile): Promise<void> {
+  try {
+    await (await writeSignInNote(accounts)).putInPlace();
+  } catch (error) {
+    reportOnce(`note ${fileErrorCode(error)}`,
+      () => log.warn('Could not note beside the workspaces whether sign-in is on; the next request tries again.', error));
+  }
+}
+
+/** The list of a FLUJO where people sign in, `null` where they do not. Throws {@link AccountsDamagedError}. */
+export function enabledAccountsOf(state: AccountsState): AccountsFile | null {
+  if (state.mode === 'damaged') throw new AccountsDamagedError(state.problem);
   return state.mode === 'on' ? state.accounts : null;
+}
+
+/** Whose rights count, `null` where nobody signs in. Throws {@link AccountsDamagedError} when nobody can say. */
+export async function loadEnabledAccounts(): Promise<AccountsFile | null> {
+  return enabledAccountsOf(await loadAccountsForWork());
+}
+
+/**
+ * The accounts every question about rights asks. While the list of people is gone nobody new
+ * gets in ({@link loadAccountsState}), and what this FLUJO already runs goes on with exactly
+ * the rights of the last list it read.
+ */
+export async function loadAccountsForWork(): Promise<AccountsState> {
+  const state = await loadAccountsState();
+  const last = lastEnabledAccounts();
+  return state.mode === 'damaged' && last ? { mode: 'on', accounts: last } : state;
 }
 
 /** Hears when somebody's rights may be different now. */
@@ -184,11 +276,22 @@ export function followAccounts(follower: () => void): () => void {
 }
 
 /** Run writes to one file one after another inside this process. */
-const inChain = <T>(key: string, task: () => Promise<T>): Promise<T> => oneAfterTheOther(globals().chains, key, task);
+export const inFileTurn = <T>(key: string, task: () => Promise<T>): Promise<T> => oneAfterTheOther(globals().chains, key, task);
 
 export interface AccountsMutation {
   /** Refuse the write when the file has moved on from this revision (another admin page saved first). */
   readonly expectedRevision?: number;
+  /** Ends the time in which nobody can sign in: goes on with the list that lies here, or starts a new one and keeps the old files. */
+  readonly goOnWith?: 'the-list-here' | 'a-new-list';
+}
+
+/** What cannot be used any more stays beside it: nothing is deleted. */
+async function setOldListAside(): Promise<void> {
+  const moment = Date.now();
+  for (const file of [accountsFilePath(), backupFilePath()]) {
+    await replaceFileWithRetry(file, `${file}.old-${moment}`, { label: 'accounts-set-aside' })
+      .catch(error => { if (!isNotThere(error)) throw error; });
+  }
 }
 
 /**
@@ -196,28 +299,55 @@ export interface AccountsMutation {
  * when there is none) and returns the next one. The revision goes up by one;
  * the result must pass `accountsFileSchema`, so a change can never leave a
  * file the server would refuse.
+ *
+ * The note beside the workspaces is written first and put in its place right
+ * after the list, so a full disk changes nothing. What a sudden end in between
+ * leaves, the next look repairs. When the person the note names is taken off the
+ * list, the new note comes first: it names somebody who is in both lists.
  */
 export function mutateAccounts(change: (current: AccountsFile | null) => AccountsFile | Promise<AccountsFile>,
   options: AccountsMutation = {}): Promise<AccountsFile> {
-  return inChain(`accounts:${accountsFilePath()}`, async () => {
-    const file = accountsFilePath();
-    const exists = (await statOrNull(file)) !== null || (await statOrNull(backupFilePath())) !== null;
-    const state = exists ? (await readAccountsState()).state : { mode: 'off' as const, accounts: null };
-    if (state.mode === 'damaged') throw new AccountsDamagedError();
-    const current = state.accounts;
+  return inFileTurn(`accounts:${accountsFilePath()}`, async () => {
+    const { state, list, note } = await readPeople();
+    const isLocked = state.mode === 'damaged';
+    if (isLocked && !options.goOnWith) throw new AccountsDamagedError(state.problem);
+    if (!isLocked && options.goOnWith) throw new AccountsConflictError();
+    const current = isLocked && options.goOnWith === 'a-new-list' ? null : list;
     if (options.expectedRevision !== undefined && (current?.revision ?? 0) !== options.expectedRevision) {
       throw new AccountsConflictError();
     }
     const draft = await change(current ? structuredClone(current) : null);
-    const next = accountsFileSchema.parse({ ...draft, schemaVersion: ACCOUNTS_SCHEMA_VERSION, revision: (current?.revision ?? 0) + 1 });
+    const next = accountsFileSchema.parse({ ...draft, schemaVersion: ACCOUNTS_SCHEMA_VERSION, revision: nextRevision(current, note) });
     const text = `${JSON.stringify(next, null, 2)}\n`;
-    await writePrivateFile(file, text, 'accounts-replace');
-    await writePrivateFile(backupFilePath(), text, 'accounts-replace');
-    const signature = await statOrNull(file);
-    if (signature) globals().accounts = { file, signature, value: stateOf(next) };
+    const newNote = noteFits(note, next) ? null : await writeSignInNote(next);
+    const isNoteFirst = isAboutAnotherList(note, next);
+    let newList: WaitingFile | undefined;
+    try {
+      newList = await preparePrivateFile(accountsFilePath(), text, REPLACE);
+      if (isLocked && !current) await setOldListAside();
+      if (isNoteFirst) await newNote?.putInPlace();
+      await newList.putInPlace();
+    } catch (error) {
+      await Promise.all([newNote?.discard(), newList?.discard()]);
+      throw error;
+    }
+    if (!isNoteFirst) {
+      await newNote?.putInPlace().catch(error => log.warn('The next request notes beside the workspaces whether sign-in is on.', error));
+    }
+    await writePrivateFile(backupFilePath(), text, REPLACE)
+      .catch(error => log.warn('The list of people is saved, but not its copy. The next change writes both again.', error));
+    await loadAccountsState();
     tellChangeEverywhere('people');
     for (const follower of [...globals().followers]) follower();
     return next;
+  });
+}
+
+/** Notes that sign-in is meant to be off here, so that nobody is asked about it again. */
+export async function noteSignInIsOff(): Promise<void> {
+  await inFileTurn(`accounts:${accountsFilePath()}`, async () => {
+    const { state } = await readPeople();
+    if (state.mode === 'off') await (await writeSignInNote(state.accounts)).putInPlace();
   });
 }
 
@@ -225,7 +355,7 @@ const EMPTY_SESSIONS: SessionsFile = Object.freeze({ schemaVersion: ACCOUNTS_SCH
 
 async function readSessionsFile(file: string): Promise<SessionsFile> {
   try {
-    return sessionsFileSchema.parse(await readJson(file));
+    return sessionsFileSchema.parse(await readPrivateJson(file));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       // Losing sessions only means signing in again; the next write repairs the file.
@@ -249,7 +379,7 @@ export async function loadSessions(): Promise<SessionsFile> {
 
 /** Change `sessions.json`. Expired sessions are dropped on every write. */
 export function mutateSessions(change: (current: SessionsFile) => SessionsFile, now = Date.now()): Promise<SessionsFile> {
-  return inChain(`sessions:${sessionsFilePath()}`, async () => {
+  return inFileTurn(`sessions:${sessionsFilePath()}`, async () => {
     const file = sessionsFilePath();
     const current = await readSessionsFile(file);
     const changed = change(structuredClone(current));
@@ -257,7 +387,7 @@ export function mutateSessions(change: (current: SessionsFile) => SessionsFile, 
       schemaVersion: ACCOUNTS_SCHEMA_VERSION,
       sessions: changed.sessions.filter(session => session.expiresAt > now),
     });
-    await writePrivateFile(file, `${JSON.stringify(next)}\n`, 'accounts-replace');
+    await writePrivateFile(file, `${JSON.stringify(next)}\n`, REPLACE);
     const signature = await statOrNull(file);
     if (signature) globals().sessions = { file, signature, value: next };
     return next;
@@ -269,7 +399,7 @@ export function mutateSessions(change: (current: SessionsFile) => SessionsFile, 
  * log is big: past 10 MiB the file moves to `audit.1.jsonl` and a new one starts.
  */
 export function appendAudit(event: Omit<AuditEvent, 'at'> & { at?: number }): Promise<void> {
-  return inChain(`audit:${auditFilePath()}`, async () => {
+  return inFileTurn(`audit:${auditFilePath()}`, async () => {
     try {
       const line = `${JSON.stringify(auditEventSchema.parse({ ...event, at: event.at ?? Date.now() }))}\n`;
       const file = auditFilePath();
@@ -290,5 +420,6 @@ export function resetAccountsStoreCache(): void {
   const shared = globals();
   shared.accounts = undefined;
   shared.sessions = undefined;
-  shared.reportedBackup = undefined;
+  shared.reported.clear();
+  shared.lastEnabled = undefined;
 }

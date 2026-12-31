@@ -18,6 +18,7 @@ export interface DurableFileWatchIntent {
   execution: PlannedExecution;
   payload: TriggerFirePayload & { kind: 'file'; deliveryId: string };
   createdAt: string;
+  seq?: number;
 }
 
 interface DurableFileWatchIntentFile {
@@ -46,22 +47,26 @@ export async function putDurableFileWatchIntent(
     const file = await loadFile();
     const existing = file.pending[intent.id];
     if (existing) {
-      if (canonicalJson(existing) !== canonicalJson(intent)) {
+      const { seq: _existingSeq, ...existingRest } = existing;
+      const { seq: _intentSeq, ...intentRest } = intent;
+      if (canonicalJson(existingRest) !== canonicalJson(intentRest)) {
         throw new Error(`File-watch intent ${intent.id} conflicts.`);
       }
       return existing;
     }
-    file.pending[intent.id] = intent;
+    const nextSeq = Object.values(file.pending).reduce((max, item) => Math.max(max, item.seq ?? 0), 0) + 1;
+    const stored: DurableFileWatchIntent = { ...intent, seq: intent.seq ?? nextSeq };
+    file.pending[intent.id] = stored;
     await lock.assertOwned();
     await saveItem(KEY, file);
-    return intent;
+    return stored;
   }))();
 }
 
 export async function listDurableFileWatchIntents(): Promise<DurableFileWatchIntent[]> {
   const file = await loadFile();
   return Object.values(file.pending)
-    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || (left.seq ?? 0) - (right.seq ?? 0));
 }
 
 export async function removeDurableFileWatchIntent(id: string): Promise<void> {

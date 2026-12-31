@@ -21,7 +21,7 @@ export type NotInYet =
 
 const LOOK_AGAIN_MS = 10_000;
 /** FLUJO opens by itself once this is over. While the first owner is paired nothing may take the page away: it shows the new credential once. */
-const GOES_BY: ReadonlySet<NotInYet['kind']> = new Set(['unavailable', 'accounts-damaged', 'no-sign-in', 'not-open-here', 'no-workspace']);
+const GOES_BY: ReadonlySet<NotInYet['kind']> = new Set(['unavailable', 'no-sign-in', 'not-open-here', 'no-workspace']);
 
 /** Asks whether this browser may open FLUJO until it may, and says meanwhile why not. `open` answers what is in the way after all. */
 export function useWayIn(open: (found: Ready) => NotInYet | void | Promise<NotInYet | void>): { notInYet: NotInYet; lookAgain: () => void } {

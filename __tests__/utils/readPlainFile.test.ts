@@ -13,7 +13,7 @@ describe('descriptor-bound plain file reads', () => {
   });
   afterEach(async () => {
     jest.restoreAllMocks();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('reads the admitted ordinary file and rejects a lower size budget', async () => {

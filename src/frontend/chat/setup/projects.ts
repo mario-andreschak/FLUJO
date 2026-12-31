@@ -45,6 +45,7 @@ export function folderName(folder: string): string {
 export function switchableBranches(git: ProjectGitInfo | null): string[] {
   if (!git) return [];
   const names = new Set(git.branches);
+  if (git.branch) names.add(git.branch);
   for (const remote of git.remoteBranches) names.add(remote.slice(remote.indexOf('/') + 1));
   return [...names].sort((a, b) => a.localeCompare(b));
 }

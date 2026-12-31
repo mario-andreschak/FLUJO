@@ -1,13 +1,14 @@
 import { test, expect } from '@playwright/test';
+import { connectionsEndOffline } from '../support/connectionsEndOffline.ts';
 import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
 import { workWithoutBreak } from './workWithoutBreak.ts';
 
 const PLACES = [
   ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['AI models', '/models'],
-  ['Machines', '/fleet'], ['Usage', '/statistics'], ['Phone', '/phone'], ['Settings', '/settings'], ['Help', '/docs'],
+  ['Machines', '/fleet'], ['Usage', '/statistics'], ['Settings', '/settings'], ['Help', '/docs'],
 ];
 const PAGES_WITH_HEAD = [
-  ...PLACES.map(([, path]) => path), '/statistics/all', '/docs/api', '/personas', '/harness',
+  ...PLACES.map(([, path]) => path), '/phone', '/statistics/all', '/docs/api', '/personas', '/harness',
   '/automation/triggers?view=day', '/automation/triggers?view=map', '/executions',
 ];
 const PAGES = ['/', ...PAGES_WITH_HEAD, '/chat', '/world', '/no-such-page'];
@@ -68,26 +69,30 @@ test('every page stands in the one frame, with one title and one main part, and 
   }
 });
 
-test('Start and a chat are as high as their window, above the landscape too', async ({ page }) => {
+test('Start with room for all it shows, and a chat, are as high as their window, above the landscape too', async ({ page }) => {
   await open(page, '/');
   await expect(page.locator('html[data-living-scene="home"]')).toBeAttached();
-  await expect(page.locator('[data-needs-room]')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Waiting or working' })).toBeVisible();
   expect(await page.locator('main').evaluate(main => {
     const own = main.getBoundingClientRect();
     const available = main.parentElement.getBoundingClientRect();
     return [Math.round(own.left - available.left), Math.round(available.right - own.right)];
   })).toEqual([0, 0]);
   const heights = () => page.evaluate(() => [document.documentElement.scrollHeight, innerHeight]);
-  const [ofStart, ofWindow] = await heights();
-  expect(ofStart).toBe(ofWindow);
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width, height: 1_000 });
+  await expect.poll(heights).toEqual([1_000, 1_000]);
+  await page.setViewportSize({ width, height });
   await openColumn(page);
   await rowOf(page, 'chat-0').getByRole('link').click();
   await expect(page.getByTestId('talk-scroller')).toBeVisible();
-  expect(await heights()).toEqual([ofWindow, ofWindow]);
+  expect(await heights()).toEqual([height, height]);
 });
 
 test('a page asked for while FLUJO cannot be reached opens when it can be again', async ({ page, context }) => {
+  await connectionsEndOffline(context);
   await open(page, '/docs');
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource').some(({ name }) => name.includes('/beside.'))), 'the notice is loaded').toBe(true);
   await context.setOffline(true);
   await expect(page.getByText('FLUJO cannot be reached right now', { exact: false })).toBeVisible({ timeout: 6_000 });
   await openColumn(page);

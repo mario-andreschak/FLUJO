@@ -92,7 +92,7 @@ function request(options: http.RequestOptions, body?: unknown): Promise<Response
   });
 }
 
-function websocketHandshake(port: number, host: string, path: string): Promise<string> {
+function websocketHandshake(port: number, host: string, path: string, origin = `http://${host}`): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = net.connect(port, '127.0.0.1');
     let response = '';
@@ -108,7 +108,7 @@ function websocketHandshake(port: number, host: string, path: string): Promise<s
         'Upgrade: websocket',
         'Sec-WebSocket-Version: 13',
         'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
-        'Origin: https://host.example.test',
+        `Origin: ${origin}`,
         '',
         '',
       ].join('\r\n'));
@@ -123,6 +123,10 @@ function websocketHandshake(port: number, host: string, path: string): Promise<s
     socket.once('error', error => {
       clearTimeout(timer);
       reject(error);
+    });
+    socket.once('close', () => {
+      clearTimeout(timer);
+      reject(new Error('The connection was closed'));
     });
   });
 }
@@ -481,6 +485,23 @@ describe('MCP App sidecar runtime broker', () => {
         await expect(websocketHandshake(port, `${host}:${port}`, path)).resolves.toMatch(/^HTTP\/1\.1 101 /);
       }
       expect((await page('192.168.1.20', '/other')).status).toBe(404);
+    });
+
+    it('answers the App’s own pages and FLUJO, not another website', async () => {
+      await startSandbox('localhost');
+      const { originKey } = await registerSidecar('editor', '/live');
+      const { originKey: otherApp } = await registerSidecar('viewer', '/other');
+      const host = `${originKey}.localhost:${port}`;
+      const load = (origin: string) => request({ host: '127.0.0.1', port, path: '/live', headers: { host, origin } });
+      sandbox.registerSandboxHostOrigin('http://localhost:4200');
+      for (const origin of [`http://${host}`, 'http://localhost:4200']) {
+        expect(await load(origin)).toMatchObject({ status: 200, body: 'editor' });
+        await expect(websocketHandshake(port, host, '/live', origin)).resolves.toMatch(/^HTTP\/1\.1 101 /);
+      }
+      for (const origin of ['https://shop.example', 'http://localhost:5173', `http://${otherApp}.localhost:${port}`, 'null']) {
+        expect(await load(origin)).toMatchObject({ status: 403, body: 'Forbidden' });
+        await expect(websocketHandshake(port, host, '/live', origin)).rejects.toThrow();
+      }
     });
 
     it('does not guess between two Apps with the same path', async () => {

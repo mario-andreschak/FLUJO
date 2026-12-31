@@ -4,6 +4,7 @@
  * and the OpenAI-compatible adapter against a loopback stand-in model that
  * records what reaches it. Only the model's answers are scripted.
  */
+import { promises as fs } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Flow, FlowNode } from '@/shared/types/flow';
@@ -36,6 +37,7 @@ jest.mock('@/backend/services/model', () => ({
 }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
 
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -51,8 +53,6 @@ import { StorageKey } from '@/shared/types/storage';
 import { goOnAfterRestart } from '@/backend/services/pendingInputs/goOnAfterRestart';
 import { pausedUntil } from '@/backend/execution/flow/pendingInputs';
 import { waitUntil } from '../helpers/waitFor';
-
-jest.setTimeout(90_000);
 
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
   return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;
@@ -245,6 +245,28 @@ describe('goals in a chat with an agent', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('is looked at less and less often while it cannot be read', async () => {
+    const id = 'goal-unreadable';
+    const { readFile } = fs;
+    const unreadable = jest.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof readFile>) => {
+      if (String(args[0]).includes(id)) throw Object.assign(new Error('EISDIR: illegal operation on a directory, read'), { code: 'EISDIR' });
+      return readFile(...args);
+    }) as typeof readFile);
+    const checks = (globalThis as { __flujoChatGoalChecks?: Map<string, { dueAt: number }> }).__flujoChatGoalChecks!;
+    const nextLook = () => checks.get(goalChecksOf(id)[0]);
+    const lookAfter = async (before?: { dueAt: number }) => {
+      await waitUntil(() => nextLook() !== undefined && nextLook() !== before, { waitingFor: 'the next look to be planned' });
+      return { ...nextLook()!, look: nextLook(), pause: nextLook()!.dueAt - Date.now() };
+    };
+    scheduleChatGoalCheck(id, 0);
+    const first = await lookAfter(nextLook());
+    const second = await lookAfter(first.look);
+    unreadable.mockRestore();
+    expect(first.pause).toBeGreaterThan(500);
+    expect(second.pause).toBeGreaterThan(first.pause * 1.5);
+    await waitUntil(() => nextLook() === undefined, { waitingFor: 'the look that can read it' });
+  });
+
   it('tells the open chat whenever the goal is another one', async () => {
     const id = 'goal-tells';
     let heard = 0;
@@ -262,6 +284,25 @@ describe('goals in a chat with an agent', () => {
     expect(await heardAfter(() => mutateChatGoal(id, () => ({ goal: null, result: undefined })))).toBe(1);
     expect(await heardAfter(() => mutateChatGoal(id, () => ({ goal: null, result: undefined })))).toBe(0);
     forget();
+  });
+
+  it('works for whoever set it or let it go on, not for whoever wrote last', async () => {
+    const id = 'goal-of-a-person';
+    agentFlow(id);
+    const workedFor = async () => (await loadConversationState(id))?.startedBy;
+    await runForAutomationStarter('ben', () => personTurn(id, 'Hello'));
+    await waitFor(() => settledIdle(id), Boolean, 'the first turn to end');
+    expect(await workedFor()).toBe('ben');
+
+    planner = (_user, round) => (round === undefined ? 'ok' : 'I need a decision.\nGOAL BLOCKED: which one?');
+    await runForAutomationStarter('cleo', () => setGoal(id, 'Tidy up every file'));
+    await waitFor(() => goalOf(id), (goal) => goal?.state === 'paused', 'the goal to wait');
+    expect(await workedFor()).toBe('cleo');
+
+    planner = () => 'Done.\nGOAL ACHIEVED';
+    await runForAutomationStarter('ben', () => patchGoal(id, 'resume'));
+    await waitFor(() => goalOf(id), (goal) => goal?.state === 'achieved', 'the goal to be reached');
+    expect(await workedFor()).toBe('ben');
   });
 
   it('starts at once in a new chat with no messages', async () => {

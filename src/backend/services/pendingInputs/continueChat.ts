@@ -118,8 +118,18 @@ export async function runAnsweredChat(conversationId: string): Promise<void> {
 async function runWithAnswers(conversationId: string, onStart: () => void): Promise<void> {
   const waiting = await loadConversationState(conversationId);
   if (!waiting || !hasAllAnswers(waiting)) return;
-  if (await activeMeetingOf(waiting)) {
+  const meetingId = await activeMeetingOf(waiting);
+  if (meetingId) {
     executionEventBus.emit(conversationId, { type: 'run:begins', id: waiting.pendingInputAnswers?.at(-1)?.inputId ?? conversationId });
+    const { meetingEngine } = await import('@/backend/execution/meeting');
+    if (!meetingEngine.isRunning(meetingId)) {
+      void meetingEngine.reconcileInterrupted(meetingId).catch(error => log.warn(`Meeting ${meetingId} does not go on yet; it is looked at again later`, error));
+    }
+    return;
+  }
+  if (isAnsweredByPersona(waiting)) {
+    onStart();
+    startWorkOfPersona(conversationId);
     return;
   }
   await withWorkspaceRunAdmission({ conversationId, ...aloneRunOf(waiting) }, () => runWhenPlaceIsFree(conversationId, onStart));
@@ -134,21 +144,22 @@ export function workOfPersona({ conversationId, personaAttribution }: SharedStat
 }
 
 /**
- * A Persona's chat takes answers and goes on only through its dispatcher. `first` happens under its authority. Stop can
- * come before its run begins. Returns how its work stands. `first` did not happen while others have that work.
+ * A Persona's chat goes on only through its dispatcher. `first` happens under its authority. Stop can come before its run
+ * begins. Returns how its work stands. `first` did not happen while others have that work.
  */
 export async function resumeWorkOfPersona(
-  root: SharedState, first: (install: (state: SharedState) => void) => Promise<SharedState | undefined> = async () => root,
+  root: SharedState, first?: (install: (state: SharedState) => void) => Promise<SharedState | undefined>,
 ): Promise<PersonaFlowDispatchState> {
   const work = workOfPersona(root);
   const { state } = await resumePersonaFlowDispatch({
     ...work, reason: 'approval',
     flowInputPatch: { requireApproval: approvalLevelOf(root), debug: root.debugMode ?? false, continueDebug: false, userTurn: false },
-    prepare: async ({ installExecutionAuthority }) => {
-      installExecutionAuthority(root);
-      const chat = await first(installExecutionAuthority);
-      return chat && hasAllAnswers(chat) ? 'resume' : 'yield';
-    },
+    ...(first ? {
+      prepare: ({ installExecutionAuthority }) => withConversationExecutionLock(work.conversationId!, async () => {
+        const chat = await first(installExecutionAuthority);
+        return chat && hasAllAnswers(chat) ? 'resume' : 'yield';
+      }),
+    } : {}),
   }).catch((error) => {
     if (error instanceof PersonaFlowDispatchStateError) return error;
     throw error;
@@ -157,16 +168,21 @@ export async function resumeWorkOfPersona(
   return state;
 }
 
-/** An agent with memory may have other work first, so nobody waits for the end of this. */
+/** An agent with memory may have other work first, so nobody waits for the end of this, and until then the chat stays free. */
 function startWorkOfPersona(conversationId: string, first?: (root: SharedState) => Promise<SharedState | undefined>): void {
   const key = workspaceCacheKey(conversationId);
   if (goingOn.has(key)) return;
   goingOn.add(key);
-  void outsideConversationExecutionLock(bindToCurrentWorkspace(() =>
-    withConversationExecutionLock(conversationId, async () => {
-      const root = await loadConversationState(conversationId);
-      if (root) await resumeWorkOfPersona(root, first && (() => first(root)));
-    })))
+  const prepare = first && (async (install: (state: SharedState) => void) => {
+    const root = await loadConversationState(conversationId);
+    if (!root) return undefined;
+    install(root);
+    return first(root);
+  });
+  void outsideConversationExecutionLock(bindToCurrentWorkspace(async () => {
+    const root = await loadConversationState(conversationId);
+    if (root) await resumeWorkOfPersona(root, prepare);
+  }))
     .catch((error) => log.warn('The chat of an agent with memory could not go on yet; the next look tries again', { conversationId, error }))
     .finally(() => goingOn.delete(key));
 }
@@ -179,6 +195,6 @@ export function continueLeftWork(conversationId: string): void {
 /** Lets a chat go on that has all its answers, unless another FLUJO works on it. */
 export function continueAnsweredChat(root: SharedState): void {
   if (!hasAllAnswers(root) || isInterruptedRun(root)) return;
-  if (isAnsweredByPersona(root)) startWorkOfPersona(root.conversationId!);
+  if (isAnsweredByPersona(root) && !root.meetingParticipant) startWorkOfPersona(root.conversationId!);
   else void outsideConversationExecutionLock(bindToCurrentWorkspace(() => runAnsweredChat(root.conversationId!)));
 }

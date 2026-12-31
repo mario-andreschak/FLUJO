@@ -13,6 +13,7 @@ import { mutateOriginalOwnerBook, flushOriginalOwnerBook, readOriginalOwnerBooks
 import { usedBudget } from './record';
 import { ownerId, BudgetSchema, bytesDigest, ownerDigest, accountModelPlan, refuse,
   type OriginalOwnerAccount, type OriginalOwnerEnrollment } from './types';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const routing = z.partialRecord(z.enum(['openai-organization', 'openai-project', 'http-referer', 'x-title']),
   z.string().max(4096).refine(value => !/[\r\n\0]/.test(value)));
@@ -98,7 +99,7 @@ export async function createOriginalOwnerAccount(request: Request, input: unknow
         }
       } else {
         if (previous.state !== 'pending'
-          || await resolveAndDecryptApiKey(model.ApiKey) !== await resolveAndDecryptApiKey(previous.credential)) {
+          || await resolveAndDecryptApiKey(model.ApiKey, 'compared-here') !== await resolveAndDecryptApiKey(previous.credential, 'compared-here')) {
           refuse('original_owner_pending_credential_changed');
         }
         await assertAdministrator(auth);
@@ -110,7 +111,7 @@ export async function createOriginalOwnerAccount(request: Request, input: unknow
       return { id: previous.id, modelId: model.id, kind: previous.kind, state: previous.state };
     }
     if (model.ownerCredentialBinding) refuse('original_owner_model_unavailable');
-    const key = await resolveAndDecryptApiKey(model.ApiKey);
+    const key = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
     if (!key?.trim() || key.startsWith('${global:') || key.startsWith('encrypted:')) {
       refuse('original_owner_credential_unavailable');
     }

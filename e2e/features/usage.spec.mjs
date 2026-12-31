@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { cutOff, expectPart } from './page-checks.ts';
+import { choosePart, cutOff } from './page-checks.ts';
 import { writeUsage } from './usage-records.mjs';
 
 let environment;
@@ -46,7 +46,7 @@ test('a person goes from the week to a day, to an agent and back with the keyboa
   const agent = page.getByRole('link', { name: 'Invoice check' });
   await agent.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/statistics\/all\?flowId=invoices$/);
+  await expect(page).toHaveURL(/\/statistics\/all\?by=flows&flowId=invoices$/);
   await expect(page.getByText('Agent: Invoice check')).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Usage', exact: true }).click();
   await expect(page.locator('[data-tabs]').getByText('By agent').or(page.locator('[data-tabs]').getByRole('combobox'))).toBeVisible();
@@ -94,7 +94,7 @@ test('all numbers can be limited, listed one by one and compared', async ({ page
   await sheet.getByRole('button', { name: 'Show more' }).click();
   await expect(sheet.getByRole('listitem')).toHaveCount(100);
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Compare versions' }).click();
+  await choosePart(page, 'Compare versions');
   for (const [label, name] of [['First version', /^Invoice check \(sion-1\)/], ['Second version', /^Invoice check \(sion-2\)/]]) {
     await page.getByRole('combobox', { name: label }).click();
     await page.getByRole('option', { name }).click();
@@ -111,7 +111,7 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
       const views = ['models', 'flows', 'automations', 'apps', 'services', 'machines', 'steps', 'helpers', 'compare'];
       for (const address of ['/statistics', '/statistics?by=apps&period=year', '/statistics?by=flows&period=today', '/statistics/all?modelId=ai-1999', ...views.map(view => `/statistics/all?show=${view}`)]) {
         await open(page, address);
-        await expect(page.getByRole('tab').first()).toBeVisible();
+        await expect(page.locator('[data-tabs]')).toBeVisible();
         await expect.poll(() => cutOff(page), { message: `${address} at ${viewport.width}` }).toEqual([]);
       }
       await context.close();

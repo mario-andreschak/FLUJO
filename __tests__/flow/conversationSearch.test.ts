@@ -10,7 +10,7 @@ import { appendRawForState, replaceConversationTranscript } from '@/backend/exec
 import { chatSearchOfUrl, searchChats, searchInChat } from '@/backend/execution/flow/conversationSearch';
 import { askForChats, closeConversationSearch, pauseConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { CONVERSATION_SEARCH_WORKER_SOURCE } from '@/backend/execution/flow/conversationSearchWorkerSource';
-import { deletedChatsMoved, emptyConversationTrash, restoreConversations } from '@/backend/execution/flow/conversationTrash';
+import { deletedChatsMoved, emptyConversationTrash, foldersOfDeletedChats, restoreConversations } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
@@ -279,6 +279,12 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     await isOnlyAmongDeleted();
     await closeConversationSearch();
     await fs.rm(conversationSearchFiles().database, { force: true });
+    const trash = (await foldersOfDeletedChats()).get(gone)!;
+    const { folders } = conversationSearchFiles();
+    const beside = [path.join(folders.logs, `${gone}.jsonl`), path.join(folders.messages, gone)];
+    for (const file of beside) await fs.rename(path.join(trash, file), path.join(conversationSearchFiles().home, file));
+    await isOnlyAmongDeleted();
+    for (const file of beside) await fs.rename(path.join(conversationSearchFiles().home, file), path.join(trash, file));
     await isOnlyAmongDeleted();
     await restoreConversations([gone], () => true);
     expect(await found('pelican', { view: 'deleted' })).toEqual([]);
@@ -396,7 +402,7 @@ describe.each(waysToSearch)('a chat much larger than the memory of the thread, %
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, JSON.stringify({ ...chat('old'), messages: long('old') }));
     await isFoundAtItsEnd('old');
-  }, 60_000);
+  });
 
   it('is read to its end when only the log has it', async () => {
     const state = chat('logged');
@@ -407,7 +413,7 @@ describe.each(waysToSearch)('a chat much larger than the memory of the thread, %
     expect(await found('walrus')).toEqual(['logged']);
     expect(await placesIn('logged', 'walrus')).toEqual([`logged-${PARTS - 1}`]);
     expect(mockWorkers.started).toHaveLength(1);
-  }, 60_000);
+  });
 
   it('is named when one message alone is too large, and everything else in it is found', async () => {
     await addChat('before', ['The first walrus']);
@@ -421,7 +427,7 @@ describe.each(waysToSearch)('a chat much larger than the memory of the thread, %
     await closeConversationSearch();
     expect(await search('walrus')).toHaveProperty('unread');
     expect(mockWorkers.started).toHaveLength(2);
-  }, 60_000);
+  });
 });
 
 describe('the index', () => {
@@ -449,7 +455,7 @@ describe('the index', () => {
   });
 
   it.each<[string, () => Promise<unknown>]>([
-    ['was deleted', () => fs.rm(path.dirname(file()), { recursive: true })],
+    ['was deleted', () => fs.rm(path.dirname(file()), { recursive: true, maxRetries: 10, retryDelay: 100 })],
     ['was cut short', async () => fs.truncate(file(), Math.floor((await fs.stat(file())).size / 3))],
     ['is something else', () => fs.writeFile(file(), 'This is not an index at all. '.repeat(500))],
     ['is damaged in the middle', async () => {

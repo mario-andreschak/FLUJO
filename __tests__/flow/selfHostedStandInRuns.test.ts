@@ -41,8 +41,6 @@ import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { saveItem } from '@/utils/storage/backend';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 /** vLLM reports `max_model_len` in /v1/models and FLUJO keeps it as the context window. */
 const CONTEXT_WINDOW = 32_768;
 /** Small enough that the long conversation below has to be compacted. */

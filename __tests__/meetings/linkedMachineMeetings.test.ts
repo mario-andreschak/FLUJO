@@ -79,7 +79,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
 });
 
 describe('a linked machine', () => {
@@ -131,6 +131,16 @@ describe('a linked machine', () => {
   it('may stop any meeting, also one with seats on other machines: that reaches nothing and only ends work', async () => {
     const mine = await meetingWith([flowSeats[0], { name: 'Far', modelId: FLEET_MODEL }]);
     expect((await runForLinkedMachine(B, () => meetingEngine.cancel(mine.id))).status).toBe('cancelled');
+  });
+
+  it('goes on with a meeting of the person after a restart when its call had set it going, whoever opens it', async () => {
+    const mine = await meetingWith(flowSeats);
+    const personaReservationIntent = { generation: 1, attemptId: 'gone', ownerId: 'gone', state: 'reserving' as const, createdAt: 1, updatedAt: 1, expiresAt: 2 };
+    await saveMeeting({ ...mine, runsForMachine: B, personaReservationGeneration: 1, personaReservationIntent });
+    const restarted = new MeetingEngine({ isolateProcessRuntime: true });
+    await restarted.reconcileInterrupted(mine.id);
+    await restarted.runToCompletion(mine.id);
+    expect(ranFor).toEqual([B, B]);
   });
 
   it('runs a meeting the person started as its own work, also what a restart leaves over, until the person continues it', async () => {

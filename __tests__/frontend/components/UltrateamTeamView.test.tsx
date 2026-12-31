@@ -377,7 +377,7 @@ describe('the team view', () => {
       expect(now).not.toBe(before);
       expect(document.activeElement).toBe(now);
       expect(now.selectionStart).toBe(2);
-    }, 15_000);
+    });
 
     it('sends nothing when nothing was changed, also in a text that ends with a new line', async () => {
       const [first, ...others] = teamView().tasks;
@@ -401,7 +401,7 @@ describe('the team view', () => {
       await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', acceptance: 'Readers understand it.' }]));
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', acceptance: 'Readers can follow it.' }));
-    }, 15_000);
+    });
 
     it('keeps Undo until it worked', async () => {
       await openBoard(withJob());
@@ -551,7 +551,7 @@ describe('the team view', () => {
       await changeBoard(teamView({ tasks: [{ ...first, status: 'review', column: 'review' }, ...others] }));
       await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy(), newLook);
       expect((screen.getByLabelText('Tell the lead about this') as HTMLTextAreaElement).value).toBe('Shorter');
-    }, 15_000);
+    });
   });
 
   it('reads its history once, page by page, and after that only what is new, when the team changed', async () => {
@@ -724,6 +724,27 @@ describe('a team on another machine (#1894)', () => {
     expect(JSON.parse(String(calls.find((call) => call.url === '/api/fleet/machines/m_laptop/open')!.init!.body))).toEqual({ path: '/chat?conversation=c-bea' });
     expect(within(screen.getByRole('listitem', { name: 'ana' })).getByRole('link', { name: 'Open chat' }).getAttribute('href')).toBe('/chat?conversation=c-ana');
     expect(screen.queryByText(/Runs on/)).toBeNull();
+  });
+
+  it('asks the machine of the team again while the team works, rarely while it is paused, and no more once it is over', async () => {
+    jest.useFakeTimers();
+    let status: UltrateamView['status'] = 'working';
+    routes[fleetTeam] = () => ({ body: { team: teamView({ status }) } });
+    render(<UltrateamTeamView teamId={TEAM} machineId={HOST} />);
+    const readsWithin = async (ms: number) => {
+      const before = calls.filter(({ url }) => url === fleetTeam).length;
+      await act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+      return calls.filter(({ url }) => url === fleetTeam).length - before;
+    };
+    await readsWithin(0);
+    expect(await readsWithin(30_000)).toBe(10);
+    status = 'paused';
+    await readsWithin(3_000);
+    expect(await readsWithin(60_000)).toBe(2);
+    status = 'finished';
+    await readsWithin(30_000);
+    expect(await readsWithin(600_000)).toBe(0);
+    jest.useRealTimers();
   });
 });
 

@@ -37,6 +37,28 @@ it('shows a change before FLUJO has saved it and keeps the last of several', asy
   expect(fake.updateServerConfig.mock.calls).toEqual([['mail', { folder: 'B' }]]);
 });
 
+it('shows what was read last, also when an earlier answer comes later', async () => {
+  const { fake, store } = await loaded();
+  const answers: Array<(apps: object) => void> = [];
+  fake.loadServerConfigs.mockImplementation(() => new Promise(resolve => { answers.push(resolve as never); }));
+  const afterDeleting = store.load();
+  const afterRestoring = store.load();
+  answers[1]([app('mail'), app('search')]);
+  await afterRestoring;
+  answers[0]([app('search')]);
+  await afterDeleting;
+  expect(names(store)).toEqual(['mail', 'search']);
+
+  const early = store.load();
+  const late = store.load();
+  answers[3]([app('search')]);
+  await late;
+  answers[2]({ failure: new Error('Away') });
+  await expect(early).resolves.toBe(false);
+  expect(store.getView().failure).toBeUndefined();
+  expect(names(store)).toEqual(['search']);
+});
+
 it('keeps a change FLUJO did not answer to and saves it later by itself', async () => {
   const { fake, store } = await loaded();
   fake.updateServerConfig.mockResolvedValueOnce(silence as never);
@@ -79,15 +101,20 @@ it('answers a form with the reason and changes nothing', async () => {
   expect(find(store)).toMatchObject({ command: 'npx' });
 });
 
-it('says which app was deleted somewhere else', async () => {
+it('says which app was deleted somewhere else, also after a reload, and forgets once it is back under a new name', async () => {
   const { fake, store } = await loaded();
-  fake.flujo.apps = [app('search')];
-  fake.updateServerConfig.mockResolvedValueOnce({ ...refusal, isGone: true } as never);
   store.change('mail', { favorite: true });
+  fake.flujo.apps = [app('search')];
+  await store.load();
+  fake.updateServerConfig.mockResolvedValueOnce({ ...refusal, isGone: true } as never);
   await store.flush();
   expect(store.getView().gone?.name).toBe('mail');
   expect(names(store)).toEqual(['search']);
   expect(store.getView().problems).toEqual({});
+
+  fake.flujo.apps = [{ ...app('Team Mail'), formerNames: [{ name: 'mail', until: 100 }] }, app('search')];
+  await store.load();
+  expect(store.getView().gone).toBeUndefined();
 });
 
 it('follows an app to the name FLUJO gave it, with its state, who uses it and what still waits', async () => {

@@ -28,7 +28,7 @@ afterEach(async () => {
   if (path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('flujo-persona-atomic-read-')) {
     throw new Error('Unsafe Persona read fixture cleanup');
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 const read = () => readPersonaRecordText(file, root);
 async function replace(content = after, heldDescriptor = false) {

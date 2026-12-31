@@ -20,6 +20,8 @@ import { canResumeCodexHistory, codexSessionKey } from '@/backend/services/model
 /** A request built from the turn checkpoint, with the record of what it folded or shortened. */
 export type WireCompactionResult = {
   wireMessages: FlujoChatMessage[];
+  /** Wire messages with any active checkpoint applied but without single-request message clipping. */
+  unclippedWireMessages?: FlujoChatMessage[];
   summarizedMessageIds: string[];
   /** Messages sent shortened, their whole content stored. */
   truncatedMessageIds?: string[];

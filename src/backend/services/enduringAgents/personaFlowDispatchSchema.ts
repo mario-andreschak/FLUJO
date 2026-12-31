@@ -112,6 +112,7 @@ export const SerializableFlowRunInputSchema = z.object({
   debug: z.boolean().optional(),
   continueDebug: z.boolean().optional(),
   resumeAsNewTurn: z.boolean().optional(),
+  todos: z.array(z.string()).optional(),
   userTurn: z.boolean().optional(),
   parentRunId: EnduringAgentIdSchema.optional(),
   lane: JsonValueSchema.optional(),

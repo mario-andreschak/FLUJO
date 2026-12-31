@@ -47,8 +47,6 @@ import { compileFlowSpec, flowToSpec } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow } from '@/utils/shared/flowValidation';
 import { saveItem } from '@/utils/storage/backend';
 
-jest.setTimeout(30_000);
-
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
   return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;
 }

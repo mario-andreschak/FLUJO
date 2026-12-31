@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { jobsOf } from './github-run-watch.mjs';
 import { parseBaselineOptions, runInstalledBaseline } from './maintainer-installed-baseline.mjs';
 import { recoverIntoFreshRoot, upgradeExistingRoot } from './maintainer-installed-recovery.mjs';
 import { validateReleaseEvidence, verifyReleaseAttestations } from './release-evidence.mjs';
@@ -126,12 +127,11 @@ export async function qualifyCandidate(options, run) {
     readRunEvidence: id => {
       const attempt = api(`actions/runs/${id}`);
       assertVerificationAttempt(attempt, { revision, workflowId: workflow.id, runId: id });
-      const pages = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${id}/attempts/${attempt.run_attempt}/jobs?per_page=100`, '--paginate', '--slurp']));
-      if (!Array.isArray(pages) || pages.some(page => !Array.isArray(page.jobs))) throw new Error('Invalid candidate job pages.');
+      const jobs = jobsOf(run, `repos/${repository}/actions/runs/${id}/attempts/${attempt.run_attempt}/jobs`);
       const current = api(`actions/runs/${id}`);
       assertVerificationAttempt(current, { revision, workflowId: workflow.id, runId: id });
       if (current.run_attempt !== attempt.run_attempt) throw new Error('Candidate verification was rerun during admission.');
-      const jobs = pages.flatMap(page => page.jobs); assertVerificationJobs(jobs);
+      assertVerificationJobs(jobs);
       acceptedAttempt = { id, attempt: attempt.run_attempt, jobs: jobs.map(({ name, status, conclusion }) => ({ name, status, conclusion })) };
       return { run: attempt, jobs };
     },

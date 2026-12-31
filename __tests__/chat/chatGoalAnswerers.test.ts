@@ -2,6 +2,7 @@
 import { listPersonaFlowDispatches, listPersonas, deletePersona, createPersonaFromRole, PersonaDeletionConflictError, previewPersonaDeletion, pumpPersonaFlowDispatches } from '@/backend/services/enduringAgents';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { acquireWorkspaceRunBarrier } from '@/backend/execution/flow/runBarrier';
+import { stopChat } from '@/backend/execution/flow/stopChat';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { checkChatGoal, holdChatGoal, resumeChatGoal, scheduleChatGoalCheck, setChatGoal } from '@/backend/services/chatGoals/chatGoalRuntime';
 import { loadChatGoal, mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
@@ -111,6 +112,20 @@ it('takes a turn back that waits for a busy agent with memory once somebody else
   expect(await isReached('not-eve')).toMatchObject({ rounds: 1, failedRounds: 0 });
   await pumpPersonaFlowDispatches(eve);
   expect(goalTurns()).toEqual(['one 1']);
+});
+
+it('holds the goal when the person presses Stop while an agent with memory works on it', async () => {
+  const eve = await newPersona('Eve');
+  await newChat('stopped', memory(eve));
+  chats.holdAnswers();
+  await setChatGoal('stopped', 'Sort it');
+  await waitUntil(() => goalTurns().length === 1, { waitingFor: 'the first turn' });
+  await stopChat('stopped', 'the-person');
+  expect(await loadChatGoal('stopped')).toMatchObject({ state: 'paused', pause: { reason: 'stopped' } });
+  chats.letAnswer();
+  await pumpPersonaFlowDispatches(eve);
+  expect(await checkChatGoal('stopped')).toBe('paused');
+  expect(goalTurns()).toEqual(['two 1']);
 });
 
 it('takes a waiting turn back when the person pauses the goal, and gives it anew when it goes on', async () => {

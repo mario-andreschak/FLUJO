@@ -50,8 +50,6 @@ const realLoadConversationState = jest.requireActual<typeof import('@/backend/ex
   '@/backend/execution/flow/loadConversationState',
 ).loadConversationState;
 
-jest.setTimeout(30_000);
-
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
   return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;
 }

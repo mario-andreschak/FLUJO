@@ -50,7 +50,7 @@ describePerf('memory recall with 50k notes (opt-in)', () => {
         })));
       }
       // The notes were written past the index, so it is built anew from them.
-      await fs.rm(path.join(getWorkspaceDataDir(), 'db', 'indexes', 'persona-memories'), { recursive: true, force: true });
+      await fs.rm(path.join(getWorkspaceDataDir(), 'db', 'indexes', 'persona-memories'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       expect((await getMemoryIndex(persona.id)).entries).toHaveLength(NOTES);
 
       const ask = () => searchPersonaMemory(persona.id, { query: 'What do we deploy when releasing?', asOf: NOTES + 1, limit: 10 });

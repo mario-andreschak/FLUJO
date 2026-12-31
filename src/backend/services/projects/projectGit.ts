@@ -14,9 +14,9 @@ import { simpleGit, type SimpleGit } from 'simple-git';
 import { LONG_PATHS } from '@/utils/git/longPaths';
 import { isSafeBranchName } from '@/utils/git/validation';
 import { sameFilesystemPath } from '@/utils/workspace';
-import { realpath } from '@/utils/realpath';
+import { canonicalRealpath, realpath } from '@/utils/realpath';
 import { runInWriteChain } from '@/utils/storage/backend';
-import { rememberBranches } from './projectBranches';
+import { forgetBranch, rememberBranches } from './projectBranches';
 import type { ProblemValues } from '@/shared/refusal';
 
 /**
@@ -74,9 +74,15 @@ export interface ProjectGitStatus {
   worktrees: ProjectWorktree[];
 }
 
+/** A folder is a repository only through its `.git`. Else a few files with the right names, which anybody may write, would tell Git what to start. */
+const ONLY_THROUGH_DOT_GIT = 'safe.bareRepository';
+
 /** Git for read-only queries (bounded) or, with `mutation`, for changes (never killed mid-way). */
 function git(baseDir: string, mutation = false): SimpleGit {
-  return simpleGit({ baseDir, config: [LONG_PATHS], ...(!mutation && { timeout: { block: GIT_READ_TIMEOUT_MS } }) });
+  return simpleGit({
+    baseDir, config: [LONG_PATHS, `${ONLY_THROUGH_DOT_GIT}=explicit`], allowConfig: [ONLY_THROUGH_DOT_GIT],
+    ...(!mutation && { timeout: { block: GIT_READ_TIMEOUT_MS } }),
+  });
 }
 
 interface WorkingTreeStatus {
@@ -200,6 +206,12 @@ export async function readProjectGit(dir: string): Promise<ProjectGitStatus | nu
   return await isInRepository(dir) ? runInWriteChain('project-git', () => readRepository(dir)) : null;
 }
 
+/** Learns only on which branch a folder is. Git looks at no file for that, so it starts none of the programs a repository may name. */
+export async function readBranch(dir: string): Promise<void> {
+  const branch = await isInRepository(dir) ? await runInWriteChain('project-git', () => git(dir).raw(['branch', '--show-current'])) : '';
+  rememberBranches([{ path: dir, branch: branch.trim() || null }]);
+}
+
 async function readRepository(dir: string): Promise<ProjectGitStatus | null> {
   const repoRoot = await resolveRepoRoot(dir);
   if (!repoRoot) return null;
@@ -219,6 +231,9 @@ async function readRepository(dir: string): Promise<ProjectGitStatus | null> {
       ahead: status.ahead,
       behind: status.behind,
       ...branches,
+      ...(status.branch && !branches.branches.includes(status.branch)
+        ? { branches: [status.branch, ...branches.branches] }
+        : {}),
       worktrees: parseWorktreeList(worktreeOutput),
     };
     rememberBranches([...result.worktrees, { path: repoRoot, branch: status.branch }, { path: dir, branch: status.branch }]);
@@ -252,7 +267,7 @@ async function assertBranchName(repo: SimpleGit, branch: unknown): Promise<strin
  * Refuses a dirty tree so uncommitted work never silently follows the switch.
  */
 export async function switchProjectBranch(dir: string, branch: unknown): Promise<void> {
-  const { repo, mutate } = await requireRepo(dir);
+  const { repoRoot, repo, mutate } = await requireRepo(dir);
   const name = await assertBranchName(repo, branch);
   const status = await readWorkingTreeStatus(repo).catch(error => { throw gitFailure(error); });
   if (status.changes > 0) {
@@ -267,17 +282,19 @@ export async function switchProjectBranch(dir: string, branch: unknown): Promise
   } catch (error) {
     throw gitFailure(error);
   }
+  rememberBranches([{ path: repoRoot, branch: name }, { path: dir, branch: name }]);
 }
 
 /** Create a branch from the current HEAD and switch to it; changes carry over. */
 export async function createProjectBranch(dir: string, branch: unknown): Promise<void> {
-  const { repo, mutate } = await requireRepo(dir);
+  const { repoRoot, repo, mutate } = await requireRepo(dir);
   const name = await assertBranchName(repo, branch);
   try {
     await mutate.raw(['switch', '-c', name]);
   } catch (error) {
     throw gitFailure(error);
   }
+  rememberBranches([{ path: repoRoot, branch: name }, { path: dir, branch: name }]);
 }
 
 /** Folder-safe slug for a branch name (`feat/login` → `feat-login`). */
@@ -328,6 +345,8 @@ export async function addProjectWorktree(
   } catch (error) {
     throw gitFailure(error);
   }
+  const checkedOut = createBranch ? name : (await git(target).raw(['branch', '--show-current']).catch(() => '')).trim() || null;
+  rememberBranches([{ path: target, branch: checkedOut }]);
   return path.resolve(target);
 }
 
@@ -350,11 +369,17 @@ export async function removeProjectWorktree(dir: string, worktreePath: string): 
   } catch (error) {
     throw gitFailure(error);
   }
+  forgetBranch(target.path);
 }
+
+/** Where git keeps everything of the repository a folder belongs to. */
+const repositoryOf = async (folder: string): Promise<string> =>
+  canonicalRealpath((await git(folder).revparse(['--path-format=absolute', '--git-common-dir'])).trim());
 
 /**
  * Whether `candidate` is the checkout of `project` or one of its worktrees.
  * Only lists worktrees (no status), so it stays cheap on large repositories.
+ * The list is a file of the project, so the folder itself has to say the same.
  */
 /** Whether Git can tell the separate copies of a project now. One without Git has none. */
 export async function canTellCopies(project: string): Promise<boolean> {
@@ -366,7 +391,9 @@ export async function isProjectCheckout(project: string, candidate: string): Pro
   if (sameFilesystemPath(project, candidate)) return true;
   try {
     const worktrees = parseWorktreeList(await git(project).raw(['worktree', 'list', '--porcelain']));
-    return worktrees.some(worktree => sameFilesystemPath(worktree.path, candidate));
+    if (!worktrees.some(worktree => sameFilesystemPath(worktree.path, candidate))) return false;
+    const [ofProject, ofCandidate] = await Promise.all([project, candidate].map(repositoryOf));
+    return sameFilesystemPath(ofProject, ofCandidate);
   } catch {
     return false;
   }

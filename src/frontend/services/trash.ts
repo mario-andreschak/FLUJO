@@ -1,5 +1,6 @@
 import type { TrashEntry } from '@/shared/types/trash';
 import { pageWords } from '@/frontend/i18n/pageWords';
+import { tellTheWindow } from '@/frontend/services/deletions';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { answerOf, request, RequestError, ToldError } from '@/frontend/utils/request';
 
@@ -26,6 +27,7 @@ export const trashService = {
     await change(id, 'POST').catch((error: unknown) => {
       throw needsInvitation(error) ? new ToldError(pageWords('gone.needsInvitation')) : error;
     });
+    tellTheWindow();
   },
   async deleteForGood(id: string): Promise<void> {
     await change(id, 'DELETE');

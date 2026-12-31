@@ -110,7 +110,7 @@ jest.mock('@/backend/services/originalOwner/nativeAccount', () => ({
   installOriginalNativeProfile: jest.fn(),
   assertOriginalNativeAccount: async () => { if (!nativeAuthenticationCurrent) throw new Error('native login changed'); },
 }));
-jest.mock('@/utils/workspace', () => ({ getCurrentWorkspace: () => workspace,
+jest.mock('@/utils/workspace', () => ({ ...jest.requireActual('@/utils/workspace'), getCurrentWorkspace: () => workspace,
   workspaceCacheKey: (...parts: string[]) => [workspace, ...parts].join('\0'),
   runWithWorkspace: <T>(_workspace: string, task: () => T) => task() }));
 
@@ -397,7 +397,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
   afterEach(async () => {
     controller.abort();
     const results = await Promise.allSettled([client?.close(),parent?.close()]); client = undefined;
-    await fs.rm(directory,{ recursive: true, force: true });
+    await fs.rm(directory,{ recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     const failures = results.filter(result => result.status === 'rejected');
     if (failures.length) throw new AggregateError(failures.map(value => (value as PromiseRejectedResult).reason));
   });
@@ -493,7 +493,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
     await free();
     await expect(parent.transport.admit(authorization, await nextRound())).resolves.toBeDefined();
     expect((await (await connect()).listTools()).tools).toHaveLength(4);
-  }, 15_000);
+  });
   it('combines current authority with exact installed plan and children verification', async () => {
     await admit();
     const plan = await parent.transport.readPlan(context);
@@ -576,7 +576,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
       _meta: { seagulledNative: issued[index] } })));
     expect(responses.map(response => response.content)).toEqual(calls.map(args => [{ type: 'text', text: `text of ${args.path}` }]));
     expect(book.steps.filter(step => step.kind === 'tool' && step.state === 'completed')).toHaveLength(150);
-  }, 60_000);
+  });
   it('sets no number of parents: with six of them the dispatcher still runs through the connected one', async () => {
     const others: Array<ReturnType<typeof createOriginalOwnerNativeParent>> = [];
     let composition: ReturnType<typeof createNativeSourceComposition> | undefined, restore: (() => void) | undefined;
@@ -716,7 +716,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
         expect(book.steps.filter(step => step.kind === 'tool' && step.state === 'completed')).toHaveLength(120);
       });
     } finally { processors.mockRestore(); }
-  }, 120_000);
+  });
   it('starts the time limit of a waiting tool call with its turn', async () => {
     const taken = await Promise.all(Array.from({ length: Math.max(4, os.availableParallelism()) }, () => workerToolPlaces.take()));
     await withWorkerService(async (service, extensionContext) => {
@@ -728,7 +728,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
       for (const giveBack of taken) giveBack();
       expect(await call).toMatchObject({ success: true });
     });
-  }, 60_000);
+  });
   it('ends every waiting tool call with the run, and their places are free for another run at once', async () => {
     const command = (service: MCPService, extensionContext: ExecutionExtensionContext, text: string) => service.callTool(
       'seagulled-worker', 'worker_command', { command: text }, 300, undefined, undefined, undefined, 'model', undefined,
@@ -751,7 +751,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
       const result = await command(service, extensionContext, book.enrollments[0].commands[0]);
       expect(result.success).toBe(true);
     });
-  }, 60_000);
+  });
 });
 
 it('does not let a genuine root claim a different saved task, run, flow or lease', async () => {

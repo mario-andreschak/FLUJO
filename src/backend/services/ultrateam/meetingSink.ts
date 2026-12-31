@@ -2,6 +2,7 @@ import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { getMeeting, isMeetingGone, saveMeeting } from '@/backend/services/meetings/store';
 import type { MeetingRecord, RawMeetingEvent } from '@/shared/types/meeting';
+import { whoseSavedWork } from '@/backend/services/accounts/whoseWork';
 import { createLogger } from '@/utils/logger';
 import { loadUltrateam, mutateUltrateam, type TeamChatMessage, type UltrateamRecord } from './teamStore';
 
@@ -18,18 +19,20 @@ async function tellMeeting(
   record: UltrateamRecord,
   meetingId: string,
   eventFor: (meeting: MeetingRecord) => RawMeetingEvent,
-): Promise<boolean> {
+  hasToWait: (meeting: MeetingRecord) => boolean = () => false,
+): Promise<'told' | 'later' | 'gone'> {
   return withMeetingControlLock(meetingId, async () => {
     const meeting = await getMeeting(meetingId);
     if (!meeting) {
-      if (await isMeetingGone(meetingId)) return false;
+      if (await isMeetingGone(meetingId)) return 'gone';
       throw new Error(`Meeting ${meetingId} cannot be read now.`);
     }
+    if (hasToWait(meeting)) return 'later';
     const event = await meetingEventBus.emit(meetingId, eventFor(meeting));
     meeting.lastEventSeq = Math.max(meeting.lastEventSeq, event.seq);
     meeting.teamIds = [...new Set([...(meeting.teamIds ?? []), record.teamId])];
     await saveMeeting(meeting);
-    return true;
+    return 'told';
   });
 }
 
@@ -82,14 +85,14 @@ export async function wasMissedByStop(teamId: string, meetingId: string): Promis
  */
 export async function attachTeamToMeeting(record: UltrateamRecord, sink: MeetingSink): Promise<boolean> {
   try {
-    return await listTeamInMeeting(record, sink);
+    return await listTeamInMeeting(record, sink) !== 'gone';
   } catch (error) {
     log.warn('A meeting does not list a started team yet; it will once the team reports', { teamId: record.teamId, error });
     return true;
   }
 }
 
-function listTeamInMeeting(record: UltrateamRecord, sink: MeetingSink): Promise<boolean> {
+function listTeamInMeeting(record: UltrateamRecord, sink: MeetingSink): ReturnType<typeof tellMeeting> {
   return tellMeeting(record, sink.meetingId, (meeting) => ({
     type: 'breakout:started',
     audience: 'public',
@@ -104,12 +107,16 @@ function listTeamInMeeting(record: UltrateamRecord, sink: MeetingSink): Promise<
   }));
 }
 
-/** Brings one message of a team into its meeting, and the team's answer on into the chat the meeting came from. */
+/**
+ * Brings one message of a team into its meeting, and the team's answer on into the chat the meeting came from. While
+ * the meeting works for somebody else than the team, the message waits as the words of that person would.
+ */
 export async function deliverToMeeting(
   record: UltrateamRecord,
   sink: MeetingSink,
   message: TeamChatMessage,
-): Promise<'delivered' | 'gone'> {
+): Promise<'delivered' | 'later' | 'gone'> {
+  const { meetingEngine } = await import('@/backend/execution/meeting');
   const requester = sink.requestedByParticipantId;
   const name = `${record.title ?? record.goal} · ${message.senderName}`;
   const told = await tellMeeting(record, sink.meetingId, (meeting) => {
@@ -136,8 +143,8 @@ export async function deliverToMeeting(
           type: 'moderator:intervention', audience: 'public', content: message.content,
           fromTeam: { name, conversationId: message.senderConversationId }, eventId,
         };
-  });
-  if (!told) return 'gone';
+  }, (meeting) => meetingEngine.worksForSomebodyElse(meeting, whoseSavedWork(record)));
+  if (told !== 'told') return told;
   if (message.kind === 'completion') {
     const { mirrorAnswersToOriginChat } = await import('@/backend/execution/meeting/chatConsult');
     await mirrorAnswersToOriginChat(sink.meetingId);

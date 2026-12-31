@@ -430,6 +430,20 @@ describe('no-fixed-sleep-in-tests coverage', () => {
   });
 });
 
+tester.run('remove-test-folders-patiently', rules['remove-test-folders-patiently'], {
+  valid: [
+    'await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });',
+    'await fs.rm(file, { force: true });',
+    'fs.mkdirSync(dir, { recursive: true });',
+    'await fs.rm(dir, options);',
+  ],
+  invalid: [
+    ['await fs.rm(dir, { recursive: true, force: true });', 'await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });'],
+    ['rmSync(dir, { force: true, recursive: true });', 'rmSync(dir, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });'],
+    ['fs.promises.rm(dir, { recursive: true }).catch(() => undefined);', 'fs.promises.rm(dir, { recursive: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);'],
+  ].map(([code, output]) => ({ code, output, errors: [{ messageId: 'onlyOnce' }] })),
+});
+
 tester.run('page-tests-share-environment', rules['page-tests-share-environment'], {
   valid: [
     '/** @jest-environment ./jest.environment.jsdom.cjs */\nrender();',
@@ -778,6 +792,18 @@ tester.run('route-origin-through-helper', rules['route-origin-through-helper'], 
   ],
 });
 
+tester.run('websites-through-door', rules['websites-through-door'], {
+  valid: [
+    "const headers = { 'Cache-Control': 'no-store' };",
+    "const asked = request.headers.get('access-control-request-method');",
+  ],
+  invalid: [
+    { code: "const corsHeaders = { 'Access-Control-Allow-Origin': '*' };", errors: [{ messageId: 'ownHeader' }] },
+    { code: "response.headers.set('access-control-allow-origin', origin);", errors: [{ messageId: 'ownHeader' }] },
+    { code: 'response.headers.set(`Access-Control-Allow-Origin`, origin);', errors: [{ messageId: 'ownHeader' }] },
+  ],
+});
+
 tester.run('route-request-required', rules['route-request-required'], {
   valid: [
     'export async function GET(request: Request) { return request; }',
@@ -1089,7 +1115,10 @@ tester.run('person-returns-through-helper', rules['person-returns-through-helper
 
 tester.run('process-alive-through-helper', rules['process-alive-through-helper'], {
   valid: ["process.kill(pid, 'SIGTERM');", 'child.kill(0);', 'if (await isRuntimeProcessIdentityAlive(mark)) return;'],
-  invalid: [{ code: 'try { process.kill(pid, 0); } catch { release(); }', errors: [{ messageId: 'ownCheck' }] }],
+  invalid: [
+    { code: 'try { process.kill(pid, 0); } catch { release(); }', errors: [{ messageId: 'ownCheck' }] },
+    { code: 'expect(() => process.kill(pid, 0)).toThrow();', options: ['tests'], errors: [{ messageId: 'inTests' }] },
+  ],
 });
 
 tester.run('handoff-name-through-helper', rules['handoff-name-through-helper'], {

@@ -61,8 +61,6 @@ import {
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 
-jest.setTimeout(120_000);
-
 jest.spyOn(mcpService, 'connectServer').mockResolvedValue({ success: true });
 
 const server = (name: string, disabled = false): MCPServerConfig => ({
@@ -359,5 +357,43 @@ describe('deleting a Connected App that is still used', () => {
       { name: 'github-old', problem: 'missing' },
       { name: 'notes', problem: 'disabled' },
     ]);
+  }));
+
+  const giveNewName = (from: string, to: string, until: number) => {
+    const at = configs.findIndex((config) => config.name === from);
+    if (at >= 0) configs[at] = { ...configs[at], name: to, formerNames: [{ name: from, until }] };
+  };
+
+  it('leaves an app alone that only had this name before', () => isolated(async () => {
+    giveNewName('github-old', 'my-github', Date.now() - 60_000);
+
+    await expect(findMcpServerUsage('github-old')).resolves.toBeNull();
+    await expect(deleteMcpServerAndMoveUses('github-old', null, null)).resolves.toEqual({ status: 'not-found' });
+    await expect(mcpService.deleteServerConfig('github-old')).resolves.toMatchObject({ success: false, code: 'app-gone' });
+
+    expect(configs.map((config) => config.name)).toContain('my-github');
+    await expect(listTrash({ kind: 'mcp-server' })).resolves.toEqual([]);
+  }));
+
+  it('deletes the app that got another name some moments ago, unless another app has the old one by now', () => isolated(async () => {
+    giveNewName('github-old', 'my-github', Date.now() - 2_000);
+    await expect(deleteMcpServerAndMoveUses('github-old', null, null)).resolves.toMatchObject({ status: 'deleted' });
+    expect(configs.map((config) => config.name)).not.toContain('my-github');
+
+    giveNewName('notes', 'my-notes', Date.now() - 2_000);
+    configs.push(server('notes'));
+    await expect(deleteMcpServerAndMoveUses('notes', null, null)).resolves.toMatchObject({ status: 'deleted' });
+    expect(configs.map((config) => config.name)).toContain('my-notes');
+    expect(configs.map((config) => config.name)).not.toContain('notes');
+  }));
+
+  it.each([0, 50])('deletes the app that gets another name in this moment, and keeps it under the new one (asked for %i ms before)', earlierMs => isolated(async () => {
+    const outcome = await deleteMcpServerAndMoveUses('notes', null, null, undefined, async () => giveNewName('notes', 'my-notes', Date.now() - earlierMs));
+
+    expect(outcome.status).toBe('deleted');
+    expect(configs.map((config) => config.name)).not.toContain('my-notes');
+    const [deleted, ...others] = await listTrash({ kind: 'mcp-server' });
+    expect(deleted).toMatchObject({ itemId: 'my-notes' });
+    expect(others).toEqual([]);
   }));
 });

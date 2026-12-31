@@ -55,8 +55,6 @@ import type { ToolCallProcessingInput } from '@/backend/execution/flow/types/mod
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 
-jest.setTimeout(30_000);
-
 const SERVER_TOOLS: Record<string, Array<{ tool: string; description: string; properties: Record<string, unknown> }>> = {
   github: [
     { tool: 'create_issue', description: 'Create a new issue in a repository.', properties: { title: { type: 'string' }, body: { type: 'string' } } },

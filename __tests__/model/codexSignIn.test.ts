@@ -22,6 +22,7 @@ jest.mock('@/backend/services/model/adapters/codexAppServerProcess', () => {
 });
 
 import { chatGptSignInNow, leaveChatGptSignIn, startChatGptSignIn } from '@/backend/services/model/adapters/codexSignIn';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 const before = { ...process.env };
@@ -37,9 +38,6 @@ const start = async (way: 'browser' | 'code') => {
 const tell = (how: string) => fs.writeFile(told, how);
 const programs = async () => (await fs.readFile(`${told}.log`, 'utf8').catch(() => '')).split('\n').filter(Boolean)
   .map(line => JSON.parse(line) as { pid: number; home: string; key?: string });
-const isRunning = (pid: number) => {
-  try { return process.kill(pid, 0); } catch { return false; }
-};
 const running = async () => (await programs()).filter(({ pid }) => isRunning(pid));
 const ended = (id: string) => waitUntil(() => chatGptSignInNow(id).state !== 'waiting');
 
@@ -60,7 +58,7 @@ afterEach(async () => {
   expect(released).toHaveBeenCalledTimes(acquired.mock.calls.length);
   expect(logged.join('\n')).not.toMatch(/auth\.openai\.com|ABCD-12345/);
   process.env = { ...before };
-  await fs.rm(folder, { recursive: true, force: true });
+  await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('shows the page of OpenAI, and is signed in when Codex says so', async () => {

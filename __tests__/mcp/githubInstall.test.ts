@@ -28,6 +28,7 @@ jest.mock('simple-git', () => ({
 let mockDataDir = '';
 let mockWorkspaceDataDir = '';
 jest.mock('@/utils/workspace', () => ({
+  ...jest.requireActual('@/utils/workspace'),
   getWorkspaceDataDir: () => mockWorkspaceDataDir,
 }));
 
@@ -97,7 +98,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await fs.rm(mockDataDir, { recursive: true, force: true });
+  await fs.rm(mockDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('parseGithubRepositoryReference', () => {

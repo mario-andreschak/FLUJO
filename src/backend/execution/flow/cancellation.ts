@@ -168,7 +168,8 @@ export function isCancelledByAncestry(
  * tap refuse tombstoned ids, and runFlow drops the in-memory state at run end
  * instead of re-registering it. Cleared if the same id is ever re-created.
  */
-const deletedConversationIds = new Set<string>();
+const tombstoneHost = globalThis as typeof globalThis & { __flujoDeletedConversationIds?: Set<string> };
+const deletedConversationIds = tombstoneHost.__flujoDeletedConversationIds ??= new Set<string>();
 
 export function markConversationDeleted(conversationId: string): void {
   deletedConversationIds.add(workspaceCacheKey(conversationId));

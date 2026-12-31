@@ -39,8 +39,6 @@ import { waitUntil } from '../helpers/waitFor';
 const BRIEF = 'Is this safe?';
 const CHAT = 'chat-origin';
 
-jest.setTimeout(60_000);
-
 let dataDir: string;
 let copies: string[];
 let auditor: A2AAgentStandIn;

@@ -11,9 +11,6 @@ import { itWithRealShell, requireRealShellResult } from '../helpers/childProcess
 import { bundledMcpEntry } from '../helpers/bundledMcpEntry';
 import { waitUntil } from '../helpers/waitFor';
 
-// On Windows the longer limit of all tests stays: starting a browser for the first time takes long there.
-if (process.platform !== 'win32') jest.setTimeout(30_000);
-
 function cleanEnv(extra: Record<string, string>): Record<string, string> {
   return {
     ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
@@ -70,7 +67,7 @@ describe('standalone stdio MCP packages', () => {
       }));
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -108,7 +105,30 @@ describe('standalone stdio MCP packages', () => {
       }
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  });
+
+  it('keeps a call for somebody who may start no program to their files, and away from what Git keeps', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-filesystem-own-'));
+    const [own, diary] = [path.join(root, 'own'), path.join(root, 'diary.txt')];
+    await fs.mkdir(own);
+    const client = await connectPackage('filesystem', { FLUJO_DATA_DIR: root }, [root]);
+    const _meta = { flujo: { roots: [own], ownFilesOnly: true } };
+    try {
+      expect(client.getServerCapabilities()?.experimental).toHaveProperty(['io.flujo/own-files']);
+      const write = (file: string, meta = {}) => client.callTool({ name: 'write_file', arguments: { path: file, content: 'words' }, ...meta });
+      await write(diary);
+      const { resources } = await client.listResources();
+      const uri = resources.find(({ name }) => name === 'diary.txt')!.uri;
+      await expect(client.readResource({ uri })).resolves.toMatchObject({ contents: [{ text: 'words' }] });
+      await expect(client.readResource({ uri, _meta })).rejects.toThrow('outside');
+      expect(await write(path.join(own, '.git', 'config'), { _meta })).toMatchObject({ isError: true });
+      expect(await fs.readdir(own)).toEqual([]);
+      expect(await write(path.join(own, '.git', 'config'))).not.toMatchObject({ isError: true });
+    } finally {
+      await client.close();
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -131,7 +151,7 @@ describe('standalone stdio MCP packages', () => {
       }));
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -177,9 +197,9 @@ describe('standalone stdio MCP packages', () => {
       }
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-  }, 45_000);
+  });
 
   itWithRealShell('reports itself busy while a background command runs, and idle once it ends', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-bash-busy-'));
@@ -205,7 +225,7 @@ describe('standalone stdio MCP packages', () => {
       await waitForNotices([true, false]);
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }, 45_000);
 
@@ -271,7 +291,7 @@ describe('standalone stdio MCP packages', () => {
       expect(runtimePayload.output).toMatch(/^v\d+/);
     } finally {
       await client.close();
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -304,8 +324,9 @@ describe('standalone stdio MCP packages', () => {
 
       const screenshot = await client.callTool({
         name: 'browser_screenshot',
-        arguments: {},
+        arguments: { timeoutMs: 60_000 },
       });
+      if (screenshot.isError) throw new Error(`browser_screenshot failed: ${JSON.stringify(screenshot.structuredContent)}`);
       const screenshotArtifact = screenshot.structuredContent as { path: string; artifactId: string };
       const screenshotPath = screenshotArtifact.path;
       expect(path.isAbsolute(screenshotPath)).toBe(true);
@@ -326,7 +347,7 @@ describe('standalone stdio MCP packages', () => {
         await client.callTool({ name: 'browser_close', arguments: { sessionId: secondSessionId } }).catch(() => undefined);
       }
       await client.close();
-      await fs.rm(dataDir, { recursive: true, force: true });
+      await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

@@ -2,9 +2,11 @@ import omit from 'lodash/omit';
 import { ownTimeZone } from '@/utils/shared/timeZone';
 import { v4 as uuid } from 'uuid';
 import type { ChatPageApi, MessagePatch } from '@/frontend/chat/api';
+import { getConversationMcpSkills } from '@/frontend/services/mcp/skillSessionStore';
 import { byServerClock } from '@/frontend/services/serverClock';
 import type { McpAppModelContext, McpAppModelContextMap } from '@/shared/types/chat';
 import type { ChangeAnswer, ChatSetup, ConversationListItem, FileReference, SendMessage } from '@/shared/types/chatPage';
+import { mcpSkillCacheKey, parseMcpSkillUri } from '@/shared/types/mcp/skills';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import type { Changes } from './changes';
@@ -15,7 +17,7 @@ import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { withWords } from './mentions';
 import { findMessage } from './messagePages';
-import { NEW_CHAT, type ChatContent, type ChatDraft, type ChatProblem, type DraftFile, type OwnMessage, type WrittenBefore } from './state';
+import { NEW_CHAT, type ChatContent, type ChatDraft, type ChatProblem, type DraftFile, type DraftSkill, type OwnMessage, type WrittenBefore } from './state';
 import type { Undos } from './undo';
 import { FileNotUploaded, type Uploads } from './uploads';
 
@@ -78,6 +80,19 @@ export function draftFileOf(reference: FileReference): DraftFile {
   return { id, name, size, type, reference };
 }
 
+export function draftSkillOf(chatId: string, key: string): DraftSkill {
+  const known = getConversationMcpSkills(chatId).find(
+    ({ identity, manifest }) => mcpSkillCacheKey(identity.serverName, identity.skillUri, manifest.digest) === key,
+  );
+  if (known) return { key, name: known.entry.frontmatter.name };
+  try {
+    const [, skillUri] = JSON.parse(key) as [unknown, unknown];
+    return { key, name: parseMcpSkillUri(skillUri).name };
+  } catch {
+    return { key, name: key };
+  }
+}
+
 function withOwnMessage(content: ChatContent | undefined, { message, shown }: Sending): ChatContent {
   const chat = content ?? { ...nothingLoaded, setup: message.setup };
   return { ...chat, outbox: [...chat.outbox.filter(entry => entry.clientId !== shown.clientId), shown] };
@@ -90,6 +105,7 @@ function withOwnMessage(content: ChatContent | undefined, { message, shown }: Se
 export function createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats, undos }: Options) {
   const onTheirWay = new Map<string, Sending>();
   const takenBackChats = new Set<string>();
+  const takenBackMessages = new Set<string>();
   /** What the views of apps want the AI to know with the next message of their chat. */
   const appContexts = new Map<string, McpAppModelContextMap>();
   const messagesTo = (chatId: string) => [...onTheirWay.values()].filter(({ message }) => message.chat === chatId);
@@ -134,7 +150,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   const save = (message: UnsentMessage, from?: SentDraft) => device.putUnsent(message, from, uploads.bytes);
 
   const show = (message: UnsentMessage, asked: boolean): Sending => {
-    const { chat, clientId, text, files, when, to, into, createdAt, refused } = message;
+    const { chat, clientId, text, files, skills, when, to, into, createdAt, refused } = message;
     const sending: Sending = {
       message,
       asked,
@@ -142,6 +158,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         clientId,
         text,
         files: files?.map(referenceOf),
+        ...(skills?.length ? { skills: skills.map(({ key }) => key) } : {}),
         when,
         to,
         into,
@@ -269,6 +286,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       outbox: content.outbox.map(entry => entry.clientId === clientId ? { ...entry, ...patch } : entry),
     },
     lanes: [workLane(chatId)],
+    sets: Object.keys(patch).map(part => `${part}:${clientId}`),
     request: () => api.patchMessage(chatId, clientId, patch),
     about: 'message',
     id: chatId,
@@ -286,7 +304,10 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       letGo(sending);
       core.publish();
       void forgottenWithoutFiles(sending.message);
-      if (!sending.asked) return { isOut: true, isChatThere: false };
+      if (!sending.asked) {
+        takenBackMessages.add(clientId);
+        return { isOut: true, isChatThere: false };
+      }
     }
     let isWithAgent = false;
     const answer = await changes.make({
@@ -306,8 +327,10 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       refusedWith: { 409: 'chat.page.messageAlreadyDelivered' },
       whenGone: sending && nowhere,
     });
+    const isOut = answer !== undefined || !(isWithAgent || isPlaced(chatId, clientId));
+    if (isOut) takenBackMessages.add(clientId);
     return {
-      isOut: answer !== undefined || !(isWithAgent || isPlaced(chatId, clientId)),
+      isOut,
       isChatThere: isWithAgent || (answer !== undefined && answer !== nowhere),
     };
   };
@@ -316,7 +339,12 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   const writtenIn = (chatId: string, clientId: string) => {
     const own = onTheirWay.get(clientId)?.message;
     const entry = core.state.getState().chats.get(chatId)?.outbox.find(item => item.clientId === clientId);
-    return own ?? (entry && { ...entry, files: entry.files?.map(draftFileOf), skills: undefined, setup: undefined });
+    return own ?? (entry && {
+      ...entry,
+      files: entry.files?.map(draftFileOf),
+      skills: entry.skills?.map(key => draftSkillOf(chatId, key)),
+      setup: undefined,
+    });
   };
 
   /**
@@ -331,7 +359,8 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     const isNeverMade = setup !== undefined && !core.server.content(chatId)
       && !messagesTo(chatId).some(({ message }) => message.setup && message.clientId !== clientId);
     const box = isNeverMade ? NEW_CHAT : chatId;
-    const isOfCommand = isNeverMade && drafts.isTrying(chatId);
+    const isOfCommand = drafts.isTrying(chatId)
+      && (isNeverMade || messagesTo(chatId).at(-1)?.message.clientId === clientId);
     if (isNeverMade) {
       takenBackChats.add(chatId);
       drafts.move(chatId, box);
@@ -403,8 +432,11 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     },
     /** Waits for the messages on their way. False when the message that makes the chat was refused or taken back. */
     async isWithServer(chatId: string): Promise<boolean> {
+      const waitingFor = messagesTo(chatId).at(-1)?.message.clientId;
       await lanes.idle([workLane(chatId)]);
-      return firstMessage(chatId) === undefined && !takenBackChats.has(chatId);
+      return firstMessage(chatId) === undefined
+        && !takenBackChats.has(chatId)
+        && (waitingFor === undefined || (!onTheirWay.has(waitingFor) && !takenBackMessages.has(waitingFor)));
     },
     /** Messages from before a reload. */
     goOn(unsent: readonly UnsentMessage[]) {

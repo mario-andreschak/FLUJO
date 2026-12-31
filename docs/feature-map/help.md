@@ -9,7 +9,7 @@ One page for a person who is stuck or new. At the top a question goes to FLUJO's
 - `help-ask`: "Ask FLUJO": a message box. "Ask" or Enter starts a new chat with FLUJO's own helper and opens it; Shift+Enter makes a new line. When it does not get through, the question stays. When the person deleted this helper (the agent "FLUJO"), it stays deleted, the page says so and the button is "Bring it back and ask". Without an AI model that can use tools the box is not there; the page says so and leads to "Add an AI model".
 - `help-guides`: "Your first week" with "Start a chat", "Make an agent", "Connect an app", "Let it run by itself", "Use another computer" and "Come back after a few days", folded. Each leads to its page and to more reading on GitHub.
 - `help-keys`: "Keys" with "All keys for your chats", folded: the same list that "?" and Ctrl+/ open on every page.
-- `help-tour`: "Tour" with "A walk through FLUJO" (the guided tour, also the one that opens by itself on the first start) and "Learn by doing", which remembers where the person stopped.
+- `help-tour`: "Tour" with "A walk through FLUJO" (the guided tour; it never opens by itself) and "Learn by doing", which remembers where the person stopped.
 - `help-problem`: "Report a problem": the button of the same name opens one field. "FLUJO adds its version and your system" shows what comes along; "Open on GitHub" opens the report there for the person to send.
 - `help-diagnostic-report`: under it, folded, "A report about this FLUJO, to send along" → "Create report" shows a read-only "Report (read it before you share it)" with "Copy" and "Save as file". It holds versions, counts and error counts only and is never sent (`GET /api/diagnostics/report`). Its "Runs" line splits every run into finished, failed, stopped, paused (waiting for an approval or the debugger), ended at a limit and unfinished, so the parts add up to the total. Testers in the user pilot share it by hand (`docs/pilots/product-fit/tester-guide.md`).
 - `help-news`: "What is new" leads to the changes in each version.
@@ -30,8 +30,9 @@ One page for a person who is stuck or new. At the top a question goes to FLUJO's
 
 Preconditions: a throwaway instance from the verify-flujo skill. Both files need an AI model that can use tools; without one the page shows "Add an AI model" in place of the box.
 
-- **Walk the page**: `node scripts/flujo-drive.mjs steps /docs --file docs/feature-map/steps/help-page.json` → opens a guide, creates the report and goes to the list of addresses.
-- **Ask a question**: `node scripts/flujo-drive.mjs steps /docs --file docs/feature-map/steps/help-ask.json` → a chat opens with the question in it and FLUJO answers there. Needs an AI model.
+- **Walk the page** (needs the stand-in model; `npm run journey:feature-steps` connects it): `node scripts/flujo-drive.mjs steps /docs --file docs/feature-map/steps/help-page.json` → opens a guide, creates the report and goes to the list of addresses.
+- **Open the page**: `node scripts/flujo-drive.mjs open /docs` → heading "Help".
+- **Ask a question** (needs the stand-in model; `npm run journey:feature-steps` connects it): `node scripts/flujo-drive.mjs steps /docs --file docs/feature-map/steps/help-ask.json` → a chat opens with the question in it and FLUJO answers there.
 - **Start the tour**: `steps /docs`: click button "Start the tour" → the guided tour appears.
 - **Read the reference**: `node scripts/flujo-drive.mjs text /docs/api` → the base address and every address with its group.
 - **Proof**: an ARIA snapshot and a screenshot of the page.

@@ -43,7 +43,7 @@ describe('Optional MCP repository review', () => {
   it('suspends pending review on tab hide and rejects late evidence without restarting', async () => {
     const pending = deferred(); reviewFetch.mockReturnValueOnce(pending.promise);
     const { rerender } = render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
     const signal = reviewFetch.mock.calls[0][1].signal as AbortSignal;
     rerender(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} active={false} />);
     expect(signal.aborted).toBe(true);
@@ -52,18 +52,18 @@ describe('Optional MCP repository review', () => {
     await act(async () => pending.resolve(response()));
     rerender(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
     expect(screen.getByText('Stopped.')).toBeInTheDocument();
-    expect(screen.queryByText('No skill manifest was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
     expect(reviewFetch).toHaveBeenCalledTimes(1);
   });
 
   it('preserves completed scanner evidence across tab suspension', async () => {
     const { rerender } = render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
-    await screen.findByText('No skill manifest was found.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
+    await screen.findByText('Checked: 2 files · 420 bytes');
     rerender(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} active={false} />);
-    expect(screen.getByText('No skill manifest was found.')).not.toBeVisible();
+    expect(screen.getByText('Checked: 2 files · 420 bytes')).not.toBeVisible();
     rerender(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    expect(screen.getByText('No skill manifest was found.')).toBeVisible();
+    expect(screen.getByText('Checked: 2 files · 420 bytes')).toBeVisible();
     expect(reviewFetch).toHaveBeenCalledTimes(1);
   });
 
@@ -73,8 +73,8 @@ describe('Optional MCP repository review', () => {
     expect(screen.getByRole('button', { name: 'Check the source text' })).toBeDisabled();
     rerender(<McpSecurityReviewPanel repositoryUrl="https://github.com/Example/Tools.git/" />);
     expect(reviewFetch).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
-    await screen.findByText('No skill manifest was found.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
+    await screen.findByText('Checked: 2 files · 420 bytes');
     expect(reviewFetch).toHaveBeenCalledTimes(1);
     expect(reviewFetch).toHaveBeenCalledWith('/api/mcp/security-review?workspace=research', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ repositoryUrl }), signal: expect.any(AbortSignal),
@@ -102,9 +102,9 @@ describe('Optional MCP repository review', () => {
     expect(reviewFetch).not.toHaveBeenCalled();
   });
 
-  it('accepts exact repository names with a leading dot without requesting automatically', () => {
+  it('accepts exact repository names with a leading dot without requesting automatically', async () => {
     render(<McpSecurityReviewPanel repositoryUrl="https://github.com/example/.github" />);
-    expect(screen.getByRole('button', { name: 'Check the source text' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Check the source text' })).toBeEnabled();
     expect(reviewFetch).not.toHaveBeenCalled();
   });
 
@@ -112,36 +112,36 @@ describe('Optional MCP repository review', () => {
     const old = deferred();
     reviewFetch.mockReturnValueOnce(old.promise);
     const { rerender } = render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
     const signal = reviewFetch.mock.calls[0][1].signal as AbortSignal;
     rerender(<McpSecurityReviewPanel repositoryUrl="https://github.com/example/other" />);
     expect(signal.aborted).toBe(true);
     rerender(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
     await act(async () => { old.resolve(response()); await old.promise; });
-    expect(screen.queryByText('No skill manifest was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
     expect(reviewFetch).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
-    await screen.findByText('No skill manifest was found.');
+    await screen.findByText('Checked: 2 files · 420 bytes');
   });
 
   it('cancels explicitly and ignores a response whose fetch mock ignores abort', async () => {
     const pending = deferred();
     reviewFetch.mockReturnValue(pending.promise);
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(reviewFetch.mock.calls[0][1].signal.aborted).toBe(true);
     await act(async () => { pending.resolve(response()); await pending.promise; });
     expect(screen.getByText('Stopped.')).toBeInTheDocument();
-    expect(screen.queryByText('No skill manifest was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
   });
 
   it('drops completed evidence and aborts pending work on workspace change', async () => {
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
-    await screen.findByText('No skill manifest was found.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
+    await screen.findByText('Checked: 2 files · 420 bytes');
     act(() => setSelectedWorkspace('other-workspace'));
-    expect(screen.queryByText('No skill manifest was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
     const pending = deferred();
     reviewFetch.mockReturnValueOnce(pending.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
@@ -149,7 +149,7 @@ describe('Optional MCP repository review', () => {
     act(() => setSelectedWorkspace('third-workspace'));
     expect(reviewFetch.mock.calls[1][1].signal.aborted).toBe(true);
     await act(async () => { pending.resolve(response()); await pending.promise; });
-    expect(screen.queryByText('No skill manifest was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
     expect(reviewFetch).toHaveBeenCalledTimes(2);
   });
 
@@ -157,7 +157,7 @@ describe('Optional MCP repository review', () => {
     const pending = deferred();
     reviewFetch.mockReturnValue(pending.promise);
     const { unmount } = render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
     unmount();
     expect(reviewFetch.mock.calls[0][1].signal.aborted).toBe(true);
     await act(async () => { pending.resolve(response()); await pending.promise; });
@@ -166,9 +166,47 @@ describe('Optional MCP repository review', () => {
   it('keeps unavailable failures generic and says that the app can be connected anyway', async () => {
     reviewFetch.mockRejectedValue(new Error('SECRET C:\\operator\\scanner.json'));
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
     expect(await screen.findByText(UNCHECKED)).toBeInTheDocument();
     expect(screen.queryByText(/SECRET/)).not.toBeInTheDocument();
+  });
+
+  it('says from when GitHub answers again', async () => {
+    reviewFetch.mockResolvedValue(response({ status: 'unavailable', message: '', githubAgainAt: Date.now() + 60_000, limitations: [] }));
+    render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
+    expect(await screen.findByText(/^GitHub answers only a certain number of questions an hour, and they are used up\. Try again after .+, or connect the app without this check\.$/)).toBeInTheDocument();
+  });
+
+  it('names what was left out, and folds the notes of the scanner away', async () => {
+    reviewFetch.mockResolvedValue(response({
+      ...report, status: 'partial', outOfTime: 415,
+      leftOut: [...Array.from({ length: 12 }, (_, index) => ({ path: `picture${index}.gif`, why: 'too-large' as const })), { path: 'AGENTS.md', why: 'link' as const }],
+    }));
+    render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
+    expect(await screen.findByText(/^Too large: picture0\.gif, picture1\.gif, .+picture9\.gif and 2 more$/)).toBeInTheDocument();
+    expect(screen.getByText('Links to other files or projects: AGENTS.md')).toBeInTheDocument();
+    expect(screen.getByText('Files not read to the end, because the time was up: 415')).toBeInTheDocument();
+    expect(screen.queryByText(report.limitations[0])).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText(report.limitations[0])).toBeInTheDocument();
+  });
+
+  it('does not offer the review button before the scanner check finishes', async () => {
+    let resolveScanner!: (value: { ok: boolean; json: () => Promise<SourceScannerState> }) => void;
+    scannerFetch.mockImplementationOnce(
+      () => new Promise(done => { resolveScanner = done; }),
+    );
+    render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
+    expect(screen.getByRole('region', { name: 'Check the source text for risks' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('button', { name: 'Check the source text' })).not.toBeInTheDocument();
+    await act(async () => {
+      resolveScanner({ ok: true, json: async () => ({ state: 'no-docker' }) });
+    });
+    expect(await screen.findByRole('button', { name: 'Check again' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Check the source text' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Check the source text for risks' })).toHaveAttribute('aria-busy', 'false');
   });
 
   it('says why the source cannot be checked here instead of offering a button that fails', async () => {
@@ -200,15 +238,15 @@ describe('Optional MCP repository review', () => {
   it('rejects a report bound to a different source repository', async () => {
     reviewFetch.mockResolvedValue(response({ ...report, source: { ...report.source!, repositoryUrl: 'https://github.com/example/different' } }));
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
     await screen.findByText(UNCHECKED);
-    expect(screen.queryByText('No skill manifest was found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
   });
 
   it('never turns the vendor’s lowest risk category into a safety verdict', async () => {
     reviewFetch.mockResolvedValue(response({ ...report, status: 'reviewed', risk: { score: 0, severity: 'SAFE' }, findings: [] }));
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
     await screen.findByText('Risk according to the check: Lowest risk (0)');
     expect(screen.getByText('Nothing was found in what was checked.')).toBeInTheDocument();
     expect(screen.queryByText(/SAFE/)).not.toBeInTheDocument();
@@ -217,7 +255,7 @@ describe('Optional MCP repository review', () => {
   it('does not present completed analysis without source and scanner evidence', async () => {
     reviewFetch.mockResolvedValue(response({ status: 'reviewed', message: '', limitations: [], findings: [] }));
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
     await screen.findByText(UNCHECKED);
     expect(screen.queryByText('Nothing was found in what was checked.')).not.toBeInTheDocument();
   });

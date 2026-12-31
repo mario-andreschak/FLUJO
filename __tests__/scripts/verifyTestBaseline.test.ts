@@ -295,7 +295,7 @@ describe('verify-test-baseline recording', () => {
       expect(JSON.parse(fs.readFileSync(file, 'utf8')).stages.isolated)
         .toEqual({ minSuites: 4, minTests: 21 });
     } finally {
-      fs.rmSync(tempRoot, { recursive: true, force: true });
+      fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

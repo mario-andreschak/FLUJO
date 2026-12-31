@@ -17,7 +17,8 @@ import { addToolResult } from './conversationMessages';
 import { getConversationStates } from './conversationStateRegistry';
 import { pushStepNotice } from './flujoControlMessage';
 import { resultsInChat } from './grownChat';
-import { persistConversationState } from './persistConversationState';
+import { persistConversationAtRest, persistConversationState } from './persistConversationState';
+import { offeredFunctionCallName } from './handlers/toolNamespace';
 import { markOwnRun } from './runOwner';
 import type { SharedState } from './types';
 
@@ -179,11 +180,15 @@ export function dropAnsweredInputs(state: SharedState): SharedState[] {
   return stale;
 }
 
-/** Another FLUJO with the same data sees by the time of the run that its copy of the chat is outdated. */
+/**
+ * Another FLUJO with the same data sees by the time of the run that its copy of the chat is outdated. An agent with memory
+ * holds the right to a chat only while it works there.
+ */
 async function save(state: SharedState): Promise<void> {
   state.updatedAt = Date.now();
   if (state.recovery) state.recovery.updatedAt = state.updatedAt;
-  await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
+  if (state.personaAttribution && !state.executionAuthority) await persistConversationAtRest(state.conversationId!, state);
+  else await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
 }
 
 /** A chat the disk does not take is saved as soon as there is room; the run that waits can be answered all the same. */
@@ -381,9 +386,10 @@ const CUT_OFF_RESULTS = {
   approve: 'The person wants it done again. Make the same call again: nobody is asked a second time.',
   reject: 'Nobody knows whether it happened, and the person does not want it done again.',
   happened: 'The person says that it happened. Its output is lost. Go on from there and do not do it again.',
+  cancel: 'Nobody knows whether it happened, and the person did not say. Look first what it has done. If you cannot find that out, ask them before you do it again.',
 };
 
-/** What a call that ended with FLUJO gets once the person decided about it. An approved one gets this only when FLUJO cannot run it itself. */
+/** What a call that ended with FLUJO gets once the person decided about it, or went on without that. An approved one gets this only when FLUJO cannot run it itself. */
 export function cutOffResult(action: keyof typeof CUT_OFF_RESULTS): PendingInputResolution {
   return { action, toolResult: `This call was cut off while it ran. ${CUT_OFF_RESULTS[action]}`, ...(action === 'happened' ? {} : { toolFailed: true }) };
 }
@@ -414,12 +420,17 @@ export function resultOfLostCall(
 
 /**
  * The chat stopped or went another way: nobody has to answer any more, and each open call gets this
- * result instead. Returns the helpers that asked, for the caller to end them.
+ * result instead. A call that was cut off says so, whatever ended the question. Returns the helpers that asked, for the
+ * caller to end them.
  */
 export function dropPendingInputs(state: SharedState, toolResult = 'The person stopped the run without an answer.'): Array<{ conversationId: string }> {
   state.pendingInputAnswers = state.pendingInputAnswers?.filter(({ toolCallId }) => toolCallId && !resultsInChat(state.messages).has(toolCallId));
   const open = state.pendingInputs ?? [];
-  for (const { id, kind } of open) settlePendingInput(state, id, { action: 'cancel', toolResult, ...(kind === 'question' ? {} : { toolFailed: true }) });
+  for (const input of open) {
+    settlePendingInput(state, input.id, input.kind === 'approval' && input.cutOff
+      ? cutOffResult('cancel')
+      : { action: 'cancel', toolResult, ...(input.kind === 'question' ? {} : { toolFailed: true }) });
+  }
   state.pendingInputs = undefined;
   state.helperCalls = undefined;
   state.callsElsewhere = undefined;
@@ -448,7 +459,7 @@ export function parkWaitingChat(state: SharedState): void {
   state.errorEventEmitted = false;
 }
 
-/** The chat stands still until the person says whether something happened. No run goes on before that. */
+/** The chat stands still until the person says whether something happened, or writes. No run goes on by itself before that. */
 export function asksWhetherItHappened(state: Pick<SharedState, 'status' | 'pendingInputs'>): boolean {
   return state.status === 'awaiting_tool_approval' && Boolean(state.pendingInputs?.some((input) => input.kind === 'approval' && input.cutOff));
 }
@@ -467,8 +478,13 @@ export function shownStatus(state: Omit<SharedState, 'messages'>): SharedState['
 export function continueAnsweredChat(state: SharedState): void {
   if (!hasAllAnswers(state)) return;
   const answered = new Set(state.messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : []));
-  const goOn = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : [])
-    .filter(({ id }) => (state.helperCalls?.[id] || state.callsElsewhere?.includes(id)) && !answered.has(id)) as OpenAI.ChatCompletionMessageFunctionToolCall[];
+  const goOn = state.messages.flatMap((message) => message.role === 'assistant' ? (message.tool_calls ?? []).flatMap((call) => {
+    if (call.type !== 'function' || answered.has(call.id) || !(state.helperCalls?.[call.id] || state.callsElsewhere?.includes(call.id))) return [];
+    const name = state.offeredToolNames?.includes(call.function.name)
+      ? call.function.name
+      : offeredFunctionCallName(state.toolNameMap, call.function.name, message.mcpToolCalls?.[call.id]);
+    return [name === call.function.name ? call : { ...call, function: { ...call.function, name } }];
+  }) : []);
   state.pendingInputs = undefined;
   state.callsElsewhere = undefined;
   state.debugPendingToolCalls = goOn.length > 0 ? goOn : undefined;

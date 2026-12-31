@@ -58,7 +58,7 @@ describe('moving chat folders out of the shared workspace file', () => {
     mockedWrite.mockClear();
     if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = priorDataDir;
-    await fs.rm(dataRoot, { recursive: true, force: true });
+    await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('moves every entry into its chat, keeps a backup and drops entries of deleted chats', async () => {
@@ -150,5 +150,5 @@ describe('moving chat folders out of the shared workspace file', () => {
     const stored = (await fs.readdir(path.join(workspaceDir(), 'db', 'chat-projects'))).filter(file => file.endsWith('.json'));
     expect(stored).toHaveLength(2001);
     await expect(inWorkspace(() => getChatProject('chat-2000'))).resolves.toEqual({ project: one, path: one });
-  }, 120_000);
+  });
 });

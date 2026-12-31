@@ -2,8 +2,6 @@
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const jim = chatWithJim();
 
 describe.each(['queue', 'related_only'] as const)('a message that waits for him while he works elsewhere (%s)', policy => {

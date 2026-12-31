@@ -188,7 +188,7 @@ describe('a protected bundled server with a secret', () => {
   afterEach(async () => {
     try { await flujo.service.disconnectServer(name); } finally {
       try { owner?.restore(); } finally {
-        fs.rmSync(roots, { recursive: true, force: true });
+        fs.rmSync(roots, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         await profile.restore();
       }
     }

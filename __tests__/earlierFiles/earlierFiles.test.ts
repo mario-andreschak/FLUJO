@@ -15,6 +15,7 @@ import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { proxyCallTool } from '@/backend/services/mcp/proxyForward';
+import { isAllBack } from '@/shared/utils/changedFilesInTalk';
 import { withFiles } from '@/shared/utils/talkTurns';
 import type { FileChange } from '@/shared/types/earlierFiles';
 import { itWithRealShell } from '../helpers/childProcessCapability';
@@ -35,7 +36,7 @@ beforeEach(async () => {
   await chat.write('R-1001.pdf', Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 1, 2, 3]));
   await chat.write('Fotos/Laden.jpg', Buffer.alloc(300 * 1024, 7));
 });
-afterEach(() => fs.rm(path.dirname(chat.folder), { recursive: true, force: true }));
+afterEach(() => fs.rm(path.dirname(chat.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const listed = async (selection: Parameters<typeof changedFiles>[0] = { chat: chat.id }) =>
   Object.fromEntries((await changedFiles(selection)).files.map(({ shown, kind }) => [shown, kind]));
@@ -187,14 +188,44 @@ describe('a command', () => {
     expect((await changedFiles({ chat: chat.id })).goesOn).toBe(true);
     await chat.write('Brief.txt', 'von mir\n');
     await inTalk('spät.txt');
-    const { files, goesOn } = await changedFiles({ chat: chat.id });
-    expect(goesOn).toBe(false);
+    await waitUntil(async () => !(await changedFiles({ chat: chat.id })).goesOn);
+    const { files } = await changedFiles({ chat: chat.id });
     expect(Object.fromEntries(files.map(({ shown, isUnsure }) => [shown, isUnsure]))).toEqual({ 'bau.txt': expect.any(Boolean), 'Brief.txt': true, 'spät.txt': true });
-    await bringBackFiles({ chat: chat.id }, { chat: chat.id });
+    const calls = (await talkFiles()).flatMap(({ calls: made }) => made ?? []);
+    const all = await bringBackFiles({ chat: chat.id, calls }, { chat: chat.id });
+    expect(Object.fromEntries(all.files.map(({ shown, outcome }) => [shown, outcome]))).toMatchObject({ 'Brief.txt': 'unsure', 'spät.txt': 'unsure' });
     expect([await chat.read('Brief.txt'), await chat.read('spät.txt')]).toEqual(['von mir\n', 'b']);
     expect(await back('spät.txt')).toEqual(['back']);
     expect(await chat.read('spät.txt')).toBeUndefined();
   });
+});
+
+itWithRealShell('takes everything of an answer back but what a program did later, and the talk knows that this is all', async () => {
+  await chat.calls('filesystem', 'write_file', { path: 'Notiz.txt', content: 'von der KI\n', overwrite: true });
+  await chat.calls('bash', 'start', { command: `node -e "const fs=require('fs');const wait=setInterval(()=>{if(fs.existsSync('../late')&&Date.now()-fs.statSync('../late').mtimeMs>200){clearInterval(wait);fs.writeFileSync('spät.txt','b')}},20)"`, cwd: chat.folder, detached: true });
+  await fs.writeFile(path.join(path.dirname(chat.folder), 'late'), '');
+  await waitUntil(async () => (await talkFiles()).some(({ path: file }) => file === 'spät.txt'));
+  const inTalk = await talkFiles();
+  const calls = inTalk.flatMap(({ calls: made }) => made!);
+  const all = await bringBackFiles({ chat: chat.id, calls }, { chat: chat.id });
+  expect(all.files.map(({ shown, outcome }) => [shown, outcome]).sort()).toEqual([['Notiz.txt', 'back'], ['spät.txt', 'unsure']]);
+  const taken = await talkFiles();
+  expect(taken.map(({ path: file, back: by, leftBy }) => [file, by, leftBy]).sort()).toEqual([['Notiz.txt', all.id, undefined], ['spät.txt', undefined, all.id]]);
+  expect(isAllBack(taken)).toBe(true);
+
+  const rest = await bringBackFiles({ chat: chat.id, calls }, { chat: chat.id, paths: [chat.at('spät.txt')], again: all.id });
+  expect([rest.id, rest.files.map(({ shown, outcome }) => [shown, outcome])]).toEqual([all.id, [['spät.txt', 'back']]]);
+  expect([await chat.read('Notiz.txt'), await chat.read('spät.txt')]).toEqual(['Kerzen Meyer, 40 EUR\n', undefined]);
+
+  await bringBackFiles({ chat: chat.id, calls: [all.id] }, { chat: chat.id });
+  expect([await chat.read('Notiz.txt'), await chat.read('spät.txt')]).toEqual(['von der KI\n', 'b']);
+  expect(await talkFiles()).toEqual(inTalk);
+
+  const other = await chatInFolder(`${chat.id}-other`);
+  await other.calls('filesystem', 'write_file', { path: 'Neu.txt', content: 'von der KI\n' });
+  const elsewhere = await bringBackFiles({ chat: other.id }, { chat: other.id, again: all.id });
+  await fs.rm(path.dirname(other.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  expect(elsewhere.id).not.toBe(all.id);
 });
 
 itWithRealShell('every program that goes on is followed, also when another one of the same caller is at work already', async () => {
@@ -216,11 +247,12 @@ itWithRealShell('every program that goes on is followed, also when another one o
 describe('whatever way a tool is called', () => {
   it('there is one place that asks an app, and it keeps the files before', async () => {
     const all = await fs.readdir(path.join(process.cwd(), 'src'), { recursive: true });
-    const asking = await Promise.all(all.filter(name => name.endsWith('.ts')).map(async name => {
-      const text = await fs.readFile(path.join(process.cwd(), 'src', name), 'utf8');
-      return /\b(client|modernTasks|session)\.callTool\(|method: 'tools\/call'/i.test(text) ? [name.split(path.sep).join('/')] : [];
-    }));
-    expect(asking.flat()).toEqual(['backend/services/mcp/tools.ts']);
+    const texts = await Promise.all(all.filter(name => name.endsWith('.ts')).map(async name => ({
+      name: name.split(path.sep).join('/'), text: await fs.readFile(path.join(process.cwd(), 'src', name), 'utf8'),
+    })));
+    const filesWith = (pattern: RegExp) => texts.filter(({ text }) => pattern.test(text)).map(({ name }) => name).sort();
+    expect(filesWith(/\b(client|modernTasks|session)\.callTool\(|method: 'tools\/call'/i)).toEqual(['backend/services/fleet/callAppThere.ts', 'backend/services/mcp/tools.ts']);
+    expect(filesWith(/(?<!function )\bcallAppThere\(/)).toEqual(['backend/services/mcp/tools.ts']);
   });
 
   it('a helper changes files for its chat, which can take them back', async () => {

@@ -25,7 +25,7 @@ describe('Codex runtime home isolation', () => {
     if (originalCodexHome === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = originalCodexHome;
     delete process.env.FLUJO_CODEX_TEST_DATA_DIR;
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('copies subscription auth but not personal config or MCP servers', async () => {

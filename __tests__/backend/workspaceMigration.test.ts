@@ -29,7 +29,7 @@ describe('workspace layout migration (#406)', () => {
 
   afterEach(async () => {
     _resetWorkspaceMigrationState();
-    await fs.rm(dataDir, { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = priorDataDir;
     if (priorAppRoot === undefined) delete process.env.FLUJO_APP_ROOT;

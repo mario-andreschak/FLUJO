@@ -88,6 +88,7 @@ test('the check sees each way a text can be cut, and nothing else', async ({ pag
   await page.setContent(`
     <style>p, button { width: 90px; margin: 4px; font: 16px sans-serif }</style>
     <p>This text has room</p>
+    <p style="width: 10ch; font-family: monospace; white-space: pre-wrap">Ten signs, and more</p>
     <p style="overflow: hidden; white-space: nowrap">Cut at the side of its box</p>
     <p style="overflow: hidden; height: 20px">Cut below because it has too many lines</p>
     <p style="white-space: nowrap">Sticks out of its place</p>

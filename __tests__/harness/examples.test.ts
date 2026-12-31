@@ -1,5 +1,5 @@
 import { GET } from '@/app/api/harness/examples/route';
-import type { HarnessExamplePage } from '@/shared/types/harness';
+import { normalizeHarnessTask, type HarnessExamplePage } from '@/shared/types/harness';
 
 const mockChats = new Map<string, { flowId?: string; personaId?: string; updatedAt: number; messages: unknown[] | Error }>();
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
@@ -66,3 +66,18 @@ it('reaches every chat page by page, also when chats changed at the same moment'
   expect(seen).toHaveLength(45);
   expect(new Set(seen).size).toBe(45);
 });
+
+it('keeps distinct picture-only requests apart even when neither has text', async () => {
+  mockChats.set('pic-1', { flowId: 'shop', updatedAt: 1, messages: [
+    { id: 'p1', role: 'user', timestamp: 1, content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }] },
+    { id: 'a1', role: 'assistant', timestamp: 2, content: '', media: [{ type: 'image', url: 'flujo://run/pic-1/out' }] },
+  ] });
+  mockChats.set('pic-2', { flowId: 'shop', updatedAt: 2, messages: [
+    { id: 'p2', role: 'user', timestamp: 1, content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,BBBB' } }] },
+    answer('a2'),
+  ] });
+  const { examples } = await page('flowId=shop');
+  expect(examples).toHaveLength(2);
+  expect(normalizeHarnessTask(examples[0].input)).not.toBe(normalizeHarnessTask(examples[1].input));
+});
+

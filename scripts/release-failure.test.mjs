@@ -7,6 +7,7 @@ const REPOSITORY = 'mario-andreschak/FLUJO';
 test('a runner or network failure is a passing glitch; a red test is real, whatever else the log says (#1823)', () => {
   assert.equal(classifyJob({ name: 'build', notes: ['The runner has received a shutdown signal.'] }).glitch, true);
   assert.equal(classifyJob({ name: 'build', log: 'npm error code ECONNRESET\nnpm error network aborted' }).glitch, true);
+  assert.equal(classifyJob({ name: 'cadence', log: 'Release aborted: stream error: stream ID 1; CANCEL; received from peer' }).glitch, true);
   assert.equal(classifyJob({ name: 'build', notes: ['The job was not acquired by Runner of type hosted even after multiple attempts'] }).glitch, true);
   const red = classifyJob({ name: 'test', step: 'Run tests', log: 'FAIL __tests__/flow.test.ts\n  ● runs a flow › saves\nError: read ECONNRESET\nTests: 1 failed, 20 passed' });
   assert.equal(red.glitch, false, 'a test that failed is a bug even when the network hiccuped too');
@@ -73,7 +74,7 @@ const instantClock = () => {
   return { now: () => time, wait: async (ms) => { time += ms; } };
 };
 const readJob = ({ jobs, notes, log }) => readAttemptFailure({ repository: REPOSITORY, runId: 5, attempt: 1, ...instantClock(), run: (command, args) => {
-  if (args[1].endsWith('/jobs?per_page=100')) return JSON.stringify(jobs);
+  if (args[1].includes('/jobs?')) return JSON.stringify(jobs);
   if (args[1].includes('/annotations')) return JSON.stringify(notes);
   if (log instanceof Error) throw log;
   return log;
@@ -219,7 +220,7 @@ test('reads the failed jobs of one attempt: their notes and logs, a job with no 
   const run = (command, args) => {
     calls.push(args[1]);
     const endpoint = args[1].replace(`repos/${REPOSITORY}/`, '');
-    if (endpoint === 'actions/runs/5/attempts/2/jobs?per_page=100') {
+    if (endpoint.startsWith('actions/runs/5/attempts/2/jobs?')) {
       return JSON.stringify({ jobs: [
         { id: 1, name: 'lint', conclusion: 'success', steps: [{ name: 'Lint', conclusion: 'success' }] },
         { id: 2, name: 'test', conclusion: 'failure', runner_name: 'r', steps: [{ name: 'Setup', conclusion: 'success' }, { name: 'Run tests', conclusion: 'failure' }] },
@@ -278,7 +279,7 @@ test('a log with colour codes is read although gh refuses to print one, and a co
   const refusal = 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway';
   const attempt = async (log) => {
     const run = (command, args) => {
-      if (args[1].endsWith('/jobs?per_page=100')) return JSON.stringify({ jobs: [{ id: 2, name: 'candidate', conclusion: 'failure', steps: [] }] });
+      if (args[1].includes('/jobs?')) return JSON.stringify({ jobs: [{ id: 2, name: 'candidate', conclusion: 'failure', steps: [] }] });
       if (args[1].includes('/annotations')) return '[]';
       if (!args.includes('--allow-escape-sequences')) throw Object.assign(new Error('Command failed: gh api'), { stderr: refusal });
       return log;
@@ -293,7 +294,7 @@ test('a log with colour codes is read although gh refuses to print one, and a co
 
 test('a log that cannot be read leaves the job real, so nothing is rerun on a guess (#1823)', async () => {
   const run = (command, args) => {
-    if (args[1].endsWith('/jobs?per_page=100')) return JSON.stringify({ jobs: [{ id: 2, name: 'test', conclusion: 'failure', steps: [] }] });
+    if (args[1].includes('/jobs?')) return JSON.stringify({ jobs: [{ id: 2, name: 'test', conclusion: 'failure', steps: [] }] });
     throw new Error('gh: Not Found (HTTP 404)');
   };
   const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId: 5, attempt: 1, wait: async () => {} });

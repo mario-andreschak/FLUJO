@@ -180,7 +180,7 @@ describe('generateFlow — happy path', () => {
   it('calls the adapter with temperature 0 and the sampling recipe (getModel → key → completion)', async () => {
     await generateFlow({ description: 'x', modelId: 'model-gen' });
     expect(getModelMock).toHaveBeenCalledWith('model-gen');
-    expect(resolveKeyMock).toHaveBeenCalledWith('encrypted:key');
+    expect(resolveKeyMock).toHaveBeenCalledWith('encrypted:key', expect.objectContaining({ kind: 'ai' }));
     const input = createCompletionMock.mock.calls[0][0];
     expect(input.temperature).toBe(0);
     expect(input.apiKey).toBe('sk-secret-key');

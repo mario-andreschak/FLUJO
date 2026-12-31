@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
+import { appCalled } from '@/backend/services/mcp/appNames';
 import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { createOAuthClientProvider, startOAuthAuthorization } from '@/backend/services/mcp/oauth';
 import { leaveOutUnreadableSignIn } from '@/backend/services/mcp/oauthCredentialStorage';
@@ -47,7 +48,7 @@ async function POST_handler(request: NextRequest) {
       );
     }
 
-    const serverConfig = configsResult.find(config => config.name === serverName) as MCPStreamableConfig | undefined;
+    const serverConfig = appCalled(configsResult, serverName) as MCPStreamableConfig | undefined;
     if (!serverConfig || serverConfig.transport !== 'streamable') {
       log.error('Server configuration not found or not streamable', { serverName });
       return NextResponse.json(

@@ -2,9 +2,11 @@ import { createLogger } from '@/utils/logger';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { RunResourceEntry, RunResourceKind, RunResourceSettings } from '@/shared/types/runResources';
 import type { ModelMediaPart, ModelMediaType } from '@/shared/types/model/media';
-import { writeRunResource, getRunResourceLocalPath } from './index';
+import { writeRunResource, getRunResourceLocalPath, getRunResourceSettings } from './index';
 import {
   mediaPartFromEntry,
+  mediaPartFromToolItem,
+  splitToolResultMedia,
   toolMediaData,
   toolMediaMime,
   toolMediaType,
@@ -245,4 +247,76 @@ export async function captureToolResult(input: CaptureToolResultInput): Promise<
     return { result, captured, media };
   }
   return { result: { ...result, content: newContent }, captured, media };
+}
+
+export interface CaptureAdapterToolResultInput {
+  rawResult: CallToolResult;
+  resultStore?: string;
+  server: string;
+  toolName: string;
+  toolCallId: string;
+  nodeId?: string;
+  settings?: RunResourceSettings;
+  commitDurableMutation?: <T>(task: () => Promise<T>) => Promise<T>;
+  onCaptured?: (entry: RunResourceEntry) => void;
+}
+
+export interface CaptureAdapterToolResultOutcome {
+  effectiveResult: CallToolResult;
+  liveMediaItems: ContentItem[];
+  textResult: CallToolResult;
+  capturedMedia: ModelMediaPart[];
+}
+
+export async function captureAdapterToolResult(
+  input: CaptureAdapterToolResultInput,
+): Promise<CaptureAdapterToolResultOutcome> {
+  const { rawResult, resultStore, server, toolName, toolCallId, nodeId, commitDurableMutation, onCaptured } = input;
+  const { mediaItems: liveMediaItems } = splitToolResultMedia(rawResult);
+  let effectiveResult = rawResult;
+  let capturedMedia: ModelMediaPart[] = [];
+
+  if (resultStore) {
+    try {
+      const settings = input.settings ?? await getRunResourceSettings();
+      if (settings.autoCaptureEnabled) {
+        const runCapture = async () => {
+          const outcome = await captureToolResult({
+            conversationId: resultStore,
+            server,
+            toolName,
+            toolCallId,
+            nodeId,
+            result: rawResult,
+            settings,
+          });
+          for (const entry of outcome.captured) onCaptured?.(entry);
+          return outcome;
+        };
+        const outcome = commitDurableMutation ? await commitDurableMutation(runCapture) : await runCapture();
+        effectiveResult = outcome.result;
+        capturedMedia = outcome.media ?? [];
+      }
+    } catch (error) {
+      if ((error as { code?: unknown })?.code === 'flow_execution_authority_lost') throw error;
+      log.warn(`Auto-capture failed on adapter tool path for ${server}/${toolName}; keeping original result`, error);
+      effectiveResult = rawResult;
+      capturedMedia = [];
+    }
+  }
+
+  const split = splitToolResultMedia(effectiveResult);
+  if (split.hasFiles) {
+    const inlineMedia = split.mediaItems
+      .map(mediaPartFromToolItem)
+      .filter((part): part is ModelMediaPart => Boolean(part));
+    capturedMedia = [...capturedMedia, ...inlineMedia];
+  }
+
+  return {
+    effectiveResult,
+    liveMediaItems,
+    textResult: split.textResult,
+    capturedMedia,
+  };
 }

@@ -32,7 +32,7 @@ async function sendPart(url: string, part: Blob, signal?: AbortSignal): Promise<
 
 /** A file the person took away again need not lie around. */
 export function discardUpload(id: string): void {
-  void fetch(`/api/uploads/${id}`, { method: 'DELETE' }).catch(() => undefined);
+  void fetch(`/api/uploads/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => undefined);
 }
 
 interface UploadOptions {
@@ -51,7 +51,7 @@ export async function uploadInParts(file: Blob, query = '', { id: earlierId, sig
   let received = 0;
   try {
     do {
-      const url = `/api/uploads/${id}?offset=${received}&size=${file.size}${query}`;
+      const url = `/api/uploads/${encodeURIComponent(id)}?offset=${received}&size=${file.size}${query}`;
       received = await sendPart(url, file.slice(received, received + PART_BYTES), signal);
       onProgress?.(received);
     } while (received < file.size);

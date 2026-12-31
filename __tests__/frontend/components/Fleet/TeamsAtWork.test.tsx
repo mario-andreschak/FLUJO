@@ -238,7 +238,7 @@ describe('a team of FACTORY', () => {
     expect(await within(team).findByText(t('ultrateam.fleet.request.done', { what }), undefined, { timeout: 8_000 })).toBeInTheDocument();
     expect(await within(team).findByText('money guard', { exact: false })).toBeInTheDocument();
     expect(within(team).getByRole('button', { name: t('ultrateam.fleet.resume') })).toBeEnabled();
-  }, 15_000);
+  });
 
   it('takes issues in another order, gets more machines, and leads to its list of AI models', async () => {
     const team = await showFactory(() => ({ observedAt: 'now', control: true, by: 'owner', fleets: [factoryTeam(false)] }));
@@ -266,7 +266,7 @@ describe('a team of FACTORY', () => {
     await choose(team, '#412', t('ultrateam.fleet.queuePut'));
     await waitFor(() => expect(orderShown()).toEqual(['#412', '#7']));
     await waitFor(() => expect(orderShown()).toEqual(['#412', '#9', '#7']), { timeout: 8_000 });
-  }, 15_000);
+  });
 
   it('has its connection changed only once what is saved could be read', async () => {
     const saved = { source: 'setting', url: 'http://127.0.0.1:4344/v1/fleets', hasViewerToken: true, hasControlToken: false, by: 'owner', fleets: { 'shop-a': { repo: 'example/shop' } } };

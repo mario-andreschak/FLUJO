@@ -137,7 +137,7 @@ export function createNegotiatingClient(
   const serverHasStdioOAuth = config.transport === "stdio" && config.isolation === undefined;
   const clientInfo = {
       name: `flujo-${config.name}-client`,
-      version: "3.51.4",
+      version: "3.52.3",
   };
   const clientCapabilities = {
         roots: { listChanged: true },
@@ -395,7 +395,7 @@ export async function createNegotiatingTransport(
     }
     transport = new InPlaceProbeStdioClientTransport(parameters);
     attachWholeServerEnd(transport);
-    if (!isolation) attachHostAccessCheck(transport);
+    if (!isolation) attachHostAccessCheck(transport, config);
     if (isolation) attachMcpIsolation(transport, config, isolation, retireRuntimeAuthority);
     else if (config.trustedHost) await attachTrustedHost(transport, config, retireRuntimeAuthority, workload);
     else {

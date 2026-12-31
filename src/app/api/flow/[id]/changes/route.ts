@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { saveFlowEdit, type FlowEdit } from '@/backend/services/flow/flowEdits';
 import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
+import { onceItIsBack } from '@/backend/services/trash/comingBack';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { createLogger } from '@/utils/logger';
@@ -32,6 +33,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     const { id } = await params;
     const body = await readJsonBody(request);
     if (!body.ok) return body.response;
+    await onceItIsBack('agent', id);
     const edit = body.value as Partial<FlowEdit> | null;
     if (!isFlow(edit?.base) || !isFlow(edit?.mine)) return json({ error: 'Send the flow before (base) and after (mine) the changes.' }, 400);
 

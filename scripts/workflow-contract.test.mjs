@@ -29,13 +29,13 @@ test('the main bridge runs genuine required jobs and the broad workflow remains 
     files['verify-full.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run);
 });
 
-test('main checks both supported Nodes at the same time, right after each was verified', () => {
+test('main checks every supported Node at the same time, right after each was verified', () => {
   const mainFiles = () => Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
     .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
   const build = files => files['verify.yml'].jobs['production-build'];
   const smoke = files => build(files).steps.find(step => step.run?.includes('smoke:mcp-artifacts:each-node'));
   for (const [change, why] of [
-    [files => { smoke(files).run = smoke(files).run.replace(' 22.23.4', ''); }, /Node 22\.23\.4 and 24\.22\.1 must enforce actual packed-process acceptance/],
+    [files => { smoke(files).run = smoke(files).run.replace(' 22.23.4', ''); }, /Node 22\.23\.4 and 24\.22\.1 and 24\.24\.0 must enforce actual packed-process acceptance/],
     [files => { smoke(files)['continue-on-error'] = true; }, /packed-process acceptance/],
     [files => { delete smoke(files).shell; }, /packed-process acceptance/],
     [files => { smoke(files).env = { FLUJO_SMOKE_TIMEOUT_MS: '1' }; }, /packed-process acceptance/],
@@ -124,7 +124,7 @@ for (const [label, change] of [
   ['optional binary guard', (files) => { files['publish-image.yml'].jobs.candidate.steps.find((step) => step.name === 'Verify exact official Node runtime')['continue-on-error'] = true; }],
   ['new unpinned release job', (files) => { files['installer.yml'].jobs['new-release-job'] = { steps: [{ run: 'node scripts/installer-release.mjs validate' }] }; }],
   ['Node command before verified selection', (files) => { files['verify.yml'].jobs.typecheck.steps.unshift({ run: 'npm ci --include=dev' }); }],
-  ['minimum Node 24 profile omitted', (files) => { files['verify.yml'].jobs['production-build'].steps = files['verify.yml'].jobs['production-build'].steps.filter((step) => step.with?.['node-version'] !== '24.22.1'); }],
+  ['shipped Node 24 profile omitted', (files) => { files['verify.yml'].jobs['production-build'].steps = files['verify.yml'].jobs['production-build'].steps.filter((step) => step.with?.['node-version'] !== '24.24.0'); }],
   ['lost shell failure propagation', (files) => { delete smokeStep(files).shell; }],
   ['increased production heap', (files) => { files['verify.yml'].jobs['production-build'].env = { NODE_OPTIONS: '--max-old-space-size=8192' }; }],
   ['missing runtime evidence retention', (files) => { files['verify.yml'].jobs['production-build'].steps = files['verify.yml'].jobs['production-build'].steps.filter((step) => step.name !== 'Retain exact runtime measurements'); }],
@@ -460,6 +460,27 @@ test('the desktop apps of every system are collected for the release, with one M
   assert.deepEqual(sums.map(line => line.replace(/^[a-f0-9]{64} [ *]/, '')).sort(), apps);
 });
 
+test('a Mac app is packed again when the system still held its disk image, and a real failure stays one', t => {
+  const root = mkdtempSync(path.join(realpathSync.native(os.tmpdir()), 'flujo-desktop-pack-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true });
+  const bash = process.platform === 'win32' ? path.resolve(git.stdout.trim(), '..', '..', '..', 'bin', 'bash.exe') : 'bash';
+  const step = readWorkflows()['desktop-app.yml'].jobs.app.steps.find(({ name }) => name === 'Package');
+  assert.equal(step.env.TRIES, "${{ runner.os == 'macOS' && 3 || 1 }}");
+  const packed = (tries, worksAt) => {
+    rmSync(path.join(root, 'tried'), { force: true });
+    const played = 'npm() { echo "$*" >> tried; [ "$(grep -c . tried)" -ge "$WORKS_AT" ]; }; sleep() { :; }';
+    const { status } = spawnSync(bash, ['-e', '-c', `${played}\n${step.run}`], {
+      cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30_000, env: { ...process.env, TRIES: String(tries), WORKS_AT: String(worksAt) },
+    });
+    return [status, readFileSync(path.join(root, 'tried'), 'utf8').trim().split('\n')];
+  };
+  assert.deepEqual(packed(3, 1), [0, ['run package']]);
+  assert.deepEqual(packed(3, 3), [0, ['run package', 'run package', 'run package']]);
+  assert.deepEqual(packed(3, 4), [1, ['run package', 'run package', 'run package']]);
+  assert.deepEqual(packed(1, 2), [1, ['run package']]);
+});
+
 test('a release reports a missing desktop app only when one of its own jobs did not succeed, and else closes that report', () => {
   const conditionOf = job => readWorkflows()['desktop-app.yml'].jobs[job].if.replace(/^\$\{\{|\}\}$/g, '')
     .replaceAll('needs.*.result', 'Object.values(needs).map(need => need.result)').replace(/needs\.([\w-]+)\.result/g, "needs['$1'].result");
@@ -537,19 +558,17 @@ sleep() { :; }
 
 test('the full check runs its Mac rows on main and on a release tag, and leaves them out on a branch', () => {
   const { jobs } = readWorkflows()['verify.yml'];
-  for (const id of ['antigravity-cli', 'claude-code', 'system-key-store', 'contributor-guide']) {
+  for (const id of ['desktop-systems', 'contributor-guide']) {
     const expression = jobs[id].strategy.matrix.os.replace(/^\$\{\{|\}\}$/g, '');
     const systems = ref => new Function('github', 'startsWith', 'fromJSON', `return ${expression}`)({ ref }, (text, start) => text.startsWith(start), JSON.parse);
-    assert.ok(systems('refs/heads/main').includes('macos-latest'), `${id} on main`);
+    const isMac = os => os.startsWith('macos');
+    assert.ok(systems('refs/heads/main').some(isMac), `${id} on main`);
     assert.deepEqual(systems('refs/tags/v3.52.0'), systems('refs/heads/main'), id);
-    assert.deepEqual(systems('refs/heads/try-something'), systems('refs/heads/main').filter(os => os !== 'macos-latest'), id);
+    assert.deepEqual(systems('refs/heads/try-something'), systems('refs/heads/main').filter(os => !isMac(os)), id);
   }
 });
 
-const antigravityJob = files => files['verify.yml'].jobs['antigravity-cli'];
-const antigravityStep = (files, prefix) => antigravityJob(files).steps.find(step => step.run?.startsWith(prefix));
 const journeyJob = files => files['verify.yml'].jobs['first-use-journey'];
-const claudeCodeJob = files => files['verify.yml'].jobs['claude-code'];
 const stepOf = (job, prefix) => job.steps.find(step => step.run?.startsWith(prefix));
 const journeyStep = (files, prefix) => stepOf(journeyJob(files), prefix);
 const featureJob = files => files['verify.yml'].jobs['feature-steps'];
@@ -562,17 +581,6 @@ const beforeTheBuild = (job, run) => {
   job.steps.splice(job.steps.findIndex(isUnpack), 0, moved);
 };
 for (const [label, change, expected] of [
-  ['a missing official Antigravity CLI job', files => { delete files['verify.yml'].jobs['antigravity-cli']; }, /official Antigravity CLI suite on macOS and Windows/],
-  ['an Antigravity job without macOS', files => { antigravityJob(files).strategy.matrix.os = ['windows-latest']; }, /official Antigravity CLI suite/],
-  ['an Antigravity job with extra matrix rows', files => { antigravityJob(files).strategy.matrix.include = [{ os: 'ubuntu-latest' }]; }, /official Antigravity CLI suite/],
-  ['an optional Antigravity suite', files => { antigravityStep(files, 'node scripts/run-local-jest.cjs')['continue-on-error'] = true; }, /official Antigravity CLI suite/],
-  ['a skipped Antigravity job', files => { antigravityJob(files).if = 'false'; }, /official Antigravity CLI suite/],
-  ['an Antigravity suite filtered to fewer cases', files => { antigravityStep(files, 'node scripts/run-local-jest.cjs').run += ' -t effort'; }, /official Antigravity CLI suite/],
-  ['an Antigravity suite that runs another release', files => { antigravityStep(files, 'node scripts/run-local-jest.cjs').env = { FLUJO_TEST_AGY: '/newest/agy' }; }, /with the checked release/],
-  ['an Antigravity job without the verified Node runtime', files => {
-    antigravityJob(files).steps = antigravityJob(files).steps.filter(step => !step.run?.startsWith('node scripts/verify-ci-node.mjs'));
-  }, /verify official binary identity/],
-  ['a verification gate that ignores the Antigravity job', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'antigravity-cli'); }, /evaluate every prerequisite/],
   ['a verification gate that ignores the installed Windows build check', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'installed-windows-acceptance'); }, /evaluate every prerequisite/],
   ['a verification gate that ignores the Docker image check', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'image-acceptance'); }, /evaluate every prerequisite/],
   ['a verification gate that ignores the first-use journey', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'first-use-journey'); }, /evaluate every prerequisite/],
@@ -587,6 +595,7 @@ for (const [label, change, expected] of [
     journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('playwright.features-first-use.config.mjs'));
   }, /128-tool app/],
   ['no browser checks', files => { delete files['verify.yml'].jobs['browser-checks']; }, /every browser check/],
+  ['half of the browser checks', files => { browserJob(files).strategy.matrix.part = [1]; }, /every browser check/],
   ['browser checks without the check itself', files => {
     browserJob(files).steps = browserJob(files).steps.filter(step => !step.run?.includes('playwright.features.config.mjs'));
   }, /every browser check/],
@@ -604,22 +613,6 @@ for (const [label, change, expected] of [
   ['a first-use journey that drops its evidence after a failure', files => {
     journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).if = 'success()';
   }, /first-use journey/],
-  ['a missing bundled Claude Code job', files => { delete files['verify.yml'].jobs['claude-code']; }, /bundled Claude Code suites/],
-  ['a Claude Code job that leaves macOS out on main', files => {
-    claudeCodeJob(files).strategy.matrix.os = claudeCodeJob(files).strategy.matrix.os.replace("github.ref == 'refs/heads/main' || ", '');
-  }, /bundled Claude Code suites/],
-  ['a Claude Code job without macOS', files => { claudeCodeJob(files).strategy.matrix.os = ['windows-latest']; }, /bundled Claude Code suites/],
-  ['a skipped Claude Code job', files => { claudeCodeJob(files).if = 'false'; }, /bundled Claude Code suites/],
-  ['an optional Claude Code suite', files => { claudeCodeJob(files).steps.at(-1)['continue-on-error'] = true; }, /bundled Claude Code suites/],
-  ['a Claude Code suite filtered to fewer cases', files => { claudeCodeJob(files).steps.at(-1).run += ' -t approvals'; }, /bundled Claude Code suites/],
-  ['a Claude Code suite without the product check', files => {
-    const step = claudeCodeJob(files).steps.at(-1);
-    step.run = step.run.replace(' __tests__/chat/claudeFlowStandIn.test.ts', '');
-  }, /bundled Claude Code suites/],
-  ['a verification gate that ignores the Claude Code job', files => {
-    const gate = files['verify.yml'].jobs.verification;
-    gate.needs = gate.needs.filter(id => id !== 'claude-code');
-  }, /evaluate every prerequisite/],
   ['a first-use job without the front door check', files => {
     journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== 'npm run journey:front-door');
   }, /signed-in front door/],
@@ -739,44 +732,71 @@ test('the browser checks run on every screen their configuration knows', () => {
 test('the main pull-request bridge does not need the broad-only jobs, and the broad gate waits for them', () => {
   const files = Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
     .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
-  const broadOnly = ['mcp-artifact-smoke', 'npm-package-acceptance', 'operator-runbook', 'antigravity-consumer', 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'claude-code', 'chat-burst-load', 'build-on-node-22'];
+  const broadOnly = ['mcp-artifact-smoke', 'npm-package-acceptance', 'operator-runbook', 'antigravity-consumer', 'desktop-systems', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'chat-burst-load', 'build-on-node-22'];
   for (const id of broadOnly) assert.equal(files['verify.yml'].jobs[id], undefined, id);
   assert.deepEqual(files['verify-full.yml'].jobs.verification.needs.slice(-broadOnly.length), broadOnly);
 });
 
-const systemKeyJob = (files, id = 'system-key-store') => files['verify.yml'].jobs[id];
-const systemKeyStep = (files, id, matches) => systemKeyJob(files, id).steps.find(matches);
+const desktopJob = files => files['verify.yml'].jobs['desktop-systems'];
+const keyringJob = files => files['verify.yml'].jobs['system-key-store-linux'];
 const isSystemKeyCheck = step => step.run === 'node scripts/check-system-key-store.mjs';
+const DESKTOP_SUITES = [
+  ['Antigravity suite', step => step.run?.includes('antigravityCliIntegration.test.ts'), /official Antigravity CLI suite on macOS and Windows/],
+  ['Claude Code suite', step => step.run?.includes('claudeCodeStandIn.test.ts'), /bundled Claude Code suites on macOS and Windows/],
+  ['system key check', isSystemKeyCheck, /real key store on macOS and Windows/],
+];
+const isInstall = step => step.run === 'npm ci --include=dev';
 const isKeyringInstall = step => step.run?.includes('apt-get install');
 for (const [label, change, expected] of [
-  ['a missing desktop system key job', files => { delete files['verify.yml'].jobs['system-key-store']; }, /real key store on macOS, Windows and Linux/],
+  ['no job for the desktop systems', files => { delete files['verify.yml'].jobs['desktop-systems']; }, /one "Desktop systems" job/],
+  ['desktop systems without macOS', files => { desktopJob(files).strategy.matrix.os = ['windows-latest']; }, /one "Desktop systems" job/],
+  ['desktop systems that leave macOS out on main', files => {
+    desktopJob(files).strategy.matrix.os = desktopJob(files).strategy.matrix.os.replace("github.ref == 'refs/heads/main' || ", '');
+  }, /one "Desktop systems" job/],
+  ['desktop systems with extra matrix rows', files => { desktopJob(files).strategy.matrix.exclude = [{ os: 'macos-latest' }]; }, /one "Desktop systems" job/],
+  ['desktop systems that stop the other one on the first failure', files => { desktopJob(files).strategy['fail-fast'] = true; }, /one "Desktop systems" job/],
+  ['skipped desktop systems', files => { desktopJob(files).if = 'false'; }, /one "Desktop systems" job/],
+  ['desktop systems that turn the real key store off', files => { desktopJob(files).env = { FLUJO_SYSTEM_KEY_STORE: 'off' }; }, /one "Desktop systems" job/],
+  ['desktop systems without the verified Node runtime', files => {
+    desktopJob(files).steps = desktopJob(files).steps.filter(step => !step.run?.startsWith('node scripts/verify-ci-node.mjs'));
+  }, /verify official binary identity/],
+  ['a verification gate that ignores the desktop systems', files => {
+    const gate = files['verify.yml'].jobs.verification;
+    gate.needs = gate.needs.filter(id => id !== 'desktop-systems');
+  }, /evaluate every prerequisite/],
+  ['an Antigravity suite that runs another release', files => { files['verify.yml'].env = { FLUJO_TEST_AGY: '/newest/agy' }; }, /with the checked release/],
+  ['a Claude Code suite without the product check', files => {
+    const step = desktopJob(files).steps.find(DESKTOP_SUITES[1][1]);
+    step.run = step.run.replace(' __tests__/chat/claudeFlowStandIn.test.ts', '');
+  }, /bundled Claude Code suites/],
+  ...DESKTOP_SUITES.flatMap(([name, matches, expected]) => [
+    [`an optional ${name} on the desktop systems`, files => { desktopJob(files).steps.find(matches)['continue-on-error'] = true; }, /one "Desktop systems" job/],
+    [`a conditional ${name} on the desktop systems`, files => { desktopJob(files).steps.find(matches).if = "runner.os == 'Windows'"; }, /one "Desktop systems" job/],
+    [`a changed ${name} on the desktop systems`, files => { desktopJob(files).steps.find(matches).run += ' || true'; }, expected],
+    [`a ${name} with settings of its own on the desktop systems`, files => { desktopJob(files).steps.find(matches).env = { FLUJO_SYSTEM_KEY_STORE: 'off' }; }, expected],
+    [`a ${name} before npm ci on the desktop systems`, files => {
+      const { steps } = desktopJob(files);
+      const [moved] = steps.splice(steps.findIndex(matches), 1);
+      delete moved.if;
+      steps.splice(steps.findIndex(isInstall), 0, moved);
+    }, expected],
+  ]),
   ['a missing Linux keyring job', files => { delete files['verify.yml'].jobs['system-key-store-linux']; }, /real key store/],
-  ['a system key job without macOS', files => { systemKeyJob(files).strategy.matrix.os = ['windows-latest']; }, /real key store/],
-  ['a system key job with extra matrix rows', files => { systemKeyJob(files).strategy.matrix.exclude = [{ os: 'macos-latest' }]; }, /real key store/],
-  ['a system key job that stops other systems on the first failure', files => { systemKeyJob(files).strategy['fail-fast'] = true; }, /real key store/],
-  ['a skipped Linux keyring job', files => { systemKeyJob(files, 'system-key-store-linux').if = 'false'; }, /real key store/],
-  ['a tolerated failing system key check', files => { systemKeyStep(files, 'system-key-store', isSystemKeyCheck)['continue-on-error'] = true; }, /real key store/],
-  ['a conditional system key check', files => { systemKeyStep(files, 'system-key-store-linux', isSystemKeyCheck).if = "runner.os == 'Linux'"; }, /real key store/],
-  ['a system key check that turns the real store off', files => { systemKeyStep(files, 'system-key-store', isSystemKeyCheck).env = { FLUJO_SYSTEM_KEY_STORE: 'off' }; }, /real key store/],
-  ['a system key check narrowed to one situation', files => { systemKeyJob(files, 'system-key-store-linux').env = { FLUJO_TEST_REAL_SYSTEM_KEY: 'absent' }; }, /real key store/],
-  ['a replaced system key check', files => { systemKeyStep(files, 'system-key-store', isSystemKeyCheck).run = 'node scripts/check-system-key-store.mjs || true'; }, /real key store/],
+  ['a skipped Linux keyring job', files => { keyringJob(files).if = 'false'; }, /real key store/],
+  ['a tolerated failing system key check', files => { keyringJob(files).steps.find(isSystemKeyCheck)['continue-on-error'] = true; }, /real key store/],
+  ['a conditional system key check', files => { keyringJob(files).steps.find(isSystemKeyCheck).if = "runner.os == 'Linux'"; }, /real key store/],
+  ['a system key check that turns the real store off', files => { keyringJob(files).steps.find(isSystemKeyCheck).env = { FLUJO_SYSTEM_KEY_STORE: 'off' }; }, /real key store/],
+  ['a system key check narrowed to one situation', files => { keyringJob(files).env = { FLUJO_TEST_REAL_SYSTEM_KEY: 'absent' }; }, /real key store/],
+  ['a replaced system key check', files => { keyringJob(files).steps.find(isSystemKeyCheck).run = 'node scripts/check-system-key-store.mjs || true'; }, /real key store/],
   ['a Linux keyring job without the keyring', files => {
-    const job = systemKeyJob(files, 'system-key-store-linux');
+    const job = keyringJob(files);
     job.steps = job.steps.filter(step => !isKeyringInstall(step));
   }, /real key store/],
   ['a Linux keyring installed after the check', files => {
-    const steps = systemKeyJob(files, 'system-key-store-linux').steps;
+    const steps = keyringJob(files).steps;
     const [install] = steps.splice(steps.findIndex(isKeyringInstall), 1);
     steps.push(install);
   }, /real key store/],
-  ['a system key check run before npm ci', files => {
-    const steps = systemKeyJob(files).steps;
-    const [check] = steps.splice(steps.findIndex(isSystemKeyCheck), 1);
-    steps.splice(steps.findIndex(step => step.run === 'npm ci --include=dev'), 0, check);
-  }, /real key store/],
-  ['a system key job without the verified Node runtime', files => {
-    systemKeyJob(files).steps = systemKeyJob(files).steps.filter(step => !step.run?.startsWith('node scripts/verify-ci-node.mjs'));
-  }, /verify official binary identity/],
   ['a verification gate that ignores the Linux keyring job', files => {
     const gate = files['verify.yml'].jobs.verification;
     gate.needs = gate.needs.filter(id => id !== 'system-key-store-linux');
@@ -1009,6 +1029,6 @@ test('every check the Windows production build ran one after another still runs,
     'set -euo pipefail\nnode scripts/operator-runbook.mjs --pack --report "$RUNNER_TEMP/packaged-acceptance/operator-runbook.json"',
     'node --test scripts/antigravity-cli-consumer.test.mjs',
   ]) assert.ok(commands.includes(command), command);
-  assert.deepEqual(full.jobs['mcp-artifact-smoke'].strategy.matrix, { os: ['ubuntu-latest', 'windows-latest'], node: ['22.23.4', '24.22.1'] });
+  assert.deepEqual(full.jobs['mcp-artifact-smoke'].strategy.matrix, { os: ['ubuntu-latest', 'windows-latest'], node: ['22.23.4', '24.22.1', '24.24.0'] });
   assert.equal(full.jobs['npm-package-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')).shell, 'pwsh');
 });

@@ -105,7 +105,7 @@ describe('what an agent finds in its notes', () => {
         expect(new Set(seen.map(({ id }) => id)).size).toBe(5_000);
       }
     })
-  ), 120_000);
+  ));
 
   it('says how many notes wait for the person, and shows none of them', () => (
     runWithWorkspace(`memory-search-waiting-${process.pid}`, async () => {

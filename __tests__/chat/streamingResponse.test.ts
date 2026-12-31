@@ -83,7 +83,7 @@ describe('Conversation sequence refusal in completion responses', () => {
   });
   afterEach(async () => {
     _setConversationLogDirForTests(previous);
-    await sequenceFs.rm(directory, { recursive: true, force: true });
+    await sequenceFs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('returns typed503 before opening a stream or submitting execution and preserves the paused owner', async () => {
@@ -738,14 +738,13 @@ describe('the conversation id for a client that did not choose one', () => {
     expect(contentDeltas(body)).toBe('Hello');
   });
 
-  it('lets a browser on another site read the header from the public route', async () => {
+  it('names the conversation in a header of the public route', async () => {
     const id = 'route-named-conversation';
     (runFlow as jest.Mock).mockImplementation(async () => { answer(id); return { flowNotFound: { name: 'Test' } }; });
     const response = await POST(new NextRequest('http://localhost/v1/chat/completions', { method: 'POST',
       body: JSON.stringify({ ...request, metadata: { conversationId: id } }),
     }));
     expect(response.headers.get('X-Flujo-Conversation-Id')).toBe(id);
-    expect(response.headers.get('Access-Control-Expose-Headers')).toBe('X-Flujo-Conversation-Id');
     expect(chunks(await readAll(response))[0].conversation_id).toBe(id);
   });
 

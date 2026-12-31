@@ -1,6 +1,7 @@
 import type JSZip from 'jszip';
 import type { TextBudget, XmlToken } from './textBudget';
-import { collect, readRelationships, unpacked, walkPart } from './zipEntries';
+import { collect } from '@/backend/utils/collect';
+import { readRelationships, unpacked, walkPart } from './zipEntries';
 
 /**
  * Text from Word, Excel, PowerPoint and OpenDocument files (#1224). These are

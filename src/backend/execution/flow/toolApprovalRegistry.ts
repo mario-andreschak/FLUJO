@@ -1,7 +1,9 @@
 import { randomUUID } from 'crypto';
 import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 import { tellConversationIndex } from './conversationNews';
+import { teamOfChat } from './teamsOfChats';
 
 /** Live delivery mailboxes for saved approvals owned by self-orchestrating adapters. */
 interface PendingApproval {
@@ -44,6 +46,7 @@ export function registerPendingApproval(
   }
   const receipt = `apr_${randomUUID()}`;
   perConv.set(toolCall.id, { conversationId, toolCall, resolve, receipt, createdAt: Date.now(), background });
+  if (background || teamOfChat(conversationId)) tellChange('teams');
   return receipt;
 }
 
@@ -64,6 +67,7 @@ export function resolvePendingApproval(
   perConv.delete(toolCallId);
   if (perConv.size === 0) registry.delete(key);
   tellConversationIndex({ type: 'approval:answered', conversationId });
+  if (pending.background || teamOfChat(conversationId)) tellChange('teams');
   pending.resolve(decision);
   return true;
 }
@@ -72,9 +76,11 @@ export function resolvePendingApproval(
 export function withdrawPendingApproval(conversationId: string, toolCallId: string): boolean {
   const key = workspaceCacheKey(conversationId);
   const perConv = registry.get(key);
+  const pending = perConv?.get(toolCallId);
   if (!perConv?.delete(toolCallId)) return false;
   if (perConv.size === 0) registry.delete(key);
   tellConversationIndex({ type: 'approval:answered', conversationId });
+  if (pending?.background || teamOfChat(conversationId)) tellChange('teams');
   return true;
 }
 
@@ -117,5 +123,6 @@ export function clearPendingApprovals(conversationId: string): boolean {
   registry.delete(key);
   for (const { resolve } of pending) resolve({ approved: false });
   tellConversationIndex({ type: 'approval:answered', conversationId });
+  if (pending.some(({ background }) => background) || teamOfChat(conversationId)) tellChange('teams');
   return pending.some(({ background }) => !background);
 }

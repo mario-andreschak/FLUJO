@@ -101,7 +101,7 @@ it('has a table by person for whoever may see it, and calls the deleted by their
   fireEvent.click(await screen.findByRole('tab', { name: 'By person' }));
   await waitFor(() => expect(asked.at(-1)!.searchParams.get('by')).toBe('people'));
   await waitFor(() => expect(screen.getAllByRole('rowheader').map(({ textContent }) => textContent)).toEqual(['Ravi', 'Ines (deleted)', 'Nobody signed in', 'Deleted person']));
-  expect(screen.getByRole('link', { name: 'Ravi' })).toHaveAttribute('href', '/statistics/all?personId=u_1');
+  expect(screen.getByRole('link', { name: 'Ravi' })).toHaveAttribute('href', '/statistics/all?by=people&personId=u_1');
   fireEvent.click(screen.getByRole('switch', { name: 'All workspaces together' }));
   await waitFor(() => expect(asked.at(-1)!.searchParams.get('workspaces')).toBe('all'));
   await waitFor(() => expect(screen.queryByRole('link', { name: 'Ravi' })).not.toBeInTheDocument());
@@ -127,7 +127,7 @@ it('keeps the days and the table in the address, so Back returns to them', async
   fireEvent.click(screen.getByRole('menuitemradio', { name: 'Last 30 days' }));
   expect(window.location.search).toBe('?by=apps&period=30');
   await waitFor(() => expect(Object.fromEntries(asked.at(-1)!.searchParams)).toMatchObject({ by: 'apps', sort: 'toolCalls', from: dayAfter(TODAY, -29) }));
-  await waitFor(() => expect(screen.getByRole('link', { name: 'github' })).toHaveAttribute('href', '/statistics/all?period=30&appId=github'));
+  await waitFor(() => expect(screen.getByRole('link', { name: 'github' })).toHaveAttribute('href', '/statistics/all?by=apps&period=30&appId=github'));
   expect(screen.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['5', '80%', '0 ms']);
   act(() => window.history.back());
   await waitFor(() => expect(window.location.search).toBe('?by=apps'));
@@ -184,7 +184,7 @@ it('shows 2,000 rows page by page', async () => {
   expect(screen.getAllByText('AI 999')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   expect(asked.at(-1)!.searchParams.get('cursor')).toBe('after-999');
-}, 30_000);
+});
 
 async function openAt(time: string) {
   jest.useFakeTimers({ now: new Date(time) });

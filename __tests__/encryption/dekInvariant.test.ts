@@ -6,7 +6,6 @@ import { StorageKey } from '@/shared/types/storage';
 import type { EncryptionMetadata } from '@/utils/encryption/format';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 
-jest.setTimeout(60_000);
 let root: string;
 let previousDataDir: string | undefined;
 
@@ -37,7 +36,7 @@ afterEach(async () => {
   restart();
   if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = previousDataDir;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** Independent fixture from the shipped CryptoJS v1 implementation. */

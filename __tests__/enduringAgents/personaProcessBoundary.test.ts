@@ -304,7 +304,7 @@ describe('Persona continuity across OS process boundaries', () => {
         ttlMs: 30_000,
       }),
       (claim): claim is Claimed => claim !== null,
-      { timeoutMs: 10_000, description: 'released Persona Activity recovery' },
+      { description: 'released Persona Activity recovery' },
     );
     if (!after) throw new Error('Expected the released Persona Activity to be recovered.');
 

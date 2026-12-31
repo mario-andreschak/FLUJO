@@ -1,4 +1,8 @@
+import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import {
+  isRuntimeProcessIdentityAlive, withWorkspaceRuntimeLock, type RuntimeProcessIdentity,
+} from '@/backend/services/enduringAgents/runtimeLock';
 import takeWhile from 'lodash/takeWhile';
 import { refusalOf, type Refusal } from '@/shared/refusal';
 import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
@@ -25,6 +29,8 @@ interface Saved extends Deletion {
   agents: string[];
   /** Who deletes, in a FLUJO with several people. */
   by?: string;
+  /** Which FLUJO process works on it, so another one on the same data folder leaves it alone while alive. */
+  worker?: RuntimeProcessIdentity;
 }
 
 interface Work extends Saved {
@@ -64,8 +70,8 @@ const isOver = ({ isDone, undo }: Deletion) => isDone && undo?.isDone !== false;
 const shown = ({ id, things, done, isDone, deleted, kept, undo }: Deletion): Deletion => ({ id, things, done, isDone, deleted, kept, undo });
 
 /** A disk that takes no file never stops the work. */
-async function save({ startedAt, by, through, agents, ...on }: Work): Promise<void> {
-  const saved: Saved = structuredClone({ ...shown(on), startedAt, by, through, agents });
+async function save({ startedAt, by, through, agents, worker, ...on }: Work): Promise<void> {
+  const saved: Saved = structuredClone({ ...shown(on), startedAt, by, through, agents, worker });
   await (on.undo?.isDone ? deleteCollectionItem(StorageKey.DELETIONS, on.id) : saveCollectionItem(StorageKey.DELETIONS, on.id, saved))
     .catch((error: unknown) => log.warn('Could not write down how far a deletion is.', error));
 }
@@ -149,20 +155,32 @@ async function forgetOldOnes(): Promise<void> {
   }
 }
 
+const isAtWorkElsewhere = async ({ worker }: Saved, here: RuntimeProcessIdentity): Promise<boolean> =>
+  Boolean(worker && worker.processInstanceId !== here.processInstanceId && await isRuntimeProcessIdentityAlive(worker));
+
 async function open(id: string, things: readonly ThingToDelete[], hands: Hands, isUndone: boolean): Promise<Work> {
   const works = worksHere();
   const known = works.get(id);
-  const opened = known ?? loadCollectionItem<Saved | undefined>(StorageKey.DELETIONS, id, undefined)
-    .catch((error: unknown) => void log.warn('Could not read how far a deletion was.', error))
-    .then((saved): Work => ({
-      id, things, done: 0, isDone: false, deleted: [], kept: [], through: [], agents: [], startedAt: Date.now(), by: currentAccountPrincipal()?.userId,
-      ...saved, ...(saved && !saved.through ? fromTheStart(saved) : {}), isResumed: Boolean(saved), ended: Promise.resolve(),
-    }));
+  const opened = known ?? Promise.all([
+    loadCollectionItem<Saved | undefined>(StorageKey.DELETIONS, id, undefined)
+      .catch((error: unknown) => void log.warn('Could not read how far a deletion was.', error)),
+    learnRunOwner(),
+  ]).then(([saved, worker]): Work => ({
+    id, things, done: 0, isDone: false, deleted: [], kept: [], through: [], agents: [], startedAt: Date.now(), by: currentAccountPrincipal()?.userId,
+    ...saved, ...(saved && !saved.through ? fromTheStart(saved) : {}), worker, isResumed: Boolean(saved), ended: Promise.resolve(),
+  }));
   works.set(id, opened);
   const on = await opened;
   const isUndoneNow = isUndone && !on.undo;
-  if (isUndoneNow) on.undo = notBackYet();
-  if (!known || isUndoneNow) goOn(on, hands);
+  if (isUndoneNow) {
+    on.undo = notBackYet();
+    on.isResumed = false;
+  }
+  if (!known || isUndoneNow) {
+    on.worker = await learnRunOwner();
+    if (!isOver(on)) await save(on);
+    goOn(on, hands);
+  }
   return on;
 }
 
@@ -177,10 +195,45 @@ export async function undoDeletion(id: string, hands: Hands): Promise<void> {
   await open(id, [], hands, true);
 }
 
+async function resumeSavedFor(by: string | undefined, hands: Hands): Promise<{ resumed: number; elsewhere: Deletion[] }> {
+  const works = worksHere();
+  const worker = await learnRunOwner();
+  const candidates: Saved[] = [];
+  const elsewhere: Deletion[] = [];
+  for (const saved of await listCollectionItems<Saved>(StorageKey.DELETIONS)) {
+    if (saved.by !== by || isOver(saved) || works.has(saved.id)) continue;
+    if (await isAtWorkElsewhere(saved, worker)) elsewhere.push(shown(saved));
+    else candidates.push(saved);
+  }
+  if (candidates.length === 0) return { resumed: 0, elsewhere };
+  return withWorkspaceRuntimeLock('deletions', async () => {
+    let resumed = 0;
+    for (const { id } of candidates) {
+      if (works.has(id)) continue;
+      const fresh = await loadCollectionItem<Saved | undefined>(StorageKey.DELETIONS, id, undefined).catch(() => undefined);
+      if (!fresh || fresh.by !== by || isOver(fresh)) continue;
+      if (await isAtWorkElsewhere(fresh, worker)) {
+        elsewhere.push(shown(fresh));
+        continue;
+      }
+      await open(fresh.id, fresh.things, hands, Boolean(fresh.undo));
+      resumed += 1;
+    }
+    return { resumed, elsewhere };
+  });
+}
+
 /** What this person deletes or brings back right now. */
-export async function runningDeletions(): Promise<Deletion[]> {
+export async function runningDeletions(hands?: Hands): Promise<Deletion[]> {
   const by = currentAccountPrincipal()?.userId;
-  return (await Promise.all(worksHere().values())).filter(on => on.by === by && !isOver(on)).map(shown);
+  const elsewhere = hands ? (await resumeSavedFor(by, hands)).elsewhere : [];
+  const here = (await Promise.all(worksHere().values())).filter(on => on.by === by && !isOver(on)).map(shown);
+  return [...here, ...elsewhere];
+}
+
+export async function resumeInterruptedDeletions(hands: Hands): Promise<{ resumed: number }> {
+  const { resumed } = await resumeSavedFor(undefined, hands);
+  return { resumed };
 }
 
 /** How far it is: at its end, or after a moment. */

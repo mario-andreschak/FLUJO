@@ -11,9 +11,9 @@ it('qualifies the installed native CLI through real stdio with an empty isolated
   finally {
     const target = path.resolve(home), parent = path.resolve(os.tmpdir());
     if (path.dirname(target) !== parent || !path.basename(target).startsWith('flujo-codex-protocol-')) throw new Error('Unsafe test cleanup');
-    await fs.rm(target, { recursive: true, force: true });
+    await fs.rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
-}, 60000);
+});
 
 it('orders stable versions numerically and refuses downgrade, prerelease and malformed candidates', () => {
   expect(newerCodexVersion('0.162.1', '0.99.9')).toBe(true);

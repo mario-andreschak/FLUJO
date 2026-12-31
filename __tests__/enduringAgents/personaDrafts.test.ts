@@ -6,8 +6,11 @@ import {
   listPersonas,
   updatePersonaCreationDraft,
 } from '@/backend/services/enduringAgents';
+import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
+import { finishPersonaCreationDraft } from '@/backend/services/enduringAgents/personaDrafts';
 import { listTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
+import { saveCollectionItem } from '@/utils/storage/backend';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 
@@ -48,6 +51,16 @@ describe('Persona creation drafts', () => {
       });
       expect(await listPersonaCreationDrafts()).toEqual([draft]);
       expect(await listPersonas()).toEqual([]);
+    });
+  });
+
+  it('lists the others and finishes them although one is damaged', async () => {
+    await runWithWorkspace(workspaceId('damaged'), async () => {
+      const draft = await createPersonaCreationDraft({ id: 'draft_whole', payload });
+      await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.personaCreationDrafts, 'draft_damaged', { id: 'draft_damaged', payload: {} });
+      expect(await listPersonaCreationDrafts()).toEqual([draft]);
+      await finishPersonaCreationDraft(payload.idempotencyKey);
+      expect(await listPersonaCreationDrafts()).toEqual([]);
     });
   });
 

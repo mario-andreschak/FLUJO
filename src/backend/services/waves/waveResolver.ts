@@ -53,6 +53,7 @@ export interface WaveResolverExecutionEntry {
 export interface ResolveWavesInput {
   executions: WaveResolverExecutionEntry[];
   flows: Flow[];
+  personaNames?: ReadonlyMap<string, string>;
   paused?: boolean;
   /** Injectable clock for deterministic tests. */
   now?: number;
@@ -183,6 +184,11 @@ export function resolveWaves(input: ResolveWavesInput): WavesResponse {
 
   const flowsById = new Map<string, Flow>();
   for (const flow of input.flows) flowsById.set(flow.id, flow);
+  const flowNameOf = (exec: PlannedExecution): string | undefined => {
+    const flow = flowsById.get(exec.flowId);
+    const personaId = exec.personaId ?? flow?.personaOwnership?.personaId;
+    return (personaId && input.personaNames?.get(personaId)) ?? flow?.name;
+  };
 
   // Index executions.
   const entryById = new Map<string, WaveResolverExecutionEntry>();
@@ -191,9 +197,11 @@ export function resolveWaves(input: ResolveWavesInput): WavesResponse {
   for (const entry of entries) {
     entryById.set(entry.execution.id, entry);
     const fid = entry.execution.flowId;
-    if (!entriesByFlowId.has(fid)) entriesByFlowId.set(fid, []);
-    entriesByFlowId.get(fid)!.push(entry);
-    const fname = flowsById.get(fid)?.name;
+    if (fid) {
+      if (!entriesByFlowId.has(fid)) entriesByFlowId.set(fid, []);
+      entriesByFlowId.get(fid)!.push(entry);
+    }
+    const fname = flowNameOf(entry.execution);
     if (fname) {
       if (!entriesByFlowName.has(fname)) entriesByFlowName.set(fname, []);
       entriesByFlowName.get(fname)!.push(entry);
@@ -223,7 +231,7 @@ export function resolveWaves(input: ResolveWavesInput): WavesResponse {
       name: exec.name,
       enabled: exec.enabled,
       flowId: exec.flowId,
-      flowName: flow?.name,
+      flowName: flowNameOf(exec),
       triggerKind: kind,
       isRoot: isRootKind(kind),
       timing,

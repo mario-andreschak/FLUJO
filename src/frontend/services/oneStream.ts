@@ -1,7 +1,7 @@
 "use client";
 
 import { holdLock } from '@/frontend/utils/windowLock';
-import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { DEFAULT_WORKSPACE, getSelectedWorkspace, isValidWorkspaceName, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { CHANGE_TOPICS, type ChangeTopic, type ChangeWord } from '@/shared/types/changes';
 import type { ChatPageStreamRequest, ChatPageWord, FleetWord, SharedPageWord, SharedPositions } from '@/shared/types/chatPage';
 import { v4 as uuidv4 } from 'uuid';
@@ -86,7 +86,7 @@ function note(connection: Connection, word: SharedWord): void {
 }
 
 /** Has the one connection for everybody that joins, and says who each word is for. */
-function haveConnection(pass: (message: Message) => void) {
+function haveConnection(workspace: string, pass: (message: Message) => void) {
   const wishes = new Map<string, Wish>();
   let serving: Connection | undefined;
   let opening: Connection | undefined;
@@ -143,7 +143,7 @@ function haveConnection(pass: (message: Message) => void) {
     for (const after of new Set(wanted.flatMap(({ fleet }) => fleet ? fleet.after ?? '' : []))) query.append('fleet', after);
 
     const text = query.toString();
-    const source = new EventSource(withWorkspaceUrl(text ? `${ADDRESS}?${text}` : ADDRESS));
+    const source = new EventSource(withWorkspaceUrl(text ? `${ADDRESS}?${text}` : ADDRESS, workspace));
     const connection: Connection = {
       source, ids: new Set(wishes.keys()), saysChanges, openedAt: Date.now(), heardAt: Date.now(), told: { chats: {} }, changedAt: new Map(),
     };
@@ -244,7 +244,7 @@ function wordFor({ page, changes, fleet }: Wish, word: SharedWord): HeardWord | 
 }
 
 /** This window among the others. */
-function joinWindows(address: string, onEnd: () => void) {
+function joinWindows(address: string, workspace: string, onEnd: () => void) {
   const own = new Map<string, { listener: Listener; wish: Wish }>();
   let channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(address) : undefined;
   let connection: ReturnType<typeof haveConnection> | undefined;
@@ -284,7 +284,7 @@ function joinWindows(address: string, onEnd: () => void) {
   };
 
   const takeOver = () => {
-    const mine = haveConnection(message => {
+    const mine = haveConnection(workspace, message => {
       channel?.postMessage(message);
       hear(message);
     });
@@ -341,12 +341,13 @@ function joinWindows(address: string, onEnd: () => void) {
 
 const joined = new Map<string, ReturnType<typeof joinWindows>>();
 
-/** Hears what FLUJO says about the workspace of this window until the returned function is called. */
-export function listen(listener: Listener): () => void {
-  const address = withWorkspaceUrl(ADDRESS);
+/** Hears what FLUJO says about the workspace of this window (or `workspace`) until the returned function is called. */
+export function listen(listener: Listener, workspace = getSelectedWorkspace()): () => void {
+  const target = isValidWorkspaceName(workspace) ? workspace : DEFAULT_WORKSPACE;
+  const address = withWorkspaceUrl(ADDRESS, target);
   let join = joined.get(address);
   if (!join) {
-    join = joinWindows(address, () => joined.delete(address));
+    join = joinWindows(address, target, () => joined.delete(address));
     joined.set(address, join);
   }
   return join(listener);

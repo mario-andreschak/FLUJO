@@ -4,6 +4,7 @@ import { readAppStatuses } from './appStatuses';
 import { rememberToolCount } from './toolCounts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import * as serviceSkills from './serviceSkills';
+import * as serviceViews from './serviceViews';
 import { mcpProtocolError } from './protocolErrors';
 import { isUnparsableStdioLine, logTransportError, transportForHostInspection } from './transportInspection';
 import { clearLegacyInferredOAuthScopesForHeaderAuth, hasConfiguredAuthorizationHeader } from './headerAuthScopes';
@@ -18,7 +19,7 @@ import { ownToolCallInFlight, withToolCallInFlight } from './toolCallsInFlight';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getHarnessExecution, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
-import { awayFailure } from './appsThere';
+import { awayFailure, remoteAppForCall } from './appsThere';
 import { executionApprovalFailure } from './executionApproval';
 import { executionRefusal, startRefusal } from './startRefusal';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -63,13 +64,15 @@ import {
   waitUntilUnused,
 } from "./lifecycleCoordinator";
 import { stillUpdating } from './restingApps';
+import { stampCreatedTicket } from './createdTicket';
+import { afterClosing, isClosing } from '@/backend/closing';
 import {
   acquireLease,
   closeAfterRunningCalls,
+  endsDuringCalls,
   pinServer,
   staysWhileInUse,
   unpinServer,
-  type AcquireResult,
 } from "./mcpLeasePool";
 import { serverConfigInUse } from "./retiringServers";
 import { ByApp, connectionName } from "./connectionNames";
@@ -137,17 +140,19 @@ import {
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
 } from "./negotiatingClient";
-import { foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { setNodeRoots as setNodeRootsOverlay } from "./roots";
 import { carriedByToolCall } from "./runPass";
+import { foldersOfChat, listWithReconnect } from "./appLists";
+import { leaseForPerson, type AppLease, type AppUseRequest } from "./appUse";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
-  createdTicketIdFromMcpResult,
   injectTrustedFlujoToolContext,
   trustedFlujoTicketConversationId,
   type TrustedMcpToolInvocationContext,
 } from "./trustedToolContext";
 import {
   cancelExternalAuthorization,
+  checkExternalAuthorizationForToolCall,
   clearExternalAuthorizationState,
   confirmExternalAuthorization,
   declineExternalAuthorization,
@@ -187,20 +192,18 @@ export class MCPService {
   // preserves the cross-module-instance sharing the global maps exist for, and
   // keeps every existing caller (and test that pokes global.__mcp_clients
   // directly) behaving byte-for-byte as it did before workspaces existed.
-  private stderrLogsBase: Map<string, string[]> = new ByApp(); // Store stderr logs for each server
   private get stderrLogs(): Map<string, string[]> {
-    return scopedRegistry("stderrLogs", this.stderrLogsBase);
+    return scopedRegistry("stderrLogs", global.__mcp_stderr_logs!);
   }
   // Last connection failure per server. Unlike stderrLogs (which is reset at the start of
   // every connection attempt to capture a fresh run), this persists until the server next
   // connects successfully, so getServerStatus() can always report why a server is down -
   // even during the brief window of an in-flight reconnect.
-  private lastConnectionErrorBase: Map<string, string> = new AppStates();
   private get namedFailures(): Map<string, MCPServiceResponse> {
     return scopedRegistry('namedFailures', global.__mcp_named_failures!);
   }
   private get lastConnectionError(): Map<string, string> {
-    return scopedRegistry("lastConnectionError", this.lastConnectionErrorBase);
+    return scopedRegistry("lastConnectionError", global.__mcp_last_connection_error!);
   }
   // De-dupes concurrent connectServer() calls for the same server (see connectServer below).
   private inFlightConnectsBase: Map<string, Promise<MCPServiceResponse>> =
@@ -727,7 +730,7 @@ export class MCPService {
         // as FLUJO-initiated and does not schedule a reconnect (see deregisterClient).
         this.deregisterClient(config.name);
         const replaced = client;
-        const close = () => safelyCloseClient(replaced, config.name, config);
+        const close = () => safelyCloseClient(replaced, config.name, config, endsDuringCalls(replaced));
         try {
           if (!closeAfterRunningCalls(replaced, config.name, config, close)) {
             const closed = await close();
@@ -1248,7 +1251,7 @@ export class MCPService {
         catch (error) { teardownFailure = error; }
         // Cleanup owns the client now and must finish even after request revocation.
         try {
-          const close = () => safelyCloseClient(closingClient, serverName, config);
+          const close = () => safelyCloseClient(closingClient, serverName, config, endsDuringCalls(closingClient));
           if (options.afterRunningCalls && !teardownFailure && closeAfterRunningCalls(closingClient, serverName, config, close)) return;
           const observation = await close();
           if (teardownFailure) throw teardownFailure;
@@ -1308,13 +1311,17 @@ export class MCPService {
     }, reason);
  }
 
+  private currentName(serverName: string, executionExtensionContext?: ExecutionExtensionContext): Promise<string> | string {
+    return executionExtensionContext || isProtectedExecutionServer(serverName) ? serverName : currentServerName(serverName);
+  }
+
   async listServerEvents(serverName: string): Promise<{
     supported: boolean;
     channel: boolean;
     events: McpEventDescriptor[];
     error?: string;
   }> {
-    return serviceEvents.listServerEvents(this, serverName);
+    return serviceEvents.listServerEvents(this, await this.currentName(serverName));
   }
 
   async unsubscribeServerEvent(serverName: string, request: McpEventUnsubscribeRequest): Promise<void> {
@@ -1347,12 +1354,15 @@ export class MCPService {
    * Consumers should prefer this over `connectServer` + `getClient`: while the
    * lease is held the idle sweep and LRU eviction cannot close the server, and
    * `lease.isStale()` reports a config-generation replacement so a caller can
-   * never keep using a client that is being torn down.
+   * never keep using a client that is being torn down. Every use also asks
+   * whether the person it is for may use the app (appUse.ts).
    */
-  acquireServerLease(serverName: string, executionExtensionContext?: ExecutionExtensionContext): Promise<AcquireResult> {
-    return acquireLease(this, serverName, executionExtensionContext
+  async acquireServerLease(
+    serverName: string, executionExtensionContext?: ExecutionExtensionContext, use: AppUseRequest = {},
+  ): Promise<AppLease> {
+    return leaseForPerson(await this.getServerConfig(serverName).catch(() => null), use, () => acquireLease(this, serverName, executionExtensionContext
       ? (name) => this.connectServer(name, executionExtensionContext)
-      : undefined);
+      : undefined));
   }
 
   /** Pin a server against idle/LRU closure (subscriptions, MCP App sessions, tasks). */
@@ -1373,6 +1383,7 @@ export class MCPService {
    * transport rather than short-circuiting on the stale one still sitting in the map.
    */
   async forceReconnect(serverName: string, expectedClient?: Client): Promise<MCPServiceResponse> {
+    serverName = await this.currentName(serverName);
     await assertBundledFlujoWorkloadEffectCurrent();
     assertMcpRuntimeAuthorityRetired(serverName);
     if (expectedClient) {
@@ -1396,7 +1407,7 @@ export class MCPService {
       // (see deregisterClient) and does not schedule a competing reconnect.
       this.deregisterClient(serverName);
       const config = await this.getServerConfig(serverName);
-      const close = () => safelyCloseClient(existing, serverName, config || undefined);
+      const close = () => safelyCloseClient(existing, serverName, config || undefined, endsDuringCalls(existing));
       try {
         if (!expectedClient || !closeAfterRunningCalls(existing, serverName, config, close)) await close();
       } catch (closeError) {
@@ -1428,6 +1439,7 @@ export class MCPService {
   ): Promise<{ tools: ToolResponse[]; nextCursor?: string; error?: string }> {
     const executionExtensionContext = typeof cursorOrExecutionContext === 'string' ? undefined : cursorOrExecutionContext;
     const pageCursor = typeof cursorOrExecutionContext === 'string' ? cursorOrExecutionContext : cursor;
+    serverName = await this.currentName(serverName, executionExtensionContext);
     log.debug(
       `listServerTools: Entering method for server ${serverName}, audience ${audience}`,
     );
@@ -1533,6 +1545,7 @@ export class MCPService {
     authorizationId: string,
     options: { signal?: AbortSignal } = {},
   ) {
+    serverName = await this.currentName(serverName);
     let client = this.getClient(serverName);
     if (!client) {
       const reconnect = await this.forceReconnect(serverName);
@@ -1553,16 +1566,16 @@ export class MCPService {
     );
   }
 
-  confirmExternalAuthorization(serverName: string, sessionId: string) {
-    return confirmExternalAuthorization(serverName, sessionId);
+  async confirmExternalAuthorization(serverName: string, sessionId: string) {
+    return confirmExternalAuthorization(await this.currentName(serverName), sessionId);
   }
 
-  declineExternalAuthorization(serverName: string, sessionId: string): boolean {
-    return declineExternalAuthorization(serverName, sessionId);
+  async declineExternalAuthorization(serverName: string, sessionId: string): Promise<boolean> {
+    return declineExternalAuthorization(await this.currentName(serverName), sessionId);
   }
 
-  cancelExternalAuthorization(serverName: string, sessionId?: string): boolean {
-    return cancelExternalAuthorization(serverName, sessionId);
+  async cancelExternalAuthorization(serverName: string, sessionId?: string): Promise<boolean> {
+    return cancelExternalAuthorization(await this.currentName(serverName), sessionId);
   }
 
   /**
@@ -1581,7 +1594,7 @@ export class MCPService {
     trustedContext?: TrustedMcpToolInvocationContext,
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
-    if (!executionExtensionContext) serverName = await currentServerName(serverName);
+    serverName = await this.currentName(serverName, executionExtensionContext);
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
     const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId, signal);
     if (answered) return answered;
@@ -1620,6 +1633,13 @@ export class MCPService {
     }
 
     let client = this.getClient(serverName);
+    const remote = await remoteAppForCall(
+      protectedDispatch,
+      () => this.getServerConfig(serverName),
+      async () => { await this.connectServer(serverName); return this.getClient(serverName); },
+      trustedContext?.conversationId,
+      toolName,
+    );
 
     // Self-heal BEFORE invoking the tool, and only when there is NO client in the map
     // (e.g. right after a FLUJO restart, or a dropped connection that cleared the map).
@@ -1633,11 +1653,19 @@ export class MCPService {
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on
     // demand, which is what makes lazy pooling transparent here.
-    const acquire = () => this.acquireServerLease(serverName, executionExtensionContext);
-    const { lease, error: leaseError } = protectedDispatch ? await acquire() : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
+    const acquire = () => this.acquireServerLease(
+      serverName, executionExtensionContext, { tool: toolName, chatFolders: async () => carried },
+    );
+    const { lease, refusal, ownFiles, error: leaseError } = protectedDispatch
+      ? await acquire()
+      : remote.resuming && !client
+      ? await leaseForPerson(remote.config, { tool: toolName, chatFolders: async () => carried }, async () => ({ success: true }))
+      : await leaseWithSavedSettings(serverName, acquire, () => this.connectServer(serverName));
+    if (refusal) return { ...refusal, toolName };
+    const handedOver = { ...carried, ...ownFiles };
     if (lease) {
       client = lease.client;
-    } else if (!client) {
+    } else if (!client && !remote.resuming) {
       log.warn(
         `callTool: Lease acquisition for ${serverName} failed: ${leaseError}`,
       );
@@ -1666,44 +1694,8 @@ export class MCPService {
       // Fail closed before invoking a side-effecting tool. This gate is shared by
       // chat, normal flows, scheduled runs, polls, and MCP Apps, so a background
       // execution can never discover account setup by opening UI after the fact.
-      if (client && serverSupportsExternalAuthorization(client)) {
-        try {
-          const authorization = await getExternalAuthorizationStatus(
-            client,
-            serverName,
-            { force: true },
-          );
-          if (authorization.blockingAuthorization) {
-            const requiredAuthorization = authorization.blockingAuthorization;
-            const error =
-              requiredAuthorization.message ||
-              `${requiredAuthorization.label} authorization is required. Open the MCP page to authenticate before running this flow.`;
-            log.warn(`callTool: blocked ${serverName}/${toolName}: ${error}`);
-            return {
-              success: false,
-              error,
-              errorType: "stdio-oauth-required",
-              statusCode: 428,
-              requiresAuthentication: true,
-            };
-          }
-        } catch (authorizationError) {
-          if (authorizationError instanceof BundledFlujoWorkloadError) throw authorizationError;
-          const detail =
-            authorizationError instanceof Error
-              ? authorizationError.message
-              : String(authorizationError);
-          log.warn(
-            `callTool: mcp-stdio-oauth readiness check failed for ${serverName}: ${detail}`,
-          );
-          return {
-            success: false,
-            error: `Could not verify account readiness for '${serverName}': ${detail}`,
-            errorType: "stdio-oauth-status",
-            statusCode: 503,
-          };
-        }
-      }
+      const blocked = await checkExternalAuthorizationForToolCall(client, serverName, toolName);
+      if (blocked) return blocked;
 
       const trustedToolConfig = source === "model"
         && toolName === "create_ticket_for_human"
@@ -1737,7 +1729,8 @@ export class MCPService {
         for (let round = 0; ; round += 1) {
           const outcome = await callToolFunction(
             client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
-            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, carried,
+            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, handedOver,
+            remote.app,
           );
           // URLElicitationRequiredError (-32042): the server needs the person to
           // open a link first. Ask in the calling run, then try the call again.
@@ -1748,24 +1741,8 @@ export class MCPService {
           ownToolCallInFlight()?.restartLimit();
         }
       });
-      if (result.success && trustedTicketConversationId) {
-        const ticketId = createdTicketIdFromMcpResult(result.data);
-        if (ticketId) {
-          try {
-            const { ticketService } = await import('@/backend/services/ticket');
-            await ticketService.stampPersonaAttributionFromTrustedConversation(
-              ticketId,
-              trustedTicketConversationId,
-            );
-          } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
-            // The ticket already exists; keep the tool result truthful while
-            // surfacing a storage failure for operators instead of trusting an
-            // unverified payload at the HTTP boundary.
-            log.error(`callTool: Failed to stamp trusted ticket attribution for ${ticketId}`, error);
-          }
-        }
-      }
+      if (result.success && trustedTicketConversationId) await stampCreatedTicket(result.data, trustedTicketConversationId);
+      if (!result.success && isClosing()) return afterClosing();
       log.info(`callTool: Called tool ${toolName} on ${serverName}`);
       return result;
     } catch (error) {
@@ -1780,67 +1757,11 @@ export class MCPService {
     }
   }
 
-  /**
-   * Call a tool on behalf of an MCP App frame.
-   *
-   * The app supplies only a tool name and arguments; `serverName` comes from
-   * the host frame that instantiated it. The low-level call verifies
-   * `_meta.ui.visibility` against definitions listed from that exact client
-   * immediately before dispatch. A failed authorization listing is safe to
-   * reconnect and retry once because the tool has not executed yet.
-   */
-  async callToolFromApp(
-    serverName: string,
-    toolName: string,
-    args: ToolArgs,
-    timeout?: number,
-    signal?: AbortSignal,
-    ownerScope?: string,
+  callToolFromApp(
+    serverName: string, toolName: string, args: ToolArgs, timeout?: number, signal?: AbortSignal, ownerScope?: string,
     onProgress?: (progress: ToolCallProgress) => void,
   ): Promise<MCPServiceResponse> {
-    const appAccess = await this.checkMcpAppAccess(serverName);
-    if (appAccess) return appAccess;
-
-    let result = await this.callTool(
-      serverName,
-      toolName,
-      args,
-      timeout,
-      onProgress,
-      undefined,
-      signal,
-      "app",
-      ownerScope,
-    );
-
-    if (result.errorType !== "tool-authorization-list") {
-      return result;
-    }
-
-    log.warn(
-      `callToolFromApp: visibility lookup failed for ${serverName}/${toolName}; reconnecting and retrying once before dispatch`,
-    );
-    const reconnect = await this.forceReconnect(serverName);
-    if (!reconnect.success) {
-      return {
-        success: false,
-        ...refusalOf(reconnect, result.error),
-        statusCode: result.statusCode,
-      };
-    }
-
-    result = await this.callTool(
-      serverName,
-      toolName,
-      args,
-      timeout,
-      onProgress,
-      undefined,
-      signal,
-      "app",
-      ownerScope,
-    );
-    return result;
+    return serviceViews.callToolFromApp(this, { serverName, toolName, args, timeout, signal, ownerScope, onProgress });
   }
 
   /**
@@ -1850,99 +1771,14 @@ export class MCPService {
    * Apps off. An unset switch means on (mcpClientFeatures.ts).
    */
   async isMcpAppAccessEnabled(serverName: string): Promise<boolean> {
+    serverName = await this.currentName(serverName);
     const config = await this.getServerConfig(serverName);
     if (config?.disabled === true) return false;
     return !!config && mcpAppsEnabled(config);
   }
 
-  private async checkMcpAppAccess(
-    serverName: string,
-  ): Promise<MCPServiceResponse | null> {
-    if (await this.isMcpAppAccessEnabled(serverName)) return null;
-
-    const error = `MCP Apps are not enabled for server '${serverName}'. Enable them on the MCP page before opening or using this app.`;
-    log.warn(`MCP App access denied: ${error}`);
-    return { success: false, error, statusCode: 403 };
-  }
-
-  /**
-   * Read a resource on behalf of an MCP App View. Unlike host/control-plane
-   * resource reads, this re-checks the server's current opt-in on every request
-   * so disabling MCP Apps revokes already-persisted or already-open Views.
-   */
-  async readResourceFromApp(
-    serverName: string,
-    uri: string,
-  ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    const appAccess = await this.checkMcpAppAccess(serverName);
-    if (appAccess)
-      return appAccess as MCPServiceResponse<MCPReadResourceResult>;
-    return this.readResource(serverName, uri, 'app');
-  }
-
-  /**
-   * Run a list-capability call, reconnecting once if the cached client is stale/dead.
-   *
-   * Same rationale as listServerTools: a client object in the map does not guarantee a
-   * live connection, so a recoverable blip should not silently strip a node's bound
-   * resources/prompts. `lister` returns its own typed shape carrying an optional `error`;
-   * a present `error` triggers a single force-reconnect-and-retry. Capability-absent
-   * servers return an empty list with NO error (see resources.ts/prompts.ts), so they do
-   * not trigger a pointless reconnect.
-   */
-  private async listWithReconnect<T extends { error?: string }>(
-    serverName: string,
-    lister: (client: Client | undefined, serverName: string) => Promise<T>,
-    emptyResult: T,
-  ): Promise<T> {
-    // Point-of-use guard on top of the connect-time hard gate (issue #54).
-    if (await this.isServerDisabled(serverName)) {
-      log.warn(`listWithReconnect: ${serverName} is turned off`);
-      return { ...emptyResult, ...appOff(serverName) };
-    }
-
-    const listLeased = async (): Promise<{ client?: Client; result: T }> => {
-      const acquired = await this.acquireServerLease(serverName);
-      if (!acquired.lease) return { result: { ...emptyResult, ...refusalOf(acquired, 'Server not connected') } };
-      const lease = acquired.lease;
-      try {
-        const result = await lister(lease.client, serverName);
-        if (lease.isStale() || this.getClient(serverName) !== lease.client) {
-          return { client: lease.client, result: { ...emptyResult, error: 'MCP connection changed during discovery. Try again.' } };
-        }
-        return { client: lease.client, result };
-      } finally {
-        lease.release();
-      }
-    };
-    let { client, result } = await listLeased();
-    if (!result.error || !client) {
-      return result;
-    }
-
-    log.warn(
-      `listWithReconnect: Listing for ${serverName} failed (${result.error}); forcing reconnect and retrying once`,
-    );
-    const reconnect = await this.forceReconnect(serverName, client);
-    if (!reconnect.success) {
-      log.warn(
-        `listWithReconnect: Reconnect for ${serverName} failed: ${reconnect.error}`,
-      );
-      return { ...emptyResult, ...refusalOf(reconnect, result.error) };
-    }
-
-    ({ client, result } = await listLeased());
-    if (result.error) {
-      log.warn(
-        `listWithReconnect: Retry after reconnect still failed for ${serverName}:`,
-        result.error,
-      );
-    } else {
-      log.info(
-        `listWithReconnect: Recovered after reconnect for ${serverName}`,
-      );
-    }
-    return result;
+  readResourceFromApp(serverName: string, uri: string): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+    return serviceViews.readResourceFromApp(this, serverName, uri);
   }
 
   /**
@@ -1955,12 +1791,10 @@ export class MCPService {
     conversationId?: string,
   ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(`listServerResources: Entering method for server ${serverName}`);
-    const folders = conversationId
-      ? await foldersForToolCall(await this.getServerConfig(serverName).catch(() => null), conversationId)
-      : {};
-    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
-      resourceListFor(client, name, cursor, folders), { resources: [] });
+    return listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(this, serverName, (client, name, folders) =>
+      resourceListFor(client, name, cursor, folders), { resources: [] }, () => foldersOfChat(() => this.getServerConfig(serverName), conversationId));
   }
 
   /**
@@ -1971,32 +1805,39 @@ export class MCPService {
     cursor?: string,
   ): Promise<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resourceTemplates: [], error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(
       `listServerResourceTemplates: Entering method for server ${serverName}`,
     );
-    return this.listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
+    return listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(this, serverName, (client, name) =>
       resourceTemplatesOf(client, name, cursor), {
       resourceTemplates: [],
     });
   }
 
   /**
-   * Read a resource's contents from a server (#15).
+   * Read a resource's contents from a server (#15). Pass the chat it is for:
+   * somebody who has only the workspace's files also has those of its project.
    */
   async readResource(
     serverName: string,
     uri: string,
     source: ToolCallSource = 'host',
+    conversationId?: string,
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source), `${serverName}::${uri}`);
+    serverName = await this.currentName(serverName);
+    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source, conversationId]), () => this.readResourceUncached(serverName, uri, source, conversationId), `${serverName}::${uri}`);
   }
 
-  private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+  private async readResourceUncached(
+    serverName: string, uri: string, source: ToolCallSource, conversationId: string | undefined,
+  ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
-    const acquired = await this.acquireServerLease(serverName);
+    const acquired = await this.acquireServerLease(serverName, undefined, { chatFolders: () => foldersOfChat(() => this.getServerConfig(serverName), conversationId) });
+    if (acquired.refusal) return { ...acquired.refusal, data: undefined };
     if (!acquired.lease) return { success: false, errorCode: acquired.errorCode, ...refusalOf(acquired, 'Server not connected') };
     try {
-      const result = await readResourceFn(acquired.lease.client, serverName, uri, source);
+      const result = await readResourceFn(acquired.lease.client, serverName, uri, source, acquired.ownFiles);
       log.info(`readResource: Read resource ${uri} on ${serverName}`);
       return result;
     } finally {
@@ -2019,7 +1860,7 @@ export class MCPService {
     skillsCapability?: McpSkillsExtensionCapability;
     appsCapability?: Record<string, unknown>;
   }> {
-    return serviceSkills.getServerProxyCapabilities(this.skillsHost(), serverName);
+    return serviceSkills.getServerProxyCapabilities(this.skillsHost(), await this.currentName(serverName));
   }
 
   async listServerSkills(
@@ -2027,14 +1868,14 @@ export class MCPService {
     cursor?: string,
     signal?: AbortSignal,
   ): Promise<McpServerSkillsResult> {
-    return serviceSkills.listServerSkills(this.skillsHost(), serverName, cursor, signal);
+    return serviceSkills.listServerSkills(this.skillsHost(), await this.currentName(serverName), cursor, signal);
   }
 
   async getServerSkill(
     serverName: string,
     uri: string,
   ): Promise<MCPServiceResponse<McpGetSkillResult>> {
-    return serviceSkills.getServerSkill(this.skillsHost(), serverName, uri);
+    return serviceSkills.getServerSkill(this.skillsHost(), await this.currentName(serverName), uri);
   }
 
   async readServerSkillDirectory(
@@ -2042,7 +1883,7 @@ export class MCPService {
     uri: string,
     cursor?: string,
   ): Promise<MCPServiceResponse<McpReadSkillDirectoryResult>> {
-    return serviceSkills.readServerSkillDirectory(this.skillsHost(), serverName, uri, cursor);
+    return serviceSkills.readServerSkillDirectory(this.skillsHost(), await this.currentName(serverName), uri, cursor);
   }
 
   async readVerifiedSkillResource(
@@ -2050,7 +1891,7 @@ export class MCPService {
     skillUri: string,
     resourceUri: string,
   ): Promise<MCPServiceResponse<McpVerifiedSkillResource>> {
-    return serviceSkills.readVerifiedSkillResource(this.skillsHost(), serverName, skillUri, resourceUri);
+    return serviceSkills.readVerifiedSkillResource(this.skillsHost(), await this.currentName(serverName), skillUri, resourceUri);
   }
 
   async loadVerifiedSkill(
@@ -2058,7 +1899,7 @@ export class MCPService {
     skillUri: string,
     conversationId: string,
   ): Promise<MCPServiceResponse<McpLoadedSkill>> {
-    return serviceSkills.loadVerifiedSkill(this.skillsHost(), serverName, skillUri, conversationId);
+    return serviceSkills.loadVerifiedSkill(this.skillsHost(), await this.currentName(serverName), skillUri, conversationId);
   }
 
   /**
@@ -2068,8 +1909,9 @@ export class MCPService {
     serverName: string,
   ): Promise<{ prompts: MCPPrompt[]; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { prompts: [], error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(`listServerPrompts: Entering method for server ${serverName}`);
-    return this.listWithReconnect(serverName, listPrompts, { prompts: [] });
+    return listWithReconnect(this, serverName, listPrompts, { prompts: [] });
   }
 
   /**
@@ -2081,6 +1923,7 @@ export class MCPService {
     args?: Record<string, string>,
   ): Promise<MCPServiceResponse<MCPGetPromptResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
+    serverName = await this.currentName(serverName);
     log.debug(
       `getPrompt: Entering method for server ${serverName}, prompt ${promptName}`,
     );
@@ -2137,15 +1980,15 @@ export class MCPService {
     return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName, beforeChange);
   }
 
-  restoreServerConfig(deleted: MCPServerConfig): Promise<string> {
-    return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted);
+  restoreServerConfig(deleted: MCPServerConfig, placeFor: Parameters<typeof serverConfigUpdate.restoreServerConfig>[2]): Promise<string> {
+    return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted, placeFor);
   }
 
   /**
    * Get the connection status of an MCP server
    */
   async getServerStatus(serverName: string): ReturnType<typeof readServerStatus> {
-    return readServerStatus(this.statusHost(), serverName);
+    return readServerStatus(this.statusHost(), await this.currentName(serverName));
   }
 
   /** The status of every app by name, for the page that lists them all. It never waits for an app. */

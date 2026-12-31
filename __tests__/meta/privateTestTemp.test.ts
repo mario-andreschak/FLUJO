@@ -42,9 +42,9 @@ describe('the test run temp root', () => {
       const directory = await fs.mkdtemp(path.join(parent, 'private-proof-'));
       try {
         await expect(readPrivateApprovalAsync(await writeApproval(directory))).resolves.toEqual({ approved: true });
-      } finally { await fs.rm(directory, { recursive: true, force: true }); }
+      } finally { await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
     }
-  }, 60_000);
+  });
 
   it('does not stop FLUJO from refusing a folder other accounts can change', async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'shared-proof-'));
@@ -55,14 +55,14 @@ describe('the test run temp root', () => {
       const refused = await readPrivateApprovalAsync(filename).then(() => undefined, (error: Error) => error);
       expect(refused?.name).toBe('PrivateApprovalReadError');
       if (process.platform === 'win32') expect(refused?.message).toContain('not private to this account');
-    } finally { await fs.rm(directory, { recursive: true, force: true }); }
-  }, 60_000);
+    } finally { await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  });
 });
 
 describe('the private temp helper', () => {
   let scratch: string;
   beforeEach(async () => { scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'helper-')); });
-  afterEach(async () => { await fs.rm(scratch, { recursive: true, force: true }); });
+  afterEach(async () => { await fs.rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
   const makeFolder = async (directory: string) => { await fs.mkdir(directory, { recursive: true }); return directory; };
 

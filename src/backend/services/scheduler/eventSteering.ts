@@ -7,6 +7,7 @@ import {
   withdrawSteeringMessage,
 } from '@/backend/execution/flow/steeringInbox';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
+import { isForSomebodyElse, whoseWorkNow } from '@/backend/services/accounts/whoseWork';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import {
   loadPersistedConversationState,
@@ -23,6 +24,8 @@ import {
  *   Persona's mailbox). The in-memory inbox alone never counts.
  * - The message id is stable per event, so a retry, a late fold or a restart
  *   never adds the event twice.
+ * - A run that works for somebody else than the automation takes no event; it
+ *   counts as busy until it has ended.
  * - While the run is busy the event stays queued in the conversation and the
  *   caller asks again later (bounded wait per attempt). When the conversation
  *   is no longer running, a leftover copy is taken back out first, and only
@@ -122,6 +125,7 @@ export async function steerEventIntoConversation(
     withdrawSteeringMessage(conversationId, messageId);
     return { kind: 'not-running' };
   }
+  if (isForSomebodyElse(whoseWorkNow(), live)) return { kind: 'busy', reason: 'The conversation works for somebody else' };
   const watch = watchSteeringDelivery(conversationId, messageId);
   try {
     // Idempotent by id: a retry while the first copy waits adds nothing.

@@ -229,7 +229,7 @@ export class ChatsWithAis {
     try {
       return await work();
     } finally {
-      await fs.rm(file, { recursive: true });
+      await fs.rm(file, { recursive: true, maxRetries: 10, retryDelay: 100 });
       await fs.rename(`${file}.kept`, file);
     }
   }

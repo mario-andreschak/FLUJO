@@ -9,12 +9,14 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import pauses from 'node:timers/promises';
+import workerThreads, { type Worker } from 'node:worker_threads';
 import { EventSource } from 'eventsource';
 import { createChatPageApi } from '@/frontend/chat/api';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 import { goneProcess } from './goneProcess';
 import { nextTurn, waitUntil } from './waitFor';
 
@@ -24,7 +26,8 @@ import { nextTurn, waitUntil } from './waitFor';
  */
 
 type Tools = Array<{ name: string; args: Record<string, unknown> }>;
-type Said = string | Tools | { refusal: string; status?: number };
+type PictureReply = { text: string; images: string[] };
+type Said = string | Tools | PictureReply | { refusal: string; status?: number };
 interface Asked { text: string; answer: (said: Said) => void; begin: (words: string) => void }
 
 /** The AI behind the agents of the test. */
@@ -72,7 +75,7 @@ export class PlayedAi {
     }
     this.told.push(text);
     const answer = (said: Said) => {
-      if (typeof said === 'string' || Array.isArray(said)) speak(response, body.stream === true, said, this.told.length);
+      if (typeof said === 'string' || Array.isArray(said) || 'images' in said) speak(response, body.stream === true, said, this.told.length);
       else response.writeHead(said.status ?? 400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: said.refusal } }));
     };
     if (this.refusesWith !== undefined) {
@@ -94,11 +97,20 @@ function write(response: ServerResponse, delta: unknown, finish: string | null =
   response.write(`data: ${JSON.stringify({ ...PLAYED, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
 }
 
-function speak(response: ServerResponse, streamed: boolean, said: string | Tools, turn: number): void {
-  const calls = typeof said === 'string' ? undefined : said.map(({ name, args }, index) => ({
+function speak(response: ServerResponse, streamed: boolean, said: string | Tools | PictureReply, turn: number): void {
+  const calls = Array.isArray(said) ? said.map(({ name, args }, index) => ({
     id: `call_${turn}_${index}`, index, type: 'function', function: { name, arguments: JSON.stringify(args) },
-  }));
-  const message = { role: 'assistant', content: calls ? null : said, ...(calls ? { tool_calls: calls } : {}) };
+  })) : undefined;
+  const images = !Array.isArray(said) && typeof said !== 'string'
+    ? said.images.map(url => ({ image_url: { url } }))
+    : undefined;
+  const content = Array.isArray(said) ? null : typeof said === 'string' ? said : said.text;
+  const message = {
+    role: 'assistant',
+    content,
+    ...(calls ? { tool_calls: calls } : {}),
+    ...(images ? { images } : {}),
+  };
   const reason = calls ? 'tool_calls' : 'stop';
   if (!streamed) {
     response.writeHead(200, { 'Content-Type': 'application/json' });
@@ -221,7 +233,11 @@ class Way {
     for (const socket of [page, server]) {
       this.sockets.add(socket);
       socket.on('error', end);
-      socket.on('close', () => { this.sockets.delete(socket); end(); });
+      socket.on('close', () => {
+        this.sockets.delete(socket);
+        // Once FLUJO has sent its whole answer it hangs up, and the page still gets the rest.
+        if (socket === page || !page.writableEnded) end();
+      });
     }
   }
 }
@@ -229,18 +245,31 @@ class Way {
 type Act = (...what: unknown[]) => unknown;
 const FILE_ACTS = ['appendFile', 'chmod', 'close', 'datasync', 'read', 'readFile', 'readv', 'stat', 'sync', 'truncate', 'utimes', 'write', 'writeFile', 'writev'];
 
+/** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
+export async function removeLocks(dataFolder: string): Promise<void> {
+  const workspaces = path.join(dataFolder, 'workspaces');
+  for (const workspace of await fs.readdir(workspaces)) {
+    const db = path.join(workspaces, workspace, 'db');
+    const names = await fs.readdir(db, { recursive: true }).catch(() => []);
+    await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(path.join(db, name), { force: true })));
+  }
+}
+
 /**
  * The process of one FLUJO, although all of them run in this one: once it ended, its work hears nothing any more from the
  * disk, the network, a timer or a program. Work that went on would load its parts into the FLUJO that runs after it.
  */
 class Life {
   private static readonly ofWork = new AsyncLocalStorage<Life>();
+  /** The `setTimeout` that knows whose timer it starts. */
+  private static ownTimeout: unknown;
   private readonly began = performance.now();
   private isOver = false;
   private diskWork = 0;
   private readonly files = new Set<fs.FileHandle>();
   private readonly timers = new Set<NodeJS.Timeout>();
   private readonly programs = new Set<ChildProcess>();
+  private readonly threads = new Set<Worker>();
   private readonly lines = new Set<Socket>();
   private readonly contexts = new Set<AsyncLocalStorage<unknown>>();
 
@@ -251,6 +280,10 @@ class Life {
 
   /** What the disk was told is still done, then the files are closed, as a computer does it when a process ends. */
   async end(): Promise<void> {
+    if (globalThis.setTimeout !== Life.ownTimeout) {
+      throw new Error('Something replaced `setTimeout` after FLUJO had started, so the timers of a FLUJO that ended would go on and spoil '
+        + 'the next one. A test takes the parts of Node with `takeNodeParts` (helpers/nodeParts.ts), and only that.');
+    }
     this.isOver = true;
     for (const timer of this.timers) clearTimeout(timer);
     for (const program of this.programs) {
@@ -261,8 +294,19 @@ class Life {
     await waitUntil(() => this.diskWork === 0, { waitingFor: 'the disk to finish what it was told' });
     await Promise.all([...this.files].map(file => file.close()));
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
-    // Node 22 copies each of them with every promise, for as long as it is switched on.
+  }
+
+  /**
+   * Node 22 copies each of them with every promise, for as long as it is switched on. Work that heard that its line is gone
+   * still looks into them on its way to the disk, where it stops.
+   */
+  letGoOfContexts(): void {
     for (const context of this.contexts) context.disable();
+  }
+
+  /** A process takes its threads with it. Windows deletes no folder in which one of them has a file open. */
+  async endThreads(): Promise<void> {
+    await Promise.all([...this.threads].map(thread => thread.removeAllListeners().on('error', () => undefined).terminate()));
   }
 
   /** An answer from outside, for as long as somebody is there to hear it. */
@@ -320,10 +364,12 @@ class Life {
       else life.timers.add(timer);
       return timer;
     }, Object.getOwnPropertyDescriptors(start));
+    const { ownTimeout } = Life;
     Object.assign(globalThis, { setTimeout: watched(real.setTimeout, true), setInterval: watched(real.setInterval as typeof setTimeout, false) });
+    Life.ownTimeout = globalThis.setTimeout;
     pauses.setTimeout = (...what) => Life.ofThisWork()?.hear(() => pause.setTimeout(...what)) ?? pause.setTimeout(...what);
     pauses.setImmediate = (...what) => Life.ofThisWork()?.hear(() => pause.setImmediate(...what)) ?? pause.setImmediate(...what);
-    return () => { Object.assign(globalThis, real); Object.assign(pauses, pause); };
+    return () => { Object.assign(globalThis, real); Object.assign(pauses, pause); Life.ownTimeout = ownTimeout; };
   }
 
   static watchProgramsAndLines(): () => void {
@@ -345,6 +391,23 @@ class Life {
       return line;
     }) as typeof call;
     return () => { childProcess.spawn = spawn; net.connect = call; };
+  }
+
+  /** A thread that the test itself had started belongs to the FLUJO that runs at that moment. */
+  static watchThreads(running: () => Life): () => void {
+    const { Worker: RealWorker } = workerThreads;
+    Object.assign(workerThreads, {
+      Worker: class extends RealWorker {
+        constructor(...what: ConstructorParameters<typeof RealWorker>) {
+          super(...what);
+          const life = Life.ofThisWork() ?? running();
+          life.threads.add(this);
+          this.once('exit', () => life.threads.delete(this));
+          if (life.isOver) void this.terminate();
+        }
+      },
+    });
+    return () => { Object.assign(workerThreads, { Worker: RealWorker }); };
   }
 
   private useDisk(act: () => Promise<unknown>): Promise<unknown> {
@@ -398,6 +461,15 @@ export const realSetup: ChatSetup = { answerer: { kind: 'agent', id: 'agent', na
 type Memory = Record<string | symbol, unknown>;
 
 /** What FLUJO keeps for all of its parts, by a name or by a symbol. */
+const OWN_ENVIRONMENT = ['FLUJO_BASE_URL', 'FLUJO_DATA_DIR', 'FLUJO_WRITER_LEASE_IDLE_MS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'MODAL_CONFIG_PATH'];
+
+function setEnvironment(values: Record<string, string | undefined>): void {
+  for (const [name, value] of Object.entries(values)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+}
+
 const MEMORY_OF_FLUJO = /^(__flujo(?!_workspace_als$)|__mcp|flujo[.:])/i;
 
 /** A killed FLUJO starts again after a minute: until then an agent with memory keeps its place for the work that ended. */
@@ -412,20 +484,27 @@ export class RealChatServer {
   private port = 0;
   private readonly killed: Server[] = [];
   private life = new Life();
-  private readonly stopWatching = [Life.watchDisk(), Life.watchTimers(), Life.watchProgramsAndLines(), Life.watchContexts(), Life.watchUptime()];
+  private readonly stopWatching = [
+    Life.watchDisk(), Life.watchTimers(), Life.watchProgramsAndLines(), Life.watchThreads(() => this.life), Life.watchContexts(), Life.watchUptime(),
+  ];
   readonly way = new Way(() => this.port);
   address = '';
   private folder = '';
-  private readonly before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, BroadcastChannel: globalThis.BroadcastChannel, folder: process.env.FLUJO_DATA_DIR, leaseIdle: process.env.FLUJO_WRITER_LEASE_IDLE_MS };
+  private readonly before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, BroadcastChannel: globalThis.BroadcastChannel };
+  private readonly environmentBefore = Object.fromEntries(OWN_ENVIRONMENT.map(name => [name, process.env[name]]));
 
   static async start(): Promise<RealChatServer> {
     const server = new RealChatServer();
     server.folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-real-chats-'));
-    process.env.FLUJO_DATA_DIR = server.folder;
-    delete process.env.FLUJO_WRITER_LEASE_IDLE_MS;
+    setEnvironment({
+      FLUJO_DATA_DIR: server.folder, FLUJO_WRITER_LEASE_IDLE_MS: undefined,
+      CLAUDE_CONFIG_DIR: path.join(server.personFolder, '.claude'), CODEX_HOME: path.join(server.personFolder, '.codex'),
+      MODAL_CONFIG_PATH: path.join(server.personFolder, '.modal.toml'),
+    });
     await fs.mkdir(server.inDb(), { recursive: true });
     const provider = await listen(server.provider);
     server.address = await server.way.open();
+    setEnvironment({ FLUJO_BASE_URL: server.address });
     const { fetch } = globalThis;
     globalThis.fetch = ((input: RequestInfo | URL, options?: RequestInit) => {
       const ask = () => fetch(typeof input === 'string' ? new URL(input, server.address) : input, options);
@@ -464,52 +543,65 @@ export class RealChatServer {
 
   /** FLUJO is killed and started again: it knows what is on disk, and nothing else. */
   async restart(meanwhile: () => Promise<void> = async () => undefined): Promise<void> {
+    const { life } = this;
     this.killed.push(this.server);
     this.server.close();
-    const ended = this.life.end();
+    const ended = this.end();
     this.way.breakAll();
     this.ai.forgetOpen();
     await ended;
-    await this.removeLocks();
+    await removeLocks(this.folder);
     await meanwhile();
     await this.boot();
+    life.letGoOfContexts();
   }
 
-  /** Nobody works any more, and everything is saved. */
+  /** Nobody works any more, nobody is about to go on with the answer of a person, and everything is saved. */
   async rest(): Promise<void> {
     const { deliveries } = globalThis.__flujoChatDelivery!;
     const { getConversationPublicationDiagnostics } = this.part<typeof import('@/backend/execution/flow/conversationPublication')>(
       'backend/execution/flow/conversationPublication');
     const { getFlowRunAdmissionDiagnostics } = this.part<typeof import('@/backend/execution/flow/runAdmission')>('backend/execution/flow/runAdmission');
+    const { listRememberedHumanTaskEntries } = this.part<typeof import('@/backend/services/humanTasks/humanTaskIndex')>(
+      'backend/services/humanTasks/humanTaskIndex');
     const beingNamed = (globalThis as { __flujoChatsBeingNamed?: Map<string, unknown> }).__flujoChatsBeingNamed;
-    await waitUntil(() => deliveries.size === 0 && !beingNamed?.size && getFlowRunAdmissionDiagnostics().activeRuns === 0
+    await waitUntil(async () => !(await listRememberedHumanTaskEntries()).some(({ status }) => status === 'decided')
+      && deliveries.size === 0 && !beingNamed?.size && getFlowRunAdmissionDiagnostics().activeRuns === 0
       && getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'the agents to finish' });
   }
 
   async close(): Promise<void> {
     this.ai.finishAll();
     await this.rest();
+    await this.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
+      .pauseInstallations();
     await this.part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>('backend/services/enduringAgents/behaviorMaintenance')
       .reconcileBehaviorMaintenanceRuns();
     await this.way.close();
-    await this.life.end();
+    await this.end();
     for (const server of [this.server, ...this.killed, this.provider]) await shut(server);
     Object.assign(globalThis, { fetch: this.before.fetch, EventSource: this.before.EventSource, BroadcastChannel: this.before.BroadcastChannel });
     this.forget();
-    process.env.FLUJO_DATA_DIR = this.before.folder;
-    process.env.FLUJO_WRITER_LEASE_IDLE_MS = this.before.leaseIdle;
+    setEnvironment(this.environmentBefore);
     for (const stop of this.stopWatching) stop();
-    await fs.rm(this.folder, { recursive: true, force: true, maxRetries: 10 });
+    this.life.letGoOfContexts();
+    for (const folder of [this.folder, this.personFolder]) await removeWithRetry(folder);
   }
 
-  /** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
-  private async removeLocks(): Promise<void> {
-    const workspaces = path.join(this.folder, 'workspaces');
-    for (const workspace of await fs.readdir(workspaces)) {
-      const db = path.join(workspaces, workspace, 'db');
-      const names = await fs.readdir(db, { recursive: true }).catch(() => []);
-      await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(path.join(db, name), { force: true })));
-    }
+  /** Stands for the home folder, so that a walk never reads the talks and sign-ins of whoever runs the tests. */
+  private get personFolder(): string {
+    return `${this.folder}-person`;
+  }
+
+  private async end(): Promise<void> {
+    interface Thread { close(): Promise<void> }
+    const { __flujoEarlierFiles: files, __flujoConversationSearches: searches, __flujoUltrateams: teams } = globalThis as {
+      __flujoEarlierFiles?: Map<string, Thread>; __flujoConversationSearches?: Map<string, Thread>; __flujoUltrateams?: Map<string, { team: Thread }>;
+    };
+    await this.life.end();
+    const boards = [...teams?.values() ?? []].map(({ team }) => team);
+    await Promise.all([...files?.values() ?? [], ...searches?.values() ?? [], ...boards].map(thread => thread.close()));
+    await this.life.endThreads();
   }
 
   private forget(): void {
@@ -549,6 +641,10 @@ export class RealChatServer {
     if (this.passphrase) {
       await this.part<typeof import('@/utils/encryption/secure')>('utils/encryption/secure').authenticate(this.passphrase);
     }
+    await this.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
+      .resumeInterruptedInstallations();
+    await this.part<typeof import('@/backend/services/mcp/serverRename')>('backend/services/mcp/serverRename')
+      .followServerRenames();
     const agents = this.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
     for (const { id } of await agents.listPersonas()) await agents.inspectAndReconcilePersonaRuntime(id);
     await agents.startPersonaFlowDispatcher();

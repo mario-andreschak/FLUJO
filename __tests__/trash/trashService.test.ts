@@ -170,3 +170,44 @@ it('deletes one item for good', async () => {
   expect(await deleteTrashItemForGood(id)).toBe(false);
   expect(await deleteTrashItemForGood('../../models')).toBe(false);
 });
+
+it('brings a thing back where the first try wanted it, and only once', async () => {
+  const { id } = await putInTrash({ kind: 'flow', itemId: 'digest', label: 'Digest', payload: { id: 'digest' } });
+  const agents = new Set(['digest']);
+  const places: Array<{ id: string; isThere: boolean }> = [];
+  const tryToRestore = (endsInBetween: boolean) => restoreTrashItem(id, async (_payload, _entry, placeFor) => {
+    const place = await placeFor(`digest-${places.length + 2}`, wanted => agents.has(wanted));
+    places.push(place);
+    agents.add(place.id);
+    if (endsInBetween) throw new Error('FLUJO ended');
+  });
+
+  await expect(tryToRestore(true)).rejects.toThrow('FLUJO ended');
+  await tryToRestore(false);
+
+  expect(places).toEqual([{ id: 'digest-2', isThere: false }, { id: 'digest-2', isThere: true }]);
+  expect([...agents]).toEqual(['digest', 'digest-2']);
+});
+
+it('gives parts new ids when theirs are in use again, and they go on meaning each other, also on a second try', async () => {
+  const parent = await putInTrash({ kind: 'package', itemId: 'team', label: 'Team', payload: { flows: ['lead', 'helper'] } });
+  const part = (itemId: string, payload: object) => putInTrash({ kind: 'flow', itemId, label: itemId, payload: { id: itemId, ...payload }, parentId: parent.id });
+  const [lead, helper] = [await part('lead', { calls: 'helper', says: 'Ask the helper.' }), await part('helper', { calls: 'lead' })];
+  const here = new Set(['lead', 'helper']);
+  const back: unknown[] = [];
+  const restoreAll = (goesWrongAt?: string) => restoreTrashItem<{ id?: string }>(parent.id, async (payload, { itemId }) => {
+    if (itemId === goesWrongAt) throw new Error('disk');
+    if (payload.id) here.add(payload.id);
+    back.push(payload);
+  }, { flow: async id => here.has(id) });
+
+  await expect(restoreAll('lead')).rejects.toThrow('disk');
+  here.clear();
+  await restoreAll();
+
+  expect(back).toEqual([
+    { id: helper.id, calls: lead.id },
+    { id: lead.id, calls: helper.id, says: 'Ask the helper.' },
+    { flows: [lead.id, helper.id] },
+  ]);
+});

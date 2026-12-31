@@ -9,7 +9,6 @@ import { seedLegacyDefault } from '../encryption/fixtures/legacyDefault';
 
 jest.mock('@/backend/init', () => ({ onUnlocked: jest.fn(async () => undefined) }));
 jest.mock('@/backend/services/workspace/layoutReadiness', () => ({ waitForWorkspaceLayoutReady: jest.fn(async () => undefined) }));
-jest.setTimeout(60_000);
 let root: string;
 let saved: Record<string, string | undefined>;
 let token: string;
@@ -39,7 +38,7 @@ afterEach(async () => {
   global.__flujo_server_dek = undefined;
   global.__flujo_encryption_sessions = undefined;
   global.__flujo_encryption_metadata_locks = undefined;
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 async function call(body: Record<string, unknown>, bearer: string | null = token) {
   const { POST } = await import('@/app/api/encryption/secure/route');

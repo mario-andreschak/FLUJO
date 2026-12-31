@@ -33,9 +33,9 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
   useResetOnChange(hasTool, isOpened => { if (isOpened) setIsUnfolded(true); });
   const [open, setOpen] = useState<string>();
   const isAsked = isUnfolded && (state?.kind === 'works' || state?.kind === 'sleeps');
-  const name = isAsked ? app.name : null;
-  const { value: known, readAgain } = useAbilities(name, `${status?.toolCount} ${status?.resourceListVersion}`);
-  const skills = useAppSkills(isAsked && mcpSkillsEnabled(app) ? app.name : null);
+  const version = `${status?.toolCount} ${status?.resourceListVersion}`;
+  const { value: known, readAgain } = useAbilities(isAsked ? app : null, version);
+  const skills = useAppSkills(isAsked && mcpSkillsEnabled(app) ? app : null, version);
 
   if (!known && state && (state.kind === 'starting' || isInTrouble(state))) return null;
   const isOff = state?.kind === 'off';
@@ -49,7 +49,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
       <Stack spacing={2}>
         {isOff && <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>}
         {isAsked && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}
-        {value?.failed && (
+        {value?.failed && status?.people?.use !== 'nothing' && (
           <div role="alert">
             <Typography component="div" color="textSecondary"><Reason says={t('apps.abilities.failed')}>{value.failed}</Reason></Typography>
             <QuietButton sx={{ ml: -1.5 }} onClick={readAgain}>{t('common.tryAgain')}</QuietButton>

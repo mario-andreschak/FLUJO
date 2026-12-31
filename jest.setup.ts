@@ -20,12 +20,12 @@ import { letGoOfEarlierFiles } from './__tests__/helpers/earlierFilesAtRest';
 if (typeof globalThis.TextEncoder === 'undefined') Object.defineProperty(globalThis, 'TextEncoder', { value: TextEncoder, configurable: true, writable: true });
 if (typeof globalThis.TextDecoder === 'undefined') Object.defineProperty(globalThis, 'TextDecoder', { value: TextDecoder, configurable: true, writable: true });
 
-// Starting a program takes many times longer on Windows, and one test starts dozens. This only ends a test that hangs.
-jest.setTimeout(process.platform === 'win32' ? 120_000 : 15_000);
+// This only ends a test that hangs. A busy computer needs many times longer than a free one, and so does Windows to start a program.
+jest.setTimeout(120_000);
 
 // A page on a busy computer needs longer than the usual second. What never comes still fails, with a picture of the page.
 if (typeof document !== 'undefined') {
-  jest.requireActual<typeof import('@testing-library/dom')>('@testing-library/dom').configure({ asyncUtilTimeout: 10_000 });
+  jest.requireActual<typeof import('@testing-library/dom')>('@testing-library/dom').configure({ asyncUtilTimeout: 30_000 });
 }
 
 deriveEachKeyOnce();

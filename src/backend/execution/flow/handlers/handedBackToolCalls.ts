@@ -4,6 +4,7 @@ import type { EmitFn, RawExecutionEvent } from '@/shared/types/execution/events'
 import { withOutput } from '@/shared/utils/stoppedCall';
 import { cancelToolCall } from '../toolCancelRegistry';
 import { liveRunState } from './reportProblemTool';
+import { offeredFunctionCallName } from './toolNamespace';
 
 /**
  * A tool call the model made that is still running after HAND_BACK_AFTER_MS
@@ -82,8 +83,16 @@ export function offersHandBackTools(conversationId: string | undefined): boolean
 export function callFromBeforeRestart(conversationId: string, toolCallId: unknown): OpenAI.ChatCompletionMessageFunctionToolCall | undefined {
   const state = liveRunState({ conversationId });
   if (typeof toolCallId !== 'string' || calls.get(conversationId)?.has(toolCallId) || !state?.linkedCalls?.[toolCallId]) return undefined;
-  const call = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : []).find(({ id }) => id === toolCallId);
-  return call?.type === 'function' ? call : undefined;
+  for (const message of state.messages) {
+    if (message.role !== 'assistant') continue;
+    const call = (message.tool_calls ?? []).find(({ id }) => id === toolCallId);
+    if (call?.type !== 'function') continue;
+    const name = state.offeredToolNames?.includes(call.function.name)
+      ? call.function.name
+      : offeredFunctionCallName(state.toolNameMap, call.function.name, message.mcpToolCalls?.[call.id]);
+    return name === call.function.name ? call : { ...call, function: { ...call.function, name } };
+  }
+  return undefined;
 }
 
 /** A call that waited for one to a linked machine when FLUJO was closed. Made once more, it waits for it again. */

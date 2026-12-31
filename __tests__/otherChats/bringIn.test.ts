@@ -8,6 +8,8 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import JSZip from 'jszip';
+import { v5 as uuidv5 } from 'uuid';
 import { NextRequest } from 'next/server';
 import { POST as fork } from '@/app/v1/chat/conversations/[conversationId]/fork/route';
 import { GET as previewGoingBack, POST as goBack } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
@@ -36,8 +38,6 @@ import { addAndSave, keepLogsNextToChats, messageFiles, newChat, restartFlujo, s
 import { waitUntil } from '../helpers/waitFor';
 import { ofChatGpt, ofClaude } from './exports';
 
-jest.setTimeout(60_000);
-
 const samples = path.join(__dirname, 'samples');
 const before = { ...process.env };
 let home: string;
@@ -57,7 +57,7 @@ afterEach(async () => {
   for (const name of ['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME']) {
     if (before[name] === undefined) delete process.env[name]; else process.env[name] = before[name];
   }
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const TIME = Date.parse('2025-06-01T10:00:00.000Z');
@@ -425,3 +425,43 @@ it('can be branched, gone back in and brought back from a backup like every othe
   expect((await bring(await upload(await fs.readFile(file)))).came).toMatchObject([{ chat }]);
   expect(await textsOf(chat)).toEqual(['One', 'First']);
 });
+
+it('resumes a parallel file import without dropping an earlier slow chat or duplicating completed ones, and fails cleanly on a corrupt archive stream', async () => {
+  const entries = Array.from({ length: 5 }, (_, index) => ({
+    ...ofClaude(),
+    uuid: `parallel-${index}`,
+    name: `Parallel Chat ${index}`,
+  }));
+  const firstChatId = uuidv5('claude parallel-0  1', 'b1f0f0d4-6c1e-4b6f-9a55-3f6a3d0c7e21');
+  let releaseFirst!: () => void;
+  const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve; });
+  let lockEntered!: () => void;
+  const entered = new Promise<void>(resolve => { lockEntered = resolve; });
+  const holding = withConversationExecutionLock(firstChatId, async () => {
+    lockEntered();
+    await firstHeld;
+  });
+  await entered;
+
+  const { id } = await startBringingIn(await upload(JSON.stringify(entries)));
+  await waitUntil(async () => (await jobNow(id)).came.length === 4);
+  await stopBringingIn();
+  releaseFirst();
+  await holding;
+
+  await restartFlujo();
+  await resumeBringingIn();
+  const resumed = await finished(id);
+  expect(resumed.state).toBe('finished');
+  expect(resumed.came.map(c => c.title).sort()).toEqual(entries.map(e => e.name).sort());
+  expect(new Set(resumed.came.map(c => c.chat)).size).toBe(5);
+
+  const zip = new JSZip();
+  zip.file('conversations.json', JSON.stringify(Array.from({ length: 40 }, (_, index) => ({ ...ofClaude(), uuid: `bad-${index}`, name: `Bad ${index}` }))), {
+    compression: 'DEFLATE',
+  });
+  const corrupt = Buffer.from(await zip.generateAsync({ type: 'nodebuffer' }));
+  for (let i = 40; i < 120 && i < corrupt.length - 64; i += 1) corrupt[i] ^= 0xff;
+  expect(await bring(await upload(corrupt))).toMatchObject({ state: 'failed' });
+});
+

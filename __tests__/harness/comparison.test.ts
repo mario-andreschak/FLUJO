@@ -74,8 +74,6 @@ import { waitUntil } from '../helpers/waitFor';
 import { saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 
-jest.setTimeout(60_000);
-
 const FETCH_TOOL = encodeToolName('srv', 'fetch_hours');
 const WRITE_TOOL = encodeToolName('srv', 'send_it');
 

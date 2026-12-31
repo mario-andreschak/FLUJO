@@ -7,6 +7,8 @@ import { getSchedulerService } from '@/backend/services/scheduler';
 import { flowService } from '@/backend/services/flow';
 import { appProblemOf } from '@/backend/services/flow/appsAgentsNeed';
 import { mcpService } from '@/backend/services/mcp';
+import { appCalled } from '@/backend/services/mcp/appNames';
+import type { AppProblem } from '@/shared/types/execution/errors';
 import { missingTargets } from '@/backend/services/scheduler/missingTargets';
 import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
 import { startBackendInBackground } from '@/backend/init';
@@ -50,8 +52,20 @@ async function GET_handler(request: Request) {
       const thing = missing.get(execution.id);
       return thing?.kind === 'memory' && assertLocalRequest(request, { strictLoopback: true }) ? undefined : thing;
     };
-    const appProblem = ({ execution }: typeof entries[number]) =>
-      isPersonaControlledPlannedExecution(execution) || !execution.flowId || !Array.isArray(apps) ? undefined : appProblemOf(execution.flowId, flows, apps);
+    const givenAppProblem = (givenApps: readonly { server: string }[] | undefined): AppProblem | undefined => {
+      if (!givenApps?.length || !Array.isArray(apps)) return undefined;
+      for (const { server } of givenApps) {
+        const app = appCalled(apps, server);
+        if (!app) return { kind: 'app-missing', app: server };
+        if (app.disabled) return { kind: 'app-off', app: app.name };
+      }
+      return undefined;
+    };
+    const appProblem = ({ execution }: typeof entries[number]): AppProblem | undefined => {
+      if (isPersonaControlledPlannedExecution(execution) || !Array.isArray(apps)) return undefined;
+      return (execution.flowId ? appProblemOf(execution.flowId, flows, apps) : undefined)
+        ?? givenAppProblem(execution.given?.apps);
+    };
     return json({
       paused,
       goesOnAt,

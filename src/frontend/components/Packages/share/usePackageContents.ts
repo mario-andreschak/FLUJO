@@ -43,10 +43,19 @@ export function usePackageContents(flowIds: readonly string[]) {
       }
       const all = parts.value;
       const draft = packageToWizardDraft(read.package, {
-        flowIds: idsOf(all?.flowIds), modelIds: idsOf(all?.modelIds), mcpServerNames: idsOf(all?.mcpServerNames), plannedExecutionIds: idsOf(all?.plannedExecutionIds),
+        flowIds: idsOf(all?.flowIds),
+        modelIds: idsOf(all?.modelIds),
+        mcpServerNames: idsOf(all?.mcpServerNames),
+        mcpServers: (all?.mcpServerNames ?? []).map(({ id, formerNames }) => ({
+          name: id,
+          ...(formerNames ? { formerNames } : {}),
+        })),
+        plannedExecutionIds: idsOf(all?.plannedExecutionIds),
       });
       setChosen(draft.selection);
       setImported(draft);
+      setDescriptions(draft.globalDescriptions);
+      setWithoutKeys(draft.excludedSecrets);
       return draft;
     },
 
@@ -56,8 +65,8 @@ export function usePackageContents(flowIds: readonly string[]) {
     check: () => checking.run(() => getPackageService().resolve(chosen), result => {
       if (newest.current !== chosen) return;
       setFound({ of: chosen, result });
-      setDescriptions(Object.fromEntries((result.globals ?? []).map(({ name, description }) => [name, description ?? ''])));
-      setWithoutKeys([]);
+      setDescriptions(now => Object.fromEntries((result.globals ?? []).map(({ name, description }) => [name, now[name] ?? description ?? ''])));
+      setWithoutKeys(now => now.filter(name => (result.secrets ?? []).some(secret => secret.name === name)));
     }),
 
     descriptions,

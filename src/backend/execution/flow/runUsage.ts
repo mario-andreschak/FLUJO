@@ -35,7 +35,7 @@ const addDiscardedUsage = (totals: UsageTotals, emit: EmitFn, msg: FlujoChatMess
  * node) and emits the usage event. A call that reported no usage is counted,
  * so a total of 0 reads as "not reported" rather than "nothing used".
  */
-export const accumulateUsage = (sharedState: SharedState, emit: EmitFn, msg: FlujoChatMessage) => {
+export const accumulateUsage = (sharedState: Pick<SharedState, 'usage'>, emit: EmitFn, msg: FlujoChatMessage) => {
   if (!msg.usage && !msg.usageNotReported && !msg.discardedUsage) return;
   const totals: UsageTotals = sharedState.usage ?? {
     promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0, byNode: {},
@@ -91,3 +91,65 @@ export const accumulateUsage = (sharedState: SharedState, emit: EmitFn, msg: Flu
     ...(msgCacheWrite ? { cacheWriteTokens: msgCacheWrite } : {}),
   });
 };
+
+export function usageOfMessages(messages: readonly FlujoChatMessage[]): UsageTotals | undefined {
+  const state: Pick<SharedState, 'usage'> = {};
+  for (const message of messages) {
+    if (!message.depth) accumulateUsage(state, () => undefined, message);
+  }
+  return state.usage;
+}
+
+type NodeUsageEntry = UsageTotals['byNode'][string];
+
+function subtractNodeUsage(now: NodeUsageEntry, before: NodeUsageEntry | undefined): NodeUsageEntry | undefined {
+  const promptTokens = Math.max(0, now.promptTokens - (before?.promptTokens ?? 0));
+  const completionTokens = Math.max(0, now.completionTokens - (before?.completionTokens ?? 0));
+  const totalTokens = Math.max(0, now.totalTokens - (before?.totalTokens ?? 0));
+  const costUsd = Math.max(0, now.costUsd - (before?.costUsd ?? 0));
+  const cacheReadTokens = Math.max(0, (now.cacheReadTokens ?? 0) - (before?.cacheReadTokens ?? 0));
+  const cacheWriteTokens = Math.max(0, (now.cacheWriteTokens ?? 0) - (before?.cacheWriteTokens ?? 0));
+  const unreportedCalls = Math.max(0, (now.unreportedCalls ?? 0) - (before?.unreportedCalls ?? 0));
+  if (
+    promptTokens === 0
+    && completionTokens === 0
+    && totalTokens === 0
+    && costUsd === 0
+    && cacheReadTokens === 0
+    && cacheWriteTokens === 0
+    && unreportedCalls === 0
+  ) {
+    return undefined;
+  }
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    costUsd,
+    ...(cacheReadTokens ? { cacheReadTokens } : {}),
+    ...(cacheWriteTokens ? { cacheWriteTokens } : {}),
+    ...(unreportedCalls ? { unreportedCalls } : {}),
+  };
+}
+
+export function usageSince(before: UsageTotals | undefined, now: UsageTotals | undefined): UsageTotals | undefined {
+  if (!now) return undefined;
+  if (!before) return structuredClone(now);
+  const top = subtractNodeUsage(now, before);
+  const byNode: UsageTotals['byNode'] = {};
+  for (const [nodeId, entry] of Object.entries(now.byNode)) {
+    const delta = subtractNodeUsage(entry, before.byNode[nodeId]);
+    if (delta) byNode[nodeId] = delta;
+  }
+  if (!top && Object.keys(byNode).length === 0) return undefined;
+  return {
+    promptTokens: top?.promptTokens ?? 0,
+    completionTokens: top?.completionTokens ?? 0,
+    totalTokens: top?.totalTokens ?? 0,
+    costUsd: top?.costUsd ?? 0,
+    ...(top?.cacheReadTokens ? { cacheReadTokens: top.cacheReadTokens } : {}),
+    ...(top?.cacheWriteTokens ? { cacheWriteTokens: top.cacheWriteTokens } : {}),
+    ...(top?.unreportedCalls ? { unreportedCalls: top.unreportedCalls } : {}),
+    byNode,
+  };
+}

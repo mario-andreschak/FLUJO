@@ -1,4 +1,5 @@
 import { mcpService } from '@/backend/services/mcp';
+import { nameNowOf } from '@/backend/services/mcp/appNames';
 import { forgetInstallation } from '@/backend/services/mcp/appInstallations';
 import { needsFolder, removeDownload } from '@/backend/services/mcp/downloadedFolder';
 import { removeMcpbServerFiles } from '@/backend/services/mcp/mcpb/files';
@@ -266,9 +267,14 @@ function notDeleted(reason: string): string {
   return `${reason} The app was not deleted. Places that were already switched stay switched.`;
 }
 
-async function removeServerConfig(serverName: string, beforeChange?: () => Promise<void>): Promise<{ success: boolean } & Partial<Refusal>> {
+type Removal = { success: boolean; data?: unknown } & Partial<Refusal>;
+
+/** Another window may give the app a new name in this moment. */
+async function removeServerConfig(serverName: string, askedAt: number, beforeChange?: () => Promise<void>): Promise<Removal> {
   try {
-    return await mcpService.deleteServerConfig(serverName, beforeChange);
+    const result: Removal = await mcpService.deleteServerConfig(serverName, beforeChange);
+    const nameNow = result.code === 'app-gone' ? nameNowOf(await readConfigs() ?? [], serverName, askedAt) : undefined;
+    return nameNow && nameNow !== serverName ? await removeServerConfig(nameNow, askedAt, beforeChange) : result;
   } catch (error) {
     // The config may have been removed before the follow-up cleanup failed.
     const configs = await readConfigs();
@@ -306,6 +312,7 @@ async function moveAutomations(serverName: string, uses: readonly McpServerUse[]
 
 async function moveServerToTrash(
   config: MCPServerConfig,
+  askedAt: number,
   usage: McpServerUsage | null | void,
   editor: SharedEditor | null,
   trashParentId?: string,
@@ -314,16 +321,27 @@ async function moveServerToTrash(
   const serverName = config.name;
   const deleted = deletedSummary((flow) => boundSteps(flow, serverName) > 0, usage ? needingAnotherApp(usage) : []);
   const without = usage ? goingOnWithout(usage) : [];
-  const trash = await putInTrash({
-    kind: 'mcp-server', itemId: serverName, label: await shownNameOf(serverName), payload: config, parentId: trashParentId,
+  let trash = await putInTrash({
+    kind: 'mcp-server', itemId: serverName, label: await shownNameOf(serverName, config), payload: config, parentId: trashParentId,
   });
   const before = editor ? await loadSharedItem('mcp-server', serverName) : null;
-  const result = await removeServerConfig(serverName, beforeChange);
+  const result = await removeServerConfig(serverName, askedAt, beforeChange);
   if (!result.success) {
     await discardTrashItem(trash.id);
+    if (result.code === 'app-gone') return { status: 'not-found' };
     return { status: 'refused', ...refusalOf(result, 'Failed to delete the app.') };
   }
-  await recordChange(editor, { kind: 'mcp-server', itemId: serverName, action: 'deleted', before, after: null });
+  const removed = result.data && typeof result.data === 'object' && 'name' in result.data
+    ? (result.data as MCPServerConfig)
+    : config;
+  if (JSON.stringify(removed) !== JSON.stringify(config)) {
+    const updatedTrash = await putInTrash({
+      kind: 'mcp-server', itemId: removed.name, label: await shownNameOf(removed.name, removed), payload: removed, parentId: trashParentId,
+    });
+    await discardTrashItem(trash.id);
+    trash = updatedTrash;
+  }
+  await recordChange(editor, { kind: 'mcp-server', itemId: removed.name, action: 'deleted', before, after: null });
   return { status: 'deleted', deleted: { ...deleted, trashId: trash.id, ...(without.length ? { goOnWithout: firstNames(without) } : {}) } };
 }
 
@@ -340,14 +358,17 @@ export async function deleteMcpServerAndMoveUses(
   trashParentId?: string,
   beforeChange?: () => Promise<void>,
 ): Promise<McpServerDeleteOutcome> {
+  const askedAt = Date.now();
   const configs = await readConfigs();
   if (!configs) return { status: 'refused', ...refusal('apps-not-readable', 'The apps could not be read right now. Nothing was deleted. Try again in a moment.') };
-  const config = configs.find((candidate) => candidate.name === serverName);
+  const nameNow = nameNowOf(configs, serverName, askedAt);
+  const config = configs.find((candidate) => candidate.name === nameNow);
   if (!config) return { status: 'not-found' };
+  serverName = config.name;
   if (!plan) {
     const usage = await findMcpServerUsage(serverName)
       .catch((error: unknown) => log.warn('Could not find out what uses the deleted app', { serverName, error }));
-    return moveServerToTrash(config, usage, editor, trashParentId, beforeChange);
+    return moveServerToTrash(config, askedAt, usage, editor, trashParentId, beforeChange);
   }
   const usage = await findMcpServerUsage(serverName);
   if (!usage) return { status: 'not-found' };
@@ -388,7 +409,7 @@ export async function deleteMcpServerAndMoveUses(
 
   const remaining = await findMcpServerUsage(serverName);
   if (!remaining) return { status: 'not-found' };
-  const outcome = await moveServerToTrash(config, remaining, editor, trashParentId, beforeChange);
+  const outcome = await moveServerToTrash(config, askedAt, remaining, editor, trashParentId, beforeChange);
   if (outcome.status !== 'deleted') return outcome;
   log.info('Connected App deleted after moving the places that used it', {
     serverName,

@@ -74,7 +74,7 @@ async function isCredentialValid(id: string, now: number): Promise<boolean> {
  */
 export async function hearingOf({ account, credential, sees }: PhoneOwner, now = Date.now()): Promise<Hearing | undefined> {
   const accounts = await loadAccountsState();
-  if (accounts.mode === 'damaged') throw new AccountsDamagedError();
+  if (accounts.mode === 'damaged') throw new AccountsDamagedError(accounts.problem);
   const all = await listKnownWorkspaceNames();
   if (accounts.mode === 'off') {
     if (account) return undefined;

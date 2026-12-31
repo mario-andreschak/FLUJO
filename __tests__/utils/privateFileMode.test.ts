@@ -31,7 +31,7 @@ describe('owner-only permission checks on storage that cannot keep permissions',
   afterEach(async () => {
     jest.restoreAllMocks();
     forgetLearnedPermissionsForTests();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('reads the group and other bits of the mask only', () => {

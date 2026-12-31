@@ -9,8 +9,6 @@ import { goneProcess } from '../helpers/goneProcess';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 let flujo: RealChatServer;
 let chat: string;
 let chats = 0;
@@ -57,7 +55,7 @@ const hasTalked = async () => {
 const filesOfChat = () => [['conversations', `${chat}.json`], ['conversation-messages', chat], ['conversation-logs', `${chat}.jsonl`]];
 const copyFiles = async (from: (...file: string[]) => string, to: (...file: string[]) => string) => {
   for (const file of filesOfChat()) {
-    await fs.rm(to(...file), { recursive: true, force: true });
+    await fs.rm(to(...file), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.cp(from(...file), to(...file), { recursive: true });
   }
 };

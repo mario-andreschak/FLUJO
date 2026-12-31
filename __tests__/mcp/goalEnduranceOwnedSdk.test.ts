@@ -103,11 +103,11 @@ describe('owned endurance fixture through the real SDK transport', () => {
           if (path.dirname(path.resolve(directory)) !== path.resolve(os.tmpdir())
               || !/^flujo-endurance-sdk-[A-Za-z0-9]+$/.test(path.basename(directory))
               || fs.lstatSync(directory).isSymbolicLink()) throw new Error('Unsafe owned SDK fixture cleanup');
-          fs.rmSync(directory, { recursive: true, force: true });
+          fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         }),
       ]);
       failures.push(...cleanup.flatMap(result => result.status === 'rejected' ? [result.reason] : []));
       if (!failed && failures.length) throw new AggregateError(failures, 'Owned SDK fixture cleanup failed');
     }
-  }, 30_000);
+  });
 });

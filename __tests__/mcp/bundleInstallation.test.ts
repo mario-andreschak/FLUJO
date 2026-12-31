@@ -146,7 +146,7 @@ it('takes a bundle larger than one request in parts, goes on after a reload, and
     source: { type: 'mcpb', bundleName: 'hello-bundle', version: '1.0.0', secretEnv: { token: 'HELLO_TOKEN' } },
   });
   expect(JSON.stringify(await fs.readdir(fixture.root, { recursive: true }))).not.toContain('bundle.mcpb');
-}, 120_000);
+});
 
 it('never writes a secret as it was typed, also not while the installation waits', async () => {
   const hold = holdAt('server/index.js');
@@ -158,7 +158,7 @@ it('never writes a secret as it was typed, also not while the installation waits
   hold.goOn();
   await ended();
   expect((await config())?.env.HELLO_TOKEN).toMatchObject({ value: expect.stringMatching(/^encrypted:/), metadata: { isSecret: true } });
-}, 90_000);
+});
 
 it('brings an app to a new version while the old one works, and keeps its key and that it is off', async () => {
   await add(await bundle(), { greeting: 'Hi', token: 'secret-token' });
@@ -179,7 +179,7 @@ it('brings an app to a new version while the old one works, and keeps its key an
   await add(await bundle('3.0.0'), { token: '' });
   await ended();
   expect(await config()).toMatchObject({ disabled: true, source: { version: '3.0.0' } });
-}, 120_000);
+});
 
 it('asks for the file of an app that came back from a backup, and installs it in its place', async () => {
   await add(await bundle(), { greeting: 'Hi', token: 'secret-token' });
@@ -187,7 +187,7 @@ it('asks for the file of an app that came back from a backup, and installs it in
   await mcpService.disconnectServer('hello-bundle');
   expect((await look(await bundle())).review.existing).toMatchObject({ serverName: 'hello-bundle', hasFiles: true });
   await saveItem(StorageKey.MCP_SERVERS, ordinaryBackupData('mcpServers', await loadItem(StorageKey.MCP_SERVERS, {})));
-  await fs.rm(mcpbRoot(), { recursive: true });
+  await fs.rm(mcpbRoot(), { recursive: true, maxRetries: 10, retryDelay: 100 });
   expect(await installation()).toMatchObject({ kind: 'install', needsInstall: true, needsFile: true });
   expect((await look(await bundle())).review.existing).toMatchObject({ serverName: 'hello-bundle', hasFiles: false });
 
@@ -200,7 +200,7 @@ it('asks for the file of an app that came back from a backup, and installs it in
   expect(await installation()).toBeUndefined();
   expect(await greet()).toMatchObject({ content: [{ type: 'text', text: 'Hi, Ada!' }] });
   expect(Object.keys(await (await STATUS()).json()).filter(name => name.startsWith('hello'))).toEqual(['hello-bundle']);
-}, 90_000);
+});
 
 it('stops an update and leaves the version before as it was', async () => {
   await add(await bundle());
@@ -215,7 +215,7 @@ it('stops an update and leaves the version before as it was', async () => {
   expect(await config()).toEqual(before);
   expect(await folders()).toEqual(['hello-bundle']);
   expect(await greet()).toMatchObject({ content: [{ type: 'text', text: 'Hello, Ada!' }] });
-}, 90_000);
+});
 
 it('writes an installation down only once its file is there, also when it is tried again', async () => {
   mockFileWasThere.length = 0;
@@ -227,7 +227,7 @@ it('writes an installation down only once its file is there, also when it is tri
   await ended();
   expect(mockFileWasThere).toEqual([true, true]);
   expect(await greet()).toMatchObject({ content: [{ type: 'text', text: 'Hello, Ada!' }] });
-}, 90_000);
+});
 
 it('puts another version on top of one that is still on its way', async () => {
   const hold = holdAt('server/1.0.0.txt');
@@ -239,7 +239,7 @@ it('puts another version on top of one that is still on its way', async () => {
   await ended();
   expect((await config())?.source).toMatchObject({ version: '2.0.0' });
   expect(await greet()).toMatchObject({ content: [{ type: 'text', text: 'Hello, Ada!' }] });
-}, 90_000);
+});
 
 it('says that the disk is full, leaves nothing of it there, and installs the same file later', async () => {
   mockBeforeFile = async () => { throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }); };
@@ -252,14 +252,14 @@ it('says that the disk is full, leaves nothing of it there, and installs the sam
   await ended();
   expect(await installation()).toBeUndefined();
   expect(await greet()).toMatchObject({ content: [{ type: 'text', text: 'Hello, Ada!' }] });
-}, 90_000);
+});
 
 it('says before it begins that a bundle does not fit on the disk', async () => {
   const { statfs } = fs;
   jest.spyOn(fs, 'statfs').mockImplementation(async (...args: Parameters<typeof statfs>) => Object.assign(await statfs(...args), { bavail: 20_000, bsize: 4096 }));
   expect(await add(await bundle('1.0.0', { 'large.txt': 'x'.repeat(40 * 1024 ** 2) }))).toMatchObject({ status: 507, body: { code: 'disk-full' } });
   expect(await config()).toBeUndefined();
-}, 90_000);
+});
 
 it('ends an archive that blows up at the first byte more than it promised', async () => {
   const size = 200 * 1024 ** 2;
@@ -276,7 +276,7 @@ it('ends an archive that blows up at the first byte more than it promised', asyn
   expect(await installation()).toMatchObject({ state: 'failed', error: expect.stringContaining('"bomb.bin" in this bundle is not what the bundle says.') });
   const left = await fs.readdir(fixture.root, { recursive: true, withFileTypes: true });
   expect(left.filter(({ name }) => name === 'bomb.bin')).toEqual([]);
-}, 90_000);
+});
 
 it('asks for the file again when it is not there any more', async () => {
   expect(await ask({ action: 'review', uploadId: randomUUID() })).toMatchObject({ status: 404, body: { code: 'not-a-bundle' } });

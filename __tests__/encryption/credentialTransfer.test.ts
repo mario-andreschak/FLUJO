@@ -19,9 +19,11 @@ import { metadataRevision, newKeyring, open, seal, serializeKeyring, unwrapKeyri
 import { unlockServer } from '@/utils/encryption/session';
 import { getWorkspaceDir, listWorkspaces, markWorkspaceDeleted, runWithWorkspace } from '@/utils/workspace';
 import { openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
+import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
+import { accountsFixture, people } from '../accounts/fixtures';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
 const recipientPassword = 'recipient-envelope-test-passphrase';
 const localPassword = 'recipient-local-test-passphrase';
 let root: string;
@@ -63,7 +65,7 @@ afterEach(async () => {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
   // root is an absolute, generated fixture directory, never a workspace checkout.
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 async function exported() { return runWithWorkspace('default-workspace', () => exportCredentialTransfer(recipientPassword)); }
 async function readStore(workspace: string, key: string) { return JSON.parse(await fs.readFile(path.join(getWorkspaceDir(workspace), 'db', `${key}.json`), 'utf8')); }
@@ -137,7 +139,7 @@ test('never overwrites an existing or case-equivalent recipient workspace', asyn
 test('a deleted workspace of the same name is in nobody\'s way and stays as it is', async () => {
   await fs.mkdir(getWorkspaceDir('recipient'));
   await markWorkspaceDeleted('recipient');
-  const name = await restoreCredentialTransfer(await exported(), recipientPassword, 'recipient', localPassword);
+  const { workspace: name } = await restoreCredentialTransfer(await exported(), recipientPassword, 'recipient', localPassword);
   expect(name).not.toBe('recipient');
   expect((await listWorkspaces()).find(workspace => workspace.name === name)).toMatchObject({ title: 'recipient' });
   expect(await fs.readdir(getWorkspaceDir('recipient'))).toEqual(['.deleted']);
@@ -157,7 +159,7 @@ test('a fresh recipient OS process restores and a third process unlocks after re
   const args = [path.join(__dirname, 'fixtures/recipient-transfer-child.cjs')];
   const env = { ...process.env, LOG_LEVEL: 'error' };
   for (const operation of ['restore', 'read']) {
-    const result = spawnSync(process.execPath, args, { env, windowsHide: true, encoding: 'utf8', timeout: 30_000,
+    const result = spawnSync(process.execPath, args, { env, windowsHide: true, encoding: 'utf8', timeout: 5 * 60_000,
       input: JSON.stringify({ operation, file, transferPassphrase: recipientPassword, workspace: 'child-recipient', localPassphrase: localPassword,
         expected: ['v2-canary', 'legacy-canary', 'plaintext-canary'] }) });
     expect(result.error).toBeUndefined();
@@ -251,7 +253,7 @@ test('actual restore route creates a fresh private workspace while source remain
   const response = await restoreRoute(request(true, 'http-recipient'));
   expect(response.status).toBe(200);
   expect(response.headers.get('cache-control')).toBe('no-store');
-  expect(await response.json()).toEqual({ success: true, workspace: 'http-recipient', encryptionProtection: 'passphrase' });
+  expect(await response.json()).toEqual({ success: true, workspace: 'http-recipient', leftOutApps: [], encryptionProtection: 'passphrase' });
   expect(await fs.readFile(path.join(getWorkspaceDir('default-workspace'), 'db/encryption_key.json'))).toEqual(sourceBytes.get('encryption_key'));
 });
 
@@ -322,4 +324,19 @@ test('whole OAuth envelopes rebind to a renamed recipient and preserve unknown S
   const outer = restored.oauthTokens as { ciphertext: string };
   expect(outer.ciphertext.startsWith('v2:')).toBe(true);
   expect(JSON.parse(open(outer.ciphertext, ring.activeKey, 'flujo:secret:v2')).workspace).toBe('renamed-recipient');
+});
+
+test('apps that run as programs stay out for a person without host access, and the answer names them', async () => {
+  const file = path.join(getWorkspaceDir('default-workspace'), 'db/mcp_servers.json');
+  const { server } = await readStore('default-workspace', 'mcp_servers');
+  await fs.writeFile(file, JSON.stringify({ server, tool: { transport: 'stdio', command: 'tool-program', args: [], env: {} } }));
+  await mutateAccounts(() => accountsFixture());
+  const envelope = await exported();
+  const bring = (person: keyof typeof people, workspace: string) => runWithAccountPrincipal(people[person], () =>
+    restoreCredentialTransfer(envelope, recipientPassword, workspace, localPassword));
+  await expect(bring('anna', 'without')).resolves.toEqual({ workspace: 'without', leftOutApps: ['tool'] });
+  expect(Object.keys(await readStore('without', 'mcp_servers'))).toEqual(['server']);
+  await expect(bring('ben', 'with')).resolves.toEqual({ workspace: 'with', leftOutApps: [] });
+  expect(Object.keys(await readStore('with', 'mcp_servers'))).toEqual(['server', 'tool']);
+  resetAccountsStoreCache();
 });

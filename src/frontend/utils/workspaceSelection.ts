@@ -43,6 +43,11 @@ let activeWorkspace: string | null = null;
 /** The workspace another tab switched to while this one stays on its own, until the person decides. */
 let switchedElsewhere: string | null = null;
 const switchedElsewhereListeners = new Set<() => void>();
+const testResetListeners = new Set<() => void>();
+
+export function onWorkspaceTestReset(listener: () => void): void {
+  testResetListeners.add(listener);
+}
 
 function announceSwitchedElsewhere(workspace: string | null): void {
   if (switchedElsewhere === workspace) return;
@@ -459,6 +464,7 @@ export function followWorkspaceSwitchedElsewhere(): void {
 
 /** Test seam for the module-level browsing-context guards. */
 export function __resetWorkspaceSelectionForTests(): void {
+  for (const listener of testResetListeners) listener();
   phoneHostMode = false; phoneHostScope = undefined;
   activeWorkspace = null;
   switchedElsewhere = null;

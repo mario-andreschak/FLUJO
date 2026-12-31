@@ -39,7 +39,7 @@
     "24.22.1": {
       "uv": "1.52.1",
       "lts": "Krypton",
-      "role": "minimum and current security-patched CI runtime",
+      "role": "minimum supported CI runtime",
       "signedChecksumsSha256": "fdfbffc969c0f604beff0124d409b33a43b53f5c681d6220f80023e0d6df9dc4",
       "signingFingerprint": "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356",
       "linuxArchive": "node-v24.22.1-linux-x64.tar.gz",
@@ -50,22 +50,36 @@
       },
       "evidence": "docs/audits/evidence/node-security-2026-10-21/verified-node-binary-receipt.json",
       "evidenceSha256": "c6e9fc89ce1094870fe91007e19d21547fdc0e3e3700a0f1e9929ea8d50e48bb"
+    },
+    "24.24.0": {
+      "uv": "1.52.1",
+      "lts": "Krypton",
+      "role": "current security-patched CI runtime, shipped",
+      "signedChecksumsSha256": "b32739fdcdf461db1b6a446350f9fbc8fe147e65bc38976015c6553181de21cb",
+      "signingFingerprint": "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356",
+      "linuxArchive": "node-v24.24.0-linux-x64.tar.gz",
+      "linuxArchiveSha256": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
+      "executables": {
+        "linux": "33a44002e9325102d5c6b62ded489d780fa5de598991538bc3c83187718ce48f",
+        "win32": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+      },
+      "signedList": "scripts/node-releases/v24.24.0-SHASUMS256.txt.asc"
     }
   },
   "shipped": {
-    "installer": "24.22.1",
-    "container": "24.22.1"
+    "installer": "24.24.0",
+    "container": "24.24.0"
   },
   "containerBase": {
-    "reference": "mirror.gcr.io/library/node:24.22.1-bookworm-slim@sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c",
-    "metadataUrl": "https://hub.docker.com/v2/repositories/library/node/tags/24.22.1-bookworm-slim",
-    "observedAt": "2026-11-28T01:41:00Z",
+    "reference": "mirror.gcr.io/library/node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202",
+    "metadataUrl": "https://hub.docker.com/v2/repositories/library/node/tags/24.24.0-bookworm-slim",
+    "observedAt": "2026-12-30T11:58:14Z",
     "observed": {
-      "name": "24.22.1-bookworm-slim",
-      "digest": "sha256:be8204d4bd327363357f532187b752ff62759c31bedf98e9e18fc08c9cbd605c",
+      "name": "24.24.0-bookworm-slim",
+      "digest": "sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202",
       "mediaType": "application/vnd.oci.image.index.v1+json",
-      "lastPushed": "2026-10-28T05:40:27.911652Z",
-      "linuxAmd64": "sha256:e1582112fb9f152ed38eefcd712efc93fee1becb519fdfa57574d5e07eaa5e7d"
+      "lastPushed": "2026-12-19T08:40:29.37789Z",
+      "linuxAmd64": "sha256:1e2a191da7ef812346099744c3eabe9206ad21fdde53e9c2f5d2eaa76aeb60e0"
     },
     "qualification": "registry digest observed; contained Node executable must independently match the signed official binary before build and runtime packaging"
   },

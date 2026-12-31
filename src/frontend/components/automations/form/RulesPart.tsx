@@ -58,7 +58,7 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
           value={overlapStrategy}
           onChange={(_event, value) => onChange({ overlapStrategy: value as OverlapStrategy })}
         >
-          {OVERLAPS.map(item => <FormControlLabel key={item} value={item} control={<Radio />} label={t(`automations.form.overlap.${item}`)} />)}
+          {OVERLAPS.map(item => <FormControlLabel key={item} value={item} control={<Radio />} label={t(item === 'skip' && draft.trigger.type === 'file-watch' ? 'automations.form.overlap.skipFiles' : `automations.form.overlap.${item}`)} />)}
         </RadioGroup>
       </Fold>
       <Fold title={t('automations.form.fold.others')} defaultOpen={isAlone || superExclusive || emergency}>

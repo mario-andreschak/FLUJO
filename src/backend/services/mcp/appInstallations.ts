@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
+import { whoAsks } from '@/backend/services/accounts/workspaceAdminStep';
 import { goesOnLater, LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
 import { uploadPath } from '@/backend/services/uploads';
 import type { MCPServerConfig, MCPServerSource, MCPStdioConfig } from '@/shared/types/mcp';
@@ -30,6 +30,7 @@ import { bootConcurrency } from './connectionScheduling';
 import { assertRepoHostInstallationAllowed, runInstallerCommand } from './installerCommand';
 import { isInside } from './internal/confinement';
 import { peekRuntime } from './lifecycleCoordinator';
+import { deletedServersWithFiles } from './retiringServers';
 import { isAtWork } from './serverBusy';
 import { APP_CHANGED } from './unfinishedStart';
 import { unpackMcpbArchive } from './mcpb/archive';
@@ -74,6 +75,9 @@ const jobs = new LastingJobs<Installation>({
   changed: () => tellChange('connections'),
 });
 const line = waitingLine('app-installations', { places: bootConcurrency, alwaysEnds: true });
+const waitingCalls = (globalThis as typeof globalThis & {
+  __flujoInstallationCallWaits?: Map<string, AbortController>;
+}).__flujoInstallationCallWaits ??= new Map();
 
 const isSamePlace = (one: string, other: string) => path.relative(one, other) === '';
 const logOf = (id: string) => path.join(jobs.folderOf(id), 'log.txt');
@@ -121,7 +125,7 @@ async function jobOf(folder: string): Promise<Installation | undefined> {
 }
 
 async function localApp(name: string): Promise<LocalApp | undefined> {
-  return (await localApps()).find(app => app.name === name);
+  return appCalled(await localApps(), name);
 }
 
 /* The files. */
@@ -271,10 +275,20 @@ async function untilNoneRuns(job: Installation, area: string, signal: AbortSigna
     if (!running.length) return;
     const since = Date.now();
     while (running.some(isInUse)) {
-      await delay(LOOK_FOR_CALLS_MS, undefined, { signal });
-      if (!job.isInUse && Date.now() - since >= LOOK_AGAIN_MS) await tell(true);
+      const pause = new AbortController();
+      waitingCalls.set(job.id, pause);
+      const onStop = () => pause.abort(signal.reason);
+      signal.addEventListener('abort', onStop, { once: true });
+      try {
+        await delay(LOOK_FOR_CALLS_MS, undefined, { signal: pause.signal }).catch(() => undefined);
+      } finally {
+        signal.removeEventListener('abort', onStop);
+        waitingCalls.delete(job.id);
+      }
+      signal.throwIfAborted();
+      if (!job.doesNotWait && !job.isInUse && Date.now() - since >= LOOK_AGAIN_MS) await tell(true);
     }
-    if (job.isInUse) await tell(false);
+    if (job.isInUse || job.doesNotWait) await tell(false);
     const ended = await Promise.all(running.map(app => {
       peekRuntime(app.name)?.endConnect?.abort(APP_CHANGED);
       return mcpService.disconnectServer(app.name, { onlyIf: () => !isInUse(app) });
@@ -342,7 +356,13 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
       const isHalfway = !job.ending && job.changing && (job.step === 'download' || !await pathExists(job.changing));
       if (isHalfway && await goBack(job.changing!)) Object.assign(job, { step: undefined, needsInstall: undefined });
       if (job.movesTo && (await appsOf(job.movesTo)).length) nowIn(job, job.movesTo);
-      if (!job.ending && !await hasApp()) return 'forget';
+      if (!job.ending && !await hasApp()) {
+        const places = await Promise.all([job.folder, job.movesTo ?? job.folder].map(placeOfFolder));
+        const inTrash = await Promise.all((await deletedServersWithFiles()).flatMap(({ rootPath }) =>
+          rootPath?.trim() ? [placeOfFolder(rootPath).then(deleted => places.some(place => isSamePlace(place, deleted)))] : []));
+        if (!inTrash.includes(true)) return 'forget';
+        await report({ ending: 'stopped' });
+      }
       if (!job.ending) await line.run(async () => {
         if (!job.step || job.step === 'download') {
           await report({ state: 'running', step: 'download' });
@@ -437,7 +457,7 @@ async function endUnfinished(job: Installation, state: 'failed' | 'stopped'): Pr
 
 /** A job that is saved goes on by itself, so its bundle lies in its folder before that. */
 async function begin(given: Omit<Installation, 'id' | 'state' | 'startedBy'> & Partial<Pick<Installation, 'state'>>, before?: Installation, bundleFile?: string): Promise<Installation> {
-  const job: Installation = { id: randomUUID(), state: 'waiting', startedBy: currentAccountPrincipal()?.userId, ...given };
+  const job: Installation = { id: randomUUID(), state: 'waiting', ...await whoAsks(), ...given };
   if (bundleFile) {
     await fs.mkdir(jobs.folderOf(job.id), { recursive: true });
     await fs.link(bundleFile, bundleOf(job.id)).catch(() => copyChangingFile(bundleFile, bundleOf(job.id)));
@@ -458,7 +478,14 @@ export async function startInstallation(name: string, kind: AppInstallation['kin
   await asking(app.place, async () => {
     const before = await jobOf(app.rootPath!);
     if (before && isInstalling(before)) {
-      before.doesNotWait ||= doesNotWait;
+      if (doesNotWait && !before.doesNotWait) {
+        before.doesNotWait = true;
+        if (before.isInUse) {
+          Object.assign(before, { isInUse: undefined, state: 'running' });
+          tellChange('connections');
+        }
+        waitingCalls.get(before.id)?.abort();
+      }
       return;
     }
     const source = app.source?.type === 'github' ? app.source : undefined;
@@ -466,6 +493,7 @@ export async function startInstallation(name: string, kind: AppInstallation['kin
     const { needsInstall, isNew, keptAs } = before ?? {};
     await jobs.start(await begin({
       kind: needsInstall ? before!.kind : kind, folder: app.rootPath!, repository, bundle: before?.bundle, movesTo: before?.bundle && before.movesTo, needsInstall, isNew, keptAs: needsInstall ? keptAs : undefined,
+      ...(doesNotWait ? { doesNotWait } : {}),
     }, before, before?.bundle && bundleOf(before.id)));
   });
   return true;
@@ -605,6 +633,20 @@ export async function forgetInstallation(folder: string): Promise<void> {
   if (!job) return;
   await jobs.remove(job.id);
   if (job.needsInstall) void areaOf(job).then(area => inTurn(area, () => removeTree(copyOf(area)))).catch(error => log.warn('The older version of a removed app stays', { folder, error }));
+}
+
+export async function resumeRestoredInstallation(app: MCPServerConfig): Promise<boolean> {
+  if (app.transport !== 'stdio' || !app.rootPath?.trim()) return false;
+  const initial = await jobOf(app.rootPath);
+  if (initial && jobs.isStopping(initial.id)) await jobs.ended(initial.id);
+  const job = await jobOf(app.rootPath);
+  if (job && isInstalling(job)) return true;
+  if (job?.state === 'stopped' && job.needsInstall) {
+    await startInstallation(app.name, job.kind)
+      .catch(error => log.warn(`Brought ${app.name} back, but could not finish installing it yet`, error));
+    return true;
+  }
+  return false;
 }
 
 export const resumeInterruptedInstallations = () => jobs.resumeInterrupted();

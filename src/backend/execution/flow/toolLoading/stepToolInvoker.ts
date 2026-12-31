@@ -8,6 +8,8 @@ import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
+import { liveRunState } from '../handlers/reportProblemTool';
+import { resumedLinkedAppServer } from '../handlers/liveToolIdentities';
 import { type DecodedTool, type SessionToolIdentities, type ToolIdentityService } from '../handlers/toolNamespace';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { combineAbortSignals } from '../combineAbortSignals';
@@ -127,7 +129,12 @@ export async function invokeStepTool(
   const callId = `call_${uuidv4()}`;
 
   if (options.signal?.aborted) return { ok: false, name, error: 'The run stopped before this call.' };
-  if (options.approve) {
+  const resumedServer = await resumedLinkedAppServer(offered.server, offered.tool, {
+    toolCallId: options.toolCallId,
+    conversationId: options.conversationId,
+    runId: options.runId,
+  });
+  if (!resumedServer && options.approve) {
     let decision: ToolDecision;
     try {
       decision = await options.approve({ id: callId, name, args, ...(options.toolCallId ? { forToolCallId: options.toolCallId } : {}) });
@@ -141,11 +148,14 @@ export async function invokeStepTool(
   const effectiveArgs = await applyPresetArguments(args, offered.presetArgs, offered.context);
   await options.beforeToolDispatch?.();
   await options.authorizePersonaCoreMcp?.(offered.server, offered.nodeId);
-  const freshness = await options.identities.check(name);
+  const freshness = resumedServer
+    ? { ok: true as const, tool: { ...offered, server: resumedServer } }
+    : await options.identities.check(name);
   if (!freshness.ok) return { ok: false, name, error: freshness.reason };
   const decoded = freshness.tool;
 
   const cancelScope = options.conversationId ?? options.runId;
+  const workConversationId = options.conversationId ?? liveRunState({ runId: options.runId })?.conversationId;
   const perCall = cancelScope ? registerToolCall(cancelScope, callId) : undefined;
   let response: MCPServiceResponse;
   try {
@@ -160,11 +170,11 @@ export async function invokeStepTool(
       decoded.nodeId,
       combineAbortSignals(options.signal, perCall?.signal),
       'model',
-      ownerScopeForRun({ runId: options.runId, conversationId: options.conversationId }),
-      options.conversationId ? { conversationId: options.conversationId } : undefined,
+      ownerScopeForRun({ runId: options.runId, conversationId: workConversationId }),
+      workConversationId ? { conversationId: workConversationId } : undefined,
     );
     response = await (options.toolCallId ? withToolCallOfRun({
-      toolCallId: options.toolCallId, conversationId: options.conversationId, runId: options.runId,
+      toolCallId: options.toolCallId, conversationId: workConversationId, runId: options.runId,
       ...(options.nodeId ? { node: { nodeId: options.nodeId } } : {}),
     }, call) : call());
   } finally {

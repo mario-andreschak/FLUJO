@@ -37,7 +37,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
   _setRunResourcesDirForTests(previousRoot);
   _clearRunResourceSettingsCache();
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function instrumentPayload(hooks: { afterStat?: () => Promise<void>; beforeRead?: () => Promise<void>; shortReads?: boolean } = {}) {

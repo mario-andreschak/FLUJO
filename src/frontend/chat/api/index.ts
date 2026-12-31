@@ -97,7 +97,7 @@ export interface ChatPageApi extends TalkApi, MeetingsApi {
   /** Makes an agent of who answers next in this chat. The same `creationId` makes no second one. */
   saveAsAgent(chatId: string, creationId: string, name: string): Promise<SavedAgentAnswer['agent']>;
   renameChat(chatId: string, title: string): Promise<ChangeAnswer>;
-  markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
+  markChats(chatIds: readonly string[], marks: ChatMarks, legacyPinnedIds?: readonly string[]): Promise<ChangeAnswer>;
   deleteChats(chatIds: readonly string[]): Promise<DeleteAnswer>;
   restoreChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
   /** Deletes chats that are in the trash already. */
@@ -149,14 +149,14 @@ async function uploadFile(file: FileToUpload, bytes: Blob, { signal, onProgress 
   while (received < size) {
     const offset = received;
     const part = bytes.slice(offset, offset + PART_BYTES);
-    const response = await put(withQuery(`/api/uploads/${id}`, { offset, size }), part, {
+    const response = await put(withQuery(`/api/uploads/${encodeURIComponent(id)}`, { offset, size }), part, {
       signal, onProgress: sent => onProgress((offset + sent) / size),
     });
     const serverHasLess = response.status === 409;
     const answer: { received: number } = await (serverHasLess ? response.json() : answerOf(response));
     received = answer.received;
   }
-  const named = withQuery(`/api/chat/attachments/${id}`, { name: file.name, type: file.type });
+  const named = withQuery(`/api/chat/attachments/${encodeURIComponent(id)}`, { name: file.name, type: file.type });
   return answerOf<FileReference>(await put(named, null, { signal, onProgress: () => undefined }));
 }
 
@@ -195,7 +195,10 @@ export function createChatPageApi(): ChatPageApi {
     saveAsAgent: async (chatId, creationId, name) =>
       (await ask<SavedAgentAnswer>(`${chat(chatId)}/save-as-agent`, 'POST', { creationId, name })).agent,
     renameChat: (chatId, title) => ask(chat(chatId), 'PATCH', { title }),
-    markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),
+    markChats: (ids, marks, legacyPinnedIds) => ask(`${chats}/marks`, 'PATCH', {
+      updates: ids.map(id => ({ id, marks })),
+      ...(legacyPinnedIds?.length ? { legacyPinnedIds } : {}),
+    }),
     deleteChats: ids => ask(`${chats}/delete`, 'POST', { ids }),
     restoreChats: ids => ask(`${chats}/restore`, 'POST', { ids }),
     deleteForGood: ids => ask(`${chats}/delete`, 'POST', { ids, forGood: true }),

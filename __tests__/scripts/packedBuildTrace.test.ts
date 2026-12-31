@@ -82,7 +82,7 @@ test('npm omits build profiling output while retaining the production payload', 
     const packed = spawnSync(process.execPath, [npmCli, 'pack', '--dry-run', '--ignore-scripts',
       '--json', '--workspaces=false', '--no-audit', '--no-fund'], {
       cwd: fixture, env: environment, windowsHide: true, encoding: 'utf8',
-      timeout: 15000, maxBuffer: 1024 * 1024,
+      timeout: 5 * 60_000, maxBuffer: 1024 * 1024,
     });
     if (packed.error) throw packed.error;
     expect(packed.status).toBe(0);
@@ -117,6 +117,6 @@ test('npm omits build profiling output while retaining the production payload', 
       || !path.basename(resolved).startsWith('flujo-packed-build-trace-')) {
       throw new Error('Refusing cleanup outside the allocated package fixture.');
     }
-    rmSync(resolved, { recursive: true, force: true });
+    rmSync(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
-}, 30000);
+}, 10 * 60_000);

@@ -290,12 +290,20 @@ describe('what a chat says', () => {
     };
     await saveChat(server, 'chat', full);
     const view = await server.index.openConversationIndex();
-    expect(view.get('chat')).toMatchObject({ agentName: 'Writer', machine: 'attic', personaId: 'persona', lastError: { message: 'It broke' } });
+    expect(view.get('chat')).toMatchObject({ machine: 'attic', personaId: 'persona', lastError: { message: 'It broke' } });
 
     await saveChat(server, 'chat', { status: 'running', updatedAt: 3_000 });
     expect(view.get('chat')).toEqual({
       id: 'chat', title: 'Chat chat', flowId: 'agent', status: 'running', createdAt: 1_000, updatedAt: 3_000,
     });
+  });
+
+  it('names its agent, but never the inner workflow of an agent with memory', async () => {
+    const flowSnapshot = { id: 'agent', name: 'Writer' } as never;
+    await saveChat(server, 'with-agent', { flowSnapshot });
+    await saveChat(server, 'with-memory', { flowSnapshot, personaTargetId: 'persona' });
+    const view = await server.index.openConversationIndex();
+    expect([view.get('with-agent')?.agentName, view.get('with-memory')?.agentName]).toEqual(['Writer', undefined]);
   });
 
   it('keeps the AI that answered last and the time it was finished, also over a new title', async () => {
@@ -381,7 +389,7 @@ describe('the numbers of the changes', () => {
 
 it('writes nothing into a workspace that was removed', async () => {
   await saveChat(server, 'chat');
-  await fs.rm(inDb(), { recursive: true });
+  await fs.rm(inDb(), { recursive: true, maxRetries: 10, retryDelay: 100 });
   await server.indexes.saveIndexesNow();
   await expect(fs.stat(inDb())).rejects.toMatchObject({ code: 'ENOENT' });
 });

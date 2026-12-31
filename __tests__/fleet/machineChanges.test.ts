@@ -456,7 +456,6 @@ describe('a change that comes while the person decides', () => {
 });
 
 describe('files in a project folder', () => {
-  jest.setTimeout(60_000);
   const rootsBefore = process.env.FLUJO_FS_ROOTS;
   let folder: string;
   const write = (name: string, text: string) => fs.writeFile(path.join(folder, name), text);
@@ -469,7 +468,7 @@ describe('files in a project folder', () => {
   afterEach(async () => {
     if (rootsBefore === undefined) delete process.env.FLUJO_FS_ROOTS;
     else process.env.FLUJO_FS_ROOTS = rootsBefore;
-    await fs.rm(folder, { recursive: true, force: true });
+    await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const inProject = (task: () => Promise<void>) => inWorkspace(async () => {

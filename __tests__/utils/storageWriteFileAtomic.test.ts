@@ -29,7 +29,7 @@ describe('writeFileAtomic rename retries', () => {
 
   afterEach(async () => {
     jest.restoreAllMocks();
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   /** The tests of one worker share `fs`, so what an earlier file is still finishing is seen here too. */

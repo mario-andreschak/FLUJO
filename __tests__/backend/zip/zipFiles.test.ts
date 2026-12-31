@@ -16,7 +16,7 @@ describe('ZIP files of any size', () => {
     root = await fs.mkdtemp(path.join(tmpdir(), 'flujo-zip-'));
     archive = path.join(root, 'archive.zip');
   });
-  afterEach(() => fs.rm(root, { recursive: true, force: true }));
+  afterEach(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   async function contents(): Promise<Record<string, string>> {
     const input = await openZipInput(archive);
@@ -83,7 +83,7 @@ describe('ZIP files of any size', () => {
       for await (const chunk of zipMemberChunks(input, members[69_999])) chunks.push(chunk);
       expect(Buffer.concat(chunks).toString()).toBe('69999');
     } finally { await input.close(); }
-  }, 120_000);
+  });
 
   it('holds a file and positions beyond 4 GB', async () => {
     await fs.writeFile(archive, '');

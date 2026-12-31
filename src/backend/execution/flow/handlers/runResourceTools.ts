@@ -9,8 +9,9 @@ import {
   readRunResourceBounded,
   parseRunResourceUri,
   getRunResourceLocalPath,
-  fileFromPerson,
+  fileSharedWithRuns,
 } from '@/backend/services/runResources';
+import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import { ToolDefinition, ResourceNodeReference, MCPNodeReference, type SharedState } from '../types';
 import { getConversationStates } from '../conversationStateRegistry';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
@@ -23,6 +24,7 @@ import { prepareImageInput } from './prepareImageInput';
 import { searchCompactionResource } from '@/backend/services/runResources/searchCompactionResource';
 import { searchStoredTextResource } from '@/backend/services/runResources/searchStoredText';
 import { NativeReadResourceError } from './nativeReadResourceError';
+import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 
 /**
  * Run-resource tools (Tier 3, issue #161).
@@ -191,6 +193,13 @@ export function nativeRunResourceResult(outcome: RunResourceToolOutcome): unknow
       .map(part => ({ type: 'image', mimeType: part.mimeType ?? 'image/png', data: part.data! }))] };
 }
 
+/** Reads a stored result for an AI that runs its tools itself. */
+export function readResourceExecutor(contextWindow: number | undefined, ctx: Omit<RunResourceToolContext, 'maxImageTokens'>) {
+  const maxImageTokens = contextWindow ? Math.min(8192, Math.floor(contextWindow / 8)) : 8192;
+  return async (args: Record<string, unknown>): Promise<unknown> =>
+    nativeRunResourceResult(await executeRunResourceTool(READ_RESOURCE_TOOL_NAME, args, { ...ctx, maxImageTokens }));
+}
+
 /**
  * Execute one run-resource tool call. Never throws — always resolves to an
  * outcome the caller turns into a tool-result message (mirroring how a real
@@ -276,13 +285,14 @@ async function executeReadResource(
   if (ctx.conversationId && !ctx.mcpNodes?.length && !uri.startsWith(RUN_RESOURCE_SCHEME)) {
     const match = /^([a-z]+):\/\/run\/(.+)$/i.exec(uri);
     if (match && isSingleSchemeTypo(match[1].toLowerCase(), 'flujo')) {
-      const candidate = RUN_RESOURCE_SCHEME + match[2];
+      const candidate = await runResourceUriInChat(RUN_RESOURCE_SCHEME + match[2], ctx.conversationId);
       if (parseRunResourceUri(candidate)?.conversationId === ctx.conversationId) {
         log.info('Recovered run-resource scheme transcription', { originalUri: uri, uri: candidate });
         uri = candidate;
       }
     }
   }
+  uri = await runResourceUriInChat(uri, ctx.conversationId);
   const parsed = parseRunResourceUri(uri);
   if (!parsed) {
     // The run-resource scheme is reserved for FLUJO. Malformed values must
@@ -306,8 +316,10 @@ async function executeReadResource(
     }
     return { success: false, error: `Not a run-resource URI: ${uri}` };
   }
-  if (ctx.conversationId && parsed.conversationId !== ctx.conversationId
-      && !(await startedFrom(ctx.conversationId, parsed.conversationId) && await fileFromPerson(uri))) {
+  const harnessTest = getHarnessExecution();
+  const allowedSource = Boolean(harnessTest?.sourceConversations?.has(parsed.conversationId));
+  if (ctx.conversationId && parsed.conversationId !== ctx.conversationId && !allowedSource
+      && !(await startedFrom(ctx.conversationId, parsed.conversationId) && await fileSharedWithRuns(uri))) {
     return { success: false, error: `Run resource ${uri} is not part of this run.` };
   }
 
@@ -323,7 +335,7 @@ async function executeReadResource(
       if (typeof startChar !== 'number' || !Number.isSafeInteger(startChar) || startChar < 0) {
         return { success: false, error: 'start_char must be a non-negative safe integer.' };
       }
-      const access = { at: Date.now(), source: 'tool-read' as const, nodeId: ctx.node?.nodeId };
+      const access = harnessTest ? undefined : { at: Date.now(), source: 'tool-read' as const, nodeId: ctx.node?.nodeId };
       const bounded = await readRunResourceBounded(uri, { maxChars, startChar, expectedSha256, access });
       if (!bounded) {
         return { success: false, error: `Run resource not found: ${uri}` };
@@ -349,7 +361,7 @@ async function executeReadResource(
         if (entry.producedBy.source !== 'compaction-artifact') {
           return { success: true, data: await searchStoredTextResource({ entry, text: args.search_text, startChar, maxChars: maxChars ?? 12_000 }) };
         }
-        return { success: true, data: await searchCompactionResource({ uri, conversationId: ctx.conversationId,
+        return { success: true, data: await searchCompactionResource({ uri, conversationId: allowedSource ? parsed.conversationId : ctx.conversationId,
           text: args.search_text, startMessage: (args.start_message ?? 0) as number, maxChars: maxChars ?? 12_000 }) };
       }
       // Prefer text content; for binary/link kinds return a compact note rather
@@ -422,13 +434,29 @@ async function executeReadResource(
 /** Whether `chatId` started this run, directly or through the runs in between. */
 async function startedFrom(runId: string, chatId: string): Promise<boolean> {
   const { loadConversationStateReadOnly } = await import('../loadConversationState');
+  const { getMeeting } = await import('@/backend/services/meetings/store');
   const visited = new Set<string>();
-  for (let id: string | undefined = runId; id && !visited.has(id);) {
+  const queue = [runId];
+  for (let id = queue.shift(); id; id = queue.shift()) {
     if (id === chatId) return true;
+    if (visited.has(id)) continue;
     visited.add(id);
-    const state: Pick<SharedState, 'parentConversationId' | 'parentRunId'> | undefined
+    const state: Pick<SharedState, 'parentConversationId' | 'parentRunId' | 'meetingParticipant' | 'meetingRoom' | 'source'> | undefined
       = getConversationStates().get(id) ?? await loadConversationStateReadOnly(id).catch(() => undefined);
-    id = state?.parentConversationId ?? state?.parentRunId;
+    const meeting = !state || state.source === 'meeting' || state.meetingRoom !== undefined
+      ? await getMeeting(id).catch(() => null)
+      : null;
+    for (const next of [
+      state?.parentConversationId,
+      state?.parentRunId,
+      state?.meetingParticipant?.belongsTo,
+      state?.meetingParticipant?.meetingId,
+      state?.meetingRoom?.from && 'chat' in state.meetingRoom.from ? state.meetingRoom.from.chat : undefined,
+      meeting?.origin?.conversationId,
+      meeting?.parentMeetingId,
+    ]) {
+      if (next && !visited.has(next)) queue.push(next);
+    }
   }
   return false;
 }

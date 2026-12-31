@@ -3,8 +3,8 @@
 import { useId, useState } from 'react';
 import { FormControlLabel, Link as TextLink, Radio, RadioGroup, Stack, Typography } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import McpModelRiskAssessmentPanel from '@/frontend/components/mcp/McpModelRiskAssessmentPanel';
-import McpSecurityReviewPanel from '@/frontend/components/mcp/McpSecurityReviewPanel';
+import McpModelRiskAssessmentPanel, { useHasSavedModelRiskAssessment } from '@/frontend/components/mcp/McpModelRiskAssessmentPanel';
+import McpSecurityReviewPanel, { useHasSavedSecurityReview } from '@/frontend/components/mcp/McpSecurityReviewPanel';
 import ValueRows from '@/frontend/components/shared/values/ValueRows';
 import { rowsOf, valuesOf, type ValuePlace, type ValueRow, type Values } from '@/frontend/components/shared/values/valuesInRows';
 import { MainButton, QuietButton, SheetFooter } from '@/frontend/components/ui';
@@ -19,9 +19,11 @@ import type { AppOffer, NewApp, OfferChoice } from './offers';
 /** Two independent looks at the code of an app before it runs here. */
 export function CodeCheck({ repositoryUrl }: { repositoryUrl?: string }) {
   const { t } = useI18n();
+  const hasSecurityReview = useHasSavedSecurityReview(repositoryUrl);
+  const hasModelAssessment = useHasSavedModelRiskAssessment(repositoryUrl);
   if (!repositoryUrl) return null;
   return (
-    <Part title={t('apps.offer.check')}>
+    <Part title={t('apps.offer.check')} defaultOpen={hasSecurityReview || hasModelAssessment}>
       <McpSecurityReviewPanel repositoryUrl={repositoryUrl} />
       <McpModelRiskAssessmentPanel repositoryUrl={repositoryUrl} />
     </Part>

@@ -60,8 +60,6 @@ import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(30_000);
-
 const DRAFT = 'Dear Ben, the meeting moves to Friday.';
 
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {

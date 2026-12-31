@@ -15,7 +15,7 @@ import type {
   PersonaLeaseFence,
   RoutePersonaMailboxResult,
 } from '@/backend/services/enduringAgents/activityRuntime';
-import { PersonaLeaseLostError } from '@/backend/services/enduringAgents/activityRuntime';
+import { PersonaLeaseLostError, PersonaRuntimeNotFoundError } from '@/backend/services/enduringAgents/activityRuntime';
 import { currentAutomationStarter, runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { getFlowDispatchRetentionPolicy } from '@/backend/services/enduringAgents/compactRuntime';
@@ -1613,7 +1613,6 @@ describe('Persona Flow dispatcher', () => {
       );
       expect(next.dispatch.state).toBe('completed');
     },
-    60_000,
   );
 
   it('drains queued work serially after the active dispatch completes', async () => {
@@ -1714,6 +1713,28 @@ describe('Persona Flow dispatcher', () => {
     await restarted.reconcileAndDrain();
     expect(await restarted.get(dispatch.id)).toMatchObject({ state: 'completed' });
     expect(seen).toBe(ben);
+  });
+
+  it('has nothing left to begin for an agent with memory that was deleted meanwhile', async () => {
+    const workspaceId = workspace('deleted-meanwhile');
+    const harness = makeHarness(workspaceId);
+    await harness.dispatcher.submit(dispatchInput('persona_test', 'before-deletion'), { startPump: false });
+    const claimNextPersonaActivity = async () => { throw new PersonaRuntimeNotFoundError('Persona', 'persona_test'); };
+    const restarted = new PersonaFlowDispatcher({ workspaceId, dependencies: { ...harness.dependencies, claimNextPersonaActivity } });
+    await expect(restarted.reconcileAndDrain()).resolves.toBeUndefined();
+    expect(harness.dependencies.runFlow).not.toHaveBeenCalled();
+  });
+
+  it('writes into the log when the work of an agent with memory cannot go on after a start', async () => {
+    const workspaceId = workspace('start-fails');
+    const harness = makeHarness(workspaceId);
+    await harness.dispatcher.submit(dispatchInput('persona_test', 'before-start'), { startPump: false });
+    const told = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const claimNextPersonaActivity = async () => { throw new Error('The disk did not answer.'); };
+    const restarted = new PersonaFlowDispatcher({ workspaceId, dependencies: { ...harness.dependencies, claimNextPersonaActivity } });
+    await restarted.reconcileAndDrain({ waitForIdle: false });
+    await waitUntil(() => told.mock.calls.flat().join(' ').includes('Persona Flow pump failed for persona_test'), { waitingFor: 'the failure in the log' });
+    told.mockRestore();
   });
 
   it('keeps terminal evidence queryable without reconciling settled history again', async () => {

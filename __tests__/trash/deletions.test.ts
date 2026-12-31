@@ -3,7 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
-import { deletionSoon, runningDeletions, startDeletion, undoDeletion, type Hands } from '@/backend/services/trash/deletions';
+import {
+  deletionSoon, resumeInterruptedDeletions, runningDeletions, startDeletion, undoDeletion, type Hands,
+} from '@/backend/services/trash/deletions';
 import type { AccountPrincipal } from '@/shared/types/accounts';
 import type { ThingToDelete } from '@/shared/types/deletion';
 import { StorageKey } from '@/shared/types/storage';
@@ -228,3 +230,26 @@ it('counts from the start when an older FLUJO, which did not say what is through
   await startDeletion('older', things(6), hands);
   expect(await untilOver('older')).toMatchObject({ done: 6, kept: [], deleted: expect.arrayContaining([{ trashId: 'trash-gone' }]) });
 });
+
+it('resumes an Undo that was interrupted before its first item came back, and leaves another live process alone', async () => {
+  const { here, hands, isAtRest, goesOn } = disk(3, 3);
+  await startDeletion('first-undo-step', things(3), hands);
+  await untilOver('first-undo-step');
+  expect(here).toEqual([]);
+  await undoDeletion('first-undo-step', hands);
+  await isAtRest;
+  restart();
+  goesOn();
+  expect(await resumeInterruptedDeletions(hands)).toEqual({ resumed: 1 });
+  expect((await untilOver('first-undo-step')).undo).toEqual({ done: 3, isDone: true, failed: [] });
+  expect(here).toHaveLength(3);
+
+  await saveCollectionItem(StorageKey.DELETIONS, 'elsewhere', {
+    id: 'elsewhere', things: things(2), done: 1, isDone: false, deleted: [{ trashId: 'trash-a0' }], kept: [],
+    through: ['automation:a0'], agents: [], startedAt: Date.now(),
+    worker: { pid: process.pid, processInstanceId: 'another-live-flujo' },
+  });
+  expect(await resumeInterruptedDeletions(nothing)).toEqual({ resumed: 0 });
+  expect(await runningDeletions(nothing)).toMatchObject([{ id: 'elsewhere', done: 1, isDone: false }]);
+});
+

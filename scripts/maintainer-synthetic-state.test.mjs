@@ -36,6 +36,11 @@ function archive(state = observedState(), selections = stateSelections) {
   return zip;
 }
 
+test('a saved setting may carry its revision, and still needs the prescribed value', () => {
+  const observed = observedState(); observed.environment.revision = 'a'.repeat(32); assertSyntheticSeed(observed);
+  observed.environment.value = 'changed'; assert.throws(() => assertSyntheticSeed(observed), /Synthetic/);
+});
+
 test('all conversation messages, stable metadata and non-secret configuration must match the prescribed state', () => {
   const expected = observedState(); assertSyntheticSeed(expected); assertSyntheticState(expected, copy(expected));
   for (const alter of [value => { value.theme = 'light'; }, value => { value.environment.value = 'changed'; },

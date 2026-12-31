@@ -14,7 +14,7 @@ import { useChatActions, useChatStore } from '../store/react';
 import styles from './Files.module.css';
 
 /** The address of the picture on this device, as long as the part is on the page. */
-function usePicture({ id, type }: DraftFile): string | undefined {
+function usePicture({ id, type, reference }: DraftFile): string | undefined {
   const { readDraftFile } = useChatActions();
   const [address, setAddress] = useState<string>();
   const isPicture = type.startsWith('image/');
@@ -23,15 +23,21 @@ function usePicture({ id, type }: DraftFile): string | undefined {
     let made: string | undefined;
     let isOver = false;
     readDraftFile(id).then(bytes => {
-      if (!bytes || isOver) return;
+      if (isOver) return;
+      if (!bytes) {
+        setAddress(reference?.href);
+        return;
+      }
       made = URL.createObjectURL(bytes);
       setAddress(made);
-    }, () => undefined);
+    }, () => {
+      if (!isOver) setAddress(reference?.href);
+    });
     return () => {
       isOver = true;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [id, isPicture, readDraftFile]);
+  }, [id, isPicture, readDraftFile, reference?.href]);
   return address;
 }
 
@@ -50,9 +56,11 @@ function FileItem({ box, file, isPastedText, onIntoText, onRemoved }: FileItemPr
   const picture = usePicture(file);
   const [isBroken, setBroken] = useState(false);
   const { name, size, reference } = file;
+  const shownName = name || (file.type.startsWith('image/') ? t('chat.talk.picture') : reference?.href ?? '');
   const share = formatNumber(upload?.share ?? 0, { style: 'percent', maximumFractionDigits: 0 });
   const goesWithChat = [{ uploadId: file.id }];
-  const note = attachmentStatusText({ note: reference?.note, stored: goesWithChat }, t, tp, formatNumber) ?? formatBytes(size);
+  const note = attachmentStatusText({ note: reference?.note, stored: goesWithChat }, t, tp, formatNumber)
+    ?? (reference && reference.size === undefined && file.type.startsWith('image/') ? t('chat.attachments.image') : formatBytes(size));
   return (
     <li className={styles.file} data-failed={upload?.failed}>
       {picture && !isBroken
@@ -60,7 +68,7 @@ function FileItem({ box, file, isPastedText, onIntoText, onRemoved }: FileItemPr
         ? <img className={styles.picture} src={picture} alt="" onError={() => setBroken(true)} />
         : <span className={styles.sign} aria-hidden="true"><InsertDriveFileOutlined fontSize="small" /></span>}
       <span className={styles.words}>
-        <CutText component="span" variant="inherit" className={styles.name}>{name}</CutText>
+        <CutText component="span" variant="inherit" className={styles.name}>{shownName}</CutText>
         <span className={styles.state}>
           {upload?.problem
             ? t(upload.problem.key as TranslationKey)
@@ -77,8 +85,8 @@ function FileItem({ box, file, isPastedText, onIntoText, onRemoved }: FileItemPr
       </span>
       <IconButton
         className={styles.remove}
-        aria-label={t('chat.box.removeFile', { name })}
-        title={t('chat.box.removeFile', { name })}
+        aria-label={t('chat.box.removeFile', { name: shownName })}
+        title={t('chat.box.removeFile', { name: shownName })}
         onClick={() => {
           store.removeDraftFile(box, file.id);
           onRemoved();

@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { inParallel } from '@/utils/inParallel';
 import { createLogger } from '@/utils/logger';
-import { shortTurn } from '@/utils/shortTurn';
+import { inShortTurns } from '@/utils/shortTurn';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { writeFileAtomic } from './backend';
@@ -137,10 +137,9 @@ export class FolderIndex<Entry> {
     // Without the folder there is nothing to remember, and a workspace that was removed must not come back.
     if (!await markOf(this.options.folder)) return;
     const lines = [`[${JSON.stringify({ version: this.options.version })}`];
-    for (const id of new Set([...this.entries.keys(), ...this.files.keys()])) {
-      await shortTurn();
+    await inShortTurns(new Set([...this.entries.keys(), ...this.files.keys()]), (id) => {
       lines.push(`,${JSON.stringify([id, this.entries.get(id) ?? null, this.files.get(id) ?? null])}`);
-    }
+    });
     await writeFileAtomic(this.options.indexFile, [...lines, ']'].join('\n'));
   }
 
@@ -152,13 +151,15 @@ export class FolderIndex<Entry> {
       const isCurrent = (JSON.parse(text.slice(1, line.end)) as { version?: unknown }).version === this.options.version;
       const { take } = this.options;
       if (!isCurrent && !take) return false;
-      while ((line = lineFrom(line.end + 1)).end > 0) {
-        await shortTurn();
-        const [id, entry, file] = JSON.parse(text.slice(line.start + 1, line.end)) as [string, Entry | null, FileMark | null];
+      function* restLines() {
+        while ((line = lineFrom(line.end + 1)).end > 0) yield text.slice(line.start + 1, line.end);
+      }
+      await inShortTurns(restLines(), (raw) => {
+        const [id, entry, file] = JSON.parse(raw) as [string, Entry | null, FileMark | null];
         const known = isCurrent && file ? file : undefined;
         if (take) take(id, entry ?? undefined, known);
         else if (!this.entries.has(id) && !this.files.has(id)) this.put(id, entry ?? undefined, known);
-      }
+      });
       return true;
     } catch (error) {
       if (fileErrorCode(error) !== 'ENOENT') log.warn('A saved index could not be read; it is made again.', { file: this.options.indexFile, error });

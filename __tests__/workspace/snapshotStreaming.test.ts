@@ -13,7 +13,7 @@ const safe = (name: string, directory = false) => directory ? name.slice(0, -1) 
 describe('bounded authenticated snapshot transport', () => {
   let root: string;
   beforeEach(async () => { root = await fs.mkdtemp(path.join(tmpdir(), 'flujo-streaming-test-')); });
-  afterEach(async () => { await fs.rm(root, { recursive: true, force: true }); });
+  afterEach(async () => { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   it('keeps concurrent block reads and retained plaintext independent of reusable ciphertext storage', async () => {
     const bytes = randomBytes(3 * 64 * 1024 + 73);
     const input = await SnapshotInput.create();

@@ -38,7 +38,7 @@ interface SharedIndexes {
 const shared = globalThis as typeof globalThis & { __flujoCollectionIndexes?: SharedIndexes };
 
 function stateKey(collection: string): string {
-  return workspaceCacheKey('collection-index', collection);
+  return workspaceCacheKey('collection-index', getWorkspaceDbDir(), collection);
 }
 
 function indexes(): SharedIndexes {

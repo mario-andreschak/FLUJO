@@ -14,6 +14,7 @@
  */
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
+import { currentServerName } from '@/backend/services/mcp/appNames';
 import { approveMcpSkill, getApprovedMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
 import { newSkillPages } from '@/backend/services/mcp/skillPages';
 import { formatMcpSkillModelContext } from '@/backend/services/mcp/skillModelContext';
@@ -196,25 +197,26 @@ export async function executeMcpSkillTool(
     return { success: false, error: error instanceof Error ? error.message : 'Invalid skill uri.' };
   }
 
-  const described = await mcpService.getServerSkill(server, skillUri);
+  const serverName = await currentServerName(server);
+  const described = await mcpService.getServerSkill(serverName, skillUri);
   if (!described.success || !described.data) return { success: false, error: described.error ?? 'The skill is not available.' };
   const skill = described.data.skill;
   if (skill.resources === 'dynamic') return { success: false, error: 'This skill changes on every read, so FLUJO cannot check it.' };
   const manifest = skill.resources.find((resource) => resource.uri === skillUri);
   if (!manifest) return { success: false, error: 'The skill does not list its SKILL.md file.' };
 
-  const version: McpSkillSelection = { serverName: server, skillUri, manifestDigest: manifest.digest };
+  const version: McpSkillSelection = { serverName, skillUri, manifestDigest: manifest.digest };
   const approval = { conversationId, ...version };
   if (!await getApprovedMcpSkill(approval)) {
-    const entry = entryOf(server, skill);
-    if (!await personAllows({ ...ctx, conversationId }, version, { name: `${server}:${entry?.name ?? skillUri}`, description: entry?.description ?? '' })) {
-      log.info('Person did not allow an MCP skill', { conversationId, server, skillUri });
+    const entry = entryOf(serverName, skill);
+    if (!await personAllows({ ...ctx, conversationId }, version, { name: `${serverName}:${entry?.name ?? skillUri}`, description: entry?.description ?? '' })) {
+      log.info('Person did not allow an MCP skill', { conversationId, server: serverName, skillUri });
       return { success: true, data: 'The person did not allow this skill. Continue without it and do not ask again.' };
     }
     await approveMcpSkill(approval);
   }
 
-  const loaded = await mcpService.loadVerifiedSkill(server, skillUri, conversationId);
+  const loaded = await mcpService.loadVerifiedSkill(serverName, skillUri, conversationId);
   if (!loaded.success || !loaded.data) return { success: false, error: loaded.error ?? 'The skill could not be loaded.' };
   if (loaded.data.manifest.digest !== manifest.digest) {
     return { success: false, error: 'The skill changed while it was loading. Try again.' };

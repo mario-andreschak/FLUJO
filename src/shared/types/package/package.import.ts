@@ -12,14 +12,26 @@
  * Pure/isomorphic like the rest of `src/shared/types/package/` — the wizard
  * imports this directly in the browser.
  */
+import { appCalled, type NamedMcpApp } from '../mcp/mcp';
+import { IDENTIFIER_REGEX } from './constants';
 import type { FlujoPackage } from './package';
 import { readPackage, type PackageReadProblem } from './package.read';
+
+function toEntitySecretName(prefix: string, raw: string): string {
+  const cleaned = `${prefix}_${raw}`
+    .toUpperCase()
+    .replace(/[^A-Z0-9_.-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  const name = cleaned || `${prefix}_SECRET`;
+  return IDENTIFIER_REGEX.test(name) ? name : `${prefix}_SECRET`;
+}
 
 /** The entity ids/names that currently exist on this host. */
 export interface AvailableEntities {
   flowIds: readonly string[];
   modelIds: readonly string[];
   mcpServerNames: readonly string[];
+  mcpServers?: readonly NamedMcpApp[];
   plannedExecutionIds: readonly string[];
 }
 
@@ -48,6 +60,8 @@ export interface WizardDraft {
    * appears here, reproducing the previous export's redaction choices.
    */
   secretNames: string[];
+  globalDescriptions: Record<string, string>;
+  excludedSecrets: string[];
   /** Entities the manifest referenced that no longer exist on this host. */
   missing: Array<{ type: 'flow' | 'model' | 'mcpServer' | 'plannedExecution'; label: string }>;
 }
@@ -62,9 +76,14 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
   const liveFlows = new Set(available.flowIds);
   const liveModels = new Set(available.modelIds);
   const liveServers = new Set(available.mcpServerNames);
+  const namedServers: readonly NamedMcpApp[] = available.mcpServers
+    ?? available.mcpServerNames.map((name) => ({ name }));
   const livePlanned = new Set(available.plannedExecutionIds);
+  const declaredSecrets = new Set((pkg.secrets ?? []).map((s) => s.name));
+  const renamedSecrets = new Map<string, string>();
 
   const missing: WizardDraft['missing'] = [];
+  const excludedSecrets: string[] = [];
   const selection: ImportedSelection = {
     flowIds: [],
     modelIds: [],
@@ -80,13 +99,32 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
   }
   for (const model of pkg.models ?? []) {
     if (!model?.id) continue;
-    if (liveModels.has(model.id)) selection.modelIds.push(model.id);
-    else missing.push({ type: 'model', label: model.displayName || model.name || model.id });
+    if (liveModels.has(model.id)) {
+      selection.modelIds.push(model.id);
+      if (model.apiKeyRef?.kind === 'none') {
+        const name = toEntitySecretName('MODEL', model.displayName || model.name || model.id);
+        if (!declaredSecrets.has(name) && !excludedSecrets.includes(name)) excludedSecrets.push(name);
+      }
+    } else missing.push({ type: 'model', label: model.displayName || model.name || model.id });
   }
   for (const server of pkg.mcpServers ?? []) {
     if (!server?.name) continue;
-    if (liveServers.has(server.name)) selection.mcpServerNames.push(server.name);
-    else missing.push({ type: 'mcpServer', label: server.name });
+    const live = liveServers.has(server.name)
+      ? server.name
+      : appCalled(namedServers, server.name)?.name;
+    if (live && liveServers.has(live)) {
+      if (!selection.mcpServerNames.includes(live)) selection.mcpServerNames.push(live);
+      for (const decl of [...(server.envDeclarations ?? []), ...(server.headerDeclarations ?? [])]) {
+        if (live !== server.name && decl.secretRef) {
+          renamedSecrets.set(decl.secretRef, toEntitySecretName('MCP', `${live}_${decl.name}`));
+        } else if (decl.isSecret && !decl.secretRef && !decl.globalVar && !decl.globalTemplate) {
+          const name = toEntitySecretName('MCP', `${live}_${decl.name}`);
+          if (!declaredSecrets.has(name) && !excludedSecrets.includes(name)) excludedSecrets.push(name);
+        }
+      }
+    } else {
+      missing.push({ type: 'mcpServer', label: server.name });
+    }
   }
   for (const pe of pkg.plannedExecutions ?? []) {
     const id = (pe as { id?: string })?.id;
@@ -103,7 +141,13 @@ export function packageToWizardDraft(pkg: FlujoPackage, available: AvailableEnti
       description: pkg.description ?? '',
       tags: pkg.tags ? [...pkg.tags] : [],
     },
-    secretNames: (pkg.secrets ?? []).map((s) => s.name).filter(Boolean),
+    secretNames: (pkg.secrets ?? []).map((s) => renamedSecrets.get(s.name) ?? s.name).filter(Boolean),
+    globalDescriptions: Object.fromEntries(
+      (pkg.globals ?? [])
+        .filter((g) => typeof g.description === 'string' && g.description.trim() !== '')
+        .map((g) => [g.name, g.description!]),
+    ),
+    excludedSecrets,
     missing,
   };
 }

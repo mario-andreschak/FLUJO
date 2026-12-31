@@ -158,8 +158,7 @@ export interface RoleImpactPreview {
   pinnedRoleVersionIds: string[];
 }
 
-/** The role in which an agent looks through its talks for things to remember. */
-export const MEMORY_UPKEEP_ROLE = 'maintain_memory';
+export { MEMORY_UPKEEP_ROLE } from './memoryUpkeepRole';
 
 export interface RoleBehaviorSlot {
   key: string;
@@ -1253,6 +1252,8 @@ export interface PersonaMailboxItem {
   behaviorSlotKey?: string;
   /** The linked machine whose work this is; only input of the same origin joins the work it starts (#1926). */
   linkedMachine?: string;
+  /** The person it is from; only input of the same person joins the work it starts. */
+  startedBy?: string;
   relationKey?: string;
   /** Adapter-requested related-work behavior; persisted for idempotency comparison. */
   relatedAction?: PersonaMailboxRelatedAction;

@@ -149,8 +149,6 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
   validateFlowObjectForRun: async () => ({ isRunnable: true, issues: [] }),
 }));
 
-jest.setTimeout(60_000);
-
 function loadFlujo() {
   const { ToolHandler } = require('@/backend/execution/flow/handlers/ToolHandler') as typeof import('@/backend/execution/flow/handlers/ToolHandler');
   const names = require('@/backend/execution/flow/handlers/toolNamespace') as typeof import('@/backend/execution/flow/handlers/toolNamespace');
@@ -682,7 +680,7 @@ describe('a message written instead of an answer', () => {
     script = { 'Ask main.': [[question('Which colour?')]] };
     const run = start('message-question', chatFlow('message-question', 'Ask main.'));
     await matters();
-    expect(await send('inject', 'message-question', next)).toMatchObject({ status: 200, body: { status: 'queued' } });
+    expect(await send('inject', 'message-question', next)).toMatchObject({ status: 202, body: { accepted: true } });
     expect((await run).status).toBe('completed');
     const done = await finished('message-question');
     expect(resultOf(done, 'Askmain_0_0')).toEqual(['The person did not answer and wrote a new message instead.']);
@@ -699,7 +697,7 @@ describe('a message written instead of an answer', () => {
     };
     const run = start('message-approval', chatFlow('message-approval', 'Ask main.', { step: { boundModel: 'Codex' } }), { requireApproval: true });
     await matters();
-    expect((await send('inject', 'message-approval', next)).status).toBe(200);
+    expect((await send('inject', 'message-approval', next)).status).toBe(202);
     expect((await run).status).toBe('completed');
     expect(toolCalls('send_it')).toHaveLength(0);
     expect((await finished('message-approval')).messages.map((message) => message.content)).toContain('Forget it.');
@@ -1710,6 +1708,19 @@ describe('tools that FLUJO was closed over', () => {
     expect(toolCalls('send_it')).toHaveLength(1);
   });
 
+  it('tells the AI that nobody knows whether it happened when the person writes instead of saying it', async () => {
+    const id = 'writes-instead';
+    script = { 'Ask main.': [[srv('send_it')]] };
+    await cutOffWhileSending(id, isWrittenDown(id));
+    await matters();
+    const messages = [...(await savedChat(id))!.messages, { id: 'next', role: 'user', content: 'What about it?', timestamp: Date.now() }];
+    const next = await start(id, mockFlows.get(id) as Flow, { prompt: undefined, messages });
+    expect(next.status).toBe('completed');
+    expect(await openMatters()).toEqual([]);
+    expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual([expect.stringMatching(/cut off while it ran.*Nobody knows whether it happened.*ask them before you do it again/)]);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
   it.each(['happened', 'again'])('asks about one that had answered "still running", and tells the AI what the person said: %s', async (action) => {
     const id = `still-running-${action}`;
     flujo._setHandBackAfterForTests(async () => undefined);
@@ -2128,7 +2139,7 @@ describe('an AI that takes no more work', () => {
 
 describe('a result that comes later', () => {
   beforeEach(async () => {
-    await fs.rm(path.dirname(flujo.conversationLogFile('any')), { recursive: true, force: true });
+    await fs.rm(path.dirname(flujo.conversationLogFile('any')), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     startFlujo();
     globals.__flujoRunOwner = goneProcess(1);
   });

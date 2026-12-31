@@ -5,7 +5,6 @@ import { deletePublicRole, forgetDeletedRole, previewRoleImpact } from '@/backen
 import { saveCollectionItem } from '@/utils/storage/backend';
 import { runWithWorkspace } from '@/utils/workspace';
 
-jest.setTimeout(60_000);
 let sequence = 0;
 const fresh = <T>(task: () => Promise<T>) => runWithWorkspace(`role-history-${process.pid}-${++sequence}`, task);
 

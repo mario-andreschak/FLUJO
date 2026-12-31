@@ -1,6 +1,6 @@
 'use client';
 
-import { Avatar, Box, Checkbox, Stack, Typography } from '@mui/material';
+import { Avatar, Box, Typography } from '@mui/material';
 import EditNoteRounded from '@mui/icons-material/EditNoteRounded';
 import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
@@ -68,18 +68,16 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
         checked={isChosen}
         onSelect={onSelect}
         selected={isChosen ?? isOpen}
-        leading={isChoosing ? (
-          <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />
-        ) : item.pictureUrl ? <Avatar src={item.pictureUrl} alt="" variant="rounded" sx={{ width: 36, height: 36 }} /> : (
+        leading={item.pictureUrl ? <Avatar src={item.pictureUrl} alt="" variant="rounded" sx={{ width: 36, height: 36 }} /> : (
           <Box aria-hidden="true" sx={{ width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: 1, bgcolor: 'action.hover', color: 'text.secondary', ...(isOpen ? { [SIDE_BY_SIDE]: { bgcolor: 'background.paper' } } : {}) }}>
             <Icon fontSize="small" />
           </Box>
         )}
         primary={<RowName isStarred={item.isStarred}>{name}</RowName>}
         secondary={(item.about || kind) && (
-          <Box component="span" sx={{ display: 'flex', whiteSpace: 'pre' }}>
-            {item.about && <CutText variant="body2">{item.about}</CutText>}
-            {kind && <span>{item.about ? ` · ${kind}` : kind}</span>}
+          <Box component="span" sx={{ display: 'flex', alignItems: 'flex-end' }}>
+            {item.about && <CutText variant="body2" lines={3}>{item.about}</CutText>}
+            {kind && <Box component="span" sx={{ flexShrink: 0, whiteSpace: 'pre' }}>{item.about ? ` · ${kind}` : kind}</Box>}
           </Box>
         )}
         state={isUnfinished ? undefined : (

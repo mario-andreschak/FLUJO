@@ -13,9 +13,11 @@ The one setting controls the UI, API, OpenAI/MCP endpoints, Host/Origin guard,
 and MCP Apps sandbox binding together. Restart FLUJO after changing it.
 
 The two wider choices need a sign-in, and Settings asks for it in the same place.
-When nobody could sign in as FLUJO starts (no sign-in, damaged accounts, an owner
-file without a valid credential), it opens on its own computer only, whatever was
-chosen, and says so on every page. In a container FLUJO cannot tell its own
+When FLUJO starts without a sign-in (none was set up, or the owner file has no
+valid credential), it opens on its own computer only, whatever was chosen, and
+says so on every page. When people sign in and only the list of people is
+missing, FLUJO stays reachable, but nobody gets in
+[until the list is back](../guides/multi-user.md#keep-the-list-of-people). In a container FLUJO cannot tell its own
 computer from others: there it answers nobody until somebody can sign in, and the
 page names the command: `docker compose exec flujo node scripts/accounts-cli.mjs init <name>`.
 
@@ -24,6 +26,25 @@ FLUJO](../guides/multi-user.md) explains it, also for somebody who uses FLUJO al
 Whoever runs FLUJO for one owner on a server can use an owner file instead: programs
 send [a key of their own](../security/owner-access-v1.md), and the owner
 [signs in with one in the browser](../security/owner-browser-session-v1.md).
+
+## Use FLUJO from a web page
+
+Programs, and pages that run on this computer (`http://localhost:<port>`), can use
+`http://localhost:4200/v1` without any setting. A page of another website is turned away until
+you allow it:
+
+1. Open the page and let it ask FLUJO once. It gets the answer 403.
+2. In FLUJO open **Settings → Privacy and access → Websites that may use FLUJO**. The website
+   stands under **Turned away** with its address and the time.
+3. Press **Allow** and try again on the page. **Take back** ends it at any time.
+
+An allowed website can give your agents and AIs work, with all their tools, and read the
+answers. Where people sign in or FLUJO uses keys, the website sends a key instead
+(`Authorization: Bearer <key>`), and there is no list. Your browser may ask you as well whether
+the page may reach devices in your network. The full rules are in
+[Which websites may use FLUJO](../security/websites.md).
+
+## App views
 
 App views require no additional configuration on localhost or a plain-HTTP Local
 Network install. FLUJO discovers the browser-visible host automatically and uses
@@ -44,11 +65,13 @@ devices or a reverse proxy need to reach them.
 
 **Localhost behind your own signed-in front door.** Some setups keep FLUJO in
 Localhost mode on a server and put their own sign-in gateway on the same
-machine in front of it. App views then need the gateway's addresses. Set these
-three together where FLUJO is started (environment or `.env` file):
+machine in front of it. App views then need the gateway's addresses, and FLUJO
+a key by which it knows that the gateway has checked somebody. Set these four
+together where FLUJO is started (environment or `.env` file):
 
 ```
 FLUJO_EXPOSURE_MODE=localhost
+FLUJO_OWNER_GATE_TOKEN=<at least 32 random characters>
 FLUJO_MCP_APP_SANDBOX_PUBLIC_URL=https://sandbox.example.com/sandbox.html
 FLUJO_MCP_APP_HOST_ORIGINS=https://flujo.example.com
 ```
@@ -60,9 +83,12 @@ What the gateway does with each request:
   `http://127.0.0.1:4200`). Localhost mode refuses changes from any other
   origin.
 - It sends `X-Forwarded-Host` and `X-Forwarded-Proto` (the address the browser
-  used) only with the dashboard's request to `/api/mcp/app-sandbox`. Other
-  requests carry no forwarding headers, because FLUJO's local-only controls
-  refuse requests that came through a proxy.
+  used), and the key as `X-Flujo-Owner-Gate`, in place of any such header the
+  browser sent. Whoever is signed in at the gateway then counts as the person at
+  FLUJO's computer: agents with memory, meetings and machines work, too.
+- Without the key it sends the two forwarding headers only with the request to
+  `/api/mcp/app-sandbox`, because FLUJO's local-only controls refuse other
+  requests that came through a proxy.
 - It forwards the sandbox address to port `4201` with the browser's `Referer`.
 - It keeps its own sign-in cookie to itself, and marks it `HttpOnly`: when the
   sandbox uses another port of the dashboard's host name, the browser sends

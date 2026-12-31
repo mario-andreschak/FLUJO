@@ -36,10 +36,10 @@ async function POST_handler(request: NextRequest) {
     const envelope = file instanceof File ? Buffer.from(await file.arrayBuffer()) : await takeUpload(String(uploadId));
     try {
       const owner = (await currentSharedEditor())?.user.id ?? null;
-      const restored = await restoreCredentialTransfer(envelope, transferPassphrase, workspace, localPassphrase, {
+      const { workspace: restored, leftOutApps } = await restoreCredentialTransfer(envelope, transferPassphrase, workspace, localPassphrase, {
         signal: request.signal, beforePublish: (name) => recordWorkspaceCreated(name, owner),
       });
-      return NextResponse.json({ success: true, workspace: restored, encryptionProtection: 'passphrase' }, { headers: { 'Cache-Control': 'no-store' } });
+      return NextResponse.json({ success: true, workspace: restored, leftOutApps, encryptionProtection: 'passphrase' }, { headers: { 'Cache-Control': 'no-store' } });
     } finally { envelope.fill(0); }
   } catch (error) {
     if (!(error instanceof RecipientTransferError)) log.error('Could not open a credential transfer', error);

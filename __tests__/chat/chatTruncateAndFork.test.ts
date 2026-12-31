@@ -106,7 +106,7 @@ describe('forking a chat', () => {
     await expect(call(FORK, 'fork-full-disk', { messageId: 'answer-1' })).rejects.toMatchObject({ cause: { code: 'ENOSPC' } });
     full.mockRestore();
     expect(await fs.readdir(conversationLogFiles())).toEqual(logs);
-  }, 30_000);
+  });
 
   it('answers at once while a run is going on, and leaves the chat of the run as it is', async () => {
     const state = await savedChat('fork-while-running');

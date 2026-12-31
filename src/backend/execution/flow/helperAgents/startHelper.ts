@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
+import { answersOnlyAfter, cannotAnswerNow, whileWaiting } from '@/backend/services/enduringAgents/waitingAgents';
 import { closestNamesHint, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
-import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { Model } from '@/shared/types/model';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
 import { createTask } from '@/backend/services/subflowTasks';
 import { modelService } from '@/backend/services/model';
 import { answeringModel } from '@/backend/services/model/catalogAdmission';
@@ -17,10 +19,16 @@ import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
+import { callersWith } from '../flowCallChain';
 import { executionEventBus } from '../engine/ExecutionEventBus';
+import { withConversationExecutionLock } from '../conversationExecutionLock';
+import { saveConversationFile } from '../conversationFiles';
 import { getConversationStates, workStartedAt } from '../conversationStateRegistry';
+import { persistConversationSummary } from '../conversationSummaryStore';
+import { makeRoomFor } from '../conversationTrash';
 import { loadConversationState } from '../loadConversationState';
-import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
+import { chatAboveOf } from '../summarizeConversation';
+import { approvalLevelOf, savedLevel } from '@/backend/execution/flow/approvalSetting';
 import { agentCapacityNow } from '../agentCapacityNow';
 import { providerPlaceKey } from '../backgroundPlaces';
 import { waitForRetryWindow } from '../retryAfter';
@@ -31,6 +39,18 @@ import type { SharedState } from '../types';
 import { buildHelperFlow, findParentStep, narrowApps, resolveHelperModel, helperFlowId, type HelperAppChoice } from './helperFlow';
 import { checkAgainstSchema, schemaRetryPrompt } from './helperAnswer';
 import { linkHandedDownTodo } from '../handedDownTodos';
+import {
+  classifyStatisticsError,
+  createStatisticsEvent,
+  recordStatisticsEvent,
+} from '@/backend/services/statistics';
+import { currentStatisticsPerson } from '@/backend/services/statistics/callsWithoutRun';
+import {
+  newStatisticsInvocationId,
+  startStatisticsTimer,
+} from '@/backend/services/statistics/metadata';
+import { knownStatisticsRun } from '@/backend/services/statistics/runContext';
+import type { StatisticsRunContext, StatisticsSubflowOutcome } from '@/shared/types/statistics';
 
 /**
  * Helpers from a prompt (#1706): the one engine call behind Ultracode's
@@ -138,17 +158,20 @@ async function serverToolNames(servers: Array<{ name: string; tools?: string[] }
   return { tools };
 }
 
-async function findSavedAgent(ref: string): Promise<Flow | undefined> {
-  return await flowService.getFlow(ref).catch(() => null)
-    ?? theOneMeant(ref, flowsMeantBy(ref, await flowService.loadFlows()));
+async function findSavedAgent(ref: string) {
+  const { ownAgentsMeantBy } = await import('@/backend/services/scheduler/wholeAgent');
+  return theOneMeant(ref, await ownAgentsMeantBy(ref));
 }
 
 interface PreparedHelper {
   flowId: string;
+  statsFlowId?: string;
+  personaId?: string;
   flowDefinition?: Flow;
   model?: Model;
   label: string;
   nodeId?: string;
+  nodeLabel?: string;
 }
 
 async function prepareHelper(request: HelperRequest, parent: SharedState, childConversationId: string): Promise<PreparedHelper | { error: string }> {
@@ -158,23 +181,35 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
   if (request.flow) {
     const saved = await findSavedAgent(request.flow);
     if (!saved) {
-      const names = (await flowService.loadFlows()).map(({ name }) => name);
+      const { listPersonas } = await import('@/backend/services/enduringAgents/store');
+      const [flows, personas] = await Promise.all([flowService.loadFlows(), listPersonas()]);
+      const names = [
+        ...flows.filter(({ personaOwnership }) => !personaOwnership).map(({ name }) => name),
+        ...personas.map(({ name }) => name),
+      ];
       return { error: `There is no saved agent called "${request.flow}".${closestNamesHint(request.flow, names)}` };
     }
-    const firstModel = saved.nodes.find((node) => node.type === 'process')?.data?.properties?.boundModel as string | undefined;
+    const firstModel = saved.flow?.nodes.find((node) => node.type === 'process')?.data?.properties?.boundModel as string | undefined;
     const label = request.label?.trim() || saved.name || 'Helper';
-    if (!toolSets) return { flowId: saved.id, model: resolveHelperModel(firstModel, models), label };
+    if (saved.isPersona) {
+      if (toolSets) return { error: `The agent with memory "${saved.name}" cannot take helper tool sets.` };
+      if (answersOnlyAfter(saved.id, callersWith(parent))) return { error: cannotAnswerNow(saved.name) };
+      return { flowId: saved.id, personaId: saved.id, model: resolveHelperModel(firstModel, models), label };
+    }
+    const flow = saved.flow!;
+    if (!toolSets) return { flowId: flow.id, model: resolveHelperModel(firstModel, models), label };
     // Tool sets live on the helper's own copy of the agent, never on the saved one.
-    const copy: Flow = structuredClone(saved);
+    const copy: Flow = structuredClone(flow);
     copy.id = helperFlowId(childConversationId);
     for (const node of copy.nodes) {
       if (node.type === 'process') node.data.properties = { ...(node.data.properties ?? {}), toolSets };
     }
-    return { flowId: copy.id, flowDefinition: copy, model: resolveHelperModel(firstModel, models), label };
+    return { flowId: copy.id, statsFlowId: saved.id, flowDefinition: copy, model: resolveHelperModel(firstModel, models), label };
   }
 
   const parentFlow = await agentOfChat(parent).catch(() => null) ?? undefined;
   const step = findParentStep(parentFlow, [request.parentNodeId, parent.currentNodeId]);
+  const nodeLabel = step?.nodeId ? parentFlow?.nodes.find(n => n.id === step.nodeId)?.data?.label : undefined;
   const modelRef = request.model?.trim() || step?.model;
   if (!modelRef) return { error: 'This step has no AI a helper could use. Name one with "model".' };
   const named = resolveHelperModel(modelRef, models);
@@ -206,7 +241,7 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
     effort: request.effort,
   });
   if ('error' in built) return built;
-  return { flowId: built.flow.id, flowDefinition: built.flow, model, label: built.flow.name, nodeId: step?.nodeId };
+  return { flowId: built.flow.id, flowDefinition: built.flow, model, label: built.flow.name, nodeId: step?.nodeId, nodeLabel };
 }
 
 /** The chat a person looks at for this parent: where approval cards and the waiting line's fairness belong. */
@@ -214,8 +249,56 @@ function chatOf(parent: SharedState): { approvalConversationId?: string; owner: 
   const own = parent.conversationId!;
   return {
     approvalConversationId: parent.approvalConversationId ?? (parent.ephemeral ? undefined : own),
-    owner: parent.rootConversationId ?? own,
+    owner: parent.rootConversationId ?? chatAboveOf(parent) ?? own,
   };
+}
+
+export async function ensureRestingHelperConversation(
+  request: Omit<HelperRequest, 'prompt'> & { childConversationId: string },
+): Promise<boolean> {
+  const { childConversationId } = request;
+  return withConversationExecutionLock(childConversationId, async () => {
+    const existing = getConversationStates().get(childConversationId)
+      ?? await loadConversationState(childConversationId).catch(() => undefined);
+    if (existing) return true;
+    const parent = getConversationStates().get(request.parentConversationId)
+      ?? await loadConversationState(request.parentConversationId).catch(() => undefined);
+    if (!parent?.conversationId) return false;
+    if (parent.executionExtensionContext || isExecutionProtectedState(parent) || parent.personaAttribution) return false;
+    let prepared: PreparedHelper | { error: string };
+    try {
+      prepared = await prepareHelper({ ...request, prompt: '' }, parent, childConversationId);
+    } catch {
+      return false;
+    }
+    if ('error' in prepared || prepared.personaId) return false;
+    const { approvalConversationId, owner } = chatOf(parent);
+    const now = Date.now();
+    const base: SharedState = {
+      conversationId: childConversationId,
+      title: prepared.label || request.label || 'Helper',
+      flowId: prepared.flowId,
+      ...(prepared.flowDefinition ? { flowSnapshot: prepared.flowDefinition } : {}),
+      ...(request.modelOverrides ? { modelOverrides: request.modelOverrides } : {}),
+      trackingInfo: { executionId: `exec-${childConversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
+      messages: [],
+      status: undefined,
+      createdAt: now,
+      updatedAt: now,
+      source: 'subflow',
+      parentConversationId: parent.conversationId,
+      parentRunId: parent.conversationId,
+      rootConversationId: owner,
+      ...(approvalConversationId ? { approvalConversationId } : {}),
+      ...(parent.onApprovalRequired ? { onApprovalRequired: parent.onApprovalRequired } : {}),
+    };
+    const state: SharedState = { ...base, ...savedLevel(approvalLevelOf(parent), base) };
+    await copyFolderOfChat(parent.conversationId, childConversationId);
+    await makeRoomFor(childConversationId);
+    await retryTransientFileOperation(() => saveConversationFile(childConversationId, state), { label: 'helper-chat-save' });
+    await persistConversationSummary(childConversationId, state);
+    return true;
+  });
 }
 
 /**
@@ -289,8 +372,129 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   };
   let json: unknown;
   let schemaFailure: string | undefined;
+  let lastChildError: unknown;
+  let lastChildRunId: string | undefined;
+  const parentRunId = parent.logicalRunId ?? parent.conversationId;
+  const knownParent = parent.logicalRunId ? knownStatisticsRun(parent.logicalRunId) : undefined;
+  const parentFlowName = parent.statisticsFlowName ?? parent.flowSnapshot?.name;
+  const parentContext: StatisticsRunContext = knownParent?.context ?? {
+    source: parent.source ?? 'chat',
+    ...(parent.flowId ? { flow: { id: parent.flowId, ...(parentFlowName ? { name: parentFlowName } : {}) } } : {}),
+    ...(parent.plannedExecutionId ? {
+      plannedExecution: {
+        id: parent.plannedExecutionId,
+        ...(parent.statisticsPlannedExecutionName ? { name: parent.statisticsPlannedExecutionName } : {}),
+      },
+    } : {}),
+    conversationId: parent.conversationId,
+    personId: currentStatisticsPerson(),
+    ...(parent.parentRunId ? { parentRunId: parent.parentRunId } : {}),
+    ...(parent.statisticsFlowRevisionId ? { flowRevisionId: parent.statisticsFlowRevisionId } : {}),
+    ...(parent.statisticsRunStartedAt ? { startedAt: new Date(parent.statisticsRunStartedAt).toISOString() } : {}),
+  };
+  const parentPersona = knownParent?.personaAttribution ?? parent.personaAttribution;
+  const invocationId = newStatisticsInvocationId();
+  const invocationTimer = startStatisticsTimer();
+  let recordedInvocation = false;
+  const recordHelperInvocation = (outcome: StatisticsSubflowOutcome, error?: unknown): void => {
+    if (recordedInvocation) return;
+    recordedInvocation = true;
+    try {
+      const durationMs = invocationTimer.elapsedMs();
+      recordStatisticsEvent(createStatisticsEvent({
+        type: 'subflow.invocation',
+        runId: parentRunId,
+        run: parentContext,
+        personaAttribution: parentPersona,
+        node: prepared.nodeId ? {
+          id: prepared.nodeId,
+          ...(prepared.nodeLabel ? { name: prepared.nodeLabel } : {}),
+        } : undefined,
+        subflow: {
+          id: prepared.statsFlowId ?? prepared.flowId,
+          ...(prepared.label ? { name: prepared.label } : {}),
+        },
+        mode: 'detached',
+        invocationId,
+        childRunId: lastChildRunId ?? childConversationId,
+        outcome,
+        durationMs,
+        waitMs: 0,
+        phases: { subflowExecution: durationMs },
+        errorClass: outcome === 'error'
+          ? classifyStatisticsError(error)
+          : outcome === 'timeout'
+            ? 'timeout'
+            : undefined,
+      }));
+    } catch {
+      // Metadata instrumentation never changes helper behaviour.
+    }
+  };
 
   const runChild = async (signal: AbortSignal, touch: BackgroundAttempt['touch'], input: Partial<FlowRunInput>): Promise<FlowRunResult> => {
+    if (prepared.personaId) {
+      await copyFolderOfChat(parent.conversationId!, childConversationId);
+      const {
+        cancelPersonaFlowDispatchById,
+        submitPersonaFlowDispatch,
+        waitForPersonaFlowDispatch,
+      } = await import('@/backend/services/enduringAgents/personaDispatcher');
+      const submission = await submitPersonaFlowDispatch({
+        personaId: prepared.personaId,
+        idempotencyKey: `helper:${childConversationId}:${randomUUID()}`,
+        kind: 'interactive_chat',
+        source: { kind: 'chat', sourceId: childConversationId },
+        relationKey: childConversationId,
+        relatedAction: 'steer',
+        summary: prepared.label || 'Workflow helper',
+        flowInput: {
+          ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
+          ...(input.messages !== undefined ? { messages: input.messages } : {}),
+          ...(input.resumeAsNewTurn !== undefined ? { resumeAsNewTurn: input.resumeAsNewTurn } : {}),
+          ...(input.todos !== undefined ? { todos: input.todos } : {}),
+          source: 'internal',
+          mode: 'conversation',
+          conversationId: childConversationId,
+          title: prepared.label || buildConversationTitle(prompt),
+          flujo: true,
+          requireApproval: approvalLevelOf(parent),
+          onApprovalRequired: parent.onApprovalRequired,
+          debug: false,
+          userTurn: true,
+          chainDepth: (parent.chainDepth ?? 0) + 1,
+        },
+      }, { waitForCompletion: false });
+      let record = submission.dispatch;
+      if (record.state !== 'completed' && record.state !== 'error' && record.state !== 'cancelled') {
+        const onAbort = () => {
+          void cancelPersonaFlowDispatchById({
+            personaId: prepared.personaId!,
+            dispatchId: record.id,
+            reason: 'Caller cancelled helper.',
+          }).catch(() => undefined);
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        try {
+          record = await whileWaiting(callersWith(parent), prepared.personaId, () => waitForPersonaFlowDispatch(submission.dispatch.id));
+        } finally {
+          signal.removeEventListener('abort', onAbort);
+        }
+      }
+      const answered = getConversationStates().get(childConversationId) ?? await loadConversationState(childConversationId).catch(() => undefined);
+      addUsage(usage, { usage: answered?.usage });
+      lastChildRunId = record.outcome?.runId;
+      progress('running');
+      const isCancelled = record.state === 'cancelled' || signal.aborted;
+      const isFailed = record.state === 'error' || isCancelled;
+      return {
+        status: isFailed ? 'error' : 'completed',
+        outputText: record.outcome?.outputText ?? '',
+        runId: record.outcome?.runId ?? record.id,
+        ...(record.error ? { error: { message: record.error.message, code: record.error.code } } : {}),
+        sharedState: { isCancelled } as SharedState,
+      } as FlowRunResult;
+    }
     const runFlow = await loadRunFlow();
     const result = await runFlow({
       ...(prepared.flowDefinition ? { flowDefinition: prepared.flowDefinition } : { flowId: prepared.flowId }),
@@ -313,6 +517,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
       abortSignal: signal,
       emit: (event) => { touch(event.type === 'recovery:retry' ? event.retryAt : undefined); childEmit(event); },
     });
+    lastChildRunId = result.runId;
     addUsage(usage, result);
     progress('running');
     return result;
@@ -356,12 +561,16 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
         messages: [{ role: 'user', content: schemaRetryPrompt(check.reasons, schema) }],
         resumeAsNewTurn: true,
       });
-      if (again.status !== 'completed' && again.status !== 'capped') return { ok: false, error: again.error?.message ?? 'The helper stopped.' };
+      if (again.status !== 'completed' && again.status !== 'capped') {
+        lastChildError = again.error;
+        return { ok: false, error: again.error?.message ?? 'The helper stopped.' };
+      }
       text = again.outputText;
       check = checkAgainstSchema(text, schema);
       if (check.ok) { json = check.json; return { ok: true, text }; }
       const fingerprint = text.trim();
       if (seenAnswers.has(fingerprint)) {
+        lastChildError = { code: 'schema_validation' };
         return { ok: false, error: `The helper gave the same invalid answer again: ${check.reasons.join('; ')}` };
       }
       seenAnswers.add(fingerprint);
@@ -386,7 +595,8 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
           ? { prompt, resumeAsNewTurn: true }
           : { prompt, ...(request.checklist?.length ? { todos: request.checklist } : {}) });
       if (first.status !== 'completed' && first.status !== 'capped') {
-        if (signal.aborted) return { status: 'cancelled' };
+        if (signal.aborted || first.sharedState.isCancelled) return { status: 'cancelled' };
+        lastChildError = first.error;
         return { status: 'failed', error: first.error?.message ?? 'The helper stopped before it answered.' };
       }
       if (!request.outputSchema) return { status: 'completed', outputText: first.outputText };
@@ -403,15 +613,24 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   let finished: SubflowTaskRecord;
   try {
     finished = await job;
+  } catch (error) {
+    recordHelperInvocation('error', error);
+    throw error;
   } finally {
     detachedJobRegistry.delete(registryKey);
     request.signal?.removeEventListener('abort', stopWithCaller);
   }
   const base = { childConversationId, usage: { ...usage }, taskId: task.taskId };
   if (finished.status === 'completed') {
+    recordHelperInvocation('completed');
     return { ...base, status: 'completed', text: finished.outputText ?? '', ...(json !== undefined ? { json } : {}) };
   }
-  if (finished.status === 'cancelled') return { ...base, status: 'cancelled' };
-  return { ...base, status: 'failed', error: schemaFailure ?? finished.error ?? 'The helper failed.',
+  if (finished.status === 'cancelled') {
+    recordHelperInvocation('cancelled');
+    return { ...base, status: 'cancelled' };
+  }
+  const failureMessage = schemaFailure ?? finished.error ?? 'The helper failed.';
+  recordHelperInvocation(finished.failureReason === 'stalled' ? 'timeout' : 'error', lastChildError ?? new Error(failureMessage));
+  return { ...base, status: 'failed', error: failureMessage,
     ...(finished.failureReason ? { failureReason: finished.failureReason } : {}) };
 }

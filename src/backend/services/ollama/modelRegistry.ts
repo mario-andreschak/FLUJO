@@ -20,7 +20,10 @@ interface RegistryEntry {
 }
 
 /** Mutable singleton — one entry per Ollama server root URL. */
-const registry = new Map<OllamaRootUrl, RegistryEntry>();
+const registryHost = globalThis as typeof globalThis & {
+  __flujoOllamaModelRegistry?: Map<OllamaRootUrl, RegistryEntry>;
+};
+const registry = registryHost.__flujoOllamaModelRegistry ??= new Map<OllamaRootUrl, RegistryEntry>();
 
 // ---------------------------------------------------------------------------
 // URL normalisation

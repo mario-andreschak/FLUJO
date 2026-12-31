@@ -62,9 +62,7 @@ function requireMcpSkillsCapability(
   enabled: boolean,
 ): { client: Client; capability: McpSkillsExtensionCapability } {
   if (!enabled) throw new McpSkillsUnsupportedError("disabled");
-  if (!client) {
-    throw new McpSkillsUnsupportedError("extension-not-negotiated");
-  }
+  if (!client) throw new Error("The MCP server is not connected.");
 
   const capability = getMcpSkillsCapability(client, enabled);
   if (!capability) {

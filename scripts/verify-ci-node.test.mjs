@@ -15,6 +15,14 @@ function readHistoricalInput(url, encoding) {
   const bytes = readArchivedFixture(path);
   return encoding ? bytes.toString(encoding) : bytes;
 }
+
+/** The checksums of a Node release as its team signed them, without the signature. Git may have changed the line ends. */
+function signedList(file) {
+  const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const [, list] = text.match(/^-----BEGIN PGP SIGNED MESSAGE-----\nHash: \w+\n\n([\s\S]+?)\n+-----BEGIN PGP SIGNATURE-----\n/) ?? [];
+  assert.ok(list, `${file} is the signed list of a Node release`);
+  return Buffer.from(`${list}\n`);
+}
 import { gzipSync } from 'node:zlib';
 import {
   CI_NODE_PROFILES, archiveMember, assertCiContainerContract, assertContainerBaseIndex, assertShippedInstallerSources,
@@ -34,7 +42,7 @@ function fixture(t) {
   writeFileSync(executable, 'owned harmless executable-byte fixture; never executed');
   const sha256 = createHash('sha256').update(readFileSync(executable)).digest('hex');
   const binaries = { schemaVersion: 1, runtimes: Object.fromEntries(Object.values(CI_NODE_PROFILES).map((version) => [version,
-    { uv: version === '22.13.1' ? '1.49.2' : version === '24.22.1' ? '1.52.1' : '1.51.0', executables: { linux: sha256, win32: sha256 } }])) };
+    { uv: version === '22.13.1' ? '1.49.2' : version.startsWith('24.') ? '1.52.1' : '1.51.0', executables: { linux: sha256, win32: sha256 } }])) };
   return { expectedVersion: CI_NODE_PROFILES.minimum22, version: CI_NODE_PROFILES.minimum22, uv: '1.51.0', platform: 'win32', arch: 'x64', executable, binaries, nodeOptions: '', execArgv: [] };
 }
 
@@ -202,6 +210,15 @@ test('pinned binary manifest retains actual signed checksums, signatures, key so
   assert.deepEqual(Object.keys(manifest.runtimes), [...new Set(Object.values(CI_NODE_PROFILES))]);
   for (const version of Object.values(CI_NODE_PROFILES)) {
     const entry = manifest.runtimes[version];
+    if (entry.signedList) {
+      const list = signedList(entry.signedList);
+      assert.equal(sha(list), entry.signedChecksumsSha256);
+      assert.match(entry.signingFingerprint, /^[A-F0-9]{40}$/);
+      const lines = list.toString().split('\n');
+      assert.ok(lines.includes(`${entry.executables.win32}  win-x64/node.exe`));
+      assert.ok(lines.includes(`${entry.linuxArchiveSha256}  ${entry.linuxArchive}`));
+      continue;
+    }
     const { receipt, packet } = loadEvidence(entry.evidence, entry.evidenceSha256);
     if (entry.evidence !== manifest.evidence) {
       assert.equal(receipt.keySource.evidence, manifest.evidence);
@@ -249,7 +266,7 @@ test('the container base is the observed official index of the shipped container
   assert.equal(record.name, `${manifest.shipped.container}-bookworm-slim`);
   const change = (patch, observed = {}) => ({ ...manifest, containerBase: { ...manifest.containerBase, ...patch,
     observed: { ...manifest.containerBase.observed, ...observed } } });
-  assert.throws(() => containerBaseRecord(change({}, { name: '22.23.4-bookworm-slim' })), /observed official node:24\.22\.1-bookworm-slim/);
+  assert.throws(() => containerBaseRecord(change({}, { name: '22.23.4-bookworm-slim' })), /observed official node:24\.24\.0-bookworm-slim/);
   assert.throws(() => containerBaseRecord(change({}, { digest: `sha256:${'0'.repeat(64)}` })), /observed official/);
   assert.throws(() => containerBaseRecord(change({ reference: record.reference.replace('mirror.gcr.io/', 'example.com/') })), /observed official/);
   assert.throws(() => containerBaseRecord(change({}, { linuxAmd64: 'latest' })), /observed official/);
@@ -282,7 +299,7 @@ test('installers and the container ship the declared Node runtimes from signed a
   const hashes = assertShippedInstallerSources(sources);
   const { installer } = shippedNodeRuntimes();
   const entry = manifest.runtimes[installer];
-  const checksums = readHistoricalInput(new URL(`v${installer}/SHASUMS256.txt`, new URL('./', new URL(entry.evidence, root))));
+  const checksums = entry.signedList ? signedList(entry.signedList) : readHistoricalInput(new URL(`v${installer}/SHASUMS256.txt`, new URL('./', new URL(entry.evidence, root))));
   assert.equal(createHash('sha256').update(checksums).digest('hex'), entry.signedChecksumsSha256);
   const lines = checksums.toString('utf8').split(/\r?\n/);
   for (const arch of ['x64', 'arm64']) assert.ok(lines.includes(`${hashes[arch]}  node-v${installer}-win-${arch}.zip`), arch);

@@ -10,6 +10,7 @@ import {
 } from '@/shared/types/mcp';
 import { createLogger } from '@/utils/logger';
 import type { DeletedSummary } from '@/shared/types/trash';
+import type { AppForPeopleAnswer } from '@/shared/types/mcp/appUse';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
@@ -413,7 +414,8 @@ class MCPService {
       });
     } catch (error) {
       log.warn(`Failed to call tool ${toolName} on server ${serverName}:`, error);
-      const cancelled = error instanceof Error && error.name === 'AbortError';
+      const cancelled = Boolean(signal?.aborted)
+        || (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError');
       return {
         success: false,
         error: error instanceof Error ? error.message : String(error),
@@ -481,7 +483,8 @@ class MCPService {
       });
     } catch (error) {
       log.warn(`Failed to call MCP App tool ${toolName} on server ${serverName}:`, error);
-      const cancelled = error instanceof Error && error.name === 'AbortError';
+      const cancelled = Boolean(signal?.aborted)
+        || (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError');
       return {
         success: false,
         error: cancelled ? 'MCP App tool call cancelled' : 'Failed to call MCP App tool',
@@ -665,6 +668,19 @@ class MCPService {
   async retryServer(serverName: string) {
     log.debug(`Retrying server status for: ${serverName}`);
     return this.getServerStatus(serverName);
+  }
+
+  /** An admin opens an app that reaches the whole computer for everybody here, takes that back, or puts a question away. */
+  async answerForPeople(serverName: string, answer: AppForPeopleAnswer): Promise<boolean> {
+    try {
+      const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}/people`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answer }),
+      });
+      return response.ok;
+    } catch (error) {
+      log.warn(`Could not change who may use ${serverName}:`, error);
+      return false;
+    }
   }
 
   /** Close the connection of an app and start it anew. */

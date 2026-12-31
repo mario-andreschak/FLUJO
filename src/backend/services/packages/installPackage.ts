@@ -82,13 +82,15 @@ import { modelService } from '@/backend/services/model';
 import { keyNeededAt } from '@/backend/services/model/storedKey';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
+import { currentAppNames } from '@/backend/services/mcp/appNames';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { deleteFlowAndMoveUses, findFlowUsage, needingAnotherFlow, usesFlow } from '@/backend/services/flow/flowDeletion';
 import { deleteMcpServerAndMoveUses, findMcpServerUsage, needingAnotherApp } from '@/backend/services/mcp/serverDeletion';
 import type { SharedEditor } from '@/backend/services/sharedItems/guard';
 import type { PackageUninstallPlan, PackageUsage } from '@/shared/types/package/uninstall';
-import { changeInstallRecords, withAppNamesHere } from './installRecords';
+import { changeInstallRecords, shiftPackageAppNames, withAppNamesHere } from './installRecords';
 import { PackageChanges, partKey, takeOver, type KeptChange, type Settings, type Together } from './keepChanges';
+import { savePackagedFlow } from './savePackagedFlow';
 import { at, buildDependencyIndex, serverSecretRefs } from './valueUses';
 import {
   checkPackagePlan,
@@ -195,6 +197,8 @@ export interface PackageInstallRecord {
   packaged?: Record<string, Settings>;
   /** What the last update left as the person had it, so that the package's can still be taken, and given back. */
   kept?: Record<string, KeptChange>;
+  /** When each agent was last saved as the package has it: its version from then tells the next update what the person changed. */
+  agentsSavedAt?: Record<string, number>;
 }
 export type PackageInstallsFile = Record<string, PackageInstallRecord>;
 /** What the trash keeps of a package itself; its flows, apps and models are entries under it. */
@@ -330,11 +334,55 @@ function resolvePlaceholdersIn(value: unknown, secrets: Record<string, string>):
 // requiredGlobals (host `${global:VAR}` bindings the package expects)
 // ---------------------------------------------------------------------------
 
+function globalsOfValue(value: unknown, out: Set<string>): void {
+  const serialized = (() => {
+    try {
+      return JSON.stringify(value ?? '');
+    } catch {
+      return '';
+    }
+  })();
+  const re = /\$\{global:([A-Za-z0-9_.-]+)\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(serialized)) !== null) out.add(match[1]);
+}
+
 /** Which of `requiredGlobals` are NOT currently set as a host global env var. */
-async function computeMissingGlobals(manifest: Pick<FlujoPackage, 'requiredGlobals' | 'globals'>): Promise<string[]> {
+async function computeMissingGlobals(
+  manifest: FlujoPackage,
+  modelMappings?: Record<string, string>,
+): Promise<string[]> {
   const requiredGlobals = new Set(manifest.requiredGlobals ?? []);
   for (const global of manifest.globals ?? []) {
     if (global.required) requiredGlobals.add(global.name);
+  }
+  if (requiredGlobals.size === 0) return [];
+  const mappedIds = new Set(
+    Object.entries(modelMappings ?? {})
+      .filter(([, target]) => Boolean(target))
+      .map(([id]) => id),
+  );
+  if (mappedIds.size > 0) {
+    const mappedGlobals = new Set<string>();
+    const keptGlobals = new Set<string>();
+    for (const model of manifest.models ?? []) {
+      const bucket = mappedIds.has(model.id) ? mappedGlobals : keptGlobals;
+      if (model.apiKeyRef.kind === 'global') bucket.add(model.apiKeyRef.var);
+      globalsOfValue([model, manifest.modelExtras?.[model.id]], bucket);
+    }
+    if (mappedGlobals.size > 0) {
+      for (const server of manifest.mcpServers ?? []) {
+        for (const decl of [...server.envDeclarations, ...(server.headerDeclarations ?? [])]) {
+          if (decl.globalVar) keptGlobals.add(decl.globalVar);
+        }
+        globalsOfValue(server, keptGlobals);
+      }
+      globalsOfValue(manifest.flows, keptGlobals);
+      globalsOfValue(manifest.plannedExecutions, keptGlobals);
+      for (const name of mappedGlobals) {
+        if (!keptGlobals.has(name)) requiredGlobals.delete(name);
+      }
+    }
   }
   if (requiredGlobals.size === 0) return [];
   const stored = await loadItem<SharedValues>(StorageKey.GLOBAL_ENV_VARS, {});
@@ -753,7 +801,7 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
     disabled: [],
     servers: [],
     errors: [],
-    missingGlobals: await computeMissingGlobals(manifest),
+    missingGlobals: await computeMissingGlobals(manifest, input.modelMappings),
   };
 
   // Resolve {{secret.NAME}} placeholders in free-text content (prompts,
@@ -772,11 +820,11 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
   const ledgerCreated: LedgerCreated = {
     flows: [...flowIdentity.ownedCreatedIds],
     models: [...previous?.created?.models ?? []],
-    servers: [...previous?.created?.servers ?? []],
-    plannedExecutions: [...previous?.created?.plannedExecutions ?? []],
+    servers: previous ? serverNamesRemovedByUninstall(previous) : [],
+    plannedExecutions: previous ? plannedExecutionIdsRemovedByUninstall(previous) : [],
   };
 
-  const changes = new PackageChanges(previous?.packaged);
+  const changes = new PackageChanges(previous?.packaged, previous?.agentsSavedAt);
 
   // Snapshot MCP server names + configs that pre-exist BEFORE we install any,
   // so remote (upsert) servers can be classified created-vs-adopted for uninstall,
@@ -858,7 +906,7 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
   }
 
   // 6. Flows — fresh deterministic ids + internal reference remapping.
-  const flowIdMap = await installFlows(manifest.name, resolvedFlows, publicFlows, flowIdentity, modelIdMap, modelIds, summary, ledgerEntities, ledgerCreated, flowRenames);
+  const flowIdMap = await installFlows(manifest.name, resolvedFlows, publicFlows, flowIdentity, modelIdMap, modelIds, summary, ledgerEntities, ledgerCreated, changes, previous, flowRenames);
 
   // 7. Planned executions — remapped flowId, created DISABLED.
   for (const pe of manifest.plannedExecutions ?? []) {
@@ -866,6 +914,7 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
   }
   await rememberNewServers(manifest, summary, changes);
   if (changes.told.length > 0) summary.kept = changes.told;
+  if (changes.agents.length > 0) summary.agents = changes.agents;
 
   const turnedOff = await turnOffDroppedAutomations(manifest, previous, summary);
 
@@ -883,7 +932,8 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
   }
 
   // An app that kept its old version keeps the update on offer, so the person can try it again.
-  const oldAppStays = summary.servers.some((server) => server.error && previous?.created?.servers.includes(server.localName))
+  const previousCreatedServers = previous ? serverNamesRemovedByUninstall(previous) : [];
+  const oldAppStays = summary.servers.some((server) => server.error && previousCreatedServers.includes(server.localName))
     || Object.values(changes.kept).some(({ oldApp }) => oldApp);
 
   // 8. Persist the ledger (idempotency + last-summary for the status endpoint).
@@ -891,7 +941,9 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
     await changeInstallRecords((records) => {
       records[manifest.name] = {
         packageName: manifest.name,
-        ...(input.source === 'file' ? { file: named } : { packageId: input.packageId }),
+        ...(input.source === 'file'
+          ? { file: named, ...(previous?.packageId ? { packageId: previous.packageId } : {}) }
+          : { packageId: input.packageId }),
         modelMappings: input.modelMappings,
         version: oldAppStays && previous ? previous.version : manifest.version,
         installedAt: new Date().toISOString(),
@@ -900,6 +952,7 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
         created: ledgerCreated,
         packaged: changes.packaged,
         kept: changes.kept,
+        agentsSavedAt: changes.agentsSavedAt,
       };
     });
   } catch (err) {
@@ -921,7 +974,7 @@ export async function listInstalledPackages(): Promise<InstalledPackageInfo[]> {
   return Object.values(file).map((record) => ({
     packageName: record.packageName,
     ...(record.packageId ? { packageId: record.packageId } : {}),
-    ...(record.file ? { fromFile: true as const } : {}),
+    ...(!record.packageId && record.file ? { fromFile: true as const } : {}),
     version: record.version,
     installedAt: record.installedAt,
     apps: record.entities?.servers ?? [],
@@ -958,6 +1011,19 @@ function isNotFoundError(error: string | undefined): boolean {
   return /not found|no planned execution with id|does not exist/i.test(error);
 }
 
+function serverNamesRemovedByUninstall(record: PackageInstallRecord): string[] {
+  const names = Array.isArray(record.entities?.servers)
+    ? record.entities.servers.filter((name): name is string => typeof name === 'string')
+    : [];
+  if (record.created === undefined) return [...new Set(names)];
+  const createdNames = new Set(
+    Array.isArray(record.created.servers)
+      ? record.created.servers.filter((name): name is string => typeof name === 'string')
+      : [],
+  );
+  return [...new Set(names.filter((name) => createdNames.has(name)))];
+}
+
 function plannedExecutionIdsRemovedByUninstall(record: PackageInstallRecord): string[] {
   const ids = Array.isArray(record.entities?.plannedExecutions)
     ? record.entities.plannedExecutions.filter((id): id is string => typeof id === 'string')
@@ -982,15 +1048,36 @@ async function protectedPlannedExecutionsForUninstall(
   return protectedIds;
 }
 
+function sharedWithOtherPackages(file: PackageInstallsFile, packageName: string): {
+  servers: Set<string>;
+  models: Set<string>;
+} {
+  const others = Object.entries(file)
+    .filter(([other]) => other !== packageName)
+    .map(([, record]) => record);
+  return {
+    servers: new Set(others.flatMap((other) => other.entities?.servers ?? [])),
+    models: new Set(
+      others.flatMap((other) => [
+        ...Object.values(other.entities?.models ?? {}),
+        ...Object.values(other.modelMappings ?? {}),
+      ]),
+    ),
+  };
+}
+
 /** What an uninstall removes: only what the install created, when the ledger says so. */
-function leavingFor(record: PackageInstallRecord): PackageLeaving {
+function leavingFor(
+  record: PackageInstallRecord,
+  shared: { servers: ReadonlySet<string> } = { servers: new Set() },
+): PackageLeaving {
   const created = record.created;
   const createdOnly = (ids: string[], createdIds: string[] | undefined) => (
     created ? ids.filter((id) => createdIds?.includes(id)) : ids
   );
   return {
     flowIds: createdOnly(Object.values(record.entities?.flows ?? {}), created?.flows),
-    serverNames: createdOnly(record.entities?.servers ?? [], created?.servers),
+    serverNames: serverNamesRemovedByUninstall(record).filter((id) => !shared.servers.has(id)),
     executionIds: plannedExecutionIdsRemovedByUninstall(record),
   };
 }
@@ -1002,7 +1089,7 @@ export async function inspectPackageUninstall(
   const file = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
   const record = Object.prototype.hasOwnProperty.call(file, packageName) ? file[packageName] : undefined;
   if (!record) return { exists: false, requiresPersonaControl: false, answersTouchPersonaAutomations: false };
-  const usage = await findPackageUsage(packageName, leavingFor(record)).catch(() => null);
+  const usage = await findPackageUsage(packageName, leavingFor(record, sharedWithOtherPackages(file, packageName))).catch(() => null);
   return {
     exists: true,
     requiresPersonaControl: (await protectedPlannedExecutionsForUninstall(record)).length > 0,
@@ -1082,7 +1169,8 @@ async function uninstallPackageInTurn(
   const hasProvenance = created !== undefined;
   const plan = options.plan ?? null;
   const editor = options.editor ?? null;
-  const leaving = leavingFor(record);
+  const shared = sharedWithOtherPackages(file, packageName);
+  const leaving = leavingFor(record, shared);
 
   const refuse = (reason: Refusal): UninstallSummary => {
     summary.ok = false;
@@ -1201,6 +1289,10 @@ async function uninstallPackageInTurn(
       summary.skipped.push({ ...ref, reason: 'adopted-not-created' });
       continue;
     }
+    if (shared.servers.has(name)) {
+      summary.skipped.push({ ...ref, reason: 'shared-with-package' });
+      continue;
+    }
     const placesChanged = await runCheckedDelete(ref, async () => {
       const usage = await findMcpServerUsage(name);
       if (!usage) return { status: 'not-found' };
@@ -1222,6 +1314,10 @@ async function uninstallPackageInTurn(
       summary.skipped.push({ ...ref, reason: 'adopted-not-created' });
       continue;
     }
+    if (shared.models.has(modelId)) {
+      summary.skipped.push({ ...ref, reason: 'shared-with-package' });
+      continue;
+    }
     await runDelete(ref, () => modelService.deleteModel(modelId, trashId));
   }
 
@@ -1232,12 +1328,107 @@ async function uninstallPackageInTurn(
   // so the user can retry. On errors, keep the record for a retry; what is
   // already deleted then stands in the trash by itself.
   if (!summary.hasErrors) {
-    await putInTrash<DeletedPackage>({ id: trashId, kind: 'package', itemId: packageName, label: packageName, payload: record });
+    const entry = { id: trashId, kind: 'package', itemId: packageName, label: packageName };
+    await putInTrash<DeletedPackage>({ ...entry, payload: record });
     summary.deleted = { ...deleted, trashId };
+    const initialCreatedServers = new Set(hasProvenance ? created!.servers : record.entities?.servers ?? []);
+    const initialCreatedModels = new Set(created?.models ?? []);
+    let latestRecord: PackageInstallRecord = record;
+    const stillSharedServers = new Set<string>();
+    const stillSharedModels = new Set<string>();
+    const orphanedServers: string[] = [];
+    const orphanedModels: string[] = [];
     try {
-      await changeInstallRecords((records) => { delete records[packageName]; });
+      await changeInstallRecords((records) => {
+        latestRecord = records[packageName] ?? record;
+        delete records[packageName];
+        const remaining = Object.values(records);
+        const ownedServersNow = latestRecord.created
+          ? latestRecord.created.servers
+          : latestRecord.entities?.servers ?? [];
+        const ownedModelsNow = latestRecord.created?.models ?? [];
+        const toCheckServers = ownedServersNow.filter(
+          (name) => shared.servers.has(name) || !initialCreatedServers.has(name),
+        );
+        const toCheckModels = ownedModelsNow.filter(
+          (id) => shared.models.has(id) || !initialCreatedModels.has(id),
+        );
+        for (const serverName of toCheckServers) {
+          if (remaining.some((other) => other.created?.servers.includes(serverName))) {
+            stillSharedServers.add(serverName);
+            continue;
+          }
+          const nextOwner = remaining.find((other) => other.entities?.servers?.includes(serverName));
+          if (nextOwner) {
+            stillSharedServers.add(serverName);
+            if (nextOwner.created) nextOwner.created.servers.push(serverName);
+          } else {
+            orphanedServers.push(serverName);
+          }
+        }
+        for (const modelId of toCheckModels) {
+          if (remaining.some((other) => other.created?.models.includes(modelId))) {
+            stillSharedModels.add(modelId);
+            continue;
+          }
+          const nextOwner = remaining.find((other) =>
+            Object.values(other.entities?.models ?? {}).includes(modelId)
+            || Object.values(other.modelMappings ?? {}).includes(modelId),
+          );
+          if (nextOwner) {
+            stillSharedModels.add(modelId);
+            if (nextOwner.created) {
+              nextOwner.created.models.push(modelId);
+              if (!Object.values(nextOwner.entities?.models ?? {}).includes(modelId)) {
+                const label =
+                  Object.entries(latestRecord.entities?.models ?? {}).find(([, id]) => id === modelId)?.[0] ?? modelId;
+                nextOwner.entities.models[label] = modelId;
+              }
+            }
+          } else {
+            orphanedModels.push(modelId);
+          }
+        }
+      });
     } catch (err) {
       log.warn('uninstallPackage: failed to delete ledger entry', err);
+    }
+    for (const name of orphanedServers) {
+      summary.skipped = summary.skipped.filter(
+        (s) => !(s.kind === 'server' && (s.id === name && (s.reason === 'shared-with-package' || s.reason === 'adopted-not-created'))),
+      );
+      await runCheckedDelete({ kind: 'server', id: name }, async () => {
+        const currentUsage = await findMcpServerUsage(name);
+        if (!currentUsage) return { status: 'not-found' };
+        return deleteMcpServerAndMoveUses(name, null, editor, trashId);
+      });
+    }
+    for (const modelId of orphanedModels) {
+      const label = Object.entries(latestRecord.entities?.models ?? {}).find(([, id]) => id === modelId)?.[0];
+      summary.skipped = summary.skipped.filter(
+        (s) => !(s.kind === 'model' && s.id === modelId && (s.reason === 'shared-with-package' || s.reason === 'adopted-not-created')),
+      );
+      await runDelete({ kind: 'model', id: modelId, ...(label ? { label } : {}) }, () =>
+        modelService.deleteModel(modelId, trashId),
+      );
+    }
+    summary.hasErrors = summary.errors.length > 0;
+    summary.ok = !summary.hasErrors;
+    if (stillSharedServers.size + stillSharedModels.size + orphanedServers.length + orphanedModels.length > 0) {
+      const latestCreated = latestRecord.created;
+      await putInTrash<DeletedPackage>({
+        ...entry,
+        payload: {
+          ...latestRecord,
+          ...(latestCreated ? {
+            created: {
+              ...latestCreated,
+              servers: latestCreated.servers.filter((name) => !stillSharedServers.has(name)),
+              models: latestCreated.models.filter((id) => !stillSharedModels.has(id)),
+            },
+          } : {}),
+        },
+      });
     }
   }
 
@@ -1245,8 +1436,13 @@ async function uninstallPackageInTurn(
 }
 
 /** Brings the record of a deleted package back, unless the package was installed again. */
-export async function restoreInstalledPackage(record: DeletedPackage): Promise<void> {
-  await changeInstallRecords((records) => { records[record.packageName] ??= record; });
+export async function restoreInstalledPackage(record: DeletedPackage, deletedAt?: number): Promise<void> {
+  const names = deletedAt !== undefined && record.entities?.servers?.length
+    ? await currentAppNames(record.entities.servers, deletedAt)
+    : new Map<string, string>();
+  const next = names.size > 0 ? structuredClone(record) : record;
+  if (names.size > 0) shiftPackageAppNames(next, names);
+  await changeInstallRecords((records) => { records[next.packageName] ??= next; });
 }
 
 // ---------------------------------------------------------------------------
@@ -1721,7 +1917,7 @@ const registryVersion = ({ source }: Partial<MCPServerConfig>) => source?.type =
 /** The new state of an app this package installed before, or undefined when it stays as it is or belongs to the person. */
 async function replacementFor(server: PackagedMcpServer, ctx: InstallCtx, prepare: () => Promise<PreparedServer>): Promise<PreparedServer | undefined> {
   const installed = ctx.existingServerConfigs.get(server.name);
-  if (!installed || !ctx.previous?.created?.servers.includes(server.name)) return undefined;
+  if (!installed || !ctx.previous || !serverNamesRemovedByUninstall(ctx.previous).includes(server.name)) return undefined;
   if (comesFromElsewhere(server, installed)) return prepare();
   if (server.installOrigin.sourceType === 'github') return undefined;
   const prepared = await prepare();
@@ -2339,6 +2535,8 @@ async function installFlows(
   summary: InstallSummary,
   ledgerEntities: PackageInstallRecord['entities'],
   ledgerCreated: LedgerCreated,
+  changes: PackageChanges,
+  previous: PackageInstallRecord | undefined,
   /** Manifest-local flow id -> requested display name (issue #407). */
   flowRenames: Record<string, string> = {},
 ): Promise<Record<string, string>> {
@@ -2352,13 +2550,23 @@ async function installFlows(
     flow.folder = packageName;
     // Display-name-only rename: the deterministic id above is derived from the
     // manifest-local id, so renaming never breaks reinstall / uninstall.
-    const displayName = effectiveName(flowRenames, localId, publicFlow.name);
-    flow.name = displayName;
+    const part = { type: 'flow' as const, id: newId };
+    const previousPackagedName = changes.before(part)?.name;
+    const packagedName = typeof previousPackagedName === 'string' ? previousPackagedName : undefined;
+    flow.name = effectiveName(flowRenames, localId, publicFlow.name);
     const wasPresent = existingIds.has(newId);
-    const res = await flowService.saveFlow(flow);
+    const { result: res, name, savedAt, met } = await savePackagedFlow(flow, {
+      isHere: wasPresent,
+      lastSavedAt: changes.agentsSavedAt[newId] ?? (previous ? Date.parse(previous.installedAt) : undefined),
+      newName: Object.hasOwn(flowRenames, localId) ? flow.name : undefined,
+      packagedName,
+    });
     if (res.success) {
+      changes.remember({ ...part, name }, { name: publicFlow.name });
       ledgerEntities.flows[localId] = newId;
-      const ref: InstallEntityRef = { type: 'flow', name: displayName, id: newId };
+      if (savedAt) changes.agentsSavedAt[newId] = savedAt;
+      if (met && Object.keys(met).length > 0) changes.agents.push({ id: newId, name, ...met });
+      const ref: InstallEntityRef = { type: 'flow', name, id: newId };
       if (wasPresent) {
         if (ownedCreatedIds.has(newId) && !ledgerCreated.flows.includes(newId)) ledgerCreated.flows.push(newId);
         summary.updated.push(ref);
@@ -2368,7 +2576,7 @@ async function installFlows(
         summary.created.push(ref);
       }
     } else {
-      summary.skipped.push({ type: 'flow', name: displayName, note: res.error });
+      summary.skipped.push({ type: 'flow', name, note: res.error });
     }
   }
   return idMap;
@@ -2424,7 +2632,7 @@ async function turnOffDroppedAutomations(
   const present = new Set((manifest.plannedExecutions ?? []).map((pe) => deterministicExecutionId(manifest.name, pe.name)));
   const scheduler = getSchedulerService();
   const turnedOff: Array<{ name: string; id: string }> = [];
-  for (const id of previous?.created?.plannedExecutions ?? []) {
+  for (const id of previous ? plannedExecutionIdsRemovedByUninstall(previous) : []) {
     const dropped = present.has(id) ? null : await scheduler.get(id);
     if (!dropped?.enabled || isPersonaControlledPlannedExecution(dropped)) continue;
     const { execution } = await scheduler.update(id, { enabled: false });

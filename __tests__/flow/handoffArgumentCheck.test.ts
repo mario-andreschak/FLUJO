@@ -33,8 +33,6 @@ import { runFlow } from '@/backend/execution/flow/runFlow';
 import { emptyBriefError, emptyRequiredBrief, refusedHandoffCalls } from '@/backend/execution/flow/handoffArgumentCheck';
 import { saveItem } from '@/utils/storage/backend';
 
-jest.setTimeout(60_000);
-
 const BRIEF = 'Write a short apology to Mira about order C-3301.';
 
 describe('which calls are refused', () => {

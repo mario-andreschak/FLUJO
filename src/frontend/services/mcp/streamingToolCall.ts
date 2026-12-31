@@ -1,5 +1,7 @@
 'use client';
 
+import type { ProblemValues } from '@/shared/refusal';
+
 export interface StreamingToolProgress {
   progress: number;
   total?: number;
@@ -14,6 +16,8 @@ export interface StreamingToolResult {
   errorType?: string;
   /** The reason FLUJO named. */
   errorCode?: string;
+  /** What stands in its sentence. */
+  values?: ProblemValues;
   httpStatus?: number;
 }
 
@@ -135,6 +139,9 @@ async function* readSse(
     }
     const event = dispatch();
     if (event) yield event;
+  } catch (error) {
+    if (signal?.aborted) throw abortError();
+    throw error;
   } finally {
     if (signal?.aborted) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
@@ -211,6 +218,7 @@ export async function callStreamingTool(
       break;
     }
   }
+  if (options.signal?.aborted) throw abortError();
   if (!result) throw new Error('Tool stream ended without a result');
   return result;
 }

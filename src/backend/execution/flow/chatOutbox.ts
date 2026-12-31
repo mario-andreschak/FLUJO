@@ -72,8 +72,8 @@ export function forgetOutbox(chat: string): void {
   outboxes.delete(keyOf(chat));
 }
 
-export function entryOf({ clientId, text, files, when, state, why, acceptedAt, to, writtenBy }: WaitingMessage): OutboxEntry {
-  return { clientId, text, ...(files ? { files } : {}), when, state, ...(why ? { why } : {}), acceptedAt, ...(to ? { to } : {}),
+export function entryOf({ clientId, text, files, skills, when, state, why, acceptedAt, to, writtenBy }: WaitingMessage): OutboxEntry {
+  return { clientId, text, ...(files ? { files } : {}), ...(skills?.length ? { skills } : {}), when, state, ...(why ? { why } : {}), acceptedAt, ...(to ? { to } : {}),
     ...(writtenBy ? { writtenBy } : {}),
   };
 }
@@ -142,6 +142,23 @@ export async function holdMessages(chat: string): Promise<void> {
     });
   } catch (error) {
     log.warn(`Could not save that the messages of chat ${chat} wait.`, error);
+  }
+}
+
+export async function letMessagesGo(chat: string): Promise<void> {
+  const known = outboxOf(chat);
+  const wasHeld = known?.held === true;
+  if (known && !known.isElsewhere) known.held = undefined;
+  try {
+    await inOutboxLane(chat, async () => {
+      if (!wasHeld && !(await readOutbox(chat)).held) return;
+      const outbox = await openOutbox(chat);
+      if (outbox.isElsewhere) return;
+      outbox.held = undefined;
+      await save(chat, outbox);
+    });
+  } catch (error) {
+    log.warn(`Could not save that the messages of chat ${chat} may go on.`, error);
   }
 }
 

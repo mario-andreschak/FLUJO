@@ -6,9 +6,10 @@ import { conversationFileStats } from '@/backend/execution/flow/conversationFile
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
-import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
+import { whoAsks, workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { STORAGE_KEYS } from '@/backend/services/backups/layout';
 import { readBackup, type RestoredEntry } from '@/backend/services/backups/readBackup';
+import { asLines, readJournal } from '@/backend/services/backups/resumableZip';
 import { LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { uploadPath } from '@/backend/services/uploads';
@@ -18,7 +19,7 @@ import { createLogger } from '@/utils/logger';
 import { v5 as uuidv5 } from 'uuid';
 import { isDiskFull, removeWithRetry } from '@/utils/transientFileRetry';
 import { waitingLine } from '@/utils/waitingLine';
-import { bringIn, foldersOfChats } from './bringIn';
+import { bringIn, foldersOfChats, setupsOfChats } from './bringIn';
 import { openExport } from './exportFile';
 import { sourcesOf } from './here';
 import { BringInError, startReading, UnknownFormatError, type ChatSource } from './types';
@@ -52,30 +53,95 @@ const jobs = new LastingJobs<StoredJob>({
   ),
 });
 const line = waitingLine('chat-imports', { places: () => 1 });
+/** Few enough that people go on chatting as usual meanwhile. */
+const CHATS_AT_ONCE = 8;
+const journalOf = ({ id }: StoredJob) => path.join(jobs.folderOf(id), 'journal.jsonl');
 
-async function saveOver(job: StoredJob): Promise<void> {
+interface JournalStep {
+  index?: number;
+  came?: BringingIn['came'][number];
+  alreadyHere?: number;
+  damaged?: number;
+  notRead?: NotRead;
+  unknown?: number;
+}
+
+function applyStep(job: StoredJob, step: JournalStep): void {
   job.done += 1;
-  job.title = undefined;
-  await jobs.save(job);
+  if (step.came) job.came.push(step.came);
+  job.alreadyHere += step.alreadyHere ?? 0;
+  job.damaged += step.damaged ?? 0;
+  if (step.notRead) job.notRead.push(step.notRead);
+  job.unknown += step.unknown ?? 0;
+}
+
+async function openStepSaver(job: StoredJob) {
+  const journal = journalOf(job);
+  const read = await readJournal<JournalStep>(journal);
+  const journaled = read.length === 0 && job.done > 0
+    ? Array.from({ length: job.done }, (_, index): JournalStep => ({ index }))
+    : read;
+  await fs.writeFile(journal, asLines(journaled), { mode: 0o600 });
+  const doneIndices = new Set<number>();
+  journaled.forEach((step, pos) => doneIndices.add(step.index ?? pos));
+  const unsaved = journaled.slice(job.done);
+  for (const step of unsaved) applyStep(job, step);
+  if (unsaved.length > 0) await jobs.save(job);
+  let saved = Date.now();
+  let dirty = false;
+  let writing = Promise.resolve();
+  return {
+    doneIndices,
+    step(entry: JournalStep): Promise<void> {
+      const next = writing.then(async () => {
+        await fs.appendFile(journal, asLines([entry]));
+        applyStep(job, entry);
+        job.title = undefined;
+        if (Date.now() - saved < SAVE_EVERY_MS) {
+          dirty = true;
+          return;
+        }
+        await jobs.save(job);
+        saved = Date.now();
+        dirty = false;
+      });
+      writing = next.catch(() => undefined);
+      return next;
+    },
+    async flush(): Promise<void> {
+      await writing;
+      if (!dirty) return;
+      await jobs.save(job);
+      dirty = false;
+    },
+  };
 }
 
 /** Brings one chat in. What cannot be read is named, and the others come all the same. */
-async function bringOne(job: StoredJob, source: ChatSource, folders: ReturnType<typeof foldersOfChats>, signal: AbortSignal, noteProgress: (bytes: number) => void): Promise<void> {
+async function bringOne(
+  job: StoredJob,
+  source: ChatSource,
+  folders: ReturnType<typeof foldersOfChats>,
+  setups: ReturnType<typeof setupsOfChats>,
+  signal: AbortSignal,
+  noteProgress: (bytes: number) => void,
+): Promise<JournalStep> {
   const reading = startReading();
   const watch = setInterval(() => noteProgress(reading.bytes), SAVE_EVERY_MS / 2);
   Object.assign(job, { title: source.title, roomToCome: source.bytes });
   try {
-    const brought = await bringIn(source, { signal, folders, reading });
-    if (!brought) return;
+    const brought = await bringIn(source, { signal, folders, setups, reading });
+    if (!brought) return {};
     const { chat, title, came } = brought;
-    if (came === 'nothing') job.alreadyHere += 1;
-    else job.came.push({ chat, title, isNew: came === 'new' });
-    job.damaged += reading.damaged;
+    return came === 'nothing'
+      ? { alreadyHere: 1, ...(reading.damaged ? { damaged: reading.damaged } : {}) }
+      : { came: { chat, title, isNew: came === 'new' }, ...(reading.damaged ? { damaged: reading.damaged } : {}) };
   } catch (error) {
+    if (isDiskFull(error)) job.roomToCome = Math.max(job.roomToCome, source.bytes);
     if (signal.aborted || isDiskFull(error)) throw error;
     log.warn('A chat of another app could not be brought in', { app: source.app, version: source.version, error });
     const reason: NotReadReason = error instanceof UnknownFormatError ? 'format' : 'unreadable';
-    job.notRead.push({ title: source.title, reason, app: source.app, version: source.version });
+    return { notRead: { title: source.title, reason, app: source.app, version: source.version } };
   } finally {
     clearInterval(watch);
   }
@@ -87,18 +153,27 @@ async function bringChosen(job: StoredJob, chosen: Array<{ id: string; title: st
     leaveOut(job.done, 'not-allowed');
     return;
   }
+  const saver = await openStepSaver(job);
   const sources = await sourcesOf(chosen.map(({ id }) => id));
   const folders = foldersOfChats();
+  const setups = setupsOfChats();
   const bytesOf = (chats: typeof chosen) => chats.reduce((sum, { id }) => sum + (sources.get(id)?.bytes ?? 0), 0);
   const total = Math.max(1, bytesOf(chosen));
-  let read = bytesOf(chosen.slice(0, job.done));
-  for (const { id, title } of chosen.slice(job.done)) {
-    const source = sources.get(id);
-    if (source) await bringOne(job, source, folders, signal, bytes => { job.progress = Math.min(1, (read + bytes) / total); });
-    else job.notRead.push({ title, reason: 'gone' });
-    read += source?.bytes ?? 0;
-    job.progress = read / total;
-    await saveOver(job);
+  let read = bytesOf(chosen.filter((_, index) => saver.doneIndices.has(index)));
+  try {
+    for (let index = 0; index < chosen.length; index += 1) {
+      if (saver.doneIndices.has(index)) continue;
+      const { id, title } = chosen[index];
+      const source = sources.get(id);
+      const entry: JournalStep = source
+        ? await bringOne(job, source, folders, setups, signal, bytes => { job.progress = Math.min(1, (read + bytes) / total); })
+        : { notRead: { title, reason: 'gone' } };
+      read += source?.bytes ?? 0;
+      job.progress = read / total;
+      await saver.step({ index, ...entry });
+    }
+  } finally {
+    await saver.flush();
   }
 }
 
@@ -112,33 +187,44 @@ async function bringFromBackup(job: StoredJob, { backup: input, ids }: { backup:
     await jobs.save(job);
   }
   const { here, cameBack } = job.backup;
+  const journal = journalOf(job);
+  const journaled = await readJournal<RestoredEntry>(journal);
+  await fs.writeFile(journal, asLines(journaled), { mode: 0o600 });
   let saved = Date.now();
   const isHere = new Set(here);
+  const newId = (id: string) => uuidv5(id, job.id);
   const noteWhatCame = async () => {
     const chats = await openConversationIndex();
     job.came = ids.flatMap(id => {
-      const chat = isHere.has(id) ? undefined : chats.get(id);
-      return chat ? [{ chat: id, title: chat.title, isNew: true }] : [];
+      if (isHere.has(id)) return [];
+      const where = chats.get(id) ? id : chats.get(newId(id)) ? newId(id) : undefined;
+      const chat = where === undefined ? undefined : chats.get(where);
+      return chat && where ? [{ chat: where, title: chat.title, isNew: true }] : [];
     });
   };
   const { leftOut = [] } = await readBackup({
     input, selections: ['chatHistory'], keep: isHere, unpackTo: path.join(jobs.folderOf(job.id), 'unpacked.dat'), signal,
-    before: [{ entry: `storage/${STORAGE_KEYS.chatHistory}.json`, selection: 'chatHistory', restored: 0 }, ...cameBack],
-    newId: id => uuidv5(id, job.id),
+    before: [{ entry: `storage/${STORAGE_KEYS.chatHistory}.json`, selection: 'chatHistory', restored: 0 }, ...cameBack, ...journaled],
+    newId, asideAt: job.createdAt,
     onProgress: (done, total) => { job.progress = done / Math.max(1, total); },
-    onEntry: async entry => {
-      if (entry) cameBack.push(entry);
+    onEntry: async (...entries) => {
+      if (entries.length > 0) await fs.appendFile(journal, asLines(entries));
       if (Date.now() - saved < SAVE_EVERY_MS) return;
+      await noteWhatCame();
       await jobs.save(job);
       saved = Date.now();
     },
-  }).finally(noteWhatCame);
+  }).finally(async () => {
+    await noteWhatCame();
+    await jobs.save(job);
+  });
   job.alreadyHere = here.length;
   job.notRead.push(...leftOut.map(({ name, chat }): NotRead => ({ title: chat ?? name, reason: 'unreadable' })));
 }
 
 /** The file lies next to the job, so that no clean-up of uploads can take it away. */
 const fileOf = ({ id }: StoredJob) => path.join(jobs.folderOf(id), 'chats.dat');
+const clearWorkingFiles = (job: StoredJob) => Promise.all([removeWithRetry(fileOf(job)), removeWithRetry(journalOf(job))]).then(() => undefined);
 
 /** A file with nothing FLUJO knows is no file with chats. Next to chats it knows, the others are named. */
 function nameNotRead(job: StoredJob): void {
@@ -155,19 +241,43 @@ async function bringFromFile(job: StoredJob, uploadId: string, signal: AbortSign
       await bringFromBackup(job, opened, signal);
       return nameNotRead(job);
     }
+    const saver = await openStepSaver(job);
     const folders = foldersOfChats();
+    const setups = setupsOfChats();
+    const stream = opened.chats();
     let at = 0;
-    for await (const { source, progress } of opened.chats()) {
-      signal.throwIfAborted();
-      if (at++ < job.done) continue;
-      job.progress = progress;
-      if (source) {
-        await bringOne(job, source, folders, signal, () => undefined);
-        await saveOver(job);
-      } else {
-        job.unknown += 1;
-        job.done += 1;
-      }
+    let pulling = Promise.resolve<{ index: number; source?: ChatSource; progress: number } | undefined>(undefined);
+    const pullNext = () => {
+      const next = pulling.catch(() => undefined).then(async () => {
+        for (;;) {
+          signal.throwIfAborted();
+          const item = await stream.next();
+          if (item.done) return undefined;
+          const index = at++;
+          if (!saver.doneIndices.has(index)) return { index, ...item.value };
+        }
+      });
+      pulling = next;
+      return next;
+    };
+    try {
+      const outcomes = await Promise.allSettled(Array.from({ length: CHATS_AT_ONCE }, async () => {
+        for (;;) {
+          signal.throwIfAborted();
+          const item = await pullNext();
+          if (!item) return;
+          signal.throwIfAborted();
+          job.progress = Math.max(job.progress, item.progress);
+          const entry: JournalStep = item.source
+            ? await bringOne(job, item.source, folders, setups, signal, () => undefined)
+            : { unknown: 1 };
+          await saver.step({ index: item.index, ...entry });
+        }
+      }));
+      const failed = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected');
+      if (failed) throw failed.reason;
+    } finally {
+      await saver.flush();
     }
     nameNotRead(job);
   } finally {
@@ -185,7 +295,7 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
         else await bringFromFile(job, job.from.uploadId, signal);
         Object.assign(job, { state: 'finished', progress: 1, title: undefined });
         await jobs.save(job);
-        await removeWithRetry(fileOf(job));
+        await clearWorkingFiles(job);
       }, { signal });
     } catch (error) {
       if (signal.aborted) return;
@@ -194,7 +304,7 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
         else log.error('Bringing in chats ended with an error', { id: job.id, error });
         Object.assign(job, { state: 'failed', title: undefined });
         await jobs.save(job);
-        return removeWithRetry(fileOf(job));
+        return clearWorkingFiles(job);
       }
       job.state = 'disk-full';
       do await pause(LOOK_AGAIN_MS, undefined, { signal }); while ((await diskSpace()).free <= job.roomToCome);
@@ -202,7 +312,7 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
   }
 }
 
-const shown = ({ from: _from, mayRestore: _mayRestore, done: _done, unknown: _unknown, roomToCome: _roomToCome, backup: _backup, startedBy: _startedBy, worker: _worker, ...job }: StoredJob): BringingIn => job;
+const shown = ({ from: _from, mayRestore: _mayRestore, done: _done, unknown: _unknown, roomToCome: _roomToCome, backup: _backup, startedBy: _startedBy, maySeeKeys: _maySeeKeys, worker: _worker, ...job }: StoredJob): BringingIn => job;
 
 /** Somebody else brings chats of ChatGPT and Claude only. */
 export const mayBringBackBackups = async (): Promise<boolean> => !await workspaceAdminStepRefused();
@@ -213,7 +323,7 @@ const isOwn = ({ startedBy }: StoredJob) => startedBy === currentAccountPrincipa
 export async function startBringingIn(from: ChatsFrom): Promise<BringingIn> {
   const job: StoredJob = {
     id: randomUUID(), createdAt: Date.now(), state: 'waiting', progress: 0, came: [], alreadyHere: 0, damaged: 0, notRead: [],
-    from, mayRestore: await mayBringBackBackups(), done: 0, unknown: 0, roomToCome: 0, startedBy: currentAccountPrincipal()?.userId,
+    from, mayRestore: await mayBringBackBackups(), done: 0, unknown: 0, roomToCome: 0, ...await whoAsks(),
     ...('uploadId' in from ? { fileName: from.fileName } : {}),
   };
   const before = await jobs.loadAll();
@@ -237,7 +347,7 @@ export async function endBringingIn(id: string): Promise<void> {
     if (job.came.length > 0) {
       Object.assign(job, { state: 'finished', progress: 1, title: undefined });
       await jobs.save(job);
-      return removeWithRetry(fileOf(job));
+      return clearWorkingFiles(job);
     }
   }
   await jobs.remove(id);

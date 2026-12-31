@@ -1,8 +1,8 @@
 import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
 import { StorageKey } from '@/shared/types/storage';
-import type { CreateTicketInput, Ticket, TicketEvent, TicketPage, TicketPatch, TicketQuery } from '@/shared/types/ticket';
-import { normalizeTicketLabels } from '@/shared/types/ticket';
+import type { CreateTicketInput, Ticket, TicketEvent, TicketLabelOption, TicketPage, TicketPatch, TicketQuery } from '@/shared/types/ticket';
+import { normalizeTicketLabels, readTicketEvent } from '@/shared/types/ticket';
 import { assertSafeCollectionId, deleteCollectionItem, listCollectionItems, loadCollectionItem, readCollectionItems, saveCollectionItem } from '@/utils/storage/backend';
 import { collectionIndex } from '@/utils/storage/collectionIndex';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
@@ -71,7 +71,13 @@ const savedTexts: TicketSearchTexts = (ticket) => [ticket.title, ticket.message,
 /** What tickets are looked for by, so only those that are wanted are opened. */
 const ticketMarks = collectionIndex(TICKETS_COLLECTION, (ticket: Ticket | null) =>
   ticket && SAFE_TICKET_ID_RE.test(ticket.id) && typeof ticket.message === 'string' && Array.isArray(ticket.labels)
-    ? { status: ticket.status, labels: ticket.labels, createdAt: ticket.createdAt, conversationId: ticket.conversationId }
+    ? {
+        status: ticket.status,
+        labels: ticket.labels,
+        createdAt: ticket.createdAt,
+        conversationId: ticket.conversationId,
+        ...(readTicketEvent(ticket.event) ? { event: true as const } : {}),
+      }
     : undefined);
 
 async function readTickets(ids: string[]): Promise<Ticket[]> {
@@ -84,7 +90,15 @@ export class TicketService {
   async listTickets(query: TicketQuery = {}, searchTexts = savedTexts): Promise<TicketPage> {
     const label = query.label?.toLocaleLowerCase();
     const search = query.search?.trim().toLocaleLowerCase();
-    const ids = [...await ticketMarks.known()]
+    const known = [...await ticketMarks.known()];
+    const allLabels = new Map<string, boolean>();
+    for (const [, mark] of known) {
+      for (const own of mark.labels) {
+        if (!allLabels.has(own) || mark.event) allLabels.set(own, Boolean(mark.event));
+      }
+    }
+    const labels: TicketLabelOption[] = [...allLabels].map(([value, isEvent]) => (isEvent ? { label: value, event: true } : { label: value }));
+    const ids = known
       .filter(([, mark]) => (!query.status || mark.status === query.status) && (!label || mark.labels.some((own) => own.toLocaleLowerCase() === label)))
       .sort(([, left], [, right]) => right.createdAt - left.createdAt)
       .map(([id]) => id);
@@ -96,7 +110,9 @@ export class TicketService {
     const limit = Math.min(100, Math.max(1, query.limit ?? 20));
     return {
       items: found?.slice(offset, offset + limit) ?? await readTickets(ids.slice(offset, offset + limit)),
-      total, hasMore: offset + limit < total,
+      total,
+      hasMore: offset + limit < total,
+      ...(labels.length > 0 ? { labels } : {}),
     };
   }
 

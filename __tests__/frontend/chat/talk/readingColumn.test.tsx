@@ -7,6 +7,8 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { OwnMessage } from '@/frontend/chat/store';
 import type { ChatRun, Matter } from '@/shared/types/chatPage';
 import { composeTriggerPrompt } from '@/shared/utils/automationMessage';
+import { needsRightText } from '@/shared/types/mcp/appUse';
+import { valueWaitsText } from '@/shared/types/valuePlaces';
 import { answers, asks, calls, pagesOf, results } from './talkFixtures';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
@@ -248,6 +250,18 @@ describe('ReadingColumn', () => {
     expect(screen.getByText('result: ok')).toBeTruthy();
   });
 
+  it('says in plain words why an app did nothing for this person', () => {
+    show({ unfolded: new Set(['1']), pages: pagesOf([asks('1'), calls('2', 'a', 'bash__run'), results('3', 'a', `Error: ${needsRightText('bash')}`), answers('4', 'I went on without it.')]) });
+    expect(screen.getByText(/This app reaches every file on the computer it runs on\. Only people who may use that computer/)).toBeTruthy();
+    expect(screen.queryByText(/Go on without it, and say so/)).toBeNull();
+  });
+
+  it('says in plain words that a shared value waits for a yes', () => {
+    const waits = valueWaitsText('CRM_KEY', { kind: 'app', name: 'crm', address: 'https://crm.example' });
+    show({ unfolded: new Set(['1']), pages: pagesOf([asks('1'), calls('2', 'a', 'crm__read'), results('3', 'a', `Error: ${waits}`), answers('4', 'I went on without it.')]) });
+    expect(screen.getByText(/The shared value “CRM_KEY” was not sent to “crm” \(https:\/\/crm\.example\)/)).toBeTruthy();
+  });
+
   it('says what became of a message of the person, and lets them act on one that failed', () => {
     const { change, onAction } = show({ own: [own('sending')] });
     const message = screen.getByText('And now?').closest<HTMLElement>('[data-message]')!;
@@ -276,6 +290,23 @@ describe('ReadingColumn', () => {
     expect(screen.getByRole('button', { name: /1 action · 1 file changed/ })).toBeTruthy();
     change({ own: [own('waiting')], run: undefined });
     expect(within(turn).getByText('Sending')).toBeTruthy();
+  });
+
+  it('says when an agent with memory is busy elsewhere, for a waiting message and an answered question, and announces it', () => {
+    const says = '“Jim” is busy with something else right now. It answers here after that.';
+    const busy: ChatRun = { id: 'held-1', startedAt: 9000, steps: [], waitsFor: 'busy', agent: 'Jim' };
+    const { change } = show({ own: [own('waiting')] });
+    change({ own: [own('waiting')], run: busy });
+    const turn = screen.getByText('And now?').closest<HTMLElement>('[data-turn]')!;
+    expect(within(turn).getByText(says)).toBeTruthy();
+    expect(within(turn).queryByText('Sending')).toBeNull();
+    expect(within(turn).getByRole('button', { name: 'Take back' })).toBeTruthy();
+    expect(screen.getAllByRole('status')[0].textContent).toBe(says);
+    change({ own: [], pages: pagesOf([asks('1'), calls('2', 'q', 'question'), results('3', 'q', '"Go on?" = "Yes"')]), run: busy });
+    expect(screen.getAllByText(says)).toHaveLength(2);
+    expect(screen.queryByText('still working')).toBeNull();
+    change({ own: [], pages: pagesOf([asks('1'), calls('2', 'q', 'question'), results('3', 'q', '"Go on?" = "Yes"')]), run: { id: 'run-2', startedAt: 9500, steps: [] } });
+    expect(screen.queryByText(says)).toBeNull();
   });
 
   it('announces when the work begins, waits, stops and ends, but not how it found the chat', () => {

@@ -36,6 +36,7 @@ import { loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { WORKSPACE_ACTIONS, type AccountUser, type AccountsFile, type WorkspaceAction } from '@/shared/types/accounts';
 import { TEST_LOG_N, useTemporaryDataDir } from './helpers';
+import { refusalIn } from '../helpers/refusals';
 
 /**
  * Three-role matrix for teams (#575, step 575-5): a team owner, a member
@@ -137,13 +138,12 @@ describe('three-role team matrix', () => {
   }
 
   async function expectOutcome(response: Response, outcome: string, label: string) {
-    const body = await response.json().catch(() => null);
-    if (outcome === 'allow') {
-      expect([label, response.status]).toEqual([label, 200]);
-    } else if (outcome === 'not-found') {
+    if (outcome === 'allow') return expect([label, response.status]).toEqual([label, 200]);
+    const body = await refusalIn(response);
+    if (outcome === 'not-found') {
       expect([label, response.status, body]).toEqual([label, 404, { error: 'Unknown workspace: sales-ws', code: 'UNKNOWN_WORKSPACE' }]);
     } else {
-      expect([label, response.status, body?.code]).toEqual([label, 403, DENIAL_CODE[outcome as keyof typeof DENIAL_CODE]]);
+      expect([label, response.status, body.code]).toEqual([label, 403, DENIAL_CODE[outcome as keyof typeof DENIAL_CODE]]);
     }
   }
 
@@ -203,7 +203,7 @@ describe('three-role team matrix', () => {
     const ended = reader.read();
     await changeMember(ids.sales, { userId: ids.ben, remove: true }, people.anna);
     await expect(ended).rejects.toThrow(/authorization ended/i);
-  }, 10_000);
+  });
 
   describe('escalation attempts', () => {
     const call = (handlerFn: (request: Request) => Promise<Response>, method: string, person: Person, body: unknown) =>

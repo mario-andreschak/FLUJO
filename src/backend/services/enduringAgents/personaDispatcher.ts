@@ -3,7 +3,7 @@ import { revisionWithAppNames } from '@/backend/execution/flow/appNamesInChat';
 import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import { createHash, randomUUID } from 'crypto';
 import { BACKGROUND_PAUSE_RETRY_MS, backgroundWorkPause } from '@/backend/services/accounts/background';
-import { currentAccountPrincipal, currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
+import { continueWorkOf, currentAccountPrincipal, currentStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { bindPersonaNativeOriginalAuthority } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { captureOriginalOwnerAuthority, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/producer';
 import { limitedMachine, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -28,7 +28,8 @@ export function getPersonaFlowAuthorityIdentity(authority: FlowExecutionAuthorit
 }
 export type HeldFlowReadAssertion = (additionalCheck?: () => Promise<void>) => Promise<void>;
 type HeldFlowReadRunner = <T>(task: (assertCurrent: HeldFlowReadAssertion) => Promise<T>) => Promise<T>;
-const heldFlowReadRunners = new WeakMap<object, HeldFlowReadRunner>();
+const heldReadRoot = globalThis as typeof globalThis & { __flujoPersonaHeldReads?: WeakMap<object, HeldFlowReadRunner> };
+const heldFlowReadRunners = heldReadRoot.__flujoPersonaHeldReads ??= new WeakMap();
 
 /** Pure membership only: no authority callbacks, state reads or private guards. */
 export function supportsPersonaHeldReadIssuer(value: unknown): value is FlowExecutionAuthority {
@@ -73,6 +74,11 @@ import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { chatSaved } from '@/backend/execution/flow/saveChatLater';
 import { isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
+import { chatRunOf } from '@/backend/execution/flow/chatWork';
+import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { parkWhenOnlyWaits } from '@/backend/execution/flow/runParking';
 import {
   enqueueSteeringMessage,
   peekSteeringMessages,
@@ -130,6 +136,7 @@ import {
 
 import {
   PersonaBusyError,
+  PersonaRuntimeNotFoundError,
   PersonaRuntimeUnavailableError,
   acknowledgePersonaActivityDelivery,
   assertPersonaActivityLease,
@@ -140,6 +147,7 @@ import {
   commitPersonaActivityMutation,
   completePersonaActivity,
   completePersonaActivityWithinRuntimeLock,
+  hasWorkInLine,
   isPersonaActivityLost,
   listPendingPersonaActivityDeliveries,
   movePersonaMailboxItemWithinRuntimeLock,
@@ -240,6 +248,7 @@ export {
 
 export const DEFAULT_PERSONA_FLOW_LEASE_TTL_MS = 30_000;
 const BUSY_LOOK_AGAIN_MS = 1_000;
+const TELL_BUSY_AFTER_MS = 2_000;
 const MAX_ERROR_TEXT = 4_000;
 const PERSONA_OUTCOME_TAG = /<persona_activity_outcome>([\s\S]{1,12000}?)<\/persona_activity_outcome>/i;
 const PersonaOutcomeClaimSchema = z.object({
@@ -337,6 +346,7 @@ export type SerializablePersonaFlowRunInput = Pick<
   | 'debug'
   | 'continueDebug'
   | 'resumeAsNewTurn'
+  | 'todos'
   | 'userTurn'
   | 'parentRunId'
   | 'lane'
@@ -467,6 +477,8 @@ export interface SubmitPersonaFlowDispatchOptions {
 export interface WaitForPersonaFlowDispatchOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** Also return once the run rests waiting for a person or a timed pause. */
+  untilAtRest?: boolean;
 }
 
 export interface PersonaFlowDispatchSubmission {
@@ -912,6 +924,8 @@ export interface PersonaFlowDispatcherOptions {
   leaseTtlMs?: number;
   heartbeatIntervalMs?: number;
   dependencies?: Partial<PersonaFlowDispatcherDependencies>;
+  /** What the other dispatchers of this workspace in this process are at. Without it this one is alone. */
+  work?: PersonasAtWork;
 }
 
 interface PumpControl {
@@ -938,6 +952,40 @@ interface PendingResumePreparation {
   withRightsOfCaller: <T>(run: () => T) => T;
   failure?: unknown;
 }
+
+interface BusyChatNotice {
+  readonly personaId: string;
+  readonly conversationId: string;
+  readonly activityId?: string;
+  readonly queuedAt: number;
+  timer?: PersonaRuntimeTimer;
+  told: boolean;
+}
+
+/** What the agents of a workspace are at in this process, so that whoever stops or wakes one reaches its work. */
+export interface PersonasAtWork {
+  readonly pumps: Map<string, PumpControl>;
+  readonly wakeTimers: Map<string, { at: number; timer: PersonaRuntimeTimer }>;
+  readonly upkeepPauses: Map<string, number>;
+  readonly quiescedPersonas: Set<string>;
+  readonly waiters: Map<string, Set<() => void>>;
+  readonly commitsUnderWay: Map<string, number>;
+  readonly deliveryChains: Map<string, Promise<void>>;
+  readonly resumePreparations: Map<string, PendingResumePreparation>;
+  readonly busyNotices?: Map<string, BusyChatNotice>;
+}
+
+export const nobodyAtWork = (): PersonasAtWork => ({
+  pumps: new Map(),
+  wakeTimers: new Map(),
+  upkeepPauses: new Map(),
+  quiescedPersonas: new Set(),
+  waiters: new Map(),
+  commitsUnderWay: new Map(),
+  deliveryChains: new Map(),
+  resumePreparations: new Map(),
+  busyNotices: new Map(),
+});
 
 interface TerminalDispatchRequest {
   status: 'completed' | 'cancelled' | 'error';
@@ -1009,14 +1057,7 @@ export class PersonaFlowDispatcher {
   private readonly leaseTtlMs: number;
   private readonly heartbeatIntervalMs: number;
   private readonly dependencies: PersonaFlowDispatcherDependencies;
-  private readonly pumps = new Map<string, PumpControl>();
-  private readonly wakeTimers = new Map<string, { at: number; timer: PersonaRuntimeTimer }>();
-  private readonly upkeepPauses = new Map<string, number>();
-  private readonly quiescedPersonas = new Set<string>();
-  private readonly waiters = new Map<string, Set<() => void>>();
-  private readonly terminalCommits = new Map<string, number>();
-  private readonly deliveryChains = new Map<string, Promise<void>>();
-  private readonly resumePreparations = new Map<string, PendingResumePreparation>();
+  private readonly work: PersonasAtWork;
 
   constructor(options: PersonaFlowDispatcherOptions = {}) {
     this.workspaceId = options.workspaceId ?? getCurrentWorkspace();
@@ -1031,6 +1072,7 @@ export class PersonaFlowDispatcher {
       Math.min(requestedHeartbeat, 5_000, this.leaseTtlMs - 1),
     );
     this.dependencies = { ...DEFAULT_DEPENDENCIES, ...options.dependencies };
+    this.work = options.work ?? nobodyAtWork();
   }
 
   private inWorkspace<T>(task: () => T): T {
@@ -1038,10 +1080,166 @@ export class PersonaFlowDispatcher {
   }
 
   private notify(dispatchId: string): void {
-    const listeners = this.waiters.get(dispatchId);
+    const listeners = this.work.waiters.get(dispatchId);
     if (!listeners) return;
-    this.waiters.delete(dispatchId);
+    this.work.waiters.delete(dispatchId);
     for (const listener of listeners) listener();
+  }
+
+  private busyNotices(): Map<string, BusyChatNotice> {
+    const work = this.work as { busyNotices?: Map<string, BusyChatNotice> };
+    return work.busyNotices ??= new Map();
+  }
+
+  private armBusyTimer(dispatchId: string, notice: BusyChatNotice): void {
+    if (notice.told || notice.timer || this.work.quiescedPersonas.has(notice.personaId)) return;
+    const delay = Math.max(1, notice.queuedAt + TELL_BUSY_AFTER_MS - runtimeClock.now());
+    const timer = runtimeClock.setTimer(() => {
+      void this.tellIfBusy(dispatchId).catch((error) => {
+        log.warn('Could not tell a waiting chat that its agent is busy elsewhere', { dispatchId, error });
+      });
+    }, delay);
+    timer.unref();
+    notice.timer = timer;
+  }
+
+  private armPersonaBusyNotices(personaId: string, activeDispatchId?: string): void {
+    for (const [dispatchId, notice] of this.busyNotices()) {
+      if (notice.personaId === personaId && dispatchId !== activeDispatchId) {
+        this.armBusyTimer(dispatchId, notice);
+      }
+    }
+  }
+
+  private clearBusyNotice(dispatchId: string, takeBack: boolean): void {
+    const notices = this.busyNotices();
+    const notice = notices.get(dispatchId);
+    if (!notice) return;
+    notice.timer?.clear();
+    notice.timer = undefined;
+    if (!takeBack) return;
+    notices.delete(dispatchId);
+    if (!notice.told) return;
+    const stillTold = [...notices.values()].some(
+      (other) => other.told && other.conversationId === notice.conversationId,
+    );
+    if (stillTold) return;
+    this.inWorkspace(() => {
+      if (chatRunOf(notice.conversationId)?.waitsFor === 'busy') {
+        executionEventBus.emit(notice.conversationId, { type: 'run:held', over: true });
+      }
+    });
+  }
+
+  private takeBackPersonaBusyNotices(personaId: string, clearUntold = false): void {
+    for (const [dispatchId, notice] of [...this.busyNotices()]) {
+      if (notice.personaId === personaId && (clearUntold || notice.told)) {
+        this.clearBusyNotice(dispatchId, true);
+      }
+    }
+  }
+
+  private noteBusyState(record: PersonaFlowDispatchRecord): void {
+    if (record.cancellationRequestedAt !== undefined || isTerminalDispatch(record.state) || record.state === 'waiting') {
+      this.clearBusyNotice(record.id, true);
+      return;
+    }
+    if (record.state === 'running') {
+      this.clearBusyNotice(record.id, false);
+      return;
+    }
+    const conversationId = record.flowInput?.conversationId;
+    if (!conversationId || record.flowInput?.mode === 'ephemeral' || record.admission.kind === 'maintenance') return;
+    const notices = this.busyNotices();
+    let notice = notices.get(record.id);
+    if (!notice) {
+      notice = {
+        personaId: record.personaId,
+        conversationId,
+        ...(record.activityId ? { activityId: record.activityId } : {}),
+        queuedAt: runtimeClock.now(),
+        told: false,
+      };
+      notices.set(record.id, notice);
+    }
+    this.armBusyTimer(record.id, notice);
+  }
+
+  private async isPersonaAtOtherWork(record: PersonaFlowDispatchRecord, conversationId: string): Promise<boolean> {
+    const activeId = this.work.pumps.get(record.personaId)?.activeDispatchId;
+    if (activeId !== undefined) {
+      if (activeId === record.id) return false;
+      const active = await this.get(activeId);
+      return active !== null && active.flowInput?.conversationId !== conversationId;
+    }
+    return this.inWorkspace(async () => {
+      const lease = await getPersonaLease(record.personaId);
+      if (lease?.status !== 'active' || lease.activityId === record.activityId || await hasEnded(lease)) {
+        return false;
+      }
+      const activity = await this.dependencies.getPersonaActivity(record.personaId, lease.activityId);
+      return activity !== null && activity.conversationId !== conversationId;
+    });
+  }
+
+  private async hasVisibleWaitingChat(conversationId: string): Promise<boolean> {
+    if (isConversationDeleted(conversationId)) return false;
+    const chat = getConversationStates().get(conversationId) ?? await loadConversationStateReadOnly(conversationId);
+    if (!chat || chat.ephemeral) return false;
+    return !isWaitingForPerson(chat) && !(chat.status === 'awaiting_tool_approval' && Boolean(chat.pendingToolCalls?.length));
+  }
+
+  private async tellIfBusy(dispatchId: string): Promise<void> {
+    const notice = this.busyNotices().get(dispatchId);
+    if (!notice || notice.told) return;
+    notice.timer = undefined;
+    const record = await this.get(dispatchId);
+    if (
+      !record
+      || record.state !== 'queued'
+      || record.cancellationRequestedAt !== undefined
+      || (!record.mailboxItemId && !record.activityId)
+      || this.work.quiescedPersonas.has(record.personaId)
+    ) {
+      this.clearBusyNotice(dispatchId, true);
+      return;
+    }
+    const conversationId = record.flowInput?.conversationId;
+    if (!conversationId || record.flowInput?.mode === 'ephemeral' || record.admission.kind === 'maintenance') {
+      this.clearBusyNotice(dispatchId, true);
+      return;
+    }
+    const persona = await this.inWorkspace(() => this.dependencies.getPersona(record.personaId));
+    if (
+      !persona
+      || persona.lifecycleState === 'disabled'
+      || persona.lifecycleState === 'sleeping'
+      || persona.lifecycleState === 'error'
+    ) {
+      return;
+    }
+    if (!await this.isPersonaAtOtherWork(record, conversationId)) return;
+    if (!await this.inWorkspace(() => this.hasVisibleWaitingChat(conversationId))) return;
+    const latest = await this.get(dispatchId);
+    if (
+      this.busyNotices().get(dispatchId) !== notice
+      || notice.told
+      || !latest
+      || latest.state !== 'queued'
+      || latest.cancellationRequestedAt !== undefined
+      || this.work.pumps.get(record.personaId)?.activeDispatchId === dispatchId
+    ) {
+      return;
+    }
+    this.inWorkspace(() => {
+      if (isConversationExecutionLocked(conversationId)) return;
+      notice.told = true;
+      executionEventBus.emit(conversationId, {
+        type: 'run:held',
+        waitsFor: 'busy',
+        agent: persona.name,
+      });
+    });
   }
 
   private async save(record: PersonaFlowDispatchRecord): Promise<PersonaFlowDispatchRecord> {
@@ -1051,6 +1249,7 @@ export class PersonaFlowDispatcher {
       parsed.id,
       parsed,
     ));
+    this.noteBusyState(parsed);
     this.notify(parsed.id);
     return parsed;
   }
@@ -1092,6 +1291,7 @@ export class PersonaFlowDispatcher {
       if (activation && entered.entered) {
         activation.control.activeAbort = activation.abortController;
         activation.control.activeDispatchId = entered.record.id;
+        this.armPersonaBusyNotices(record.personaId, entered.record.id);
       }
       return entered;
     }));
@@ -1235,7 +1435,7 @@ export class PersonaFlowDispatcher {
           ...(input.conversationId ? { conversationId: input.conversationId } : {}),
         });
         preparation.requestedAt = requestedAt;
-        this.resumePreparations.set(current.id, preparation);
+        this.work.resumePreparations.set(current.id, preparation);
         return this.save({
           ...current,
           state: 'queued',
@@ -1255,14 +1455,14 @@ export class PersonaFlowDispatcher {
     ));
     try {
       const queued = await queue();
-      await this.awaitPump(queued.id, this.pump(queued.personaId), options);
+      await this.awaitPump(queued.id, this.untilItRests(queued.id, this.pump(queued.personaId)), options);
       if (preparation.failure !== undefined) throw preparation.failure;
       const result = await this.get(queued.id);
       if (!result) throw new PersonaFlowDispatchNotFoundError(input);
       return result;
     } finally {
-      if (this.resumePreparations.get(existing.id) === preparation) {
-        this.resumePreparations.delete(existing.id);
+      if (this.work.resumePreparations.get(existing.id) === preparation) {
+        this.work.resumePreparations.delete(existing.id);
       }
     }
   }
@@ -1344,7 +1544,7 @@ export class PersonaFlowDispatcher {
       this.startSubmittedPump(requested.personaId);
       return this.settleTerminalProjections(requested);
     }
-    const control = this.pumps.get(requested.personaId);
+    const control = this.work.pumps.get(requested.personaId);
     if (control?.activeDispatchId === requested.id) control.activeAbort?.abort();
     const pump = this.pump(requested.personaId);
     if (options.waitForCompletion) {
@@ -1361,7 +1561,17 @@ export class PersonaFlowDispatcher {
     input: CancelPersonaFlowDispatchInput,
     options: CancelPersonaFlowDispatchOptions = {},
   ): Promise<PersonaFlowDispatchRecord> {
+    this.validateIdentity(input);
+    for (const [dispatchId, notice] of [...this.busyNotices()]) {
+      if (notice.personaId === input.personaId && (
+        notice.activityId === input.activityId
+        || (input.conversationId !== undefined && notice.conversationId === input.conversationId)
+      )) {
+        this.clearBusyNotice(dispatchId, true);
+      }
+    }
     const existing = await this.findOwningDispatch(input);
+    this.clearBusyNotice(existing.id, true);
     return this.cancelExisting(existing, input.reason, undefined, options);
   }
 
@@ -1377,6 +1587,8 @@ export class PersonaFlowDispatcher {
     EnduringAgentIdSchema.parse(input.personaId);
     EnduringAgentIdSchema.parse(input.dispatchId);
     if (input.controlId !== undefined) EnduringAgentIdSchema.parse(input.controlId);
+    const notice = this.busyNotices().get(input.dispatchId);
+    if (notice?.personaId === input.personaId) this.clearBusyNotice(input.dispatchId, true);
     const existing = await this.get(input.dispatchId);
     if (!existing || existing.personaId !== input.personaId) {
       throw new PersonaFlowDispatchIdNotFoundError(input.personaId, input.dispatchId);
@@ -1397,35 +1609,48 @@ export class PersonaFlowDispatcher {
     }
     await this.inWorkspace(() => withPersonaRuntimeLock(personaId, async () => {
       const record = await this.get(dispatchId);
-      if (record?.state === 'queued') await this.save(this.waitingForResume(record, record.resumeFromWaitingReason ?? 'running'));
+      if (record?.state === 'queued') await this.save(this.waitingForResume(record, record.resumeFromWaitingReason));
     }));
-    const control = this.pumps.get(personaId);
+    const control = this.work.pumps.get(personaId);
     if (control?.activeDispatchId === dispatchId) control.activeAbort?.abort();
     await this.until(dispatchId, ({ state }) => state !== 'running');
   }
 
   private waitingForResume(
     record: PersonaFlowDispatchRecord,
-    waitingReason: PersonaFlowDispatchRecord['waitingReason'],
+    waitingReason: PersonaFlowDispatchRecord['waitingReason'] = 'running',
   ): PersonaFlowDispatchRecord {
     const now = Math.max(runtimeClock.now(), record.updatedAt);
     return {
       ...record,
       state: 'waiting',
-      waitingReason,
+      // Interrupted work would go on by itself.
+      waitingReason: waitingReason === 'interrupted' ? 'running' : waitingReason,
       resumePreparationRequired: false,
       resumeSettledAt: record.resumeRequestedAt ? now : record.resumeSettledAt,
       updatedAt: now,
     };
   }
 
-  /** Its run came to rest without an end. A waiting claimed item is not reacquired until an explicit resume. */
-  private async rest(
+  /**
+   * Its run came to rest without an end. A waiting claimed item is not reacquired until an explicit resume. Returns
+   * whether the Persona is free for its other work.
+   */
+  private rest(
     record: PersonaFlowDispatchRecord,
     fence: PersonaLeaseFence,
     waitingReason: PersonaFlowDispatchRecord['waitingReason'],
-    outcome?: PersonaFlowDispatchOutcome,
-  ): Promise<false> {
+    facts: Pick<PersonaFlowDispatchRecord, 'outcome' | 'lastError'> = {},
+  ): Promise<boolean> {
+    return this.changeAsOne(record.id, () => this.putToRest(record, fence, waitingReason, facts));
+  }
+
+  private async putToRest(
+    record: PersonaFlowDispatchRecord,
+    fence: PersonaLeaseFence,
+    waitingReason: PersonaFlowDispatchRecord['waitingReason'],
+    facts: Pick<PersonaFlowDispatchRecord, 'outcome' | 'lastError'>,
+  ): Promise<boolean> {
     let cancellation: PersonaFlowDispatchRecord | undefined;
     const waitingRecord = await this.untilStored(record, () => this.inWorkspace(() => withPersonaRuntimeLock(
       record.personaId,
@@ -1435,19 +1660,20 @@ export class PersonaFlowDispatcher {
           cancellation = latest;
           return latest;
         }
-        return this.save({ ...this.waitingForResume(latest, waitingReason), ...(outcome ? { outcome } : {}) });
+        return this.save({ ...this.waitingForResume(latest, waitingReason), ...facts });
       },
     )));
     if (cancellation) {
       await this.completeCancellation(cancellation, fence);
-      return false;
+      return true;
     }
     try {
       await this.untilStored(record, () => this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence)));
+      return true;
     } catch {
       await this.saveTerminalError(waitingRecord, leaseLostDispatchError());
+      return false;
     }
-    return false;
   }
 
   /** Keep the durable dispatch and mailbox ordering bucket aligned with its Task. */
@@ -1621,6 +1847,7 @@ export class PersonaFlowDispatcher {
           let dispatch = current;
           const { decision } = await this.dependencies.routePersonaMailboxItemWithinRuntimeLock(this.routeInput(current), lock, {
             linkedMachine: limitedMachine(current.linkedMachine),
+            startedBy: current.startedBy,
             saveBefore: async (routed) => { dispatch = await this.saveRoute(current, routed); },
           });
           await saveWithIt?.();
@@ -1685,7 +1912,7 @@ export class PersonaFlowDispatcher {
         `Dispatch workspace ${JSON.stringify(input.workspaceId)} does not match active workspace.`,
       );
     }
-    if (this.quiescedPersonas.has(input.personaId)) {
+    if (this.work.quiescedPersonas.has(input.personaId)) {
       throw new PersonaFlowDispatcherQuiescedError(input.personaId);
     }
     const linkedMachine = linkedMachineMark();
@@ -1743,6 +1970,7 @@ export class PersonaFlowDispatcher {
 
   /** Another FLUJO holds this agent. It can be done, or gone, long before its lease runs out. */
   private wakeWhenFree(personaId: string, leaseEnds: number): void {
+    this.armPersonaBusyNotices(personaId);
     this.scheduleWake(personaId, Math.min(leaseEnds, runtimeClock.now() + BUSY_LOOK_AGAIN_MS), async () => {
       const isHeld = runtimeClock.now() < leaseEnds && await this.inWorkspace(async () => {
         const lease = await getPersonaLease(personaId);
@@ -1754,19 +1982,19 @@ export class PersonaFlowDispatcher {
   }
 
   private scheduleWake(personaId: string, at: number, wake = () => this.pump(personaId)): void {
-    if (this.quiescedPersonas.has(personaId)) return;
-    const existing = this.wakeTimers.get(personaId);
+    if (this.work.quiescedPersonas.has(personaId)) return;
+    const existing = this.work.wakeTimers.get(personaId);
     if (existing && existing.at <= at) return;
     existing?.timer.clear();
     const delay = Math.max(1, Math.min(at - runtimeClock.now() + 5, 0x7fffffff));
     const timer = runtimeClock.setTimer(() => {
-      this.wakeTimers.delete(personaId);
+      this.work.wakeTimers.delete(personaId);
       void wake().catch((error) => {
         log.error(`Deferred Persona Flow pump failed for ${personaId}:`, error);
       });
     }, delay);
     timer.unref();
-    this.wakeTimers.set(personaId, { at, timer });
+    this.work.wakeTimers.set(personaId, { at, timer });
   }
 
   private steeringMessage(record: PersonaFlowDispatchRecord): FlujoChatMessage | null {
@@ -1804,7 +2032,7 @@ export class PersonaFlowDispatcher {
     fence: PersonaLeaseFence,
     operation: () => Promise<void>,
   ): Promise<void> {
-    return oneAfterTheOther(this.deliveryChains, fence.activityId, () => this.inWorkspace(operation));
+    return oneAfterTheOther(this.work.deliveryChains, fence.activityId, () => this.inWorkspace(operation));
   }
 
   /**
@@ -2007,6 +2235,13 @@ export class PersonaFlowDispatcher {
     );
   }
 
+  /** A run that only waits for a person ends when its Persona has other work: its chat goes on with the answer later. */
+  private async makeRoom(atWork: PersonaFlowDispatchRecord | null): Promise<void> {
+    const chat = atWork?.flowInput?.conversationId;
+    if (!chat || !isWaitingForPerson(getConversationStates().get(chat))) return;
+    if (await hasWorkInLine(atWork.personaId, chat)) parkWhenOnlyWaits(chat);
+  }
+
   private beginHeartbeat(
     fence: PersonaLeaseFence,
     dispatchId: string,
@@ -2061,6 +2296,7 @@ export class PersonaFlowDispatcher {
             const current = await this.get(dispatchId);
             cancellation = Boolean(current?.cancellationRequestedAt);
             if (cancellation) abortController.abort();
+            else await this.makeRoom(current);
           } catch {
             // A payload read failure is not proof the lease was lost. The next
             // heartbeat or authority assertion will retry it.
@@ -2282,15 +2518,31 @@ export class PersonaFlowDispatcher {
     fence: PersonaLeaseFence,
     requested: TerminalDispatchRequest,
   ): Promise<PersonaFlowDispatchRecord> {
-    this.terminalCommits.set(record.id, (this.terminalCommits.get(record.id) ?? 0) + 1);
+    const conversationId = record.flowInput?.conversationId;
+    const hadWaited = record.resumeRequestedAt !== undefined || record.state === 'waiting';
+    const terminal = await this.changeAsOne(record.id, async () => {
+      if (conversationId) await chatSaved(conversationId);
+      return this.performTerminalCommit(record, fence, requested);
+    });
+    if (conversationId && hadWaited) {
+      void import('@/backend/execution/flow/bringResult')
+        .then(({ bringResult }) => this.inWorkspace(() => bringResult(conversationId)))
+        .catch(() => undefined);
+    }
+    return terminal;
+  }
+
+  /** Whoever waits for this dispatch goes on once all of the change is made. */
+  private async changeAsOne<Result>(dispatchId: string, change: () => Promise<Result>): Promise<Result> {
+    const { commitsUnderWay } = this.work;
+    commitsUnderWay.set(dispatchId, (commitsUnderWay.get(dispatchId) ?? 0) + 1);
     try {
-      if (record.flowInput?.conversationId) await chatSaved(record.flowInput.conversationId);
-      return await this.performTerminalCommit(record, fence, requested);
+      return await change();
     } finally {
-      const remaining = (this.terminalCommits.get(record.id) ?? 1) - 1;
-      if (remaining > 0) this.terminalCommits.set(record.id, remaining);
-      else this.terminalCommits.delete(record.id);
-      this.notify(record.id);
+      const remaining = (commitsUnderWay.get(dispatchId) ?? 1) - 1;
+      if (remaining > 0) commitsUnderWay.set(dispatchId, remaining);
+      else commitsUnderWay.delete(dispatchId);
+      this.notify(dispatchId);
     }
   }
 
@@ -2517,13 +2769,13 @@ export class PersonaFlowDispatcher {
     const conversationId = continues ? after.maintenancePlan?.read?.conversationId : conversationOfDispatch(after);
     if (continues && !conversationId) return null;
     const later = (at: number) => {
-      this.upkeepPauses.set(after.id, at);
+      this.work.upkeepPauses.set(after.id, at);
       this.scheduleWake(after.personaId, at);
       return 'later' as const;
     };
-    const pausedUntil = this.upkeepPauses.get(after.id) ?? 0;
+    const pausedUntil = this.work.upkeepPauses.get(after.id) ?? 0;
     if (pausedUntil > runtimeClock.now()) return later(pausedUntil);
-    this.upkeepPauses.delete(after.id);
+    this.work.upkeepPauses.delete(after.id);
     const idempotencyKey = `post-activity-maintenance:${after.id}`;
     const existing = await this.get(personaFlowDispatchId(
       after.personaId, idempotencyKey, this.workspaceId,
@@ -2607,7 +2859,7 @@ export class PersonaFlowDispatcher {
       },
       maintenancePlan: planForRecord(plan),
     }, { startPump: false }, saveWithIt);
-    if (failed || !this.pumps.has(after.personaId)) this.scheduleWake(after.personaId, runtimeClock.now());
+    if (failed || !this.work.pumps.has(after.personaId)) this.scheduleWake(after.personaId, runtimeClock.now());
     return submission.dispatch;
   }
 
@@ -3045,9 +3297,9 @@ export class PersonaFlowDispatcher {
     const lifecycle = await this.get(record.id);
     if (lifecycle) record = lifecycle;
     if (record.cancellationRequestedAt) abortController.abort();
-    const preparation = this.resumePreparations.get(record.id);
-    const chat = startedBefore && !preparation ? await this.inWorkspace(() => loadConversationStateReadOnly(conversationId)) : undefined;
-    const waitsForPerson = chat !== undefined && isWaitingForPerson(chat);
+    const preparation = this.work.resumePreparations.get(record.id);
+    const chat = startedBefore && !preparation?.prepare ? await this.inWorkspace(() => loadConversationStateReadOnly(conversationId)) : undefined;
+    const waitsForPerson = chat !== undefined && (isWaitingForPerson(chat) || (chat.status === 'awaiting_tool_approval' && Boolean(chat.pendingToolCalls?.length)));
     const waitsForChat = waitsForPerson || (chat !== undefined && isInterruptedRun(chat));
     if (waitsForChat || (record.resumePreparationRequired && (
       !preparation
@@ -3057,41 +3309,13 @@ export class PersonaFlowDispatcher {
       await heartbeat.stop();
       control.activeAbort = undefined;
       control.activeDispatchId = undefined;
-      let cancellation: PersonaFlowDispatchRecord | undefined;
-      const waitingRecord = await this.inWorkspace(() => withPersonaRuntimeLock(
-        record.personaId,
-        async () => {
-          const latest = (await this.get(record.id)) ?? record;
-          if (latest.cancellationRequestedAt) {
-            cancellation = latest;
-            return latest;
-          }
-          const now = Math.max(runtimeClock.now(), latest.updatedAt);
-          return this.save({
-            ...latest,
-            state: 'waiting',
-            waitingReason: waitsForPerson ? 'approval' : latest.resumeFromWaitingReason ?? 'running',
-            resumeSettledAt: now,
-            lastError: waitsForChat ? undefined : dispatchError(
-              'RESUME_PREPARATION_UNAVAILABLE',
-              'The process-local resume preparation was lost before the Activity could be claimed.',
-              'Persona resume preparation is no longer available; retry the lifecycle action.',
-            ),
-            updatedAt: now,
-          });
-        },
-      ));
-      if (cancellation) {
-        await this.completeCancellation(cancellation, fence);
-        return false;
-      }
-      try {
-        await this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence));
-      } catch {
-        await this.saveTerminalError(waitingRecord, leaseLostDispatchError());
-        return false;
-      }
-      return false;
+      return this.rest(record, fence, waitsForPerson ? 'approval' : record.resumeFromWaitingReason, {
+        lastError: waitsForChat ? undefined : dispatchError(
+          'RESUME_PREPARATION_UNAVAILABLE',
+          'The process-local resume preparation was lost before the Activity could be claimed.',
+          'Persona resume preparation is no longer available; retry the lifecycle action.',
+        ),
+      });
     }
 
     if (preparation?.prepare && preparation.requestedAt === record.resumeRequestedAt) {
@@ -3108,37 +3332,7 @@ export class PersonaFlowDispatcher {
           await heartbeat.stop();
           control.activeAbort = undefined;
           control.activeDispatchId = undefined;
-          let cancellation: PersonaFlowDispatchRecord | undefined;
-          const waitingRecord = await this.inWorkspace(() => withPersonaRuntimeLock(
-            record.personaId,
-            async () => {
-              const latest = (await this.get(record.id)) ?? record;
-              if (latest.cancellationRequestedAt) {
-                cancellation = latest;
-                return latest;
-              }
-              const now = Math.max(runtimeClock.now(), latest.updatedAt);
-              return this.save({
-                ...latest,
-                state: 'waiting',
-                waitingReason: latest.resumeFromWaitingReason ?? 'running',
-                resumePreparationRequired: false,
-                resumeSettledAt: now,
-                lastError: undefined,
-                updatedAt: now,
-              });
-            },
-          ));
-          if (cancellation) {
-            await this.completeCancellation(cancellation, fence);
-            return false;
-          }
-          try {
-            await this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence));
-          } catch {
-            await this.saveTerminalError(waitingRecord, leaseLostDispatchError());
-          }
-          return false;
+          return this.rest(record, fence, record.resumeFromWaitingReason, { lastError: undefined });
         }
         const preparedRunningTransition = await this.enterRunning(
           record,
@@ -3193,19 +3387,13 @@ export class PersonaFlowDispatcher {
               concurrentCancellation = latest;
               return latest;
             }
-            const now = Math.max(runtimeClock.now(), latest.updatedAt);
             return this.save({
-              ...latest,
-              state: 'waiting',
-              waitingReason: latest.resumeFromWaitingReason ?? 'running',
-              resumePreparationRequired: false,
-              resumeSettledAt: now,
+              ...this.waitingForResume(latest, latest.resumeFromWaitingReason),
               lastError: dispatchError(
                 'RESUME_PREPARATION_FAILED',
                 error,
                 'Persona resume preparation failed.',
               ),
-              updatedAt: now,
             });
           },
         ));
@@ -3220,10 +3408,11 @@ export class PersonaFlowDispatcher {
         }
         try {
           await this.inWorkspace(() => this.dependencies.releasePersonaActivityLease(fence));
+          return true;
         } catch {
           await this.saveTerminalError(waitingRecord, leaseLostDispatchError());
+          return false;
         }
-        return false;
       }
     }
 
@@ -3277,7 +3466,7 @@ export class PersonaFlowDispatcher {
       }));
       await this.inWorkspace(() => bindPersonaNativeOriginalAuthority(authority, originalInput));
       await this.inWorkspace(() => captureOriginalOwnerAuthority(authority, originalInput));
-      const asStarter = <T>(run: () => T) => record.startedBy ? runForAutomationStarter(record.startedBy, run) : run();
+      const asStarter = <T>(run: () => T) => record.startedBy ? continueWorkOf(record, run) : runForAutomationStarter(undefined, run);
       const withRightsOfCaller = preparation?.withRightsOfCaller ?? (<T>(run: () => T) => run());
       result = await withRightsOfCaller(() => this.inWorkspace(() => runForLinkedMachine(record.linkedMachine, () => asStarter(() => runOriginalOwnerNativeFlow({
         ...flowInput,
@@ -3385,7 +3574,7 @@ export class PersonaFlowDispatcher {
         : result.status === 'paused_debug'
           ? 'debug'
           : 'running';
-      return this.rest(record, fence, waitingReason, outcome);
+      return this.rest(record, fence, waitingReason, { outcome });
     }
 
     if (result.status === 'error') {
@@ -3419,6 +3608,7 @@ export class PersonaFlowDispatcher {
     }
     return true;
     } finally {
+      this.clearBusyNotice(record.id, true);
       await heartbeat.end();
       if (control.activeAbort === abortController) {
         control.activeAbort = undefined;
@@ -3535,12 +3725,17 @@ export class PersonaFlowDispatcher {
 
   private async reconcileRecord(record: PersonaFlowDispatchRecord): Promise<PersonaFlowDispatchRecord> {
     if (isTerminalDispatch(record.state)) {
+      this.clearBusyNotice(record.id, true);
       return this.settleTerminalProjections(record);
     }
-    if (record.state === 'queued' && !record.activityId && !record.cancellationRequestedAt) return record;
+    if (record.state === 'queued' && !record.activityId && !record.cancellationRequestedAt) {
+      this.noteBusyState(record);
+      return record;
+    }
     if (record.state === 'waiting' && record.waitingReason === 'delivery') {
       const repaired = await this.reconcileRelatedDelivery(record);
       if (isTerminalDispatch(repaired.state) || repaired.waitingReason === 'delivery') {
+        this.noteBusyState(repaired);
         return repaired;
       }
       record = repaired;
@@ -3660,6 +3855,7 @@ export class PersonaFlowDispatcher {
       return current;
       },
     ));
+    this.noteBusyState(reconciled);
     if (isTerminalDispatch(reconciled.state)) {
       return this.settleTerminalProjections(reconciled);
     }
@@ -3672,6 +3868,7 @@ export class PersonaFlowDispatcher {
     return reconciled;
   }
 
+  /** Returns whether it got to the end of them. */
   private async reconcilePersonaDispatches(
     personaId: string,
     control: PumpControl,
@@ -3679,32 +3876,27 @@ export class PersonaFlowDispatcher {
     const records = await this.inWorkspace(() => (
       listPersonaFlowDispatchRecordsForReconciliation(personaId)
     ));
-    let waiting = false;
     for (const candidate of records) {
-      if (control.cancelRequested || this.quiescedPersonas.has(personaId)) return true;
-      const reconciled = await this.reconcileRecord(candidate);
-      if (
-        reconciled.state === 'waiting'
-        && reconciled.waitingReason !== 'delivery'
-        && reconciled.waitingReason !== 'interrupted'
-      ) waiting = true;
+      if (control.cancelRequested || this.work.quiescedPersonas.has(personaId)) return false;
+      await this.reconcileRecord(candidate);
     }
-    return waiting;
+    return true;
   }
 
   private async drain(personaId: string, control: PumpControl): Promise<void> {
-    if (control.cancelRequested || this.quiescedPersonas.has(personaId)) return;
+    if (control.cancelRequested || this.work.quiescedPersonas.has(personaId)) return;
     // Reconcile the durable history once per pump. Claims and executeClaim both
     // commit their own authoritative state transitions, so rescanning every
     // terminal dispatch before every claim only adds quadratic work as history
     // grows without strengthening recovery or fencing guarantees.
-    if (await this.reconcilePersonaDispatches(personaId, control)) return;
+    if (!await this.reconcilePersonaDispatches(personaId, control)) return;
 
     for (;;) {
-      if (control.cancelRequested || this.quiescedPersonas.has(personaId)) return;
+      if (control.cancelRequested || this.work.quiescedPersonas.has(personaId)) return;
       // Multi-user mode (#574): queued work waits while the workspace owner is
       // turned off and is looked at again later, so it resumes by itself.
       if ((await backgroundWorkPause(this.workspaceId)).paused) {
+        this.takeBackPersonaBusyNotices(personaId);
         this.scheduleWake(personaId, runtimeClock.now() + BACKGROUND_PAUSE_RETRY_MS);
         return;
       }
@@ -3727,11 +3919,12 @@ export class PersonaFlowDispatcher {
           this.wakeWhenFree(personaId, expiresAt);
           return;
         }
-        // Turned off or paused: what is asked of it waits, and turning it on starts this again.
-        if (!(error instanceof PersonaRuntimeUnavailableError)) throw error;
+        // Turned off or paused: what is asked of it waits, and turning it on starts this again. Deleted: nothing is left to begin.
+        if (!(error instanceof PersonaRuntimeUnavailableError || error instanceof PersonaRuntimeNotFoundError)) throw error;
         claim = null;
       }
       if (!claim) {
+        this.takeBackPersonaBusyNotices(personaId);
         await this.reconcilePersonaDispatches(personaId, control);
         return;
       }
@@ -3746,10 +3939,15 @@ export class PersonaFlowDispatcher {
 
   pump(personaId: string): Promise<void> {
     EnduringAgentIdSchema.parse(personaId);
-    if (this.quiescedPersonas.has(personaId)) return Promise.resolve();
-    const existing = this.pumps.get(personaId);
+    if (this.work.quiescedPersonas.has(personaId)) return Promise.resolve();
+    const existing = this.work.pumps.get(personaId);
     if (existing) {
       existing.rerunRequested = true;
+      const { activeDispatchId } = existing;
+      if (activeDispatchId) {
+        void this.inWorkspace(async () => this.makeRoom(await this.get(activeDispatchId)))
+          .catch((error) => log.warn('Could not look whether a Persona can go on with other work', { personaId, error }));
+      }
       return existing.promise;
     }
     const control = {
@@ -3767,10 +3965,22 @@ export class PersonaFlowDispatcher {
     control.promise = runForLinkedMachine(undefined, () => (
       currentAccountPrincipal() ? drainAll() : runForAutomationStarter(undefined, drainAll)
     )).finally(() => {
-      if (this.pumps.get(personaId) === control) this.pumps.delete(personaId);
+      if (this.work.pumps.get(personaId) === control) this.work.pumps.delete(personaId);
     });
-    this.pumps.set(personaId, control);
+    this.work.pumps.set(personaId, control);
     return control.promise;
+  }
+
+  /** Until this work rests or is over, or its Persona does nothing at the moment. What it does afterwards holds up nobody. */
+  private async untilItRests(dispatchId: string, pumped: Promise<void>): Promise<void> {
+    const pumpEnds = new AbortController();
+    const rests = this.until(dispatchId, ({ state }) => state === 'waiting' || isTerminalDispatch(state), { signal: pumpEnds.signal });
+    try {
+      await Promise.race([pumped, rests]);
+    } finally {
+      pumpEnds.abort();
+      void rests.catch(() => undefined);
+    }
   }
 
   /** The terminal Activity is authoritative before its projections finish. */
@@ -3778,7 +3988,18 @@ export class PersonaFlowDispatcher {
     dispatchId: string,
     options: WaitForPersonaFlowDispatchOptions = {},
   ): Promise<PersonaFlowDispatchRecord> {
-    return this.until(dispatchId, ({ state }) => isTerminalDispatch(state), options);
+    return this.until(
+      dispatchId,
+      ({ state, waitingReason, outcome }) => isTerminalDispatch(state)
+        || Boolean(
+          options.untilAtRest
+          && state === 'waiting'
+          && waitingReason !== 'interrupted'
+          && waitingReason !== 'delivery'
+          && outcome !== undefined,
+        ),
+      options,
+    );
   }
 
   private async until(
@@ -3797,19 +4018,19 @@ export class PersonaFlowDispatcher {
       if (!record) throw new Error(`Persona Flow dispatch ${JSON.stringify(dispatchId)} not found.`);
       // Let an in-flight local commit finish its bounded attempt before waking
       // the caller; failed projections remain retryable after that attempt.
-      if (isReached(record) && !this.terminalCommits.has(dispatchId)) return record;
+      if (isReached(record) && !this.work.commitsUnderWay.has(dispatchId)) return record;
       const remaining = deadline === undefined ? 1_000 : deadline - runtimeClock.now();
       if (remaining <= 0) throw new PersonaFlowDispatchTimeoutError(dispatchId);
       await new Promise<void>((resolve, reject) => {
         let settled = false;
-        const listeners = this.waiters.get(dispatchId) ?? new Set<() => void>();
+        const listeners = this.work.waiters.get(dispatchId) ?? new Set<() => void>();
         const done = () => {
           if (settled) return;
           settled = true;
           timer.clear();
           options.signal?.removeEventListener('abort', aborted);
           listeners.delete(done);
-          if (listeners.size === 0) this.waiters.delete(dispatchId);
+          if (listeners.size === 0) this.work.waiters.delete(dispatchId);
           resolve();
         };
         const aborted = () => {
@@ -3817,11 +4038,11 @@ export class PersonaFlowDispatcher {
           settled = true;
           timer.clear();
           listeners.delete(done);
-          if (listeners.size === 0) this.waiters.delete(dispatchId);
+          if (listeners.size === 0) this.work.waiters.delete(dispatchId);
           reject(options.signal?.reason ?? new Error('Dispatch wait aborted.'));
         };
         listeners.add(done);
-        this.waiters.set(dispatchId, listeners);
+        this.work.waiters.set(dispatchId, listeners);
         const timer = runtimeClock.setTimer(done, Math.min(remaining, 1_000));
         timer.unref();
         options.signal?.addEventListener('abort', aborted, { once: true });
@@ -3863,16 +4084,17 @@ export class PersonaFlowDispatcher {
     }).catch((error) => {
       log.warn('Failed to reconcile Behavior maintenance lifecycle:', error);
     });
-    const pumps = [...personas].map((personaId) => this.pump(personaId));
-    if (options.waitForIdle !== false) await Promise.all(pumps);
+    if (options.waitForIdle === false) for (const personaId of personas) this.startSubmittedPump(personaId);
+    else await Promise.all([...personas].map((personaId) => this.pump(personaId)));
   }
 
   async quiesce(personaId: string): Promise<void> {
     EnduringAgentIdSchema.parse(personaId);
-    this.quiescedPersonas.add(personaId);
-    this.wakeTimers.get(personaId)?.timer.clear();
-    this.wakeTimers.delete(personaId);
-    const control = this.pumps.get(personaId);
+    this.work.quiescedPersonas.add(personaId);
+    this.takeBackPersonaBusyNotices(personaId, true);
+    this.work.wakeTimers.get(personaId)?.timer.clear();
+    this.work.wakeTimers.delete(personaId);
+    const control = this.work.pumps.get(personaId);
     if (!control) return;
     control.cancelRequested = true;
     control.activeAbort?.abort();
@@ -3881,12 +4103,17 @@ export class PersonaFlowDispatcher {
 }
 
 const workspaceDispatchers = new Map<string, PersonaFlowDispatcher>();
+/** The start of the server and the API routes each load this file, while an agent does one thing at a time for all of them. */
+const personaWorkRoot = globalThis as typeof globalThis & { __flujoPersonasAtWork?: Map<string, PersonasAtWork> };
+const workByWorkspace = personaWorkRoot.__flujoPersonasAtWork ??= new Map<string, PersonasAtWork>();
 
 function currentDispatcher(): PersonaFlowDispatcher {
   const workspaceId = getCurrentWorkspace();
   let dispatcher = workspaceDispatchers.get(workspaceId);
   if (!dispatcher) {
-    dispatcher = new PersonaFlowDispatcher({ workspaceId });
+    const work = workByWorkspace.get(workspaceId) ?? nobodyAtWork();
+    workByWorkspace.set(workspaceId, work);
+    dispatcher = new PersonaFlowDispatcher({ workspaceId, work });
     workspaceDispatchers.set(workspaceId, dispatcher);
   }
   return dispatcher;

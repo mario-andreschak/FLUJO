@@ -36,7 +36,7 @@ describe('a program that starts without a shell on Windows', () => {
   });
   beforeEach(() => Object.defineProperty(process, 'platform', { ...platform, value: 'win32' }));
   afterEach(() => Object.defineProperty(process, 'platform', platform));
-  afterAll(() => rm(folder, { recursive: true, force: true }));
+  afterAll(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   it('is an .exe file, never npm', async () => {
     const env = { PATH: folder } as unknown as NodeJS.ProcessEnv;
@@ -59,6 +59,6 @@ describe('a program somebody can start in a terminal', () => {
     await expect(findInTerminal('codex-of-a-test', env)).resolves.toBeNull();
     await writeFile(path.join(ofThePerson, 'codex-of-a-test'), '', { mode: 0o755 });
     await expect(findInTerminal('codex-of-a-test', env)).resolves.toBe(path.join(ofThePerson, 'codex-of-a-test'));
-    await rm(folder, { recursive: true, force: true });
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 });

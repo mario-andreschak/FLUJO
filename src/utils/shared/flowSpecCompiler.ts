@@ -1258,8 +1258,10 @@ export function compileFlowSpec(
       }
       // finish: no properties.
 
+      const keepId = depth === 0 && options.positions !== undefined
+        && Object.prototype.hasOwnProperty.call(options.positions, key);
       const node: FlowNode = {
-        id: uuidv4(),
+        id: keepId ? key : uuidv4(),
         type,
         position: { x: 0, y: 0 }, // layout pass below
         data: {

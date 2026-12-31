@@ -37,17 +37,27 @@ import { parseStdioOAuthRevocation } from "mcp-stdio-oauth/protocol";
 import { stampMcpAppOwnerScope } from "@/shared/utils/mcpAppOwnerScope";
 import { listCompleteTools } from './toolDiscovery';
 import { assertMcpIsolationDispatch, getManagedMcpIsolation } from './isolation';
-import { approvalRefusal, GlobalVariableNotSentError, refuseGlobalVariables } from './valueForServer';
+import { SharedValueWaitsError } from '@/backend/services/sharedValues/agreedPlaces';
+import { approvalRefusal, GlobalVariableNotSentError, goesToApp, refuseGlobalVariables } from './valueForServer';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
-import { lineBrokeMessage, MAX_TIMEOUT_MS, serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
+import { endedBeforeCallMessage, endedDuringCallMessage, lineBrokeMessage, MAX_TIMEOUT_MS, serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
+import { wasEndedDuringCalls } from './mcpLeasePool';
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { stoppedCallText, withOutput } from '@/shared/utils/stoppedCall';
 import { signInRefusal, wantsSignIn } from './missingSignIn';
+import {
+  BrokenRemoteAppCallError,
+  callAppThere,
+  hasResumedLinkedAppCall,
+  RemoteAppCallTimedOutError,
+} from '@/backend/services/fleet/callAppThere';
+import { FleetError } from '@/backend/services/fleet/errors';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
+import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
 import { keepFilesOfCall, type KeptCall } from '@/backend/services/earlierFiles/filesOfCall';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { readFilesOfResult } from '@/backend/services/chatAttachments/filesOfResult';
@@ -160,10 +170,11 @@ export async function callTool(
   verifyProtectedRecipient?: () => Promise<void>,
   trustedConversationId?: string,
   folders: ToolCallFolders & { runPass?: string } = {},
+  remoteApp?: { relay: { machineId: string; server: string }; connect: () => Promise<Client | undefined> },
 ): Promise<MCPServiceResponse> {
   const originatingInputContext = trustedConversationId ? getElicitationContext(serverName) : undefined;
   log.debug("Entering callTool method");
-  if (!client) {
+  if (!client && !(remoteApp && hasResumedLinkedAppCall(remoteApp.relay, trustedConversationId, toolName))) {
     log.warn(`Server ${serverName} not found`);
     return {
       success: false,
@@ -177,8 +188,8 @@ export async function callTool(
     timeout !== undefined && timeout > 0
       ? Math.min(timeout * 1000, MAX_TIMEOUT_MS)
       : MAX_TIMEOUT_MS;
-  const isolated = Boolean(getManagedMcpIsolation(client.transport));
-  const trustedHost = Boolean(getManagedTrustedHost(client.transport));
+  const isolated = Boolean(client && getManagedMcpIsolation(client.transport));
+  const trustedHost = Boolean(client && getManagedTrustedHost(client.transport));
   let modernTaskCall = false;
   let giveBackPlace: (() => void) | undefined;
   const serverGone = new AbortController();
@@ -194,6 +205,83 @@ export async function callTool(
   try {
     const privateExecution = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
     if (privateExecution) await assertExecutionToolDispatch(executionExtensionContext, serverName, source);
+    if (remoteApp && !privateExecution && !isolated && !trustedHost) {
+      const outcome = await callAppThere({
+        relay: remoteApp.relay,
+        toolName,
+        timeoutMs,
+        hasInFlightLimit: Boolean(ownCall),
+        onProgress: (progress) => {
+          ownCall?.restartLimit();
+          if (progress.message) output = withOutput(output, progress.message);
+          onProgress?.(progress);
+        },
+        signal,
+        conversationId: trustedConversationId,
+        prepare: async () => {
+          const activeClient = client ?? await remoteApp.connect();
+          if (!activeClient) {
+            return {
+              kind: 'refused',
+              response: { success: false, ...appGone(serverName), errorType: 'server-gone', statusCode: 404 },
+            };
+          }
+          if (source === "app" || source === "model") {
+            const listed = await listServerTools(activeClient, serverName, "all");
+            if (listed.error) {
+              if (wantsSignIn(activeClient, new Error(listed.error))) {
+                return { kind: 'refused', response: signInRefusal(serverName, toolName) };
+              }
+              return {
+                kind: 'refused',
+                response: {
+                  success: false,
+                  error: `Could not verify MCP App access to tool '${toolName}' on '${serverName}': ${listed.error}`,
+                  errorType: "tool-authorization-list",
+                  statusCode: 502,
+                },
+              };
+            }
+            offered = listed.tools;
+            const access = checkToolCallVisibility(offered, serverName, toolName, source);
+            if (!access.allowed) {
+              log.warn(`Rejected ${source} tool call: ${access.error}`);
+              return { kind: 'refused', response: { success: false, error: access.error, statusCode: access.statusCode } };
+            }
+          }
+          const resolvedArgs = !fillsGlobalVariables(source) ? args : await resolveGlobalVars(args, await goesToApp(serverName));
+          const argsRecord = typeof resolvedArgs === "object" && resolvedArgs !== null
+            ? (resolvedArgs as Record<string, unknown>)
+            : {};
+          const normalizedArgs = normalizeToolArguments(argsRecord);
+          const params = {
+            name: toolName,
+            arguments: normalizedArgs,
+          };
+          await assertBundledFlujoWorkloadEffectCurrent();
+          keptFiles = await keepFilesOfCall({
+            serverName, toolName, args: normalizedArgs, conversationId: trustedConversationId, callerNodeId, ownerScope,
+            marks: async () => (offered ?? (await listServerTools(activeClient, serverName, 'all')).tools).find(tool => tool.name === toolName)?.annotations,
+            signal,
+          });
+          return { kind: 'ready', params };
+        },
+      });
+      if ('refused' in outcome) return outcome.refused;
+      keptFiles?.answered(outcome.result);
+      return {
+        success: true,
+        data: stampMcpAppOwnerScope(await readable(outcome.result), ownerScope),
+      };
+    }
+    if (!client) {
+      return {
+        success: false,
+        ...appGone(serverName),
+        errorType: 'server-gone',
+        statusCode: 404,
+      };
+    }
     // Refuse revoked or untracked local clients before discovery or accessing
     // the shared interpolation store. Recheck again at actual tool dispatch.
     await assertMcpIsolationDispatch(client, serverName);
@@ -206,6 +294,9 @@ export async function callTool(
     if (source === "app" || source === "model") {
       const listed = await listServerTools(client, serverName, "all");
       if (listed.error) {
+        if (wasEndedDuringCalls(client)) {
+          return { success: false, error: endedBeforeCallMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
+        }
         if (wantsSignIn(client, new Error(listed.error))) return signInRefusal(serverName, toolName);
         return {
           success: false,
@@ -236,7 +327,7 @@ export async function callTool(
     if (isolated || trustedHost) refuseGlobalVariables(client, args);
     if (!privateExecution && !isolated && !trustedHost) log.debug(`Original args for tool ${toolName}:`, args);
     // Private execution arguments and those of an App or another program do not read the shared interpolation/secret store.
-    const resolvedArgs = privateExecution || isolated || trustedHost || !fillsGlobalVariables(source) ? args : await resolveGlobalVars(args);
+    const resolvedArgs = privateExecution || isolated || trustedHost || !fillsGlobalVariables(source) ? args : await resolveGlobalVars(args, await goesToApp(serverName));
 
     // Ensure resolvedArgs is a record before normalizing
     const argsRecord =
@@ -319,6 +410,7 @@ export async function callTool(
                 // Under "Folder access: auto", the folders a project chat's
                 // call is limited to; the servers only let them narrow.
                 ...(folders.roots && !isolated && !trustedHost ? { roots: folders.roots } : {}),
+                ...(folders.ownFilesOnly ? { ownFilesOnly: true } : {}),
               },
             },
           }
@@ -442,7 +534,7 @@ export async function callTool(
   } catch (error) {
     life?.stop();
     if (error instanceof BundledFlujoWorkloadError) throw error;
-    if (error instanceof GlobalVariableNotSentError) return approvalRefusal(error)!;
+    if (error instanceof GlobalVariableNotSentError || error instanceof SharedValueWaitsError) return approvalRefusal(error)!;
     if (error instanceof TrustedHostMcpError) return { success: false, error: error.code,
       errorType: 'mcp-host-consent', statusCode: 403 };
     if (error instanceof McpIsolationError) return { success: false, error: error.code,
@@ -473,12 +565,35 @@ export async function callTool(
         toolName,
       };
     }
+    if (client && wasEndedDuringCalls(client)) {
+      return { success: false, error: endedDuringCallMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
+    }
 
     if (serverGone.signal.aborted) {
       log.warn(`Stopped waiting for tool ${toolName}: ${serverName} gave no sign of life`);
       return { success: false, error: serverGoneMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
     }
-    if (wantsSignIn(client, error)) return signInRefusal(serverName, toolName);
+    if (error instanceof BrokenRemoteAppCallError) {
+      return { success: false, error: lineBrokeMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
+    }
+    if (error instanceof RemoteAppCallTimedOutError) {
+      return {
+        success: false,
+        error: toolTimeoutMessage(error.timeoutSeconds),
+        errorType: 'timeout',
+        toolName,
+        timeout: error.timeoutSeconds,
+        statusCode: 408,
+      };
+    }
+    if (error instanceof FleetModelError) {
+      return {
+        success: false,
+        error: `Failed to call tool: ${error.message}`,
+        statusCode: error.status ?? (error.problem ? new FleetError(error.problem).status : 502),
+      };
+    }
+    if (client && wantsSignIn(client, error)) return signInRefusal(serverName, toolName);
     if (brokeDuringRequest(error)) return { success: false, error: lineBrokeMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
 
     // SDK request timer fired (-32001). The SDK has already sent a
@@ -504,7 +619,7 @@ export async function callTool(
     // A server can report revocation between FLUJO's readiness preflight and
     // actual dispatch. Preserve the namespaced extension error instead of
     // guessing from a tool name or parsing provider-specific text.
-    const stdioOAuthRevocation = serverSupportsExternalAuthorization(client)
+    const stdioOAuthRevocation = client && serverSupportsExternalAuthorization(client)
       ? parseStdioOAuthRevocation(error)
       : undefined;
     if (stdioOAuthRevocation) {

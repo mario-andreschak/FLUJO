@@ -2,10 +2,9 @@
 
 import { useState } from 'react';
 import { Alert, Box, Stack } from '@mui/material';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
 import { Fold, Picture, Reason } from '@/frontend/components/ui';
+import Markdown from '@/frontend/components/ui/Markdown';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import type { StreamingToolResult } from '@/frontend/services/mcp/streamingToolCall';
@@ -29,7 +28,7 @@ function ResultPart({ part, number }: { part: Part; number: number }) {
   const { t, formatNumber } = useI18n();
   const { type, text, data, mimeType } = part;
   if (type === 'text' && text !== undefined) {
-    return <Box sx={{ overflowWrap: 'anywhere', '& pre': { overflow: 'auto' } }}><ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown></Box>;
+    return <Box sx={{ overflowWrap: 'anywhere', '& pre': { overflow: 'auto' } }}><Markdown text={text} /></Box>;
   }
   const source = data && mimeType ? `data:${mimeType};base64,${data}` : undefined;
   if (type === 'image' && source) {

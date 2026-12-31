@@ -15,6 +15,7 @@
  */
 import type { FlowExecutionAuthority, SharedState } from '@/backend/execution/flow/types';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
 import type { ArchiveModelDispatchInput } from '@/backend/execution/flow/modelTurnArchive';
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
@@ -168,16 +169,18 @@ test.each([
   } finally { restore(); }
 });
 
-test('Antigravity CLI chat attachments reach authoritative adapter rejection before runtime launch', async () => {
-  getModelMock.mockResolvedValue({ id: 'model-1', name: 'flash', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '', inputModalities: ['text'], visionInputCapability: 'unsupported' });
-  createCompletionMock.mockImplementationOnce(input => new AntigravityCliAdapter().createCompletion(input));
+test('a picture in a chat reaches Antigravity', async () => {
+  getModelMock.mockResolvedValue({ id: 'model-1', name: 'flash', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '', ...antigravityInputs('flash') });
+  let asked: CompletionInput | undefined;
+  createCompletionMock.mockImplementationOnce(input => { asked = input; return new AntigravityCliAdapter().createCompletion(input); });
   const result = await ModelHandler.callModel({
     modelId: 'model-1', prompt: 'Describe this image.',
     messages: [{ role: 'user', id: 'image-request', timestamp: 1, content: [{ type: 'text', text: 'Describe this image.' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,YQ==' } }] }],
     nodeName: 'Node', nodeId: 'node-1',
   } as Parameters<typeof ModelHandler.callModel>[0]);
-  expect(result).toMatchObject({ success: false, error: { message: expect.stringContaining('text input only') } });
-  expect(mockAntigravityMediaRuntime).not.toHaveBeenCalled();
+  expect(JSON.stringify(asked?.messages)).toContain('data:image/png;base64,YQ==');
+  expect(mockAntigravityMediaRuntime).toHaveBeenCalled();
+  expect(result.success).toBe(false);
 });
 
 test('existing text-only providers replace unsupported media with a short note', async () => {
@@ -319,7 +322,7 @@ describe('mid-flight completion cancellation', () => {
     // The adapter WAS called and its signal aborted (that's what killed the hang).
     const input = createCompletionMock.mock.calls[0][0];
     expect(input.signal!.aborted).toBe(true);
-  }, 10000);
+  });
 
   it("aborts a subflow child's call when an ANCESTOR is cancelled (issue 109 ancestry)", async () => {
     seedState('conv-parent', { isCancelled: true });

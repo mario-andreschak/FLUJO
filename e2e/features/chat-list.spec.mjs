@@ -248,6 +248,7 @@ test('a deleted chat leaves the person in the box of a new one, on a phone in th
 test('the search finds a chat far below, and the arrows open it', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Search chats' }).click();
+  await expect(page.getByRole('searchbox')).toBeFocused();
   await page.keyboard.type('chat 987');
   const found = list(page).getByRole('status').filter({ hasNotText: 'Elsewhere in FLUJO' });
   await expect(found).toHaveText('20 chats');
@@ -313,6 +314,27 @@ test('a day is typed into the filter with the keys', async ({ page }) => {
   await expect.poll(async () => Math.abs(written - Number.parseInt(await list(page).getByRole('status').textContent(), 10))).toBeLessThan(10);
 });
 
+test('all of the filter can be reached in a low window, also when its choices arrive late', async ({ page }) => {
+  const height = 600;
+  await page.setViewportSize({ width: page.viewportSize().width, height });
+  const { promise: arrived, resolve: arrive } = Promise.withResolvers();
+  await page.route('**/v1/chat/conversations/filters*', async route => {
+    await arrived;
+    const two = name => [1, 2].map(number => ({ value: `${name}-${number}`, name: `${name} ${number}` }));
+    await route.fulfill({ json: { agent: two('Agent'), ai: two('AI'), folder: two('Folder'), machine: two('Computer') } });
+  });
+  await open(page);
+  await page.getByRole('button', { name: 'More for the chat list' }).click();
+  await page.getByRole('menuitem', { name: 'Filter and group…' }).click();
+  const filter = page.getByRole('dialog', { name: 'Filter and group' });
+  await expect(filter.getByLabel('To', { exact: true })).toBeVisible();
+  arrive();
+  await expect(filter.getByLabel('Agent')).toBeVisible();
+  await filter.getByLabel('To', { exact: true }).click();
+  const { y, height: size } = await filter.boundingBox();
+  expect(y + size).toBeLessThanOrEqual(height);
+});
+
 test('the column is as wide as it was made, also after a reload', async ({ page }) => {
   test.skip(!isWide(page), 'There the column lies over the page.');
   await open(page);
@@ -346,7 +368,7 @@ for (const locale of ['en', 'es', 'de', 'fr', 'it', 'pt', 'zh']) {
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
       await page.goto(`${environment.baseURL}/chat`);
-      if (!isWide(page)) await page.locator('header button').first().click();
+      if (!isWide(page)) await page.locator('[data-menu-button]:visible').click();
       await expect(rowOf(page, 'waiting')).toBeVisible();
       const cut = await page.evaluate(() => {
         const column = document.querySelector('[role="dialog"], [role="separator"]')?.closest('[role="dialog"]')

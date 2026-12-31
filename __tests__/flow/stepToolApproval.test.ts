@@ -59,8 +59,6 @@ import { fixtureAdapter, mintFixture } from '../executionExtensions/fixtureAdapt
 import { compileFlowSpec, flowToSpec } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow } from '@/utils/shared/flowValidation';
 
-jest.setTimeout(30_000);
-
 interface GateCall { id: string; name: string; offeredAs?: string; args: Record<string, unknown> }
 const READ_TOOL = encodeToolName('srv', 'read_it');
 const WRITE_TOOL = encodeToolName('srv', 'write_it');

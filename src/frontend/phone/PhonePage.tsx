@@ -27,11 +27,11 @@ const focusOnce = (place: HTMLElement | null) => place?.focus();
 const VERSIONS: readonly ChangeTopic[] = ['versions'];
 const USUAL_WAY_IN: WayIn = { isOpen: false, addresses: [] };
 const USUAL_EXPOSURE: NetworkExposure = {
-  active: 'localhost', chosen: 'localhost', acceptsAllPages: false, isHeldBack: false, isSignInSetUp: true,
+  active: 'localhost', chosen: 'localhost', acceptsAllPages: false, isHeldBack: false, isSignInSetUp: false,
   isOnlyPerson: true, installMode: 'desktop', appViewPort: 4200, appViewAddressSet: false,
 };
 
-const USUAL_ONCE_OPEN: NetworkExposure = { ...USUAL_EXPOSURE, active: 'network', chosen: 'network' };
+const USUAL_ONCE_OPEN: NetworkExposure = { ...USUAL_EXPOSURE, active: 'network', chosen: 'network', isSignInSetUp: true };
 
 /** Lets the devices at home in. The rules are those of Settings: first a sign-in, then a new start. */
 function OpenForHome({ exposure }: { exposure: Reading<NetworkExposure> }) {

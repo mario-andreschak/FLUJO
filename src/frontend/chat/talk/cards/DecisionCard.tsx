@@ -49,9 +49,10 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
     chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
   });
   const {
-    error, recovery, ai = answerer?.kind === 'ai' ? answerer : undefined, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
+    error, recovery, ai = answerer?.kind === 'ai' ? answerer : undefined, agent, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
   } = (matter.options ?? {}) as MatterOptions['decision'];
   const ended = endedWords({ lastError: error, recovery, source: matter.source }, { t, locale });
+  const itsAgent = answerer?.kind === 'agent' ? answerer.id : agent;
   const isForOthers = error?.code === HOST_ACCESS_REQUIRED;
   const machine = fleetErrorWords(error?.fleet, t, locale);
   const lacksApp = error?.app;
@@ -74,7 +75,7 @@ export function DecisionCard({ matter, onPutAway }: { matter: Matter; onPutAway?
         : lacksApp ? { label: t('automations.fix.app', { app: lacksApp.app }), href: magicLinkPath({ kind: 'mcp-server', id: lacksApp.app }) }
           : ended?.isInAgent ? {
             label: t('chat.setup.openAgent'),
-            href: answerer?.kind === 'agent' ? magicLinkPath({ kind: 'flow-editor', id: answerer.id, ...(error?.nodeId && { extra: { step: error.nodeId } }) }) : '/flows',
+            href: itsAgent ? magicLinkPath({ kind: 'flow-editor', id: itsAgent, ...(error?.nodeId && { extra: { step: error.nodeId } }) }) : '/flows',
           }
             : undefined;
   const [first, ...others] = onPutAway ? without(matter.actions, 'put-away') : matter.actions;

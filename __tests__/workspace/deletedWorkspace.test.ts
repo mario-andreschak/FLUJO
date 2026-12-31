@@ -11,8 +11,6 @@ import type { TrashEntry } from '@/shared/types/trash';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const NAME = 'Garden & house';
 const DAY_MS = 86_400_000;
 const words = 'Dear Ada, we meet on Mon';

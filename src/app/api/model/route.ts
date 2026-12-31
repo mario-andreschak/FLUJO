@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { Model } from '@/shared/types';
+import { answersNewChats } from '@/shared/types/model/newChats';
 import { adoptFirstModelForDefaultAgent } from '@/backend/services/flow/defaultAgent';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
@@ -48,8 +49,10 @@ async function GET_handler(_request: Request) {
 async function adoptAsFirstAi(model: Model) {
   try {
     const listed = await modelAdapter.loadModels();
-    if (listed.success && listed.models?.length === 1 && listed.models[0].id === model.id) {
-      await adoptFirstModelForDefaultAgent(model);
+    const models = listed.models ?? [];
+    const first = answersNewChats(models);
+    if (listed.success && first?.id === model.id) {
+      await adoptFirstModelForDefaultAgent(model, current => !models.some(({ id }) => id === current));
     }
   } catch (error) {
     log.warn('The FLUJO agent could not adopt the first AI; the user can choose it in the agent', error);

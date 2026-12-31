@@ -24,8 +24,6 @@ import { TEST_LOG_N, useTemporaryDataDir } from '../accounts/helpers';
 import { waitUntil } from '../helpers/waitFor';
 import { ofClaude } from './exports';
 
-jest.setTimeout(60_000);
-
 const HOST = 'localhost:4200';
 const now = Date.now();
 let passwordHash = '';

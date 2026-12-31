@@ -35,7 +35,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   if (previous === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previous;
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 async function enroll(owner = task, id = 'enrollment') {
   await mutateOriginalOwnerBook(owner, async book => { book.accounts = [account]; book.enrollments.push(enrollment(id, owner)); startRun(book, id, 'run'); });
@@ -60,7 +60,7 @@ it('stays the same size after 200,000 steps, still counts the budget and still r
   expect(wasSpent(book, 'enrollment', 'run', 'process', 0)).toBe(true);
   expect(wasSpent(book, 'enrollment', 'run', 'process', 99_999)).toBe(true);
   expect(wasSpent(book, 'enrollment', 'run', 'process', 100_000)).toBe(false);
-}, 60_000);
+});
 
 it('keeps a call-site that was never sent free when a later one is already spent', async () => {
   await enroll();

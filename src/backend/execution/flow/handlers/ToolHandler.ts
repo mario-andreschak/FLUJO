@@ -22,6 +22,7 @@ import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 import { waitsForApproval } from '@/shared/types/mcp/appStatus';
 import type { MissingApp } from '@/shared/types/mcp/missingApp';
+import { waitingValueIn } from '@/shared/types/valuePlaces';
 import { valuesAppWaitsFor } from '@/backend/services/mcp/valuesAppWaitsFor';
 import { offerBrowser } from '@/backend/services/agentPermissions';
 import { toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
@@ -61,14 +62,16 @@ async function missingWithoutStart(name: string, config: MCPServerConfig | undef
   if (!config) return isListKnown ? { name, why: 'not_here' } : undefined;
   if (config.disabled) return { name, why: 'off' };
   const { away } = await mcpService.getServerStatus(name);
-  const before = work.triedApps?.find((app) => app.name === name && ['broken', 'approval', 'values', 'sign_in', 'away'].includes(app.why))
+  const before = work.triedApps?.find((app) => app.name === name && ['broken', 'approval', 'values', 'waits_for_yes', 'sign_in', 'away'].includes(app.why))
     ?? (away?.code === 'PEER_UNREACHABLE' && !await isBackSoon(name, work) ? { name, why: 'away' as const, away } : undefined);
   if (!before || mcpService.getClient(name)) return undefined;
   void mcpService.connectServer(name).catch((error: unknown) => log.debug(`${name} still does not start`, error));
   return before;
 }
 
-async function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType, errorCode }: Partial<MCPServiceResponse> = {}): Promise<MissingApp> {
+async function missingAfterStart(name: string, config: MCPServerConfig | undefined, { requiresAuthentication, errorType, errorCode, error }: Partial<MCPServiceResponse> = {}): Promise<MissingApp> {
+  const waiting = waitingValueIn(error ?? '');
+  if (waiting) return { name, why: 'waits_for_yes', values: [waiting.value] };
   const { away } = await mcpService.getServerStatus(name);
   if (away) return { name, why: 'away', away };
   if (errorCode === HOST_ACCESS_REQUIRED) return { name, why: 'host_only' };

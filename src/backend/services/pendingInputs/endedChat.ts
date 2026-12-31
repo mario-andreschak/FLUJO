@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import pick from 'lodash/pick';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { beginAgain, freePlace, goesOnByItself } from '@/backend/execution/flow/chatDelivery';
-import { outboxOf } from '@/backend/execution/flow/chatOutbox';
+import { letMessagesGo } from '@/backend/execution/flow/chatOutbox';
 import { memoryAgentOf } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
@@ -17,7 +17,7 @@ import { recordFailedRun } from '@/backend/execution/flow/recordFailedRun';
 import { withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { stopChat } from '@/backend/execution/flow/stopChat';
-import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
+import { closeEndedPersonaRun, stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -45,8 +45,7 @@ async function workAgain(chat: string, stop: AbortSignal): Promise<void> {
   await withFlowRunAdmission(permit, () => withConversationExecutionLock(chat, async () => {
     const state = await loadConversationState(chat, { throwOnReadError: true });
     if (state?.status !== 'error' || stop.aborted) return;
-    const outbox = outboxOf(chat);
-    if (outbox) outbox.held = undefined;
+    await letMessagesGo(chat);
     await continueLinkedWork(state, () => runFlow({ conversationId: chat, abortSignal: stop, ...sameTurn(state) }))
       .catch((error) => recordFailedRun(chat, error));
   }));
@@ -68,7 +67,10 @@ async function goOnAgain(chat: string, state: SharedState, answerId: string): Pr
   tell({ type: 'run:begins', id: answerId });
   try {
     const messageId = `again-${answerId}`;
-    if (personaId) await giveToPersona(personaId, chat, messageId, state.personaBehaviorSlotKey, sameTurn(state));
+    if (personaId) {
+      await giveToPersona(personaId, chat, messageId, state.personaBehaviorSlotKey, sameTurn(state));
+      await letMessagesGo(chat);
+    }
     void outsideConversationExecutionLock(bindToCurrentWorkspace(() => beginAgain(chat, stop => personaId
       ? untilPersonaTookIt(personaId, chat, messageId, stop)
       : workAgain(chat, stop))))
@@ -87,7 +89,9 @@ async function putAway(chat: string, state: SharedState, answerId: string): Prom
   state.answerToEnd = answerId;
   let isAway = false;
   try {
-    isAway = await stopConversationRun(chat, state, `put-away-${chat}`) === 'stopped';
+    isAway = isAnsweredByPersona(state)
+      ? await closeEndedPersonaRun(chat, state).then(() => true)
+      : await stopConversationRun(chat, state, `put-away-${chat}`) === 'stopped';
   } finally {
     if (!isAway) state.answerToEnd = undefined;
   }

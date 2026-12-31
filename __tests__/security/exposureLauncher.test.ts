@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { SIGN_IN_NOTE_FILE, signInNoteFor } from '../../scripts/sign-in-note.mjs';
+import { accountsFixture, ids } from '../accounts/fixtures';
 
 const moduleUrl = pathToFileURL(path.join(process.cwd(), 'scripts', 'exposure-mode.mjs')).href;
 
@@ -66,14 +68,19 @@ describe('exposure-aware launcher', () => {
     fs.writeFileSync(accountsFile(), typeof accounts === 'string' ? accounts : JSON.stringify(accounts));
   };
 
+  const writeNote = (note: unknown) => {
+    fs.mkdirSync(path.join(dataDir, 'workspaces'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'workspaces', SIGN_IN_NOTE_FILE), JSON.stringify(note));
+  };
+
   beforeEach(() => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-exposure-'));
     fs.mkdirSync(path.join(dataDir, 'db'));
-    writeAccounts({ enabled: true });
+    writeAccounts(accountsFixture());
   });
 
   afterEach(() => {
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('uses the secure loopback default', () => {
@@ -191,18 +198,31 @@ describe('exposure-aware launcher', () => {
       expect(open(mode).heldBack).toBeUndefined();
     });
 
-    it.each(['network', 'public'])('%s: not with nothing set up, sign-in turned off or accounts that are damaged', mode => {
-      writeAccounts({ enabled: false });
-      expect(open(mode)).toMatchObject(onlyHere(mode));
-      writeAccounts('{not json');
+    it.each(['network', 'public'])('%s: not with nothing set up or sign-in turned off', mode => {
+      writeAccounts(accountsFixture({ enabled: false }));
       expect(open(mode)).toMatchObject(onlyHere(mode));
       fs.rmSync(accountsFile());
       expect(open(mode)).toMatchObject(onlyHere(mode));
+      writeNote(signInNoteFor(accountsFixture({ enabled: false }), 1));
+      expect(open(mode)).toMatchObject(onlyHere(mode));
+    });
+
+    it.each([
+      ['missing', () => fs.rmSync(accountsFile())],
+      ['damaged', () => writeAccounts('{not json')],
+      ['another one', () => writeAccounts(JSON.stringify(accountsFixture()).replaceAll(ids.admin, 'u_somebodyElse000000'))],
+    ])('stays open while the list of people is %s: the server lets nobody in until it is back, and then goes on without a new start', (_state, change) => {
+      writeNote(signInNoteFor(accountsFixture(), 1));
+      change();
+      expect(open('network')).toMatchObject({ mode: 'network' });
+      expect(open('network').heldBack).toBeUndefined();
     });
 
     it('goes by the last good copy of damaged accounts, as the server does', () => {
       writeAccounts('{not json');
-      fs.writeFileSync(`${accountsFile()}.bak`, JSON.stringify({ enabled: true }));
+      fs.writeFileSync(`${accountsFile()}.bak`, JSON.stringify(accountsFixture({ enabled: false })));
+      expect(open('network')).toMatchObject(onlyHere('network'));
+      fs.writeFileSync(`${accountsFile()}.bak`, JSON.stringify(accountsFixture()));
       expect(open('network')).toMatchObject({ mode: 'network' });
     });
 

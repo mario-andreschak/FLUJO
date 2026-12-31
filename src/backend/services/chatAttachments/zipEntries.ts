@@ -14,18 +14,6 @@ export async function* unpacked(file: JSZip.JSZipObject): AsyncGenerator<Buffer>
   yield* new Readable().wrap(file.nodeStream('nodebuffer')) as AsyncIterable<Buffer>;
 }
 
-/** Everything of `source`, or undefined when it is larger than `maxBytes`. */
-export async function collect(source: AsyncIterable<Buffer>, maxBytes: number): Promise<Buffer | undefined> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of source) {
-    size += chunk.length;
-    if (size > maxBytes) return undefined;
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, size);
-}
-
 async function* partText(file: JSZip.JSZipObject, out: TextBudget): AsyncGenerator<string> {
   const decoder = new TextDecoder('utf-8');
   for await (const bytes of unpacked(file)) {

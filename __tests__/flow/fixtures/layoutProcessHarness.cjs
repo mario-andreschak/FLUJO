@@ -40,7 +40,7 @@ function runLayoutProcess(sourceDirectory, injectRuntimeDependency = false) {
     if (!relative.startsWith('flujo-layout-process-') || relative.includes(path.sep) || path.isAbsolute(relative)) {
       throw new Error('Layout fixture cleanup escaped its temporary directory.');
     }
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 

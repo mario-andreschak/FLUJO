@@ -36,6 +36,8 @@ export interface Beginning {
   isWritten: boolean;
   /** Whether what a new chat begins with is known. */
   isReady: boolean;
+  /** Whether FLUJO still looks who takes part. */
+  isGathering: boolean;
   onStart: () => void;
 }
 
@@ -170,7 +172,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
                 />
               ))}
             </div>
-            {!isEnough(plan) && <Typography role="status" color="textSecondary">{t('chat.meeting.needsTwo')}</Typography>}
+            {!isEnough(plan) && !beginning?.isGathering && <Typography role="status" color="textSecondary">{t('chat.meeting.needsTwo')}</Typography>}
             <Button ref={addButton} startIcon={<AddRounded />} onClick={() => pages.open({ name: 'add' })}>{t('chat.meeting.add')}</Button>
           </Part>
           {beginning?.about}

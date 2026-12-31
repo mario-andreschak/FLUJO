@@ -9,7 +9,7 @@ jest.mock('@/backend/services/mcp/isolation', () => ({
 
 import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { promises as fs, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -29,6 +29,7 @@ import { clearItem, saveItem } from '@/utils/storage/backend';
 import { chatInFolder, restartKeepingFiles, startApps, type ChatInFolder } from '../helpers/chatInFolder';
 import { keepLogsNextToChats } from '../helpers/chatOnDisk';
 import { itWithRealShell } from '../helpers/childProcessCapability';
+import { nextTurn } from '../helpers/waitFor';
 
 startApps();
 beforeAll(keepLogsNextToChats);
@@ -48,7 +49,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await askEarlierFiles('forgetAll', {});
-  await fs.rm(path.dirname(chat.folder), { recursive: true, force: true });
+  await fs.rm(path.dirname(chat.folder), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const goBack = async (id = chat.id) =>
@@ -148,7 +149,7 @@ describe('keeping a large file', () => {
     const filmIsKept = begin(film);
     expect(await Promise.race([filmIsKept, begin(chat.at('Notiz.txt'))])).toBe(chat.at('Notiz.txt'));
     await filmIsKept;
-    await fs.rm(disk, { recursive: true });
+    await fs.rm(disk, { recursive: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('ends with the call when somebody stops it, and what was begun is ended', async () => {
@@ -161,6 +162,23 @@ describe('keeping a large file', () => {
 });
 
 describe('what the talk and the details say', () => {
+  it('is every new file, also one that comes while FLUJO still looks at another one beside it', async () => {
+    const film = randomBytes(MB / 2);
+    for (let round = 0; round < 30; round += 1) {
+      const files = [chat.at(`Film ${round}.mp4`), chat.at(`Notiz ${round}.txt`)];
+      const [filming, noting] = await Promise.all(files.map(file => askEarlierFiles('begin', {
+        call: { chat: chat.id, conversation: chat.id }, named: [{ file, how: 'changed' }], folders: [], wait: 0,
+      })));
+      await fs.writeFile(files[0], film);
+      const filmed = askEarlierFiles('end', { call: filming.id });
+      for (const began = performance.now(); performance.now() - began < round / 5;) await nextTurn();
+      writeFileSync(files[1], 'neu');
+      await Promise.all([filmed, askEarlierFiles('end', { call: noting.id })]);
+    }
+    const { files } = await changedFiles({ chat: chat.id });
+    expect(files.filter(({ path: file }) => file.endsWith('.txt'))).toHaveLength(30);
+  });
+
   itWithRealShell('is the real number, also of more files than the talk names', async () => {
     await chat.write('viele.mjs', "import fs from 'node:fs'; for (let index = 0; index < 250; index++) fs.writeFileSync(index + '.txt', 'x');");
     await chat.runs('node viele.mjs');

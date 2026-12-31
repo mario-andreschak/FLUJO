@@ -94,11 +94,15 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
       if (window.scrollY) window.scrollTo(0, 0);
       return;
     }
+    const place = scrollPlace.current;
+    scrollPlace.current = 0;
     const focused = document.activeElement;
     if (focused !== document.body && !detailsPane.current?.contains(focused)) return;
-    const row = lastRow.current?.isConnected ? lastRow.current : listPane.current && openRowOf(listPane.current);
-    (row || listPane.current)?.focus({ preventScroll: true });
-    if (scrollPlace.current) window.scrollTo(0, scrollPlace.current);
+    const pane = listPane.current;
+    const row = lastRow.current?.isConnected ? lastRow.current : pane && openRowOf(pane);
+    (row || pane)?.focus({ preventScroll: true });
+    if (place) window.scrollTo(0, place);
+    if (row && pane && !isInView(row, pane)) row.scrollIntoView({ block: 'center' });
   }, [detailsOpen]);
 
   return (

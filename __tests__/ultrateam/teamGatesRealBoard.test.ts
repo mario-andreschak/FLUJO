@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { BesideTeam } from 'flujo-factory/team';
 import type { GatedTask } from '@/backend/services/ultrateam/teamGates';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 let requireApproval = false;
@@ -15,6 +16,8 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: async (conversationId: string) => ({ conversationId, requireApproval, flowSnapshot: {} }) }));
 jest.mock('@/backend/execution/flow/helperAgents/helperFlow', () => ({ findParentStep: () => ({ nodeId: 'chat', servers: [{ name: 'shell' }] }) }));
+const mockMayStart = jest.fn(async () => true);
+jest.mock('@/backend/services/accounts/hostAccess', () => ({ mayStartHostProgram: () => mockMayStart() }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { getFlow: async () => null } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [{ name: 'shell', transport: 'stdio', source: { type: 'marketplace', id: '@mario.andreschak/mcp-bash' } }] } }));
 
@@ -31,7 +34,6 @@ describe('a team\'s tests on the real board (#1965)', () => {
   const mail = async (agent: string): Promise<string> => (await team.member(agent).call('factory_inbox', { markRead: false })).messages.map((message: { text: string }) => message.text).join('\n');
   const statusBecomes = (status: string) => waitUntil(async () => (await task()).status === status, { waitingFor: `the task to be ${status}` });
   const hears = (agent: string, text: string) => waitUntil(async () => (await mail(agent)).includes(text), { waitingFor: `${agent} to hear "${text}"` });
-  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
   /** Gives out a task, hands `source` in as test.mjs and has the reviewer accept it. */
   const handIn = async (source: string, gate: Record<string, unknown> = {}) => {
@@ -56,7 +58,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     folder = await mkdtemp(path.join(tmpdir(), 'team-gates-'));
     team = new BesideTeam(path.join(folder, 'board.sqlite'));
     await team.create({ mission: 'A tool', agents: [{ id: 'boss', role: 'coordinator' }, { id: 'ana', parentId: 'boss' }, { id: 'bea', parentId: 'boss' }, { id: 'rita', role: 'verifier', parentId: 'boss' }] });
-    gates = new TeamGates('team-1', team, async () => undefined);
+    gates = new TeamGates({ teamId: 'team-1' }, team, async () => undefined);
   });
   afterEach(async () => {
     gates.stop();
@@ -68,7 +70,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await handIn('process.exit(0)');
     gates.look();
     await statusBecomes('accepted');
-  }, 60_000);
+  });
 
   it('are ended with what they started when that keeps running, and the builder hears that they took too long', async () => {
     const pidFile = path.join(folder, 'pids');
@@ -82,11 +84,11 @@ describe('a team\'s tests on the real board (#1965)', () => {
     gates.look();
     await waitUntil(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').includes(' '), { waitingFor: 'the test to start its helper' });
     const [test, helper] = readFileSync(pidFile, 'utf8').split(' ').map(Number);
-    await waitUntil(() => !alive(test) && !alive(helper), { waitingFor: 'the time limit to end the test and its helper' });
+    await waitUntil(() => !isRunning(test) && !isRunning(helper), { waitingFor: 'the time limit to end the test and its helper' });
     await statusBecomes('revision_required');
     expect((await task()).verifications).toEqual([expect.objectContaining({ outcome: 'timed_out' })]);
     await hears('ana', 'took too long');
-  }, 120_000);
+  });
 
   it('are over soon after their time limit, also when a helper outside of their reach keeps the output open', async () => {
     const pidFile = path.join(folder, 'pids');
@@ -105,9 +107,9 @@ describe('a team\'s tests on the real board (#1965)', () => {
       expect(completedAt - startedAt).toBeLessThan(15_000);
     } finally {
       const helper = Number(readFileSync(pidFile, 'utf8'));
-      if (alive(helper)) process.kill(helper);
+      if (isRunning(helper)) process.kill(helper);
     }
-  }, 60_000);
+  });
 
   it('on a Git commit send the task back, and the builder is told to hand in files', async () => {
     const commit = 'a'.repeat(40);
@@ -126,7 +128,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
     gates.look();
     await statusBecomes('revision_required');
     await hears('ana', 'Hand in the files with factory_submit_workspace');
-  }, 60_000);
+  });
 
   it('wait for a program that is not on this computer, and only the lead is told', async () => {
     await handIn('', { command: 'no-such-program' });
@@ -137,13 +139,28 @@ describe('a team\'s tests on the real board (#1965)', () => {
     gates.stop();
     const before = await mail('boss');
     const told = jest.spyOn(Object.getPrototypeOf(team.member('boss')) as { call: (name: string) => Promise<unknown> }, 'call');
-    gates = new TeamGates('team-1', team, async () => undefined);
+    gates = new TeamGates({ teamId: 'team-1' }, team, async () => undefined);
     gates.look();
     await waitUntil(() => told.mock.calls.some(([name]) => name === 'factory_message'), { waitingFor: 'the lead to be told again' });
     await Promise.all(told.mock.results.map((result) => result.value));
     told.mockRestore();
     expect(await mail('boss')).toBe(before);
-  }, 60_000);
+  });
+
+  it('wait for the right of the person the team works for, and the lead can go on without them', async () => {
+    const ran = path.join(folder, 'ran');
+    mockMayStart.mockResolvedValue(false);
+    try {
+      await handIn(`import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(ran)}, '');`);
+      gates.look();
+      await hears('boss', 'may not run programs');
+      expect((await task()).status).toBe('verification');
+      await team.member('boss').call('factory_change_task', { taskId: 'part-1', gates: [], reason: 'The review counts alone.' });
+      gates.look();
+      await statusBecomes('accepted');
+      expect(existsSync(ran)).toBe(false);
+    } finally { mockMayStart.mockResolvedValue(true); }
+  });
 
   it('go on after a restart of FLUJO in the middle of a run', async () => {
     const started = path.join(folder, 'started');
@@ -156,12 +173,12 @@ describe('a team\'s tests on the real board (#1965)', () => {
     gates.look();
     await waitUntil(() => existsSync(started), { waitingFor: 'the test to start' });
     gates.stop();
-    gates = new TeamGates('team-1', team, async () => undefined);
+    gates = new TeamGates({ teamId: 'team-1' }, team, async () => undefined);
     gates.look();
     await writeFile(finish, '');
     await statusBecomes('accepted');
     expect(await readFile(started, 'utf8')).toBe('x');
-  }, 60_000);
+  });
 
   it('that the person did not allow are asked about again when the team goes on right after a restart of FLUJO', async () => {
     const asked = () => listPendingToolCalls('chat-1');
@@ -173,7 +190,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       resolvePendingApproval('chat-1', asked()[0].id, { approved: false });
       await hears('boss', 'did not allow');
       gates.stop();
-      gates = new TeamGates('team-1', team, async () => undefined);
+      gates = new TeamGates({ teamId: 'team-1' }, team, async () => undefined);
       gates.lookAgain();
       await waitUntil(() => asked().length === 1, { waitingFor: 'the question to come back' });
       resolvePendingApproval('chat-1', asked()[0].id, { approved: true });
@@ -182,7 +199,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       requireApproval = false;
       clearPendingApprovals('chat-1');
     }
-  }, 60_000);
+  });
 
   describe('when the task changes meanwhile (#1918)', () => {
     const newText = { problem: 'Write it better', acceptance: 'It works well' };
@@ -213,7 +230,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       resolvePendingApproval('chat-1', asked()[0].id, { approved: true });
       await statusBecomes('accepted');
       expect(await mail('boss')).not.toContain('did not allow');
-    }, 60_000);
+    });
 
     it('are ended with everything they started, and the new hand-in is tested at once', async () => {
       const pidFile = path.join(folder, 'pid');
@@ -229,10 +246,10 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await passForNewText();
       gates.look();
       await statusBecomes('accepted');
-      await waitUntil(() => !alive(pid), { waitingFor: 'the outdated test to end' });
+      await waitUntil(() => !isRunning(pid), { waitingFor: 'the outdated test to end' });
       expect(await mail('ana')).not.toContain('its test "unit"');
       expect(await mail('boss')).not.toContain('without a result');
-    }, 60_000);
+    });
 
     it('that cannot start here are replaced by the lead alone: the hand-in and its review stay, and the person hears nothing', async () => {
       await handIn('process.exit(0)', { command: 'no-such-program' });
@@ -244,7 +261,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       gates.look();
       await statusBecomes('accepted');
       expect(await mail('root')).toBe('');
-    }, 60_000);
+    });
 
     it('that are replaced while they run are ended, and the new ones run on the same hand-in', async () => {
       const started = path.join(folder, 'started');
@@ -260,7 +277,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await change({ gates: [{ ...test, args: ['test.mjs', 'quick'] }] });
       await statusBecomes('accepted');
       expect(await mail('ana')).not.toContain('its test "unit"');
-    }, 60_000);
+    });
 
     it('that the person did not allow are not asked about again when the lead adds another test', async () => {
       requireApproval = true;
@@ -278,7 +295,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       gates.look();
       await waitUntil(async () => gates.stateOf(await task()) === 'declined', { waitingFor: 'the first test to stay declined' });
       expect(asked()).toEqual([]);
-    }, 60_000);
+    });
 
     it('start again when the first text comes back while they run', async () => {
       const started = path.join(folder, 'started');
@@ -291,12 +308,12 @@ describe('a team\'s tests on the real board (#1965)', () => {
       gates.look();
       await waitUntil(() => existsSync(started) && readFileSync(started, 'utf8') !== '', { waitingFor: 'the test to start' });
       await change(newText);
-      await waitUntil(() => !alive(Number(readFileSync(started, 'utf8'))), { waitingFor: 'the outdated test to end' });
+      await waitUntil(() => !isRunning(Number(readFileSync(started, 'utf8'))), { waitingFor: 'the outdated test to end' });
       await change({ problem: 'Write it', acceptance: 'It works' });
       await statusBecomes('accepted');
       expect((await task()).candidate!.id).toBe('part-1-v1');
       expect(await mail('boss')).not.toContain('without a result');
-    }, 60_000);
+    });
 
     it('go on with the first hand-in and its review when the first text comes back', async () => {
       await handIn('process.exit(0)');
@@ -304,7 +321,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await change({ problem: 'Write it', acceptance: 'It works' });
       await statusBecomes('accepted');
       expect((await task()).candidate!.id).toBe('part-1-v1');
-    }, 60_000);
+    });
 
     it('tell a failure to whoever has the task by then', async () => {
       const started = path.join(folder, 'started');
@@ -320,6 +337,6 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await writeFile(finish, '');
       await hears('bea', 'its test "unit" failed');
       expect(await mail('ana')).not.toContain('its test "unit"');
-    }, 60_000);
+    });
   });
 });

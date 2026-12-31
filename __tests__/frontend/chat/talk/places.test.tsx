@@ -1,6 +1,7 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { chatService } from '@/frontend/services/chat';
+import { DEFAULT_WORKSPACE, setSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { actionsOf, choose, chooseAction, click, fieldOf, messageWith, openTalk, wait, write } from './openTalk';
 import { aWhile } from '../chatWindow';
 import { standInSetup } from '../standInServer';
@@ -121,8 +122,8 @@ describe('a place in the talk', () => {
 
   it('is found among the loaded messages while the server cannot search', async () => {
     const { network } = await openTalk(long);
-    network.refuseNext('findInChat', 404);
-    network.refuseNext('findInChat', 404);
+    network.refuseNext('findInChat', 503);
+    network.refuseNext('findInChat', 503);
     fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
     write('Find in this chat', 'answer 19');
     await wait(300);
@@ -130,6 +131,21 @@ describe('a place in the talk', () => {
     await wait(4000);
     expect(screen.getByText('6 messages')).toBeTruthy();
     expect(screen.queryByText(/Only the messages loaded here/)).toBeNull();
+  });
+
+  it('is asked for less and less often while the server fails, and not any more once it says no', async () => {
+    const { network } = await openTalk(long);
+    await find('');
+    for (const status of [503, 503, 503, 404]) network.refuseNext('findInChat', status);
+    write('Find in this chat', 'answer 19');
+    await wait(300);
+    network.calls.findInChat = 0;
+    const askedAfter = async (time: number) => {
+      await wait(time);
+      return network.count('findInChat');
+    };
+    expect([await askedAfter(3_000), await askedAfter(3_500), await askedAfter(3_000), await askedAfter(13_000)]).toEqual([1, 1, 2, 3]);
+    expect(await askedAfter(300_000)).toBe(3);
   });
 
   it('is where the person goes back to: files are named first, the words return into the box, and all of it can be undone', async () => {
@@ -526,6 +542,24 @@ describe('a place in the talk', () => {
     expect(screen.getByRole('dialog', { name: 'CCCC.png' })).toBeTruthy();
   });
 
+  it('points stored pictures and files to the workspace the page has open', async () => {
+    setSelectedWorkspace('second-harbour');
+    try {
+      await openTalk([
+        asks('1', 'Look', {
+          media: [
+            { type: 'image', url: '/v1/chat/conversations/c1/resources/r1/content', name: 'chart.png', mimeType: 'image/png' },
+            { type: 'file', url: '/v1/chat/conversations/c1/resources/r2/content', name: 'invoice.pdf', mimeType: 'application/pdf' },
+          ],
+        }),
+      ]);
+      expect(screen.getByRole('img', { name: 'chart.png' }).getAttribute('src')).toContain('workspace=second-harbour');
+      expect(screen.getByRole('link', { name: 'invoice.pdf' }).getAttribute('href')).toContain('workspace=second-harbour');
+    } finally {
+      setSelectedWorkspace(DEFAULT_WORKSPACE);
+    }
+  });
+
   it('gives back the files of a message as well, and takes exactly them out again', async () => {
     const image = 'data:image/png;base64,AAAA';
     const { store } = await openTalk([
@@ -665,6 +699,8 @@ describe('a place in the talk', () => {
     const actions = await actionsOf('1');
     expect(actions.getByRole('button', { name: 'Copy' })).toBeTruthy();
     for (const name of ['Edit', 'Go back to here', 'Branch from here']) expect(actions.queryByRole('button', { name })).toBeNull();
+    await click('More', actions);
+    expect(screen.queryByRole('menuitem', { name: 'Leave out for the AI' })).toBeNull();
   });
 
   it('is read by the AIs the person chooses, with a question of their own', async () => {

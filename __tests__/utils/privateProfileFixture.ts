@@ -45,7 +45,7 @@ export async function installPrivateProfileFixture(persist?: (metadata: Encrypti
         if (value === undefined) delete process.env[key]; else process.env[key] = value;
       }
       // Absolute generated fixture directory; never a repository checkout.
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

@@ -18,10 +18,33 @@ import { PartToTry } from './setup/PartToTry';
 import type { SetupPlace } from './setup/SetupSheet';
 import { useSetupOfNewChat, type SetupInHand } from './setup/useSetup';
 import { StartNews } from './StartNews';
-import { NEW_CHAT } from './store';
+import { NEW_CHAT, type ChatStore } from './store';
+import { isGone } from './store/asking';
 import { useChatActions, useChatStore } from './store/react';
 import { useWhoAnswers, type Asks, type BoxHandle } from './useWhoAnswers';
 import styles from './Start.module.css';
+
+export function attachTicketToChat(
+  store: Pick<ChatStore, 'addDraftFiles' | 'getState' | 'setupOf'>,
+  { attachment, chatId = NEW_CHAT, onNewChat, onOpenChat }: {
+    attachment: File;
+    chatId?: string;
+    onNewChat?: () => void;
+    onOpenChat: (chatId: string) => void;
+  },
+): Promise<string> {
+  const finish = (target: string) => {
+    store.addDraftFiles(target, [attachment]);
+    if (target === NEW_CHAT) onNewChat?.();
+    else onOpenChat(target);
+    return target;
+  };
+  if (chatId === NEW_CHAT) return Promise.resolve(finish(NEW_CHAT));
+  const row = store.getState().rows.get(chatId);
+  if (row) return Promise.resolve(finish(row.deletedAt === undefined ? chatId : NEW_CHAT));
+  return store.setupOf(chatId).then(() => true, error => !isGone(error))
+    .then(isThere => finish(isThere ? chatId : NEW_CHAT));
+}
 
 /** One that works in a folder asks for it first. */
 const examples = [
@@ -62,8 +85,9 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const isInside = useBrowserValue(isInsideOtherPage, false);
   const column = useFrame()?.column;
   const tried = useBrowserValue(triedAgent, undefined);
-  const { addDraftFiles, changeDraft } = useChatActions();
-  const { isLooking, beginMeeting, leaveMeeting, ...inHand } = useSetupOfNewChat(isShown);
+  const actions = useChatActions();
+  const { changeDraft } = actions;
+  const { isLooking, isGathering, beginMeeting, leaveMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
   const mayWrite = useMay('edit');
   const canUseFolders = useCanUseFolders();
@@ -99,9 +123,12 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   };
 
   const attachTicket = (attachment: File, chatId = NEW_CHAT) => {
-    addDraftFiles(chatId, [attachment]);
-    if (chatId === NEW_CHAT) box.current?.focus();
-    else onOpenChat(chatId);
+    void attachTicketToChat(actions, {
+      attachment,
+      chatId,
+      onNewChat: () => box.current?.focus(),
+      onOpenChat,
+    });
   };
 
   const openMeeting = useCallback((withWhom?: Answerer, folder?: Folder) => {
@@ -147,6 +174,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             about: <AboutMeeting />,
             isWritten: !isBoxEmpty,
             isReady: !isLooking,
+            isGathering,
             onStart() {
               box.current?.send();
               closeSetup();

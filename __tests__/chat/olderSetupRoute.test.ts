@@ -11,8 +11,6 @@ const mockQuickChatEnabled = jest.fn(async () => true);
 jest.mock('@/backend/services/workspace/modelAccess', () => ({
   ...jest.requireActual('@/backend/services/workspace/modelAccess'), isQuickChatEnabled: () => mockQuickChatEnabled(),
 }));
-jest.setTimeout(60_000);
-
 let chats: ChatsWithAis;
 beforeAll(async () => {
   chats = await ChatsWithAis.start();

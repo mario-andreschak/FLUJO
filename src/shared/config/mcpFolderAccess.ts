@@ -15,6 +15,8 @@ export const DEFAULT_MCP_FOLDER_ACCESS: McpFolderAccess = 'auto';
 
 /** Declared by a server that honours the folders FLUJO sends with each call (`mcp-servers/shared`). */
 export const MCP_CALL_FOLDERS_CAPABILITY = 'io.flujo/call-folders';
+/** Declared by the file server when it also keeps a call for somebody who may start no program to their own files. */
+export const MCP_OWN_FILES_CAPABILITY = 'io.flujo/own-files';
 
 /** The on/off switch this choice replaced; read only to carry a saved choice over. */
 const LEGACY_SWITCH = 'restrictMcpFilesystemToRoots';

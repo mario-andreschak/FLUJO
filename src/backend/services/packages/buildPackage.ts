@@ -63,6 +63,7 @@ import type { DeriveResult } from './deriveSecrets';
 import { extractScanTargets, type ScanTarget } from './secretScanTargets';
 import type { SecretProposal } from '@/shared/types/package/secretProposal';
 import type { Model } from '@/shared/types/model';
+import { modelApiName } from '@/shared/types/model/apiName';
 import type { Flow } from '@/shared/types/flow';
 import type { EnvVarValue, MCPServerConfig, MCPServerSource } from '@/shared/types/mcp';
 import {
@@ -834,8 +835,19 @@ export async function deriveSecretsForSelection(
   };
   if (options.modelIdentifier) {
     const { modelService } = await import('@/backend/services/model');
+    const byId = await modelService.getModel(options.modelIdentifier);
+    if (byId?.ownerCredentialBinding !== undefined) {
+      const base = await deriveSecretProposals(scanEntities, deriveOptions);
+      return {
+        proposals: base.proposals,
+        warnings: [...base.warnings, 'Model-driven pass returned an error: Owner-bound models require an authorized model-step transport.'],
+      };
+    }
+    const resolvedIdentifier = byId
+      ? (byId.fallbackPolicy ? byId.name : modelApiName(byId))
+      : options.modelIdentifier;
     deriveOptions.model = {
-      modelIdentifier: options.modelIdentifier,
+      modelIdentifier: resolvedIdentifier,
       completion: (params) => modelService.generateChatCompletion({
         caller: 'flujo',
         modelIdentifier: params.modelIdentifier,

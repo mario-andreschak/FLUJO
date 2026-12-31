@@ -16,6 +16,7 @@ import {
 } from '@/backend/services/enduringAgents';
 import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
+import { PersonaFlowDispatcher } from '@/backend/services/enduringAgents/personaDispatcher';
 import { getPersonaSettingsOptions } from '@/backend/services/enduringAgents/personaSettingsOptions';
 import { getPublicRole } from '@/backend/services/enduringAgents/roleAdmin';
 import { getBehaviorRevision, getPersona, getPersonaActivity, getRoleVersion, saveRoleDefinition, createRoleVersion } from '@/backend/services/enduringAgents/store';
@@ -140,7 +141,18 @@ describe('an agent with memory that somebody changes', () => {
       await addPersonaCompositionBehavior(id, { sourceFlowRef: flowId, mode: 'shared' });
     }
     expect((await readPersonaComposition(id))!.behaviors).toHaveLength(behaviors.length + 65);
-  }), 120_000);
+  }));
+
+  it('goes on with what waited for it when it comes back from the trash', () => fresh(async ({ id }) => {
+    const entry = await movePersonaToTrash(id);
+    const goesOn = jest.spyOn(PersonaFlowDispatcher.prototype, 'pump').mockResolvedValue();
+    try {
+      await restoreDeletedEntity(entry.id);
+      expect(goesOn).toHaveBeenCalledWith(id);
+    } finally {
+      goesOn.mockRestore();
+    }
+  }));
 
   it('is finished by the next change when making it was interrupted', () => fresh(async (persona) => {
     await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, persona.id, { ...persona, provisioningState: 'pending' });

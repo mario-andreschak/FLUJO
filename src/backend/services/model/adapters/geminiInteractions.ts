@@ -10,6 +10,7 @@ import { extractText, parseToolArgs } from './messageUtils';
 import { toGeminiContents } from './geminiMessages';
 import { mapInteractionUsage, interactionContextUsage } from './geminiUsage';
 import { geminiToolSchema } from './geminiToolSchema';
+import { capProviderToolName } from './providerToolNames';
 
 type Assistant = OpenAI.ChatCompletionAssistantMessageParam & { providerMetadata?: ModelProviderMetadata };
 
@@ -49,7 +50,7 @@ export async function toInteractionInput(messages: CompletionInput['messages'], 
     } else if (message.role === 'assistant') {
       const assistant = message as Assistant;
       for (const call of assistant.tool_calls ?? []) {
-        if (call.type === 'function') names.set(call.id, call.function.name);
+        if (call.type === 'function') names.set(call.id, capProviderToolName(call.function.name));
       }
       const replay = assistant.providerMetadata?.geminiInteraction;
       if (replay?.model === model && replay.transcriptHash === transcriptHash(assistant)) {
@@ -66,7 +67,7 @@ export async function toInteractionInput(messages: CompletionInput['messages'], 
         // Existing GenerateContent conversations can retain their original signature.
         const signature = (call as FlujoFunctionToolCall).providerMetadata?.gemini?.thoughtSignature;
         if (signature) input.push({ type: 'thought', signature });
-        input.push({ type: 'function_call', id: call.id, name: call.function.name,
+        input.push({ type: 'function_call', id: call.id, name: capProviderToolName(call.function.name),
           arguments: parseToolArgs(call.function.arguments) });
       }
     } else if (message.role === 'tool') {

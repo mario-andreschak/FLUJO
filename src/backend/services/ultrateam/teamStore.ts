@@ -110,6 +110,8 @@ export interface UltrateamRecord {
   outbox?: TeamChatMessage[];
   /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */
   startedByMachine?: string;
+  /** The person who started the team or last had a say in it: its members, its tests and its messages to the chat work for them. */
+  startedBy?: string;
   /** What the person said to the tests of the team, by hand-in and test, and how often each was asked. */
   testAnswers?: Record<string, { answer?: TestAnswer; asked: number }>;
   /** The board task reserved for each Add task request, so a lost answer can be retried without adding the work twice. */
@@ -144,10 +146,24 @@ export interface UltrateamIndexEntry {
   conversationId: string;
   /** The meeting that gets what the team made. */
   meetingId?: string;
+  /** Member conversations that run on this machine, so opening one before its first turn finds its team at once. */
+  memberChats?: string[];
   /** Has work left: it goes on by itself, or messages wait to reach its chat. */
   open: boolean;
   /** When it ended, or changed last. */
   changedAt: number;
+}
+
+function localMemberChatsOf(members: readonly UltrateamMemberRecord[]): string[] {
+  const ids: string[] = [];
+  for (const member of members) {
+    if (member.outside) continue;
+    if (!member.machineId) ids.push(member.childConversationId);
+    for (const former of member.formerOccupants ?? []) {
+      if (!former.machineId) ids.push(former.childConversationId);
+    }
+  }
+  return ids;
 }
 
 /** Every saved team of the current workspace by its id, without reading its record again. */
@@ -156,6 +172,7 @@ export const ultrateamIndex = teams.index<UltrateamIndexEntry>((record) =>
     ? {
       conversationId: record.conversationId,
       ...(record.sink?.kind === 'meeting' && { meetingId: record.sink.meetingId }),
+      memberChats: localMemberChatsOf(record.members),
       open: !hasUltrateamEnded(record) || Boolean(record.outbox?.length),
       changedAt: record.finishedAt ?? record.updatedAt,
     }

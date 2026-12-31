@@ -5,6 +5,7 @@ import { Readable } from 'node:stream';
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { chatOfFiles, type FilesOfChatParams } from '../chatOfFiles';
+import { assertInReach } from '@/backend/services/earlierFiles/changedFiles';
 import { askEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 import { classifyAttachment } from '@/shared/chatAttachments/formats';
 import { storedFileHeaders } from '@/shared/contentDisposition';
@@ -19,6 +20,7 @@ async function GET_handler(request: NextRequest, context: FilesOfChatParams) {
   if ('refused' in asked) return asked.refused;
   const file = request.nextUrl.searchParams.get('path') ?? '';
   const isOfChat = file && (await askEarlierFiles('steps', { selection: asked, file })).length > 0;
+  if (isOfChat) await assertInReach(asked, [file]);
   const found = isOfChat ? await stat(file).catch(() => undefined) : undefined;
   if (!found?.isFile()) return NextResponse.json(refusal('file-gone', 'File not found'), { status: 404 });
   const { mimeType, family } = classifyAttachment(file);

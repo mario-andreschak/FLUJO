@@ -4,8 +4,9 @@ import {
 import {
   parseServeStatus, serveOverTailscale, stopServingOverTailscale, tailscaleStatus, type TailscaleDeps,
 } from '@/backend/services/fleet/tailscale';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
-import { isRunning, makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
+import { makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
 
 let fake: FakePrograms;
 const TARGET = 'http://127.0.0.1:4210';
@@ -161,7 +162,7 @@ describe('Cloudflare tunnel (fake cloudflared)', () => {
     expect(stopped?.address).toBeUndefined();
     await waitUntil(() => supervisor!.status().state === 'on', { waitingFor: 'the restarted tunnel', timeoutMs: 15_000 });
     expect(supervisor.status()).toMatchObject({ address: 'https://second-name.trycloudflare.com', restarts: 1 });
-  }, 20_000);
+  });
 
   it('runs a named tunnel with its token in the environment, never on the command line', async () => {
     await fake.setCloudflared({});

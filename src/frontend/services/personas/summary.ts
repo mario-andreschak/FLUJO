@@ -17,7 +17,7 @@ export type PersonaHumanStatus =
 export interface PersonaSummary {
   id: string;
   name: string;
-  role: { id: string; name: string; version: number };
+  role?: { id: string; name: string; version: number };
   presentation?: { avatarUrl?: string };
   mission?: string;
   favorite?: boolean;

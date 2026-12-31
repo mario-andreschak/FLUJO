@@ -50,8 +50,6 @@ import { executionStreamAdmission } from '@/backend/execution/flow/engine/execut
 import { goneProcess } from '../helpers/goneProcess';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(60_000);
-
 const TOOL = 'read_marker';
 const appTool: OpenAI.ChatCompletionFunctionTool = { type: 'function', function: {
   name: TOOL, description: 'Read the marker file', parameters: { type: 'object', properties: { path: { type: 'string' } } },

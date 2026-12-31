@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { simpleGit } from 'simple-git';
+import { knownBranch, rememberBranches } from '@/backend/services/projects/projectBranches';
 import {
   addProjectWorktree,
   createProjectBranch,
@@ -34,7 +35,7 @@ describe('project Git integration', () => {
   });
 
   afterEach(async () => {
-    await fs.rm(parent, { recursive: true, force: true });
+    await fs.rm(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('reports branch, changes, branches and the main worktree', async () => {
@@ -59,6 +60,18 @@ describe('project Git integration', () => {
     await expect(readProjectGit(repo)).rejects.toMatchObject({ code: 'GIT_FAILED' });
     await expect(readProjectGit(inside)).rejects.toMatchObject({ code: 'GIT_FAILED' });
     await expect(readProjectGit(path.join(parent, 'deleted'))).resolves.toBeNull();
+  });
+
+  it('takes no settings from files that only look like a repository', async () => {
+    const inside = path.join(repo, 'inside');
+    const started = path.join(parent, 'started');
+    await simpleGit(repo).raw(['init', '--bare', inside]);
+    await fs.writeFile(path.join(inside, 'config'), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "echo x > '${started.replaceAll('\\', '/')}' #"\n`);
+    await simpleGit(inside).raw(['add', 'config']);
+    await expect(fs.access(started)).resolves.toBeUndefined();
+    await fs.rm(started);
+    await expect(readProjectGit(inside)).rejects.toMatchObject({ code: 'GIT_FAILED' });
+    await expect(fs.access(started)).rejects.toThrow();
   });
 
   it('finds the repository behind a link to a folder inside it', async () => {
@@ -107,6 +120,17 @@ describe('project Git integration', () => {
 
     await removeProjectWorktree(repo, created);
     expect((await readProjectGit(repo))?.worktrees).toHaveLength(1);
+  });
+
+  it('counts a folder as a worktree only when the folder says so too', async () => {
+    const other = path.join(parent, 'other');
+    await fs.mkdir(other);
+    await simpleGit(other).init();
+    const worktree = await addProjectWorktree(repo, 'feat/x', true);
+    const [listed] = await fs.readdir(path.join(repo, '.git', 'worktrees'));
+    await fs.writeFile(path.join(repo, '.git', 'worktrees', listed, 'gitdir'), `${path.join(other, '.git')}\n`);
+    await expect(isProjectCheckout(repo, other)).resolves.toBe(false);
+    await expect(isProjectCheckout(repo, worktree)).resolves.toBe(false);
   });
 
   it('never removes a worktree another tool created', async () => {
@@ -159,5 +183,17 @@ describe('project Git integration', () => {
     await fs.utimes(index, past, past);
     await expect(readProjectGit(repo)).resolves.toMatchObject({ branch: 'main', changes: 0 });
     expect(Math.abs((await fs.stat(index)).mtimeMs - past.getTime())).toBeLessThan(1000);
+  });
+
+  it('remembers a new worktree branch at once and forgets it on removal', async () => {
+    const wt = await addProjectWorktree(repo, 'feat/instant-branch', true);
+    expect(knownBranch(wt)).toBe('feat/instant-branch');
+    if (process.platform === 'win32') {
+      expect(knownBranch(wt.toUpperCase())).toBe('feat/instant-branch');
+      rememberBranches([{ path: wt.toLowerCase(), branch: 'feat/instant-branch' }]);
+      expect(knownBranch(wt.toUpperCase())).toBe('feat/instant-branch');
+    }
+    await removeProjectWorktree(repo, wt);
+    expect(knownBranch(wt)).toBeUndefined();
   });
 });

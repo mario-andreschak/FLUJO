@@ -18,10 +18,6 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 
-// The real crypto path runs PBKDF2 at 100k iterations, which is deliberately
-// slow; give generous headroom over the suite default.
-jest.setTimeout(60000);
-
 let tmpDir: string;
 
 type Encryption = typeof import('@/backend/services/model/encryption');
@@ -50,7 +46,7 @@ beforeEach(async () => {
 afterEach(async () => {
   delete process.env.FLUJO_DATA_DIR;
   clearGlobalEncryptionState();
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('encryptApiKey / decryptApiKey round-trip', () => {

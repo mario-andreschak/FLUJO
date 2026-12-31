@@ -11,7 +11,6 @@ jest.mock('@/utils/encryption/format', () => {
   return { ...actual, unwrapKeyring: jest.fn(actual.unwrapKeyring) };
 });
 
-jest.setTimeout(60_000);
 let root: string;
 let secretFile: string;
 let saved: Record<string, string | undefined>;
@@ -54,7 +53,7 @@ afterEach(async () => {
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('reuses only a verified operator keyring while rereading metadata and the protected mount on every access', async () => {

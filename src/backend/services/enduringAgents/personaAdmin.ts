@@ -58,7 +58,7 @@ export async function updatePersonaSettings(
   value: unknown,
 ): Promise<Persona> {
   const patch = UpdatePersonaInputSchema.parse(value) as UpdatePersonaInput;
-  return withPersonaDomainMutation(personaId, {
+  const updated = await withPersonaDomainMutation(personaId, {
     ...(patch.roleVersionId !== undefined ? { nextRoleVersionId: patch.roleVersionId } : {}),
   }, async ({ persona, updatePersona }) => {
     if (patch.roleVersionId !== undefined) {
@@ -99,6 +99,10 @@ export async function updatePersonaSettings(
       updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
     }));
   });
+  if (patch.lifecycleState && !['disabled', 'error'].includes(patch.lifecycleState)) {
+    void import('@/backend/services/harness/worker').then(worker => worker.startHarnessWorker()).catch(() => undefined);
+  }
+  return updated;
 }
 
 /** Gives a Persona the settings it had before a linked machine's work changed them (#1926). */

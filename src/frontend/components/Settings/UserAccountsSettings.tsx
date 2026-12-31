@@ -52,7 +52,6 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
 
 function Accounts({ loaded, reload, reloadPage }: { loaded: Loaded; reload: () => void; reloadPage: () => void }) {
   const { t } = useI18n();
-  if (loaded.mode === 'damaged') return <Alert severity="error">{t('settings.users.damaged')}</Alert>;
   if (loaded.mode === 'off') return <Stack spacing={4}><OwnerSignOut /><TurnOnForm reloadPage={reloadPage} /></Stack>;
   if (!loaded.user) {
     return (

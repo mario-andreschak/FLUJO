@@ -19,11 +19,6 @@ import ts from 'typescript';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 import { makeLocalRequest } from '../utils/localRequest';
 
-// Each test drives the REAL crypto path, i.e. one-or-more PBKDF2(100k-iteration)
-// derivations, which is deliberately slow. Give generous headroom over the suite
-// default so CPU/CI variance doesn't flake these out (mirrors dekInvariant.test.ts).
-jest.setTimeout(60000);
-
 let tmpDir: string;
 
 function clearGlobalEncryptionState(): void {
@@ -40,7 +35,7 @@ beforeEach(async () => {
 afterEach(async () => {
   delete process.env.FLUJO_DATA_DIR;
   clearGlobalEncryptionState();
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** Fresh module registry so route + gate + secure share one instance per test. */

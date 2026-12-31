@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
-import { listHarnessProfiles, configureHarnessProfile, activateHarnessVersion } from '@/backend/services/harness/profiles';
+import { listSyncedHarnessProfiles, configureHarnessProfile, activateHarnessVersion } from '@/backend/services/harness/profiles';
 import { harnessTargetOptions } from '@/backend/services/harness/catalog';
 import { harnessQueueSummary, startHarnessWorker } from '@/backend/services/harness/worker';
 import { HarnessPolicySchema, HarnessTargetSchema } from '@/shared/types/harnessIntegration';
@@ -15,7 +15,8 @@ const Action = z.discriminatedUnion('action', [
 export const GET = withWorkspaceRoute(async () => {
   const locked = await assertUnlocked(); if (locked) return locked;
   try {
-    const [profiles, targets] = await Promise.all([listHarnessProfiles(), harnessTargetOptions()]);
+    const targets = await harnessTargetOptions();
+    const profiles = await listSyncedHarnessProfiles();
     return Response.json({ targets, profiles: await Promise.all(profiles.map(async profile => ({ ...profile,
       queue: await harnessQueueSummary(profile.id),
     }))) }, { headers: { 'Cache-Control': 'no-store' } });

@@ -1,8 +1,9 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { runForAutomationStarter } from '@/backend/services/accounts/context';
+import { learnRunOwner } from '@/backend/execution/flow/runOwner';
+import { runWhatWasAsked } from '@/backend/services/accounts/context';
 import {
-  getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, withWorkspaceRuntimeLock, type RuntimeProcessIdentity,
+  isRuntimeProcessIdentityAlive, withWorkspaceRuntimeLock, type RuntimeProcessIdentity,
 } from '@/backend/services/enduringAgents/runtimeLock';
 import { isUploadId } from '@/backend/services/uploads';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
@@ -17,6 +18,8 @@ export interface LastingJob {
   id: string;
   /** The person who asked for it. It may do what this person may do, also after a restart. */
   startedBy?: string;
+  /** That person might see the stored keys when they asked. */
+  maySeeKeys?: true;
   /** The FLUJO that works on it. Another one on the same data folder takes it over only when this one is gone. */
   worker?: RuntimeProcessIdentity;
 }
@@ -98,11 +101,11 @@ export class LastingJobs<Job extends LastingJob> {
 
   /** Works on it for the person who asked for it. One that is at work already is left alone. */
   async start(job: Job): Promise<void> {
-    job.worker = await getRuntimeProcessIdentity();
+    job.worker = await learnRunOwner();
     const key = this.key(job.id);
     if (this.atWork.has(key)) return;
     const stop = new AbortController();
-    const ended = runForAutomationStarter(job.startedBy, () => this.kind.work(job, stop.signal))
+    const ended = runWhatWasAsked(job, () => this.kind.work(job, stop.signal))
       .then(outcome => outcome === 'forget' ? this.forget(job.id) : undefined)
       .catch(error => { if (!stop.signal.aborted) log.warn('A job goes on with the next check', { folder: this.kind.folder, id: job.id, error }); })
       .finally(() => { this.atWork.delete(key); this.kind.changed?.(); });
@@ -112,6 +115,10 @@ export class LastingJobs<Job extends LastingJob> {
   /** Resolves when nothing works on it any more. */
   async ended(id: string): Promise<void> {
     await this.atWork.get(this.key(id))?.ended;
+  }
+
+  isStopping(id: string): boolean {
+    return this.atWork.get(this.key(id))?.stop.signal.aborted === true;
   }
 
   async stop(id: string): Promise<void> {
@@ -147,7 +154,7 @@ export class LastingJobs<Job extends LastingJob> {
     if (await isLocked()) return { resumed: 0 };
     if (!(await this.loadAll()).some(job => this.isLeft(job))) return { resumed: 0 };
     return withWorkspaceRuntimeLock(this.kind.folder, async () => {
-      const worker = await getRuntimeProcessIdentity();
+      const worker = await learnRunOwner();
       let resumed = 0;
       for (const job of (await this.loadAll()).filter(item => this.isLeft(item))) {
         const isElsewhere = job.worker && job.worker.processInstanceId !== worker.processInstanceId && await isRuntimeProcessIdentityAlive(job.worker);

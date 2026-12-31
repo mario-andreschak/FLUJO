@@ -64,7 +64,7 @@ describe('bundled MCP package build', () => {
   });
 
   afterEach(() => {
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('lists only bundled packages that still have no dist/index.js', () => {
@@ -101,7 +101,7 @@ describe('bundled MCP package build', () => {
 
   it('does not build without sources, and says what to run instead', async () => {
     sourceCheckout(['bash']);
-    fs.rmSync(path.join(root, 'mcp-servers', 'bash', 'src'), { recursive: true });
+    fs.rmSync(path.join(root, 'mcp-servers', 'bash', 'src'), { recursive: true, maxRetries: 10, retryDelay: 100 });
     const build = jest.fn(async () => ({ ok: true }));
 
     await expect(ensureBundledMcpBuilt(root, { log, build })).resolves.toEqual({ built: false, missing: ['bash'] });
@@ -114,7 +114,7 @@ describe('bundled MCP package build', () => {
     ['only TypeScript 6 is installed', path.join('node_modules', 'typescript7')],
   ])('does not build when %s, and says to install the packages first', async (_situation, removed) => {
     sourceCheckout(['bash']);
-    fs.rmSync(path.join(root, removed), { recursive: true });
+    fs.rmSync(path.join(root, removed), { recursive: true, maxRetries: 10, retryDelay: 100 });
     const build = jest.fn(async () => ({ ok: true }));
 
     await expect(ensureBundledMcpBuilt(root, { log, build })).resolves.toEqual({ built: false, missing: ['bash'] });
@@ -201,7 +201,7 @@ describe('bundled MCP package build', () => {
 
     await expect(ensureBundledMcpBuilt(root, { log })).resolves.toEqual({ built: true, missing: [] });
     expect(bundledMcpEntry('bash', root)).toBe(path.join(root, 'mcp-servers', 'bash', 'dist', 'index.js'));
-  }, 120_000);
+  });
 
   it('runs npm through the npm CLI that came with this Node.js', () => {
     const cli = path.join(root, 'npm-cli.js');

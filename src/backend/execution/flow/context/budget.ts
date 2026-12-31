@@ -46,6 +46,7 @@ export function resolveContextBudget(
   model: ContextModel,
   tools: OpenAI.ChatCompletionFunctionTool[] | undefined,
   maxTokens: number | undefined,
+  options?: { cliSessionResuming?: boolean },
 ): ContextBudget {
   const wireModel = { provider: model.provider, adapter: model.adapter, name: model.name ?? '' } as Parameters<typeof wireInputEstimator>[1];
   const window = effectiveInputBudget(model.id, model.contextWindow ?? UNKNOWN_WINDOW_TOKENS, maxTokens);
@@ -55,7 +56,7 @@ export function resolveContextBudget(
     measure: wireInputEstimator(tools, wireModel),
   }];
   const route = resolveModelAdapter(model.provider, model.adapter);
-  if (route === 'antigravity-cli') {
+  if (!options?.cliSessionResuming && route === 'antigravity-cli') {
     const guide = estimateAntigravityToolGuideCharacters(tools);
     limits.push({
       name: 'agy-prompt',
@@ -63,7 +64,7 @@ export function resolveContextBudget(
       measure: messages => estimateAntigravityInputCharacters(messages, undefined, guide),
     });
   }
-  if (route === 'codex-cli') {
+  if (!options?.cliSessionResuming && route === 'codex-cli') {
     limits.push({
       name: 'codex-turn',
       limit: CODEX_EXEC_TARGET_INPUT_CHARS,

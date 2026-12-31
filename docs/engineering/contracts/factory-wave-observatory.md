@@ -125,8 +125,10 @@ reverse_proxy 127.0.0.1:4200 {
 }
 ```
 
-Only owner views that opt in accept it: the day and the map of Automations
-(`/api/automation-map`), `/api/waves`, this view of FACTORY,
-and the fleets' controls with the stricter same-origin rule above. Every
-other local-only route stays loopback-only, the FACTORY tokens stay on the server,
-and in network or public exposure mode the header is ignored.
+Whoever signed in there counts as the person at FLUJO's computer, so agents with
+memory, meetings and machines work, too. Reading needs the key. A change also needs
+`Sec-Fetch-Site: same-origin`: a browser sends the gate's sign-in along with a
+request another site starts. What belongs to the computer itself stays closed: its
+screen and the key that opens every workspace. The FACTORY tokens stay on the
+server, and in network or public exposure mode the header is ignored. Tests:
+`__tests__/utils/http/ownerGate.test.ts`.

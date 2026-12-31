@@ -184,5 +184,5 @@ describe('compaction preparation allocations (#569/#1091)', () => {
     ], { encoding: 'utf8', timeout: 30_000, maxBuffer: 128 * 1024, env: { ...process.env, NODE_OPTIONS: '' } });
     expect({ error: result.error?.message, status: result.status, stderr: result.status ? result.stderr : '' }).toEqual({ error: undefined, status: 0, stderr: '' });
     expect(JSON.parse(result.stdout)).toMatchObject({ complete: true, samples: expect.any(Array) });
-  }, 35_000);
+  });
 });

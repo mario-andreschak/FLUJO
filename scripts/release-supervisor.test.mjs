@@ -443,11 +443,8 @@ function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annota
     if (attempt?.[1] === String(MAIN_FULL_CHECK.id)) return JSON.stringify({ jobs: [job({ id: 70, name: 'verification' })] });
     if (attempt) return JSON.stringify({ jobs: attempts[`${attempt[1]}/${attempt[2]}`] ?? [] });
     const all = /^actions\/runs\/(\d+)\/jobs/.exec(endpoint);
-    if (all && args.includes('--paginate')) {
-      return Object.entries(attempts).filter(([key]) => key.startsWith(`${all[1]}/`)).flatMap(([key, list]) => list.map((entry) => ({ ...entry, run_attempt: Number(key.split('/')[1]) })))
-        .filter((entry) => ['failure', 'timed_out', 'cancelled'].includes(entry.conclusion)).map((entry) => JSON.stringify(entry)).join('\n');
-    }
-    if (all) return JSON.stringify({ jobs: jobs[all[1]] ?? [] });
+    const ofAttempts = all && Object.entries(attempts).filter(([key]) => key.startsWith(`${all[1]}/`)).flatMap(([key, list]) => list.map((entry) => ({ ...entry, run_attempt: Number(key.split('/')[1]) })));
+    if (all) return JSON.stringify({ jobs: jobs[all[1]] ?? ofAttempts });
     const log = /^actions\/jobs\/(\d+)\/logs/.exec(endpoint);
     if (log) return logs[log[1]] ?? '';
     const notes = /^check-runs\/(\d+)\/annotations/.exec(endpoint);
@@ -1048,7 +1045,7 @@ test('the full check of 3.51.3: attempts in which GitHub only had no Mac free us
     + 'Attempt 4 starts after 2026-12-22 18:58 UTC.']);
   assert.equal(third.wake, WAKE_MS, 'the supervisor stays awake for it');
   assert.deepEqual([...new Set(third.readAttempts)], [3], 'the newest attempt alone decides');
-  assert.equal(third.github.calls.filter((call) => call.includes('jobs?filter=all') && call.includes('--paginate')).length, 1, 'one listing of all attempts tells what failed before');
+  assert.equal(third.github.calls.filter((call) => call.includes(`${REAL_RUN}/jobs?filter=all`)).length, 1, 'one listing of all attempts tells what failed before');
   const due = await planAfter(REAL_ATTEMPTS, { minutes: 25 });
   assert.deepEqual([due.rerun.runId, due.rerun.attempt], [REAL_RUN, 3]);
   assert.match(due.rerun.why, /GitHub had no machine free for Antigravity CLI \(macos-latest\) .* no FLUJO code failed there; asking again/);

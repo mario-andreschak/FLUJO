@@ -9,6 +9,7 @@ import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/typ
 import { createStdioTransport, localLaunchFingerprint, resolveStdioLaunch } from '@/backend/services/mcp/connection';
 import type { MCPProgramHttpEndpoint, MCPStdioConfig } from '@/shared/types/mcp';
 import { runWithWorkspace } from '@/utils/workspace';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 const FIXTURE = path.resolve('__tests__/mcp/fixtures/httpToolServer.mjs');
@@ -59,8 +60,6 @@ const textOf = async (client: Client) => {
   return (content as Array<{ text: string }>)[0].text;
 };
 
-const isRunning = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-
 async function occupy(): Promise<{ port: number; free: () => Promise<void> }> {
   const server = createServer(socket => socket.destroy());
   await new Promise<void>(resolve => { server.listen(0, '127.0.0.1', resolve); });
@@ -80,13 +79,13 @@ describe('a program FLUJO starts that answers over HTTP', () => {
     expect(one).not.toBe(two);
     // The app says so at every call. What it says before its client listens is lost.
     await waitUntil(async () => { await textOf(first.client); return changed.mock.calls.length > 0; });
-  }, 60_000);
+  });
 
   it('speaks the older HTTP kind and takes its port from the environment', async () => {
     const { client } = await connect(config({ url: 'http://127.0.0.1:${env:PORT}/sse', type: 'sse' },
       { args: [FIXTURE, '--sse'], env: { PORT: '${port}' } }));
     await expect(textOf(client)).resolves.toMatch(/^port \d+$/);
-  }, 60_000);
+  });
 
   it('sends a key as a header without putting it on the command line', async () => {
     const given = config({ ...OWN_PORT, headers: { Authorization: 'Bearer ${env:NEEDED_HEADER_KEY}' } }, { env: { NEEDED_HEADER_KEY: 'key-1234' } });
@@ -94,7 +93,7 @@ describe('a program FLUJO starts that answers over HTTP', () => {
     await expect(textOf(client)).resolves.toMatch(/^port/);
     const launch = await runWithWorkspace('default-workspace', () => resolveStdioLaunch(given));
     expect(JSON.stringify(launch.args)).not.toContain('key-1234');
-  }, 60_000);
+  });
 
   it('ends the program and everything it started when the app is stopped, also when FLUJO itself disappears', async () => {
     const pids = async (file: string) => (await fs.readFile(file, 'utf8')).trim().split('\n').map(Number);
@@ -107,7 +106,7 @@ describe('a program FLUJO starts that answers over HTTP', () => {
     const orphan = await connect(config(OWN_PORT, { env: { PID_FILE: orphanFile } }));
     (orphan.transport as unknown as { _process: { stdin: { destroy(): void } } })._process.stdin.destroy();
     for (const pid of await pids(orphanFile)) await waitUntil(() => !isRunning(pid));
-  }, 60_000);
+  });
 
   it('answers a call the program did not survive and closes the connection, so FLUJO starts it again', async () => {
     const { client, transport } = await connect(config(OWN_PORT));
@@ -117,7 +116,7 @@ describe('a program FLUJO starts that answers over HTTP', () => {
     expect(transport).toBeDefined();
     const again = await connect(config(OWN_PORT));
     await expect(textOf(again.client)).resolves.toMatch(/^port/);
-  }, 60_000);
+  });
 
   it('ends when the stream of the older HTTP kind breaks, so no call waits for a session that is gone', async () => {
     const pidFile = path.join(dataRoot, 'dropped');
@@ -127,7 +126,7 @@ describe('a program FLUJO starts that answers over HTTP', () => {
     await expect(client.callTool({ name: 'drop', arguments: {} })).rejects.toThrow();
     await closed;
     for (const pid of (await fs.readFile(pidFile, 'utf8')).trim().split('\n').map(Number)) await waitUntil(() => !isRunning(pid));
-  }, 60_000);
+  });
 
   it('waits for a fixed address another program uses, instead of talking to that program', async () => {
     const other = await occupy();
@@ -140,7 +139,7 @@ describe('a program FLUJO starts that answers over HTTP', () => {
     await other.free();
     await connected;
     await expect(textOf(client)).resolves.toBe(`port ${other.port}`);
-  }, 60_000);
+  });
 
   it('never connects to another computer', async () => {
     const transport = await createTransport(config({ url: 'http://${env:TARGET}:${port}/mcp', type: 'streamable' }, { env: { TARGET: 'example.com' } }));
@@ -148,7 +147,7 @@ describe('a program FLUJO starts that answers over HTTP', () => {
     transport.stderr?.on('data', chunk => { messages += chunk; });
     await expect(new Client({ name: 'test', version: '1.0.0' }).connect(transport)).rejects.toThrow();
     expect(messages).toMatch(/The address example\.com:\d+ is not on this computer\./);
-  }, 60_000);
+  });
 
   it('counts the address as part of what the owner approves', () => {
     const elsewhere = config({ ...OWN_PORT, url: 'http://localhost:${port}/other' });

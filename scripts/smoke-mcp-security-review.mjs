@@ -29,8 +29,9 @@ async function unusedPort() {
 let child, closed, serverLog = '', failed = false, evidence;
 async function retain() {
   failed = true;
-  await fs.writeFile(path.join(root, 'server.log'), serverLog.replaceAll(operator.token, '[redacted]').replaceAll(password, '[redacted]'), { mode: 0o600 });
-  console.error(`Private smoke diagnostics retained at ${root}`);
+  const written = serverLog.replaceAll(operator.token, '[redacted]').replaceAll(password, '[redacted]');
+  await fs.writeFile(path.join(root, 'server.log'), written, { mode: 0o600 });
+  console.error(`Private smoke diagnostics retained at ${root}. The last lines of FLUJO:\n${written.split('\n').slice(-40).join('\n')}`);
 }
 try {
   const port = await unusedPort(), sandboxPort = await unusedPort();
@@ -55,9 +56,9 @@ try {
   closed = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
   await Promise.race([ready, delay(60_000, undefined, { ref: false }).then(() => { throw new Error('Server startup timeout'); })]);
   const body = { repositoryUrl: 'https://github.com/mario-andreschak/mcp-image-recognition' };
-  const post = (payload, token = operator.token, origin) => fetch(`${base}/api/mcp/security-review`, {
+  const post = (payload, token = operator.token, origin, patience = 15 * 60_000) => fetch(`${base}/api/mcp/security-review`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(origin ? { origin } : {}) },
-    body: JSON.stringify(payload), signal: AbortSignal.timeout(180_000),
+    body: JSON.stringify(payload), signal: AbortSignal.timeout(patience),
   });
   assert.equal((await post(body, '')).status, 401);
   assert.equal((await post(body, 'wrong-owner')).status, 401);
@@ -71,11 +72,21 @@ try {
   assert.equal((await post({ repositoryUrl: 'http://127.0.0.1/private' })).status, 400);
   assert.equal((await post({ ...body, modelKey: 'not-accepted' })).status, 400);
   assert.equal((await post({ repositoryUrl: 'x'.repeat(5000) })).status, 400);
-  const response = await post(body);
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get('cache-control'), 'no-store');
-  const result = await response.json();
-  assert.equal(result.success, true);
+  /** Without a sign-in GitHub answers one address 60 times an hour, and its own machines share their addresses. */
+  const answered = async () => {
+    for (;;) {
+      const response = await post(body);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const result = await response.json();
+      assert.equal(result.success, true);
+      const again = result.review.githubAgainAt;
+      if (!again || again - Date.now() > 61 * 60_000) return result;
+      console.log(`GitHub answers this machine again at ${new Date(again).toISOString()}.`);
+      await delay(Math.max(0, again - Date.now()) + 5_000);
+    }
+  };
+  const result = await answered();
   assert.ok(['partial', 'reviewed'].includes(result.review.status), `Actual source review unavailable: ${result.review.status}`);
   const review = result.review;
   assert.equal(review.source.repositoryUrl, body.repositoryUrl);
@@ -90,14 +101,18 @@ try {
   // Qualify browser-style disconnect against the actual built route after its
   // scanner reaches Running; a staging-only abort is weaker evidence.
   const controller = new AbortController();
+  let ended;
   const cancellable = fetch(`${base}/api/mcp/security-review`, {
     method: 'POST', headers: { authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ repositoryUrl: 'https://github.com/mario-andreschak/mcp-voice' }), signal: controller.signal,
-  }).then(() => ({ aborted: false }), () => ({ aborted: true }));
+  }).then(async response => {
+    ended = `${response.status} ${(await response.text()).slice(0, 300)}`;
+    return { aborted: false };
+  }).catch(() => ({ aborted: true }));
   let activeId;
   try {
-    const deadline = Date.now() + 30_000;
-    while (!activeId && Date.now() < deadline) {
+    // GitHub decides how long the download before the scan takes.
+    while (!activeId && ended === undefined) {
       await delay(100);
       const list = spawnSync('docker', ['ps', '--filter', 'name=^/flujo-security-review-', '--format', '{{.ID}}'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
       assert.equal(list.status, 0);
@@ -112,10 +127,8 @@ try {
         activeId = record.Id;
       }
     }
-    assert.ok(activeId, 'Observe actual route scanner before disconnect');
-    const concurrent = await post(body);
-    assert.equal(concurrent.status, 200);
-    assert.equal((await concurrent.json()).review.status, 'unavailable');
+    assert.ok(activeId, `The check ended before its scan was seen: ${ended}`);
+    await assert.rejects((async () => (await post(body, undefined, undefined, 3_000)).json())(), 'A second check waits for the first one');
   } finally {
     controller.abort();
   }
@@ -130,21 +143,16 @@ try {
   const residual = spawnSync('docker', ['ps', '--all', '--no-trunc', '--filter', `id=${activeId}`, '--format', '{{.ID}}'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 });
   assert.equal(residual.status, 0); assert.equal(residual.stdout.trim(), '');
   // Capacity remains owned until seed+volume cleanup finishes, then is reusable.
-  let resumed;
-  const resumeDeadline = Date.now() + 30_000;
-  do {
-    await delay(200);
-    const resumedResponse = await post({ repositoryUrl: 'https://github.com/mario-andreschak/mcp-voice' });
-    assert.equal(resumedResponse.status, 200);
-    resumed = (await resumedResponse.json()).review;
-  } while (resumed.status === 'unavailable' && !resumed.source && Date.now() < resumeDeadline);
+  const resumedResponse = await post({ repositoryUrl: 'https://github.com/mario-andreschak/mcp-voice' });
+  assert.equal(resumedResponse.status, 200);
+  const resumed = (await resumedResponse.json()).review;
   assert.ok(['partial', 'reviewed'].includes(resumed.status), 'Review capacity recovers after disconnected scanner cleanup');
   assert.equal(await fs.readFile(operator.env.FLUJO_OWNER_AUTH_FILE).then(value => value.equals(originalPolicy)), true);
   await assert.rejects(fs.access(operator.env.FLUJO_MCP_TRUSTED_HOST_FILE), { code: 'ENOENT' });
   evidence = { builtHttpAdmission: true, unlockedOwnerOnly: true, invalidBodiesRefused: true, livePublicSource: review.source,
     scanner: review.scanner, status: review.status, risk: review.risk, findings: review.findings.length,
     reportSha256: createHash('sha256').update(JSON.stringify(review)).digest('hex'), authorityUnchanged: true,
-    actualHttpDisconnectCleanup: true, concurrentReviewRefused: true, capacityRecovered: true };
+    actualHttpDisconnectCleanup: true, concurrentReviewWaits: true, capacityRecovered: true };
 } catch (error) {
   await retain(); throw error;
 } finally {

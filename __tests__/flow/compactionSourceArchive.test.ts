@@ -42,7 +42,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
   _setRunResourcesDirForTests(previousRoot);
   _clearRunResourceSettingsCache();
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it.each([
@@ -235,4 +235,4 @@ it('keeps repeated exact-source persistence inside its capped-process allocation
   const rejected = JSON.parse(await fs.readFile(path.join(controlRoot, 'measurement.json'), 'utf8'));
   expect(rejected).toMatchObject({ complete: true, withinEnvelope: false });
   expect(rejected.samples.every((sample: { writerEntryHeapGrowth: number }) => sample.writerEntryHeapGrowth > 16 * 1024 * 1024)).toBe(true);
-}, 65_000);
+});

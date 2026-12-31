@@ -2,6 +2,7 @@ import type { Content, Part } from '@google/genai';
 import type OpenAI from 'openai';
 import { createLogger } from '@/utils/logger';
 import { extractText, extractMediaParts, parseToolArgs } from './messageUtils';
+import { capProviderToolName } from './providerToolNames';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 
 const log = createLogger('backend/services/model/adapters/geminiAdapter');
@@ -174,12 +175,13 @@ export async function toGeminiContents(
 
       for (const tc of msg.tool_calls ?? []) {
         if (tc.type !== 'function') continue;
-        idToName.set(tc.id, tc.function.name);
+        const safeName = capProviderToolName(tc.function.name);
+        idToName.set(tc.id, safeName);
         const thoughtSignature =
           (tc as FlujoFunctionToolCall).providerMetadata?.gemini?.thoughtSignature;
         parts.push({
           functionCall: {
-            name: tc.function.name,
+            name: safeName,
             args: parseToolArgs(tc.function.arguments),
           },
           ...(thoughtSignature !== undefined ? { thoughtSignature } : {}),

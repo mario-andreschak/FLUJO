@@ -68,7 +68,6 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { flushStatisticsEvents } from '@/backend/services/statistics';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(90_000);
 let server: Server;
 let root: string;
 let logRoot: string, previousLogRoot: string, temporaryParent: string;
@@ -128,7 +127,7 @@ beforeAll(async () => {
   const loadModels = modelService.loadModels.bind(modelService);
   jest.spyOn(modelService, 'loadModels').mockImplementation(() => mockMeasure('modelCatalogRead', () => loadModels()));
   const resolveKey = modelService.resolveAndDecryptApiKey;
-  jest.spyOn(modelService, 'resolveAndDecryptApiKey').mockImplementation(key => mockMeasure('credentials', () => resolveKey(key)));
+  jest.spyOn(modelService, 'resolveAndDecryptApiKey').mockImplementation((key, to) => mockMeasure('credentials', () => resolveKey(key, to)));
   server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', chunk => chunks.push(Buffer.from(chunk)));
@@ -171,7 +170,7 @@ afterAll(async () => {
   for (const [key, value] of Object.entries(previousEnvironment)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 it.each([[1, 0], [16, 1], [16, 2]])('profiles real saved-model dispatch (concurrency=%i, repetition=%i)', async (count, repetition) => {
   await runWithWorkspace(`queue-profile-${count}-${repetition}`, async () => {

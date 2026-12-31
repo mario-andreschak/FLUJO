@@ -5,6 +5,7 @@ import { contentDigest, type VerificationGate } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
 import type { WindowsProgram } from '../../../../bin/process-tree.mjs';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 import { approvalLevelNow, approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { findParentStep } from '@/backend/execution/flow/helperAgents/helperFlow';
@@ -12,6 +13,8 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { createLiveToolApproval, ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
+import { continueWorkOf } from '@/backend/services/accounts/context';
+import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { askedAboutAction } from '@/backend/services/approvals/askedCall';
 import { findProgramWithoutShell } from '@/backend/services/fleet/programCheck';
 import { mcpService } from '@/backend/services/mcp';
@@ -37,6 +40,8 @@ const RETRY_MAX_MS = 10 * 60_000;
 const LOST_RUNS_BEFORE_NOTE = 2;
 /** The end of a failed test's output in the builder's message; the whole output stays on the board. */
 const OUTPUT_CHARACTERS = 6_000;
+
+const NO_RIGHT = 'The person this team works for may not run programs or read folders on this computer.';
 
 type Gate = VerificationGate;
 interface GateResult { runId: string; gateDigest: string; outcome: string; reason?: string | null; diagnosticsRef: string }
@@ -81,6 +86,9 @@ async function missingProgram(command: string): Promise<string | undefined> {
 
 /** Why a member's call about tests cannot work, in words it can act on; undefined when it can. */
 export async function unusableTests(toolName: string, args: Record<string, unknown>): Promise<string | undefined> {
+  if (toolName === 'factory_verification' && args.action === 'capture' && !await mayStartHostProgram()) {
+    return `${NO_RIGHT} Hand in files with factory_submit_workspace instead.`;
+  }
   if (toolName === 'factory_verification' && args.action !== 'capture') {
     return 'FLUJO runs a task\'s tests by itself once the reviewer accepted the hand-in. You need not start them: you are woken when there is something to do for you.';
   }
@@ -150,7 +158,10 @@ export class TeamGates {
   private asksAgain = false;
   private readonly lost = new Map<string, { times: number; notBefore: number; needsHelp: boolean }>();
 
-  constructor(private readonly teamId: string, private readonly team: BesideTeam, private readonly chatWasStopped: () => Promise<unknown>) {
+  private readonly teamId: string;
+
+  constructor(private readonly record: Pick<UltrateamRecord, 'teamId' | 'startedBy'>, private readonly team: BesideTeam, private readonly chatWasStopped: () => Promise<unknown>) {
+    this.teamId = record.teamId;
     this.root = team.member('root', { allowedScopes: ['development', 'publication', 'release', 'live'] });
   }
 
@@ -159,7 +170,7 @@ export class TeamGates {
     this.due = true;
     if (this.looking) return;
     this.looking = true;
-    void this.startDue()
+    void continueWorkOf(this.record, () => this.startDue())
       .catch((error) => log.warn('Could not run a team\'s tests; the next sweep tries again', { teamId: this.teamId, error }));
   });
 
@@ -203,6 +214,7 @@ export class TeamGates {
     const { taskId, candidate } = due.task;
     const work: TestWork = { gate: due.gate, state: 'waiting', outdated: new AbortController() };
     this.busy.set(candidate!.id, work);
+    tellChange('teams');
     try {
       await this.settle(due, work);
     } catch (error) {
@@ -210,6 +222,7 @@ export class TeamGates {
       return;
     } finally {
       this.busy.delete(candidate!.id);
+      tellChange('teams');
     }
     this.look();
   }
@@ -269,12 +282,18 @@ export class TeamGates {
       await this.tryLater(due, times, true, `The test "${gate.id}" of ${task.taskId} cannot start: there is no program "${missing}" on this computer that starts without a shell. You can solve this yourself: give ${task.taskId} a test that starts here with factory_change_task {taskId:"${task.taskId}", gates, reason}, where gates are all tests it has from then on. What was handed in and its review stay, and FLUJO runs the new test at once. Or take the task back (takenBack: true) and give it out anew. ${TEST_COMMANDS} Only when the work cannot be checked without "${missing}", tell the person (recipient root) that "${missing}" has to be installed: FLUJO then runs the test by itself.`);
       return;
     }
+    if (!await mayStartHostProgram()) {
+      await this.tryLater(due, times, true, `The test "${gate.id}" of ${task.taskId} cannot run: ${NO_RIGHT} Go on without it: take the tests off with factory_change_task {taskId:"${task.taskId}", gates:[], reason}, and the review counts alone. Or tell the person (recipient root) that an admin can allow them to use this computer: FLUJO then runs the test by itself.`);
+      return;
+    }
     if (due.asks && !this.answers?.[key]?.answer && !await this.wasStarted(key)) {
       work.state = 'asking';
+      tellChange('teams');
       await this.ask(due, work.outdated.signal);
       return;
     }
     work.state = 'running';
+    tellChange('teams');
     let state: RunState | undefined;
     let problem: string | undefined;
     try {

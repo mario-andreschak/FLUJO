@@ -34,7 +34,7 @@ describe('filesystem persisted roots confinement', () => {
     mockedRoots.mockReset();
   });
   afterEach(async () => {
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     if (prevEnv === undefined) delete process.env.FLUJO_FS_ROOTS;
     else process.env.FLUJO_FS_ROOTS = prevEnv;
   });
@@ -102,7 +102,7 @@ describe('filesystem persisted roots confinement', () => {
       const inside = await filesystemCallTool('write_file', { path: path.join(dir, 'in.txt'), content: 'x' });
       expect(inside.isError).toBeUndefined();
     } finally {
-      await fsp.rm(otherRoot, { recursive: true, force: true });
+      await fsp.rm(otherRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

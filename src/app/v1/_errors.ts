@@ -1,18 +1,12 @@
 import { NextResponse } from 'next/server';
 import { errorBody } from '@/shared/anthropicMessages/wire';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': '*',
-  'Access-Control-Allow-Headers': '*',
-};
-
 export function openAiApiError(status: number, message: string, code: string, param: string | null = null): NextResponse {
-  return NextResponse.json({ error: { message, type: 'invalid_request_error', param, code } }, { status, headers: corsHeaders });
+  return NextResponse.json({ error: { message, type: 'invalid_request_error', param, code } }, { status });
 }
 
 export function anthropicApiError(status: number, message: string, type: string): NextResponse {
-  return NextResponse.json({ type: 'error', error: { type, message } }, { status, headers: corsHeaders });
+  return NextResponse.json({ type: 'error', error: { type, message } }, { status });
 }
 
 type CompatibilityProtocol = 'anthropic' | 'openai';
@@ -20,7 +14,8 @@ type CompatibilityProtocol = 'anthropic' | 'openai';
 function protocolFor(request: Request): CompatibilityProtocol | undefined {
   const pathname = new URL(request.url).pathname.replace(/\/$/, '');
   if (/^\/v1\/messages(?:\/|$)/.test(pathname)) return 'anthropic';
-  if (/^\/v1\/responses(?:\/|$)/.test(pathname)) return 'openai';
+  if (/^\/v1\/models(?:\/|$)/.test(pathname) && request.headers.has('anthropic-version')) return 'anthropic';
+  if (/^\/v1\/(?:responses|chat\/completions|models)(?:\/|$)/.test(pathname)) return 'openai';
   return undefined;
 }
 
@@ -56,7 +51,6 @@ function codeOf(body: Record<string, unknown> | undefined): string | undefined {
 function responseHeaders(response: Response): Headers {
   const headers = new Headers(response.headers);
   headers.delete('content-length');
-  for (const [name, value] of Object.entries(corsHeaders)) headers.set(name, value);
   return headers;
 }
 
@@ -94,7 +88,7 @@ export async function compatibilityErrorResponse(request: Request, response: Res
   const code = codeOf(body);
   return protocol === 'anthropic'
     ? NextResponse.json(errorBody(response.status, message, code), { status: response.status, headers })
-    : NextResponse.json({ error: {
+    : NextResponse.json({ ...body, error: {
       message, type: openAiType(response.status), param: null, code: code ?? openAiCode(response.status),
     } }, { status: response.status, headers });
 }
@@ -115,7 +109,7 @@ const compatibilityMethods: ReadonlyArray<{
   { path: /^\/v1\/messages(?:\/count_tokens)?$/, methods: ['POST'], protocol: 'anthropic' },
   { path: /^\/v1\/responses$/, methods: ['POST'], protocol: 'openai' },
   { path: /^\/v1\/responses\/[^/]+\/cancel$/, methods: ['POST'], protocol: 'openai' },
-  { path: /^\/v1\/models(?:\/[^/]+)?$/, methods: ['GET', 'HEAD'], protocol: 'openai' },
+  { path: /^\/v1\/models(?:\/.+)?$/, methods: ['GET', 'HEAD'], protocol: 'openai' },
   { path: /^\/v1\/chat\/completions$/, methods: ['GET', 'POST'], protocol: 'openai' },
 ];
 
@@ -123,7 +117,7 @@ export function compatibilityMethodError(request: Request): NextResponse | null 
   const pathname = new URL(request.url).pathname.replace(/\/$/, '');
   const route = compatibilityMethods.find(candidate => candidate.path.test(pathname));
   if (!route || route.methods.includes(request.method)) return null;
-  return route.protocol === 'anthropic'
+  return (protocolFor(request) ?? route.protocol) === 'anthropic'
     ? anthropicMethodNotAllowed(request)
     : openAiMethodNotAllowed(request);
 }

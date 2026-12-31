@@ -18,6 +18,7 @@ export default function OpenMemberChat({ member, machines }: { member: Ultrateam
   const { t } = useI18n();
   const [problem, setProblem] = useState<string | null>(null);
   const [isOpening, setIsOpening] = useState(false);
+  if (member.outside) return null;
   const { place, thisMachineId } = machines;
   const host = member.machineId ?? place.machineId;
   const path = chatPath(member.childConversationId, member.machineId ? undefined : place.workspace);

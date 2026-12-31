@@ -51,17 +51,29 @@ interface Entry {
   shown: boolean;
   earlier: Promise<void>;
   timer?: ReturnType<typeof setTimeout>;
-  allowLeaving: () => void;
+  allowLeaving?: () => void;
 }
 
 const entries = new Map<string, Entry>();
 const watchers = new Set<() => void>();
 const announce = () => watchers.forEach((watcher) => watcher());
 
+/** Nothing but another value helps, and only the person at the field can give one. */
+const isRefused = (failure: unknown): boolean => Boolean(failure) && !mayWorkLater(failure) && codeOf(failure) !== 'TEAM_VIEW_ONLY';
+
+function askBeforeLeaving(entry: Entry): void {
+  if (entry.draft && (entry.shown || !isRefused(entry.draft.failure))) {
+    entry.allowLeaving ??= warnBeforeLeaving();
+    return;
+  }
+  entry.allowLeaving?.();
+  entry.allowLeaving = undefined;
+}
+
 function forget(key: string, entry: Entry): void {
   clearTimeout(entry.timer);
   entry.draft = null;
-  entry.allowLeaving();
+  askBeforeLeaving(entry);
   entries.delete(key);
 }
 
@@ -78,6 +90,7 @@ async function store(key: string, entry: Entry, draft: Entry['draft']): Promise<
     if (mayWorkLater(cause)) sendLater();
     else if (codeOf(cause) === 'TEAM_VIEW_ONLY') void accessWatch.untilMayEdit().then(sendLater);
     else if (!entry.shown && statusOf(cause) === 404) forget(key, entry);
+    askBeforeLeaving(entry);
   }
   announce();
 }
@@ -104,10 +117,11 @@ export const unsavedValues = {
   ),
   change<T>(key: string, value: T, way: SaveWay<T>, stored: T): void {
     const entry: Entry = entries.get(key) ?? {
-      draft: null, before: stored, way: way as SaveWay<unknown>, shown: true, earlier: Promise.resolve(), allowLeaving: warnBeforeLeaving(),
+      draft: null, before: stored, way: way as SaveWay<unknown>, shown: true, earlier: Promise.resolve(),
     };
     entries.set(key, entry);
     entry.draft = { value, failure: null };
+    askBeforeLeaving(entry);
     clearTimeout(entry.timer);
     if (!way.onlyWhenLeft) entry.timer = setTimeout(() => send(key, entry), TYPING_PAUSE_MS);
     announce();
@@ -120,7 +134,10 @@ export const unsavedValues = {
   /** The field stands on the page; from now on its own way of saving counts. */
   show<T>(key: string, way: SaveWay<T>): () => void {
     const kept = entries.get(key);
-    if (kept) Object.assign(kept, { way, shown: true });
+    if (kept) {
+      Object.assign(kept, { way, shown: true });
+      askBeforeLeaving(kept);
+    }
     return () => {
       const entry = entries.get(key);
       if (!entry) return;

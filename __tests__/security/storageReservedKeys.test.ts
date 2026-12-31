@@ -15,9 +15,14 @@ jest.mock('@/utils/storage/backend', () => ({
   loadItem: (...args: unknown[]) => loadItemMock(...(args as [])),
   saveItem: (...args: unknown[]) => saveItemMock(...(args as [])),
   clearItem: (...args: unknown[]) => clearItemMock(...(args as [])),
+  inItemTurn: (_key: string, change: (save: typeof saveItemMock) => unknown) => change(saveItemMock),
 }));
 
 import { DELETE, GET, POST } from '@/app/api/storage/route';
+import { StorageKey } from '@/shared/types/storage';
+
+/** What FLUJO's own page keeps through this route. Everything else has a route of its own that knows what it holds. */
+const PAGE_KEYS: string[] = ['theme', 'living_world_enabled', 'speech_settings'];
 
 function request(method: string, key: string): NextRequest {
   const url = `http://localhost:4200/api/storage?key=${encodeURIComponent(key)}`;
@@ -28,9 +33,9 @@ function request(method: string, key: string): NextRequest {
   });
 }
 
-describe('generic storage reserved keys', () => {
+describe('what the page may keep through /api/storage', () => {
   beforeEach(() => {
-    loadItemMock.mockReset();
+    loadItemMock.mockReset().mockResolvedValue(null);
     saveItemMock.mockReset();
     clearItemMock.mockReset();
   });
@@ -43,27 +48,13 @@ describe('generic storage reserved keys', () => {
     expect(loadItemMock).not.toHaveBeenCalled();
   });
 
-  it.each([
-    'encryption_key',
-    'global_env_vars',
-    'models',
-    'mcp_servers',
-    'mcp_internal_overrides',
-    'flows',
-    'registry_account',
-    'planned_executions',
-    'pending_approvals',
-    'human_tasks',
-    'package_installs',
-    'history',
-    'persona_runtime_retention_state',
-    'persona_runtime_retention_set_aside',
-    'factory_fleets',
-    'subscription_auto_setup',
-    'agent_permissions',
-    'tool_permissions',
-    'avatar_voice',
-  ])(
+  it.each(PAGE_KEYS)('reads, saves and clears %s for the page', async (key) => {
+    for (const answer of [await GET(request('GET', key)), await POST(request('POST', key)), await DELETE(request('DELETE', key))]) {
+      expect(answer.status).toBe(200);
+    }
+  });
+
+  it.each([...Object.values(StorageKey).filter((key) => !PAGE_KEYS.includes(key)), 'no_such_key'])(
     'refuses raw GET/POST/DELETE access to %s',
     async (key) => {
       expect((await GET(request('GET', key))).status).toBe(400);

@@ -27,8 +27,6 @@ import { getCurrentWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/ut
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const here = { personas: true, machines: false };
 const remote = { personas: false, machines: false };
 let sequence = 0;

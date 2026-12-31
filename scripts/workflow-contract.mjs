@@ -38,7 +38,7 @@ const SMOKE_EACH_NODE_COMMAND = `set -euo pipefail\n${SMOKE_EACH_NODE}\n`;
 const ANTIGRAVITY_CONSUMER = 'node --test scripts/antigravity-cli-consumer.test.mjs';
 
 /** Jobs only the manual broad qualification runs; its verification gate needs them too. */
-const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'claude-code', 'chat-burst-load', 'build-on-node-22']);
+const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'desktop-systems', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'chat-burst-load', 'build-on-node-22']);
 
 const LINUX_BUILD = { on: 'ubuntu-24.04', artifact: PRODUCTION_BUILD_ARTIFACT.replace('${{ matrix.os }}', 'ubuntu-latest') };
 const BUILD_OF_EACH_SYSTEM = { on: VERIFICATION_MATRIX_RUNNER, artifact: PRODUCTION_BUILD_ARTIFACT };
@@ -67,7 +67,8 @@ const optional = (step) => step['continue-on-error'] || ![undefined, AFTER_A_RED
 const JOURNEY_DESKTOP = 'npm run journey:first-use';
 const JOURNEY_PHONE = 'npm run journey:first-use -- --viewport 390x844';
 const BIG_APP = 'npx playwright test --config=playwright.features-first-use.config.mjs';
-const BROWSER_CHECKS = 'npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }}';
+const BROWSER_CHECKS = 'npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }} --shard=${{ matrix.part }}/2';
+const BROWSER_PARTS = Object.freeze([1, 2]);
 /** The screens of playwright.features.config.mjs. */
 export const BROWSER_SCREENS = ['desktop', '360px'];
 const FRONT_DOOR = 'npm run journey:front-door';
@@ -92,7 +93,7 @@ export function assertFirstUseJourneyJob(workflow) {
   const job = workflow?.jobs?.['first-use-journey'];
   const steps = job?.steps ?? [];
   const at = (run) => steps.findIndex(step => step.run === run);
-  const [browser, desktop, phone, bigApp, frontDoor] = ['npx playwright install --with-deps chromium',
+  const [browser, desktop, phone, bigApp, frontDoor] = ['timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium',
     JOURNEY_DESKTOP, JOURNEY_PHONE, BIG_APP, FRONT_DOOR].map(at);
   const build = sharedBuildAt(job, LINUX_BUILD);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
@@ -135,7 +136,7 @@ export function assertFeatureStepsJob(workflow) {
   const steps = job?.steps ?? [];
   const at = (run) => steps.findIndex(step => step.run === run);
   const build = sharedBuildAt(job, LINUX_BUILD);
-  const browser = at('npx playwright install --with-deps chromium');
+  const browser = at('timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium');
   const checks = [FEATURE_STEPS, MULTI_USER].map(at);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
@@ -151,24 +152,24 @@ export function assertFeatureStepsJob(workflow) {
 }
 
 /**
- * Every browser check in e2e/features, on the same build, a job for each screen: one after the other they took 25 minutes
- * and were the longest part of the full check.
+ * Every browser check in e2e/features, on the same build, two jobs for each screen: one after the other they were the
+ * longest part of the full check.
  */
 export function assertBrowserChecksJob(workflow) {
   const job = workflow?.jobs?.['browser-checks'];
   const steps = job?.steps ?? [];
   const at = (run) => steps.findIndex(step => step.run === run);
   const build = sharedBuildAt(job, LINUX_BUILD);
-  const [browser, checks] = ['npx playwright install --with-deps chromium', BROWSER_CHECKS].map(at);
+  const [browser, checks] = ['timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium', BROWSER_CHECKS].map(at);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
-  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS } })
+  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS, part: BROWSER_PARTS } })
       || browser < 0 || browser > build || steps[build].id !== 'build' || checks <= build
       || steps[checks].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}'
       || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
       || evidence?.if !== 'always()' || evidence.with['if-no-files-found'] !== 'error'
       || !['test-results/features/', 'feature-browser-artifacts/'].every(folder => kept.includes(folder))) {
-    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) `
+    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) in parts ${BROWSER_PARTS.join(' and ')} `
       + `${TAKES_THE_BUILD}, unfiltered and with nothing optional, and keep their screenshots and reports even when they fail.`);
   }
 }
@@ -178,54 +179,49 @@ export function assertBrowserChecksJob(workflow) {
  * a Mac too. A run on a branch leaves them out: GitHub has few Macs. Spelled exactly the way verify-full.yml writes it.
  */
 export const macRowsMatrix = (withMac) => {
-  const onBranches = withMac.filter(os => os !== 'macos-latest');
+  const onBranches = withMac.filter(os => !os.startsWith('macos'));
   return `\${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && '${JSON.stringify(withMac)}' || '${JSON.stringify(onBranches)}') }}`;
 };
 const MAC_AND_WINDOWS = macRowsMatrix(['macos-latest', 'windows-latest']);
-const LINUX_AND_MAC = macRowsMatrix(['ubuntu-latest', 'macos-latest']);
+/** The guide says the same for every Mac, and GitHub often has none with an Apple chip free (#1852). */
+const LINUX_AND_MAC = macRowsMatrix(['ubuntu-latest', 'macos-15-intel']);
 
 const ANTIGRAVITY_SUITE = 'node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts';
-
-/**
- * The official Antigravity CLI runs against the local stand-in model on macOS
- * and Windows (the main test job covers Linux), with nothing optional. It is
- * the release in agy-checked-release.json: a job that names another one, or
- * installs Google's newest, would turn red on the day Google releases it.
- */
-export function assertAntigravityPlatformJob(workflow) {
-  const job = workflow?.jobs?.['antigravity-cli'];
-  const matrix = job?.strategy?.matrix;
-  const steps = job?.steps ?? [];
-  const install = steps.findIndex(step => step.run === 'npm ci --include=dev');
-  const suite = steps.findIndex(step => step.run === ANTIGRAVITY_SUITE);
-  if (!job || job.name !== 'Antigravity CLI (${{ matrix.os }})' || job['runs-on'] !== '${{ matrix.os }}'
-      || job.if !== undefined || job['continue-on-error'] || job.strategy['fail-fast'] !== false
-      || Object.keys(matrix ?? {}).join() !== 'os' || matrix.os !== MAC_AND_WINDOWS
-      || install < 0 || suite <= install || JSON.stringify([workflow.env, job]).includes('FLUJO_TEST_AGY')
-      || steps.some(step => step.if !== undefined || step['continue-on-error'])) {
-    throw new Error('The broad qualification must run the official Antigravity CLI suite on macOS and Windows with the checked release, with nothing optional.');
-  }
-}
-
 const CLAUDE_CODE_SUITES = 'node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/claudeCodeStandIn.test.ts __tests__/chat/claudeFlowStandIn.test.ts';
+const SYSTEM_KEY_CHECK = 'node scripts/check-system-key-store.mjs';
+const AFTER_A_FAILED_SUITE = '${{ !cancelled() }}';
 
 /**
- * The Claude Code bundled for macOS and Windows runs FLUJO's Claude suites
- * against the local stand-in of Anthropic's service (Linux runs them in
- * test-isolated), with every case and nothing optional (#1092, #1096, #756).
+ * One Mac and one Windows machine run every suite that needs such a system, so a full check waits for few Macs (#1852):
+ * - the official Antigravity CLI against the local stand-in model. It is the release in agy-checked-release.json: a job
+ *   that names another one, or installs Google's newest, would turn red on the day Google releases it;
+ * - the bundled Claude Code against the local stand-in of Anthropic's service (#1092, #1096, #756);
+ * - FLUJO's system key against Windows data protection and the macOS Keychain (#1443), never proven by a person.
+ * Linux runs them in the main test jobs and in system-key-store-linux.
  */
-export function assertClaudeCodePlatformJob(workflow) {
-  const job = workflow?.jobs?.['claude-code'];
+export function assertDesktopSystemsJob(workflow) {
+  const job = workflow?.jobs?.['desktop-systems'];
   const matrix = job?.strategy?.matrix;
   const steps = job?.steps ?? [];
   const install = steps.findIndex(step => step.run === 'npm ci --include=dev');
-  const suite = steps.findIndex(step => step.run === CLAUDE_CODE_SUITES);
-  if (!job || job.name !== 'Claude Code (${{ matrix.os }})' || job['runs-on'] !== '${{ matrix.os }}'
-      || job.if !== undefined || job['continue-on-error'] || job.strategy['fail-fast'] !== false
-      || Object.keys(matrix ?? {}).join() !== 'os' || matrix.os !== MAC_AND_WINDOWS
-      || install < 0 || suite <= install
-      || steps.some(step => step.if !== undefined || step['continue-on-error'])) {
-    throw new Error('The broad qualification must run the bundled Claude Code suites against the Anthropic stand-in on macOS and Windows after installing dependencies, with nothing optional.');
+  if (!job || job.name !== 'Desktop systems (${{ matrix.os }})' || job['runs-on'] !== '${{ matrix.os }}'
+      || job.if !== undefined || job['continue-on-error'] || job.env !== undefined || job.strategy['fail-fast'] !== false
+      || Object.keys(matrix ?? {}).join() !== 'os' || matrix.os !== MAC_AND_WINDOWS || install < 0
+      || steps.some((step, index) => step['continue-on-error'] || (step.if !== undefined && (index <= install || step.if !== AFTER_A_FAILED_SUITE)))) {
+    throw new Error('The broad qualification must run one "Desktop systems" job on macOS and one on Windows, with nothing optional.');
+  }
+  for (const [what, run] of [
+    ['run the official Antigravity CLI suite', ANTIGRAVITY_SUITE],
+    ['run the bundled Claude Code suites', CLAUDE_CODE_SUITES],
+    ['prove the system key against the real key store', SYSTEM_KEY_CHECK],
+  ]) {
+    const suite = steps.findIndex(step => step.run === run);
+    if (suite <= install || steps[suite].env !== undefined) {
+      throw new Error(`The broad qualification must ${what} on macOS and Windows after npm ci, unfiltered and with no settings of its own: "${run}".`);
+    }
+  }
+  if (JSON.stringify([workflow.env, job]).includes('FLUJO_TEST_AGY')) {
+    throw new Error('The broad qualification must run the official Antigravity CLI suite with the checked release.');
   }
 }
 
@@ -263,47 +259,24 @@ const NON_LINUX_VERIFICATION_JOBS = Object.freeze({
   'windows-programs-and-files': ['windows-latest', 'Runs the tests about programs, files and locks, which behave differently on Windows.'],
 });
 
-const SYSTEM_KEY_CHECK = 'node scripts/check-system-key-store.mjs';
 const LINUX_KEYRING_INSTALL = 'sudo apt-get update\nsudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools dbus\n';
 
 /**
- * FLUJO's system key (#1443) is proven against the real key store of every
- * system by CI, never by a person: Windows data protection and the macOS
- * Keychain, and on Linux a throwaway keyring with the locked, no-service and
- * no-session fallbacks. The check script picks the situations itself; the
- * jobs only install what it needs and run it, with nothing optional.
+ * FLUJO's system key (#1443) is proven on Linux with a throwaway keyring and the locked, no-service and no-session
+ * fallbacks. The check script picks the situations itself; the job only installs what it needs and runs it.
  */
-export function assertSystemKeyStoreJobs(workflow) {
-  const fail = () => {
-    throw new Error('The broad qualification must prove the system key against the real key store on macOS, Windows and Linux: '
-      + `run "${SYSTEM_KEY_CHECK}" after npm ci (on Linux after installing the keyring), with no conditions, `
+export function assertLinuxKeyringJob(workflow) {
+  const job = workflow?.jobs?.['system-key-store-linux'];
+  const steps = job?.steps ?? [];
+  const [install, keyring, check] = ['npm ci --include=dev', LINUX_KEYRING_INSTALL, SYSTEM_KEY_CHECK].map(run => steps.findIndex(step => step.run === run));
+  if (!job || job.name !== 'System key store (Linux keyring)' || job['runs-on'] !== 'ubuntu-24.04' || job.strategy !== undefined
+      || job.if !== undefined || job['continue-on-error'] || job.env !== undefined
+      || install < 0 || keyring < 0 || check <= install || check <= keyring || steps[check].env !== undefined
+      || steps.some(step => step.if !== undefined || step['continue-on-error'])) {
+    throw new Error('The broad qualification must prove the system key against the real key store on Linux: '
+      + `run "${SYSTEM_KEY_CHECK}" after npm ci and after installing the keyring, with no conditions, `
       + 'no tolerated failures and no environment that changes what it checks.');
-  };
-  const runsInOrder = (steps, ...matchers) => {
-    let previous = -1;
-    for (const matches of matchers) {
-      const index = steps.findIndex(matches);
-      if (index <= previous) return false;
-      previous = index;
-    }
-    return true;
-  };
-  const desktop = workflow?.jobs?.['system-key-store'];
-  const linux = workflow?.jobs?.['system-key-store-linux'];
-  for (const job of [desktop, linux]) {
-    const steps = job?.steps ?? [];
-    const checks = steps.filter(step => step.run === SYSTEM_KEY_CHECK);
-    if (!job || job.if !== undefined || job['continue-on-error'] || job.env !== undefined
-        || steps.some(step => step.if !== undefined || step['continue-on-error'])
-        || checks.length !== 1 || checks[0].env !== undefined
-        || !runsInOrder(steps, step => step.run === 'npm ci --include=dev', step => step.run === SYSTEM_KEY_CHECK)) fail();
   }
-  const matrix = desktop.strategy?.matrix;
-  if (desktop.name !== 'System key store (${{ matrix.os }})' || desktop['runs-on'] !== '${{ matrix.os }}'
-      || desktop.strategy['fail-fast'] !== false || Object.keys(matrix ?? {}).join() !== 'os'
-      || matrix.os !== MAC_AND_WINDOWS) fail();
-  if (linux.name !== 'System key store (Linux keyring)' || linux['runs-on'] !== 'ubuntu-24.04' || linux.strategy !== undefined
-      || !runsInOrder(linux.steps, step => step.run === LINUX_KEYRING_INSTALL, step => step.run === SYSTEM_KEY_CHECK)) fail();
 }
 
 const PILOT_RUN = 'npm run pilot:scripted -- --mode start --out "$RUNNER_TEMP/scripted-pilot"';
@@ -392,10 +365,10 @@ export function assertBuildOnNode22Job(workflow) {
 
 function assertVerificationRunners(workflow) {
   for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
-    // Their runners are checked by assertAntigravityPlatformJob, assertSystemKeyStoreJobs,
-    // assertContributorGuideJob, assertScriptedPilotJob, assertClaudeCodePlatformJob,
+    // Their runners are checked by assertDesktopSystemsJob, assertLinuxKeyringJob,
+    // assertContributorGuideJob, assertScriptedPilotJob,
     // assertBuildOnNode22Job and assertProductionQualificationJobs.
-    if (['antigravity-cli', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'scripted-pilot', 'claude-code', 'build-on-node-22',
+    if (['desktop-systems', 'system-key-store-linux', 'contributor-guide', 'scripted-pilot', 'build-on-node-22',
       ...PRODUCTION_QUALIFICATION_JOB_IDS].includes(id)) continue;
     if (Object.hasOwn(NON_LINUX_VERIFICATION_JOBS, id)) {
       if (job['runs-on'] !== NON_LINUX_VERIFICATION_JOBS[id][0]) throw new Error(`${id} must run on ${NON_LINUX_VERIFICATION_JOBS[id][0]}: ${NON_LINUX_VERIFICATION_JOBS[id][1]}`);
@@ -1091,14 +1064,13 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
     throw new Error('Isolation pulls must retry bounded identical-digest mirrors and fail closed before publishing the inspected image identity.');
   }
   if (!mainIntegration) {
-    assertAntigravityPlatformJob(workflow);
-    assertSystemKeyStoreJobs(workflow);
+    assertDesktopSystemsJob(workflow);
+    assertLinuxKeyringJob(workflow);
     assertContributorGuideJob(workflow);
     assertFirstUseJourneyJob(workflow);
     assertFeatureStepsJob(workflow);
     assertBrowserChecksJob(workflow);
     assertScriptedPilotJob(workflow);
-    assertClaudeCodePlatformJob(workflow);
     assertChatBurstLoadJob(workflow);
     assertBuildOnNode22Job(workflow);
     assertProductionQualificationJobs(workflow);

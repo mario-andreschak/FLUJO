@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { MarkerType, type Edge, type EdgeChangeset, type NodeChangeset } from '@xyflow/react';
+import type { Edge, EdgeChangeset, NodeChangeset } from '@xyflow/react';
+import { ARROW } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 
 interface Look {
@@ -8,8 +9,6 @@ interface Look {
   /** Where the step is while it is being dragged. */
   position?: { x: number; y: number };
 }
-
-const ARROW = { type: MarkerType.ArrowClosed, width: 18, height: 18 };
 
 const OF_THE_VIEW = new Set(['selected', 'dragging', 'measured', 'width', 'height', 'positionAbsolute', 'resizing']);
 

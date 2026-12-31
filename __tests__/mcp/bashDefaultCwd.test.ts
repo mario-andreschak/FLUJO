@@ -71,7 +71,7 @@ afterEach(async () => {
   _resetBashShellCacheForTests();
   mockedSpawn.mockClear();
   mockedRoots.mockReset();
-  await fsp.rm(root, { recursive: true, force: true });
+  await fsp.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('no cwd, data dir outside roots (#1494)', () => {

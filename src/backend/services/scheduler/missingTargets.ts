@@ -16,6 +16,15 @@ export async function missingTargets(executions: readonly PlannedExecution[]): P
   const standIn = standInModel(models);
   const missing = new Map<string, MissingInChat>();
   const gone = new Map<string, GoneThing>();
+  const goneAgents = new Map<string, Promise<boolean>>();
+  const checkAgentGone = (agent: string) => {
+    let pending = goneAgents.get(agent);
+    if (!pending) {
+      pending = agentIsGone(agent);
+      goneAgents.set(agent, pending);
+    }
+    return pending;
+  };
   const isMissing = async (execution: string, kind: GoneKind, id: string, goesOnWith?: MissingInChat['goesOnWith']) => {
     const key = `${kind}~${id}`;
     const thing = gone.get(key) ?? await goneThing(kind, id);
@@ -29,7 +38,7 @@ export async function missingTargets(executions: readonly PlannedExecution[]): P
       ...(isPersonaControlledPlannedExecution(execution) || execution.modelId ? [] : [flowId]),
       ...(trigger.type === 'flow-event' && trigger.source.flowId ? [trigger.source.flowId] : []),
     ].filter(agent => !flows.some(flow => flow.id === agent));
-    const [deletedAgent] = (await Promise.all(ordinary.map(async agent => (await agentIsGone(agent) ? [agent] : [])))).flat();
+    const [deletedAgent] = (await Promise.all(ordinary.map(async agent => (await checkAgentGone(agent) ? [agent] : [])))).flat();
     if (withMemory) await isMissing(id, 'memory', withMemory);
     else if (deletedAgent !== undefined) await isMissing(id, 'agent', deletedAgent);
     else if ((trigger.type === 'mcp-poll' || trigger.type === 'mcp-event') && Array.isArray(configs)

@@ -33,14 +33,14 @@ export default function WhenRead<Answer>({ from: { value, failure }, waiting, us
   if (value !== undefined) return children(value);
   const isComing = !failure || mayWorkLater(failure);
   const place = usually !== null && isComing && <Box key="place" inert sx={NAMES_ONLY}>{children(usually)}</Box>;
-  if (failure) {
-    return (
-      <>
-        <Box role="alert" sx={{ color: 'text.secondary' }}><WhyNotRead cause={failure} /></Box>
-        {place}
-      </>
-    );
-  }
   const says = waiting ?? t('common.loading');
-  return place ? <><Box role="status" sx={visuallyHidden}>{says}</Box>{place}</> : <Typography role="status" color="textSecondary">{says}</Typography>;
+  if (!failure && !place) return <Typography role="status" color="textSecondary">{says}</Typography>;
+  return (
+    <Box>
+      {failure
+        ? <Box key="says" role="alert" sx={{ color: 'text.secondary', mb: place ? 2 : 0 }}><WhyNotRead cause={failure} /></Box>
+        : <Box key="says" role="status" sx={visuallyHidden}>{says}</Box>}
+      {place}
+    </Box>
+  );
 }

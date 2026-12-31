@@ -75,7 +75,7 @@ describe('initialize', () => {
     expect(FLUJO_CLIENT_VERSION).toBe(packageJson.version);
     const connection = await connect();
     expect(connection.agentVersion).toBe('1.5.22');
-    expect(connection.capabilities).toEqual({ logout: true });
+    expect(connection.capabilities).toEqual({ logout: true, pictures: true });
     const [initialize] = await received('initialize');
     expect(initialize.params).toEqual({
       protocolVersion: 1,
@@ -213,7 +213,7 @@ describe('the line filter in front of the SDK', () => {
     mockScenario = { oversizedLineBytes: 64 * 1024 * 1024 + 16 };
     await expect(openAgyConnection(await antigravityProfileFor('synthetic-key'), 'session', { apiKey: 'synthetic-key' }))
       .rejects.toMatchObject({ code: 'protocol' });
-  }, 60_000);
+  });
 });
 
 describe('sessions on one agy', () => {

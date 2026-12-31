@@ -7,8 +7,6 @@ import {
 } from '../enduringAgents/personaProcessBoundaryHarness';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 let environment: PersonaProcessEnvironment;
 let clients: PersonaProcessClient[];
 

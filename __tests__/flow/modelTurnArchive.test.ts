@@ -62,7 +62,7 @@ describe('modelTurnArchive', () => {
     jest.restoreAllMocks();
     _setModelTurnArchiveDirForTests(previousDir);
     process.env.FLUJO_DATA_DIR = dataDir;
-    await fs.rm(tempDir, { recursive: true, force: true });
+    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const requestOf = (messages: readonly FlujoChatMessage[], conversationId = 'chat', wire = wireOf(messages)) => ({
@@ -144,7 +144,7 @@ describe('modelTurnArchive', () => {
         expect(await readText('chat', before)).toBe(expected);
       }
     }
-  }, 60_000);
+  });
 
   it('keeps what came after a write that a power cut ended, and what is said again', async () => {
     const said = [message(0), message(1, 3_000)], log = path.join(tempDir, 'chat', 'turns.log');
@@ -200,7 +200,7 @@ describe('modelTurnArchive', () => {
     expect(bytes).toBeGreaterThan(80 * 1024 * 1024);
     expect(longest).toBeLessThan(1024 * 1024);
     expect(await bytesOf()).toBeLessThan(1024 * 1024);
-  }, 60_000);
+  });
 
   it('stops reading, and lets go of the files, when nobody wants the answer any more', async () => {
     const { id } = await archiveModelDispatch(requestOf(Array.from({ length: 2_000 }, (_, index) => message(index, 1_500))));

@@ -5,6 +5,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ContextCompactionEvent } from '@/shared/types/contextCompaction';
 import type { Model } from '@/shared/types/model';
 import type { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
+import { resolveModelAdapter } from '@/shared/types/model/provider';
 import type { StorageKey } from '@/shared/types/storage/storage';
 import { createLogger } from '@/utils/logger';
 import { shortTurn } from '@/utils/shortTurn';
@@ -26,8 +27,8 @@ import { isManualCompactionPending, markManualCompactionAttempted } from '../com
 import { resolveEffectiveCompaction, type EffectiveCompaction } from '../handlers/resolveEffectiveCompaction';
 import { getCompactionGlobalSettings } from '../handlers/modelHandlerSettings';
 import type { GenerateCompletion } from '../handlers/modelCompletionContract';
-import type { WireCompactionResult } from '../handlers/wireCompaction';
-import type { SharedState } from '../types';
+import { probeCliSessionResume, type WireCompactionResult } from '../handlers/wireCompaction';
+import type { CodexSessionMetadata, SharedState } from '../types';
 import { appendToArchive, writeArchiveTree } from './archive';
 import { archiveWriter } from './archiveFiles';
 import { resolveContextBudget, type ContextBudget } from './budget';
@@ -95,6 +96,8 @@ export type WireContextStep = {
   maxTokens?: number;
   nodeCompaction?: { compactionMode?: 'auto' | 'off'; compactionKeepTokens?: number };
   tools?: OpenAI.ChatCompletionFunctionTool[];
+  sessionResume?: boolean;
+  codexSession?: CodexSessionMetadata;
   modelCatalogAdmission?: ModelCatalogAdmission;
   durableContext?: FlowDurableMutationContext;
   shouldAbort?: () => boolean;
@@ -128,13 +131,41 @@ function toldWindow({ nodeId, history }: WireContextStep, source: FlujoChatMessa
   return before === undefined ? runtimeWindow(history.chat, nodeId) ?? null : before;
 }
 
+const UNBOUNDED_WINDOW: ContextBudget = {
+  limits: [{ name: 'model-window', limit: Number.MAX_SAFE_INTEGER, measure: () => 0 }],
+};
+
 /** How this step's requests are measured and folded; undefined when the step never folds. */
-async function foldSettings(step: WireContextStep, source: FlujoChatMessage[]) {
-  const { nodeId, model, maxTokens, nodeCompaction, tools } = step;
+async function foldSettings(
+  step: WireContextStep,
+  source: FlujoChatMessage[],
+  previous?: ContextCheckpoint,
+  forNextTurn = false,
+) {
+  const { conversationId, nodeId, model, maxTokens, nodeCompaction, tools, sessionResume, codexSession } = step;
   const settings = resolveEffectiveCompaction(nodeCompaction, model, await getCompactionGlobalSettings());
   if (!settings.enabled) return undefined;
+  const route = resolveModelAdapter(model.provider, model.adapter);
+  let cliSessionResuming = false;
+  if (sessionResume && conversationId && nodeId && (route === 'antigravity-cli' || route === 'codex-cli')) {
+    const baseWire = !step.history && previous
+      ? (await buildTurnContext({ messages: source, previous, budget: UNBOUNDED_WINDOW }, {})).wire
+      : source;
+    const probeMessages = forNextTurn
+      ? [...baseWire, { id: '__next_turn_probe__', timestamp: 0, role: 'user' as const, content: '.' }]
+      : baseWire;
+    const probed = await probeCliSessionResume({
+      sessionResume, conversationId, nodeId, modelAdapter: route, projectedMessages: probeMessages, codexSession,
+    });
+    cliSessionResuming = probed.cliSessionMayResume;
+  }
   const told = toldWindow(step, source);
-  const budget = resolveContextBudget({ ...model, contextWindow: windowOf(model.contextWindow, told) }, tools, maxTokens);
+  const budget = resolveContextBudget(
+    { ...model, contextWindow: windowOf(model.contextWindow, told) },
+    tools,
+    maxTokens,
+    { cliSessionResuming },
+  );
   return { told, input: { budget, reportedBy: nodeId, ...foldPoints(budget, model, settings) } };
 }
 
@@ -269,7 +300,7 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
   if (history && !goesOn && !source.some(message => message.id === previous?.boundaryId)) return;
 
   const write = async (): Promise<PreparedFold | undefined> => {
-    const settings = await foldSettings(step, source);
+    const settings = await foldSettings(step, source, previous, true);
     if (!settings) return undefined;
     const cancelled = () => preparation.abandoned?.()
       || deps.isConversationCancelled(conversationId) || isConversationDeleted(conversationId)
@@ -326,14 +357,21 @@ export async function buildWireContext(
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   const request = state?.compactionRequest;
   const forced = isManualCompactionPending(request);
-  if (forced && state) state.compactionRequest = markManualCompactionAttempted(request, Date.now());
+  const consumeRequest = () => {
+    if (forced && state && state.compactionRequest === request) {
+      state.compactionRequest = markManualCompactionAttempted(request, Date.now());
+    }
+  };
 
-  const settings = await foldSettings(step, source);
-  if (!settings) return null;
-  const { told, input } = settings;
-  const { budget } = input;
   const scope = checkpointScope(nodeId, view);
   const previous = history ? history.checkpoint : currentCheckpoint(state, scope, source);
+  const settings = await foldSettings(step, source, previous, false);
+  if (!settings) {
+    consumeRequest();
+    return null;
+  }
+  const { told, input } = settings;
+  const { budget } = input;
   const preparation = conversationId ? foldsInPreparation.get(preparationKey(conversationId, scope)) : undefined;
   if (forced && preparation) preparation.abandoned = () => true;
 
@@ -391,11 +429,12 @@ export async function buildWireContext(
   try {
     const result = await buildTurnContext({ messages: source, previous, whole: history?.whole, force: forced, ...input }, foldDeps);
     await shortTurn();
+    if (!cancelled()) consumeRequest();
     if (result.adopted) addCost(cost, result.adopted.cost);
     if (result.rolled && result.checkpoint) result.checkpoint = { ...result.checkpoint, runtimeWindow: told };
 
     const isStillTrue = state?.contextCheckpoints?.[scope]?.boundaryId === previous?.boundaryId;
-    if (result.checkpointChanged && state && result.checkpoint && isStillTrue) {
+    if (result.checkpointChanged && state && result.checkpoint && isStillTrue && !cancelled()) {
       state.contextCheckpoints = { ...state.contextCheckpoints, [scope]: result.checkpoint };
       if (result.rolled) state.preparedFolds = withoutScope(state.preparedFolds, scope);
       try {
@@ -450,8 +489,14 @@ export async function buildWireContext(
         fillBefore: result.fillBefore, fillAfter: result.fillAfter, ms: Date.now() - startedAt,
       });
     }
+    const unclippedWireMessages = result.clippedIds.length > 0
+      ? (result.checkpoint
+          ? (await buildTurnContext({ messages: source, previous: result.checkpoint, budget: UNBOUNDED_WINDOW }, {})).wire
+          : source)
+      : undefined;
     return {
       wireMessages: result.wire,
+      ...(unclippedWireMessages ? { unclippedWireMessages } : {}),
       summarizedMessageIds: folded.map(message => message.id),
       truncatedMessageIds: result.clippedIds,
       event,

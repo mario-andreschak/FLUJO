@@ -40,11 +40,15 @@ function createTurnKeeper() {
   };
 }
 
-function makeTurnOfOwn({ clientId, text, files, acceptedAt, to, writtenBy }: OwnMessage): TalkTurn {
+function makeTurnOfOwn({ clientId, text, files, skills, acceptedAt, to, writtenBy }: OwnMessage): TalkTurn {
   const request: FlujoChatMessage = {
     id: clientId, role: 'user', content: text, timestamp: acceptedAt, meetingTo: to, writtenBy,
+    ...(skills?.length ? { skills: [...skills] } : {}),
     media: files?.map(({ name, mimeType, href, uri }) => ({
-      type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const, name, mimeType, url: href ?? uri,
+      type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const,
+      ...(name ? { name } : {}),
+      ...(mimeType && !mimeType.endsWith('/*') ? { mimeType } : {}),
+      url: href ?? uri,
     })),
   };
   return {
@@ -285,6 +289,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
           endedAt={loaded.at(-1)?.endedAt ?? 0}
           state={state}
           app={run?.app}
+          name={run?.agent}
           why={run?.waitsFor === 'machine' && run.there ? waitsWords(run, i18n) : undefined}
         />
       </div>

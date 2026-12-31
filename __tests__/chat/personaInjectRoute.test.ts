@@ -199,27 +199,16 @@ describe('Persona conversation injection route', () => {
     },
   );
 
-  it('keeps the live Persona-less route response and inbox delivery unchanged', async () => {
+  it('sends a message for a run without a Persona like any other one, so it is not lost when that run is just ending', async () => {
     conversationStates.set(CONVERSATION_ID, state());
 
-    const response = await inject({ id: 'legacy-message', content: 'Legacy correction' });
+    const response = await inject({ id: 'sent-message', content: 'A correction' });
 
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      status: 'queued',
-      conversation_id: CONVERSATION_ID,
-      message_id: 'legacy-message',
-    });
-    expect(mockEnqueueSteeringMessage).toHaveBeenCalledTimes(1);
-    expect(mockEnqueueSteeringMessage).toHaveBeenCalledWith(
-      CONVERSATION_ID,
-      expect.objectContaining({
-        id: 'legacy-message',
-        role: 'user',
-        content: 'Legacy correction',
-        injected: true,
-      }),
-    );
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({ accepted: true, conversation_id: CONVERSATION_ID, message_id: 'sent-message' });
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      CONVERSATION_ID, expect.objectContaining({ clientId: 'sent-message', text: 'A correction', when: 'now' }), undefined);
+    expect(mockEnqueueSteeringMessage).not.toHaveBeenCalled();
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
     expect(mockLoadItem).not.toHaveBeenCalled();
   });

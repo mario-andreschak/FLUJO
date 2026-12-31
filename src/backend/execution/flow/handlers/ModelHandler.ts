@@ -46,12 +46,7 @@ import {
   createDiscardedUsageLedger, isEmptyStoppedCompletionError, planEmptyLengthRecovery, type EmptyLengthRecovery,
 } from './emptyCompletionRecovery';
 import { isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
-import {
-  normalizeModelTemperature,
-  requestTemperature,
-  resolveModelAdapter,
-  supportsLocalModelAuth,
-} from '@/shared/types/model/provider';
+import { normalizeModelTemperature, requestTemperature, resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { OpenAiUsageLike } from '@/backend/services/model/adapters/openaiUsage';
 import { prepareOpenAiPromptCacheWire } from '@/backend/services/model/adapters/openaiPromptCaching';
@@ -60,7 +55,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { withTurnServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
-import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
+import { readResourceExecutor, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import type { LocalToolCall, ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
@@ -98,6 +93,7 @@ import { refitWireAfterContextOverflow } from './contextOverflowRetry';
 import { createProviderAttemptRecorder, usageFromProviderResult } from './providerAttemptStatistics';
 import { recordFlujoNotice } from '../flujoControlMessage';
 import { publishNativeOriginalSession } from './nativeOriginalPublication';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const log = createLogger('backend/flow/execution/handlers/ModelHandler'
   // , LOG_LEVEL.VERBOSE // override for the current file
@@ -345,15 +341,16 @@ export class ModelHandler {
       model: { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
         compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent },
       maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
-      tools, modelCatalogAdmission: input.modelCatalogAdmission, durableContext, shouldAbort,
+      tools, sessionResume, codexSession, modelCatalogAdmission: input.modelCatalogAdmission, durableContext, shouldAbort,
     };
     const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages, contextCompactionProgress(onSessionEvent));
     showContextSummaryAfterCompaction(compaction, conversationId, nodeId, emit);
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });
-    const { antigravityMayResume, claudeMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId,
-      modelAdapter, projectedMessages: effectiveMessages, codexSession, fresh: compaction?.rolled });
+    const sessionHistorySource = compaction?.unclippedWireMessages ?? effectiveMessages;
+    const { antigravityMayResume, claudeMayResume, codexMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId,
+      modelAdapter, projectedMessages: sessionHistorySource, codexSession, fresh: compaction?.rolled });
 
     letRequestGoFirst(input.modelCatalogAdmission?.model);
     // Call generateCompletion once with the materialized provider projection.
@@ -387,8 +384,7 @@ export class ModelHandler {
       shouldEndAgenticTurn,
       runResourceMarkers, toolResults: input.toolResults,
       sessionResume,
-      antigravityMayResume,
-      claudeMayResume,
+      antigravityMayResume, claudeMayResume, codexMayResume, sessionHistorySource,
       ephemeralWireMessages,
       systemPromptPolicy: input.systemPromptPolicy, guidanceLevel: input.guidanceLevel,
       onSessionEvent,
@@ -585,7 +581,7 @@ export class ModelHandler {
 
       // Resolve and decrypt the API key. Local-auth adapters accept an empty
       // key to use the host CLI's supported login; each adapter owns that auth.
-      const resolvedKey = ownerBound ? '' : await modelService.resolveAndDecryptApiKey(model.ApiKey);
+      const resolvedKey = ownerBound ? '' : await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
       const decryptedApiKey = ownerBound ? '' :
         resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
       if (decryptedApiKey === null) {
@@ -608,7 +604,7 @@ export class ModelHandler {
       const prepared = await prepareProviderWire(modelId, model, messages, tools, opts);
       if ('success' in prepared) return prepared;
       let { apiMessages, apiSourceIds } = prepared;
-      const { ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages } = prepared;
+      const { sessionHistoryMessages, ephemeralTailCount, sanitizedTools, modelInputForArchive, keepRecentMessages, inputBudget, prepareImages } = prepared;
 
       // Official OpenAI Chat Completions cache strategy. Process-node calls move
       // their node-specific system instruction behind the wired conversation;
@@ -771,15 +767,11 @@ export class ModelHandler {
         const recoveryExecutors = opts && !opts.nativeBrokerAuthority && !opts.executionExtensionContext
           && attemptTools?.some(tool => tool.function.name === READ_RESOURCE_TOOL_NAME)
           && !opts.localToolExecutors?.[READ_RESOURCE_TOOL_NAME]
-          ? { ...opts.localToolExecutors, [READ_RESOURCE_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
-              const outcome = await executeRunResourceTool(READ_RESOURCE_TOOL_NAME, args, {
-                conversationId: opts.conversationId,
-                maxImageTokens: model.contextWindow ? Math.min(8192, Math.floor(model.contextWindow / 8)) : 8192,
-                node: opts.nodeId ? { nodeId: opts.nodeId, nodeType: 'process' } : undefined,
-                ...opts.durableContext,
-              });
-              return nativeRunResourceResult(outcome);
-            } }
+          ? { ...opts.localToolExecutors, [READ_RESOURCE_TOOL_NAME]: readResourceExecutor(model.contextWindow, {
+              conversationId: opts.toolResults?.store ?? opts.conversationId,
+              node: opts.nodeId ? { nodeId: opts.nodeId, nodeType: 'process' } : undefined,
+              ...opts.durableContext,
+            }) }
           : opts?.localToolExecutors;
         const localToolExecutors = recoveryExecutors
           ? Object.fromEntries(
@@ -817,6 +809,7 @@ export class ModelHandler {
                 attemptMessages,
                 opts?.nodeId,
                 {
+                  conversationId: opts?.conversationId,
                   strictOpenAiAudioFormats:
                     model.adapter === 'openai' || model.adapter === 'openai-responses',
                   commitDurableMutation: <T>(task: () => Promise<T>) =>
@@ -886,7 +879,7 @@ export class ModelHandler {
                 routingModel = member;
                 opts?.onModelRouted?.(member.id);
                 tellWhoAnswers(opts, member);
-                const key = await modelService.resolveAndDecryptApiKey(member.ApiKey);
+                const key = await modelService.resolveAndDecryptApiKey(member.ApiKey, placeOfModel(member));
                 opaqueCredentialId = await credentialFingerprint(key ?? '').catch(() => undefined);
               },
               onProviderAttempt: (observation: {
@@ -993,7 +986,7 @@ export class ModelHandler {
                   }
                 : undefined,
               onNativeSdkFinished: opts?.nativeInvocationSessionHook ? markNativeSdkFinished : undefined,
-              messages: hydratedMessages,
+              messages: hydratedMessages, ...(preparedPromptCache.lateSystem ? {} : { sessionHistoryMessages }),
               ...(ephemeralTailCount > 0 && !preparedPromptCache.lateSystem && hydratedMessages.length === apiMessages.length
                 ? { ephemeralTailCount }
                 : {}),

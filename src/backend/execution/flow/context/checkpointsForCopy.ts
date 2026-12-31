@@ -19,8 +19,10 @@ async function withArchiveOf(from: string, to: string, { archiveUri: _uri, archi
 
 /** The summaries of a chat that hold for its copy too: the copy begins with every message they cover. */
 export async function checkpointsForCopy(source: Readonly<SharedState>, copy: SharedState): Promise<ContextCheckpoints | undefined> {
-  const differs = source.messages.findIndex((message, index) => message.id !== copy.messages[index]?.id);
-  const common = differs < 0 ? source.messages : source.messages.slice(0, differs);
+  const sourceTurns = source.messages.filter(message => message.role !== 'system');
+  const copyTurns = copy.messages.filter(message => message.role !== 'system');
+  const differs = sourceTurns.findIndex((message, index) => message.id !== copyTurns[index]?.id);
+  const common = differs < 0 ? sourceTurns : sourceTurns.slice(0, differs);
   const checkpoints = Object.entries(validateContextCheckpoints(source.contextCheckpoints, common) ?? {});
   if (!checkpoints.length) return undefined;
   const copies: ContextCheckpoints = {};

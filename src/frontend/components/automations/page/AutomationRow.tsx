@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Checkbox, Stack, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import AccessTimeRounded from '@mui/icons-material/AccessTimeRounded';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
@@ -50,12 +50,10 @@ export default function AutomationRow({ execution, sentence, shown, missing, hre
         checked={isChosen}
         onSelect={onSelect}
         selected={isChosen ?? isOpen}
-        leading={isChosen === undefined ? (
+        leading={(
           <Box aria-hidden="true" sx={{ width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: 1, bgcolor: 'action.hover', color: 'text.secondary', ...(isOpen ? { [SIDE_BY_SIDE]: { bgcolor: 'background.paper' } } : {}) }}>
             <Icon fontSize="small" />
           </Box>
-        ) : (
-          <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />
         )}
         primary={<RowName isStarred={execution.favorite}>{execution.name}</RowName>}
         secondary={sentence}

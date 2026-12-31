@@ -37,7 +37,7 @@ beforeEach(async () => {
   projects.splice(0, projects.length, repo);
 });
 
-afterEach(() => fs.rm(parent, { recursive: true, force: true }));
+afterEach(() => fs.rm(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 test('Git that cannot be read is told apart from a folder without Git', async () => {
   const plain = path.join(parent, 'plain');

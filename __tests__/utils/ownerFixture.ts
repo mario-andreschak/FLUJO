@@ -17,7 +17,7 @@ export async function installOwnerFixture(privateDirectory?: string) {
     async restore() {
       if (previous === undefined) delete process.env.FLUJO_OWNER_AUTH_FILE;
       else process.env.FLUJO_OWNER_AUTH_FILE = previous;
-      if (ownedRoot) await fs.rm(ownedRoot, { recursive: true, force: true });
+      if (ownedRoot) await fs.rm(ownedRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

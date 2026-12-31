@@ -12,11 +12,6 @@ import os from 'os';
 import path from 'path';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 
-// Each test drives the REAL crypto path, i.e. one-or-more PBKDF2(100k-iteration)
-// derivations, which is deliberately slow. Give generous headroom over the suite
-// default so CPU/CI variance doesn't flake these out (mirrors dekInvariant.test.ts).
-jest.setTimeout(60000);
-
 let tmpDir: string;
 
 type Secure = typeof import('@/utils/encryption/secure');
@@ -56,7 +51,7 @@ beforeEach(async () => {
 afterEach(async () => {
   delete process.env.FLUJO_DATA_DIR;
   clearGlobalEncryptionState();
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('USER encryption with server unlock state', () => {
@@ -170,13 +165,13 @@ describe('resolveGlobalVars honours the server unlock state', () => {
     });
 
     // Unlocked: resolves to the plaintext.
-    const resolved = await resolve.resolveGlobalVars('${global:MY_SECRET}');
+    const resolved = await resolve.resolveGlobalVars('${global:MY_SECRET}', 'compared-here');
     expect(resolved).toBe('super-secret-key');
 
     // Locked: must NOT leak plaintext or emit DEFAULT-DEK garbage. The resolver
     // catches the locked error and keeps the unresolved reference.
     session.lockServer();
-    const lockedResult = await resolve.resolveGlobalVars('${global:MY_SECRET}');
+    const lockedResult = await resolve.resolveGlobalVars('${global:MY_SECRET}', 'compared-here');
     expect(lockedResult).not.toBe('super-secret-key');
     expect(lockedResult).toBe('${global:MY_SECRET}');
   });

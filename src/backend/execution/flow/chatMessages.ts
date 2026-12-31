@@ -2,6 +2,7 @@ import type {
   ChangeAnswer, FileReference, OutboxEntry, Positions, SendAnswer, SendMessage, StopChat,
 } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { isHeldBeforeItBegan } from '@/shared/chatRun';
 import { isTimeZone } from '@/utils/shared/timeZone';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
 import { currentStarter } from '@/backend/services/accounts/context';
@@ -9,6 +10,7 @@ import { personOf } from '@/backend/services/accounts/person';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import { personAtWork } from '@/backend/services/approvals/permissions';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
+import { bringToMemberChat, holdTeams } from '@/backend/services/ultrateam/chatTeams';
 import { isConversationDeleted } from './cancellation';
 import { deliverSoon, goesOutAtOnce, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
 import { keepFiles } from './chatFiles';
@@ -29,7 +31,9 @@ import { loadConversationState } from './loadConversationState';
 import { heldRunOf } from './pausedWork';
 import { shownMessage } from './shownMessages';
 import { stopChat } from './stopChat';
+import { cancelDetachedTasksForChild } from './handlers/subflowDetachedInvocation';
 import { teamOfChat } from './teamsOfChats';
+import { hasRunningWorkflow } from './ultracode/workflowEngine';
 import type { SharedState } from './types';
 import { createLogger } from '@/utils/logger';
 
@@ -90,7 +94,11 @@ const chatIsDeleted = () => new ChatRequestError(410, 'This chat was deleted.', 
 
 async function livingChat(chat: string): Promise<SharedState | undefined> {
   if (isConversationDeleted(chat)) throw chatIsDeleted();
-  const state = await loadConversationState(chat, { throwOnReadError: true });
+  let state = await loadConversationState(chat, { throwOnReadError: true });
+  if (!state && !(await deletedConversations()).has(chat)) {
+    await bringToMemberChat(chat);
+    state = await loadConversationState(chat, { throwOnReadError: true });
+  }
   if (!state && (await deletedConversations()).has(chat)) throw chatIsDeleted();
   return state;
 }
@@ -99,9 +107,10 @@ const textOf = ({ content, written }: FlujoChatMessage): string => written ?? (i
 
 function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEntry {
   const { clientId, text, files, when } = sent;
+  const skills = sent.skills ?? message.skills;
   const { writtenBy } = message;
   return {
-    clientId, text: text || textOf(message), ...(files ? { files } : {}), when, state: 'delivered', acceptedAt: message.timestamp ?? 0,
+    clientId, text: text || textOf(message), ...(files ? { files } : {}), ...(skills?.length ? { skills: [...skills] } : {}), when, state: 'delivered', acceptedAt: message.timestamp ?? 0,
     ...(writtenBy ? { writtenBy } : {}),
   };
 }
@@ -191,7 +200,7 @@ export function messagePatchOf(value: unknown): MessagePatch {
 const ownMessage = (outbox: Outbox, clientId: string): WaitingMessage | undefined =>
   outbox.messages.find(message => message.clientId === clientId && !message.from);
 
-/** Changes a message that waits, or sends one that failed again. */
+/** Changes a message that waits, or sends one that failed again. New words are those of whoever writes them. */
 export async function patchMessage(chat: string, clientId: string, patch: MessagePatch): Promise<ChangeAnswer> {
   const change = async () => {
     const outbox = await openOutbox(chat);
@@ -211,7 +220,10 @@ export async function patchMessage(chat: string, clientId: string, patch: Messag
       if (isRewritten) throw agentHasIt();
       return { at: await positionsOf(chat) };
     }
-    const changed: WaitingMessage = { ...waiting, ...patch, state: 'waiting', why: undefined };
+    const changed: WaitingMessage = {
+      ...waiting, ...patch, state: 'waiting', why: undefined,
+      ...(isRewritten ? { sentBy: currentStarter(), linkedMachine: linkedMachineMark() } : {}),
+    };
     await changeOutbox(chat, outbox, { messages: now => now.map(message => message.clientId === clientId ? changed : message) });
     return { at: await positionsOf(chat) };
   };
@@ -245,7 +257,7 @@ export async function deleteMessage(chat: string, clientId: string): Promise<Cha
 
 /** The chat itself rests, and its team or its helpers work. */
 async function worksBeside(chat: string): Promise<boolean> {
-  if (teamOfChat(chat)?.isPaused === false) return true;
+  if (teamOfChat(chat)?.isPaused === false || hasRunningWorkflow(chat)) return true;
   const { helpersOf } = await openConversationIndex();
   return [...helpersOf(chat)].some(helper => chatRunOf(helper));
 }
@@ -256,17 +268,29 @@ async function worksBeside(chat: string): Promise<boolean> {
  */
 export async function stopWork(chat: string, { run, messages }: StopChat): Promise<ChangeAnswer> {
   const state = await livingChat(chat);
-  if (!state) throw noSuchChat();
+  if (!state) {
+    if (await cancelDetachedTasksForChild(chat)) return { at: {} };
+    throw noSuchChat();
+  }
   const working = chatRunOf(chat);
+  const notBegun = working === undefined || isHeldBeforeItBegan(working) || working.waitsFor === 'busy';
+  const hasWaitingMessage = async () => (outboxOf(chat) ?? await inOutboxLane(chat, () => openOutbox(chat)))
+    .messages.some(({ clientId }) => messages.includes(clientId));
+  const isBusyWait = working?.waitsFor === 'busy' && run === undefined && (messages.length === 0 || await hasWaitingMessage());
+  const isRunningHelper = working === undefined && run === undefined
+    && (state.parentRunId !== undefined || state.parentConversationId !== undefined || state.source === 'subflow')
+    && state.status === 'running';
   const isMeant = (run !== undefined && isWorkOf(chat, run))
     || messages.some(id => isWorkingOn(chat, id) || isStartingWith(chat, id))
-    || (working === undefined && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id))
+    || (notBegun && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id))
+    || isBusyWait
+    || isRunningHelper
     || (working === undefined && run === undefined && await worksBeside(chat));
   if (isMeant) {
     const { status, body } = await stopChat(chat, `chat-stop-${Date.now()}`);
     if (status >= 400) throw new ChatRequestError(status, body.error ?? 'The work could not be stopped.');
-    if (teamOfChat(chat)) await (await import('@/backend/services/ultrateam')).holdTeamsOfChat(chat);
-  } else if (working === undefined && outboxOf(chat)?.messages.some(({ clientId }) => messages.includes(clientId))) {
+    await holdTeams(chat);
+  } else if (notBegun && outboxOf(chat)?.messages.some(({ clientId }) => messages.includes(clientId))) {
     await holdMessages(chat);
   }
   return { at: await positionsOf(chat) };

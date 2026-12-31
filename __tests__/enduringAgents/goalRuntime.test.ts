@@ -296,7 +296,7 @@ describe('ongoing Persona goal runtime', () => {
         };
         const conversationId = `goal-supervisor-round-${round}`;
         FlowExecutor.conversationStates.set(conversationId, {
-          conversationId, logicalRunId: claim.activity.id, flowId: revision.flowSnapshot.id,
+          conversationId, logicalRunId: claim.activity.id, flowId: revision.flowSnapshot.id, status: 'running',
           flowSnapshot: revision.flowSnapshot, executionAuthority: authority,
           personaAttribution: { personaId: persona.id, activityId: claim.activity.id, behaviorRevisionId: revision.id },
           subflowDetachedToolNameMap: { start_subflow_worker: 'delegate' },
@@ -361,7 +361,7 @@ describe('ongoing Persona goal runtime', () => {
       effect.mockRestore();
       configs.mockRestore();
     }
-  }, 30_000);
+  });
 
   it('writes a Light round only when every AI step of the Persona gets Light, keeping the goal lines word for word (#1701)', async () => {
     await inWorkspace(async () => {
@@ -532,7 +532,7 @@ describe('ongoing Persona goal runtime', () => {
       expect(older.total).toBe(12);
       expect(older.items.map(({ summary }) => summary?.slice(0, 5))).toEqual(['Way 2', 'Way 1']);
     });
-  }, 60_000);
+  });
 
   it('gives a prompt beyond 100,000 characters whole, and says how many tasks it lists and what is shortened', async () => {
     await inWorkspace(async () => {
@@ -553,7 +553,7 @@ describe('ongoing Persona goal runtime', () => {
       expect(prompt.match(/^- .*\[blocked\] Child/gm)).toHaveLength(10);
       expect(prompt).toContain('… (100 more characters: work_item_list has the whole text)');
     });
-  }, 60_000);
+  });
 
   it('reads the problem of an old attempt from where its details were put away', async () => {
     await inWorkspace(async () => {

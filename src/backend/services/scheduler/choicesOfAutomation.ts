@@ -2,6 +2,7 @@
 import type { FlowRunInput } from '@/backend/execution/flow/runFlowContract';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { forgetFolderOfChat, placeInFolder, setFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { chatFolderUse } from '@/backend/services/projects/projectAccess';
 import { getChatProject } from '@/backend/services/projects/projectStore';
 import { AutomationProblem, POLICY_OF_LEVEL, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { WorkspaceMutationError } from '@/utils/workspace';
@@ -29,16 +30,46 @@ export async function whoRuns(
   conversationId: string,
 ): Promise<Pick<FlowRunInput, 'flowId' | 'flowDefinition' | 'modelOverrides' | 'chosen'>> {
   if (!modelId && !given) return { flowId };
-  const [{ prepareSetup }, { emptyChat }, { modelService }, { standInModel }] = await Promise.all([
-    import('@/backend/execution/flow/chatSetup/prepareSetup'), import('@/backend/execution/flow/chatSetup/createChat'),
-    import('@/backend/services/model'), import('@/utils/shared/flowModelReplacement'),
+  const [{ prepareSetup }, { ChatSetupError }, { emptyChat }, { modelService }, { standInModel }] = await Promise.all([
+    import('@/backend/execution/flow/chatSetup/prepareSetup'),
+    import('@/backend/execution/flow/chatSetup/types'),
+    import('@/backend/execution/flow/chatSetup/createChat'),
+    import('@/backend/services/model'),
+    import('@/utils/shared/flowModelReplacement'),
   ]);
   const models = modelId ? await modelService.loadModels() : [];
   const ai = models.some(({ id }) => id === modelId) ? modelId : standInModel(models)?.id ?? modelId;
-  const { flowSnapshot, modelOverrides, chosen } = await prepareSetup(conversationId, emptyChat(conversationId, name), {
-    answerer: ai ? { kind: 'ai', id: ai, name: '' } : { kind: 'agent', id: flowId, name: '' },
-    apps: [], level: 'never', ...given,
-  });
+  let prepared: Awaited<ReturnType<typeof prepareSetup>>;
+  try {
+    prepared = await prepareSetup(conversationId, emptyChat(conversationId, name), {
+      answerer: ai ? { kind: 'ai', id: ai, name: '' } : { kind: 'agent', id: flowId, name: '' },
+      apps: [], level: 'never', ...given,
+    });
+  } catch (error) {
+    if (error instanceof ChatSetupError) {
+      const appName = typeof error.values?.name === 'string' ? error.values.name : undefined;
+      if (error.code === 'app_missing' && appName) {
+        const [{ mcpService }, { appCalled }] = await Promise.all([
+          import('@/backend/services/mcp'),
+          import('@/backend/services/mcp/appNames'),
+        ]);
+        const configs = await mcpService.loadServerConfigs();
+        const app = Array.isArray(configs) ? appCalled(configs, appName) : undefined;
+        throw new AutomationProblem(
+          error.message,
+          app?.disabled ? { kind: 'app-off', app: app.name } : { kind: 'app-missing', app: appName },
+        );
+      }
+      if (error.code === 'app_not_reached' && appName) {
+        throw new AutomationProblem(error.message, { kind: 'app-silent', app: appName });
+      }
+      if (error.code === 'answerer_missing' && !modelId) {
+        throw new AutomationProblem(error.message, { kind: 'agent-gone' });
+      }
+    }
+    throw error;
+  }
+  const { flowSnapshot, modelOverrides, chosen } = prepared;
   return { ...(flowSnapshot ? { flowDefinition: flowSnapshot } : { flowId }), ...(modelOverrides ? { modelOverrides } : {}), ...(chosen ? { chosen } : {}) };
 }
 
@@ -60,6 +91,9 @@ export async function takeToFolderOf(execution: PlannedExecution, conversationId
     if (!(error instanceof WorkspaceMutationError)) throw error;
     throw new AutomationProblem(`It cannot work in "${workFolder}": ${error.message}`, { kind: 'folder-gone', folder: workFolder });
   });
+  if ((await chatFolderUse(folder.path)).missing) {
+    throw new AutomationProblem(`It cannot work in "${workFolder}": the folder is missing.`, { kind: 'folder-gone', folder: workFolder });
+  }
   await setFolderOfChat(conversationId, folder);
 }
 
@@ -78,12 +112,15 @@ export async function inFolderOf<T>(
 }
 
 /** What the agent or the AI of an automation is called. */
-export async function nameOfWorker({ flowId, modelId }: PlannedExecution): Promise<string | undefined> {
+export async function nameOfWorker({ flowId, modelId, personaId }: PlannedExecution): Promise<string | undefined> {
+  const { nameOfPersona } = await import('@/backend/services/flow/listedAgents');
+  if (personaId) return nameOfPersona(personaId);
   if (modelId) {
     const { modelService } = await import('@/backend/services/model');
     const model = (await modelService.loadModels()).find(({ id }) => id === modelId);
     return model && (model.displayName || model.name);
   }
   const { flowService } = await import('@/backend/services/flow');
-  return (await flowService.getFlow(flowId))?.name;
+  const flow = await flowService.getFlow(flowId);
+  return flow?.personaOwnership ? (await nameOfPersona(flow.personaOwnership.personaId)) ?? flow.name : flow?.name;
 }

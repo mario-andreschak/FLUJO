@@ -52,7 +52,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await agent.goAway();
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true });
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('the chat an outside agent gets', () => {
@@ -199,7 +199,7 @@ describe('a question an outside agent works on', () => {
     await expect(waiting).resolves.toBe('Reviewer says yes.');
     expect(states).toEqual([{ kind: A2A_UNREACHABLE_STATUS, state: 'waiting' }, { kind: A2A_UNREACHABLE_STATUS, state: 'back' }]);
     expect(agent.asked).toHaveLength(1);
-  }, 60_000);
+  });
 
   it('goes to the next AI of a fallback list when the agent is away', async () => {
     await agent.goAway();

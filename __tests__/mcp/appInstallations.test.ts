@@ -138,7 +138,7 @@ it('installs an app from a link and starts it, without a page that waits', async
   expect(await installation()).toBeUndefined();
   expect(await tools()).toEqual(['first']);
   expect(await config()).toMatchObject({ command: 'node', args: ['app.js'], source: { type: 'github', repositoryUrl: 'https://github.com/acme/notes' } });
-}, 90_000);
+});
 
 describe('an update of an app that is in use', () => {
   const calls = async () => (await mcpService.acquireServerLease('notes')).lease!;
@@ -155,7 +155,7 @@ describe('an update of an app that is in use', () => {
     call.release();
     await ended();
     expect([await installation(), await tools()]).toEqual([undefined, ['second']]);
-  }, 90_000);
+  });
 
   it('goes on at once when a person does not want to wait', async () => {
     await installed();
@@ -167,7 +167,7 @@ describe('an update of an app that is in use', () => {
     await ended();
     expect([call.isStale(), await tools()]).toEqual([true, ['second']]);
     call.release();
-  }, 90_000);
+  });
 
   it('can be stopped while it waits, and the call goes on', async () => {
     await installed();
@@ -179,7 +179,7 @@ describe('an update of an app that is in use', () => {
     await waitUntil(async () => !isInstalling(await installation() ?? { state: 'stopped' }));
     expect([call.isStale(), await tools()]).toEqual([false, ['first']]);
     call.release();
-  }, 90_000);
+  });
 
   it('does not wait for who only listens to the app or shows its views', async () => {
     await installed();
@@ -193,7 +193,7 @@ describe('an update of an app that is in use', () => {
     expect(Date.now() - began).toBeLessThan(25_000);
     closeView();
     mcpService.unpinServer('notes', 'trigger:new-notes');
-  }, 90_000);
+  });
 });
 
 it('updates a running app and has it on again', async () => {
@@ -212,12 +212,12 @@ it('updates a running app and has it on again', async () => {
   expect(await installation()).toBeUndefined();
   expect(await tools()).toEqual(['second']);
   expect((await fs.readdir(folder('..'))).sort()).toEqual(['acme-notes']);
-}, 90_000);
+});
 
 it('says that an app is not installed when only its settings are here, as after a backup, and installs it once that works', async () => {
   await installed();
   await mcpService.disconnectServer('notes');
-  await fs.rm(folder(), { recursive: true, force: true });
+  await fs.rm(folder(), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   expect(await installation()).toMatchObject({ kind: 'install', state: 'stopped', needsInstall: true, needsFile: false });
 
   await fs.rename(made, `${made}-away`);
@@ -244,7 +244,7 @@ it('goes back to the version that works when the new one cannot be installed', a
   expect((await written()).text).toContain('no such package');
   await END(request('/', 'DELETE'), app());
   expect(await installation()).toBeUndefined();
-}, 90_000);
+});
 
 it('goes back when a person stops it', async () => {
   await installed();
@@ -256,7 +256,7 @@ it('goes back when a person stops it', async () => {
   expect(await installation()).toBeUndefined();
   expect(await read('version')).toBe('first');
   expect(await tools()).toEqual(['first']);
-}, 90_000);
+});
 
 it('goes on after an interruption, and the app rests until then', async () => {
   await installed();
@@ -275,7 +275,7 @@ it('goes on after an interruption, and the app rests until then', async () => {
   await goOn();
   await connecting;
   expect(await tools()).toEqual(['second']);
-}, 90_000);
+});
 
 it('says that the new version is not installed when nothing is left to go back to, and installs it later', async () => {
   await installed();
@@ -292,7 +292,7 @@ it('says that the new version is not installed when nothing is left to go back t
   await ended();
   expect(await installation()).toBeUndefined();
   expect(await tools()).toEqual(['second']);
-}, 90_000);
+});
 
 it('updates an app whose last download was cut off hard, which leaves the lock files of Git', async () => {
   await installed();
@@ -303,7 +303,7 @@ it('updates an app whose last download was cut off hard, which leaves the lock f
   await ended();
   expect(await installation()).toBeUndefined();
   expect(await tools()).toEqual(['second']);
-}, 90_000);
+});
 
 it('stops in the middle of a download, and can be updated afterwards', async () => {
   await installed();
@@ -324,7 +324,7 @@ it('stops in the middle of a download, and can be updated afterwards', async () 
   await start('update');
   await ended();
   expect(await tools()).toEqual(['second']);
-}, 90_000);
+});
 
 it('adds an app from a folder that is new in a repository which was downloaded before', async () => {
   await installed('/tree/main');
@@ -338,7 +338,7 @@ it('adds an app from a folder that is new in a repository which was downloaded b
   await ended('later');
   expect(await installation('later')).toBeUndefined();
   expect(await tools('later')).toEqual(['later']);
-}, 90_000);
+});
 
 it('says which folder of the link is not in the repository, and leaves the other app as it was', async () => {
   await installed('/tree/main');
@@ -347,7 +347,7 @@ it('says which folder of the link is not in the repository, and leaves the other
   await ended('gone');
   expect(await installation('gone')).toMatchObject({ state: 'failed', missingFolder: 'gone' });
   expect(await tools()).toEqual(['first']);
-}, 90_000);
+});
 
 it('keeps an app that is always on so when FLUJO is started again during its update', async () => {
   await installed();
@@ -363,7 +363,7 @@ it('keeps an app that is always on so when FLUJO is started again during its upd
   await ended();
   expect(getLifecycleDiagnostics()).toContainEqual(expect.objectContaining({ server: 'notes', pins: ['always-on'] }));
   mcpService.unpinServer('notes', 'always-on');
-}, 90_000);
+});
 
 it('stays stopped when FLUJO ends while it puts the version before back', async () => {
   await installed();
@@ -380,7 +380,7 @@ it('stays stopped when FLUJO ends while it puts the version before back', async 
   });
   expect(await read('version')).toBe('first');
   expect(await tools()).toEqual(['first']);
-}, 90_000);
+});
 
 it('keeps the version before when it cannot be put back at once', async () => {
   await installed();
@@ -395,7 +395,7 @@ it('keeps the version before when it cannot be put back at once', async () => {
   expect(await installation()).toMatchObject({ state: 'failed' });
   expect(await read('version')).toBe('first');
   expect(await tools()).toEqual(['first']);
-}, 90_000);
+});
 
 it('lets somebody who waits for a folder leave, and the next one goes on', async () => {
   let end = () => {};
@@ -428,7 +428,7 @@ it('lets a person change, switch off and delete the app meanwhile', async () => 
   await installing();
   await mcpService.deleteServerConfig('notes');
   await waitUntil(async () => !await isThere());
-}, 90_000);
+});
 
 it('keeps what the person had changed, and says where', async () => {
   await installed();
@@ -440,7 +440,7 @@ it('keeps what the person had changed, and says where', async () => {
   expect([state, git(folder(), 'show', `${keptAs}:README.md`)]).toEqual(['finished', 'mine']);
   await END(request('/', 'DELETE'), app());
   expect(await installation()).toBeUndefined();
-}, 90_000);
+});
 
 const remove = async (name = 'notes') => {
   const outcome = await deleteMcpServerAndMoveUses(name, null, null);
@@ -468,7 +468,7 @@ it('deletes what it downloaded with the last app that needs it, and not while th
   await clearExpiredTrash({ now: deletedAt + TRASH_RETENTION_MS });
   expect(await fs.readdir(folder('..'))).toEqual(['mcpb']);
   expect(await fs.readdir(folder('..', 'mcpb'))).toEqual([]);
-}, 90_000);
+});
 
 it.each([
   ['changed a file', () => fs.appendFile(folder('app.js'), '// mine')],
@@ -483,14 +483,14 @@ it.each([
   await change();
   await deleteTrashItemForGood((await remove()).id);
   expect(await isThere('app.js')).toBe(true);
-}, 90_000);
+});
 
 it('leaves the files of a deleted app while another one starts a program in there', async () => {
   await installed();
   await mcpService.updateServerConfig('other', { name: 'other', transport: 'stdio', command: 'node', args: [folder('app.js')], disabled: true } as never, { add: true });
   await deleteTrashItemForGood((await remove()).id);
   expect(await isThere('app.js')).toBe(true);
-}, 90_000);
+});
 
 it('leaves a repository the person downloaded, also when a link leads there', async () => {
   await publish('first');
@@ -501,7 +501,7 @@ it('leaves a repository the person downloaded, also when a link leads there', as
   await ended();
   await deleteTrashItemForGood((await remove()).id);
   expect(await isThere('app.js')).toBe(true);
-}, 90_000);
+});
 
 it('leaves a folder outside its own, and removes an empty one inside', async () => {
   const outside = path.join(fixture.root, 'outside');
@@ -513,7 +513,7 @@ it('leaves a folder outside its own, and removes an empty one inside', async () 
   }
   expect(await fs.readdir(outside)).toEqual([]);
   expect(await isThere('..', 'empty')).toBe(false);
-}, 90_000);
+});
 
 it('refuses what is no link to a repository, and an app that is not there', async () => {
   expect((await INSTALL(request('/', 'POST', { repositoryUrl: 'https://example.com/acme/notes' }))).status).toBe(400);

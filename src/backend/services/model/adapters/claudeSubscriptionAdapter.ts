@@ -2,6 +2,9 @@ import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/shared/utils/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { registerToolCall, releaseToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
 import OpenAI from 'openai';
 import { v4 as uuidv4, v5 as uuidv5 } from 'uuid';
@@ -22,6 +25,7 @@ import { collectClaudeAllowance, claudeAllowanceSnapshot, claudeRateLimitSignals
 import { allowanceAccountKey, recordAllowanceSnapshot, recordAllowanceSignal } from '@/backend/services/model/allowance/store';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
+import { captureAdapterToolResult } from '@/backend/services/runResources/capture';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { resolveToolResultBound, type StepToolResultLimit } from '@/shared/toolResultLimit';
@@ -40,7 +44,7 @@ import {
 import { CompletionAdapter, CompletionInput, CompletionResult, ToolResourceMarker, type SteeringDelivery } from './types';
 import { callerToolNames, callerToolResultText } from './callerTools';
 import { ClaudeCallerToolSteps } from './claudeCallerToolSteps';
-import { steeringSource, steeringText, watchSteering } from './liveSteering';
+import { prepareSteeringWireMessages, steeringSource, steeringTextOfMessages, watchSteering } from './liveSteering';
 import {
   extractMediaParts,
   extractNativeMediaParts,
@@ -332,6 +336,18 @@ export function buildUserMessage(
   return { systemPrompt: normalized.systemPrompt, content: blocks };
 }
 
+function buildClaudeSteeringContent(
+  messages: OpenAI.ChatCompletionMessageParam[],
+  resourceMarkers?: Map<string, ToolResourceMarker>,
+): string | Anthropic.ContentBlockParam[] {
+  const built = buildUserMessage(messages, resourceMarkers);
+  if (typeof built.content === 'string') return steeringTextOfMessages(messages);
+  const plainText = steeringTextOfMessages(messages);
+  const mediaBlocks = built.content.filter(block => block.type !== 'text');
+  if (mediaBlocks.length === 0) return plainText;
+  return plainText ? [{ type: 'text', text: plainText }, ...mediaBlocks] : mediaBlocks;
+}
+
 /** Count only system messages at the start of the conversation array. */
 function countLeadingSystemMessages(messages: readonly OpenAI.ChatCompletionMessageParam[]): number {
   let count = 0;
@@ -394,6 +410,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     model,
     apiKey,
     messages,
+    sessionHistoryMessages,
     ephemeralTailCount: rawEphemeralTailCount,
     tools,
     toolNameMap,
@@ -426,6 +443,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     nativeToolPort,
     nativeOriginalProcessHost,
     clientToolRelay,
+    commitDurableMutation,
     // Note: `maxTokens` is intentionally NOT destructured/applied here — and
     // neither is `temperature`. This is an agentic adapter: unlike the
     // request/response adapters (OpenAI/Anthropic/Gemini) that issue a single
@@ -488,7 +506,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     const ephemeralTailCount = Math.min(messages.length, Math.max(0, Math.floor(rawEphemeralTailCount ?? 0)));
     const durableMessages = ephemeralTailCount > 0 ? messages.slice(0, -ephemeralTailCount) : messages;
     const ephemeralTail = ephemeralTailCount > 0 ? messages.slice(-ephemeralTailCount) : [];
-    const leadingSystemMessageCount = countLeadingSystemMessages(durableMessages);
+    const historyMessages = sessionHistoryMessages ?? durableMessages;
+    const leadingSystemMessageCount = countLeadingSystemMessages(historyMessages);
     const sessionTracking =
       sessionResume && !nativeToolPort && !executionExtensionContext && conversationId && nodeId
         ? {
@@ -526,13 +545,15 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     let reusableSessionAvailable = false;
     let userContent: string | Anthropic.ContentBlockParam[] = '';
     if (sessionResume && sessionTracking) {
-      const reusable = await findReusableSession(
-        sessionTracking.key,
-        sessionTracking.prefixHash,
-        durableMessages,
-        leadingSystemMessageCount,
-        reason => { resumeReason = reason; },
-      );
+      const reusable = historyMessages.length === durableMessages.length
+        ? await findReusableSession(
+            sessionTracking.key,
+            sessionTracking.prefixHash,
+            historyMessages,
+            leadingSystemMessageCount,
+            reason => { resumeReason = reason; },
+          )
+        : undefined;
       // Only resume when there are genuinely new messages beyond the watermark;
       // an empty delta would mean "nothing new to say" (degenerate) — fall back
       // to the full flatten rather than send an empty turn.
@@ -637,11 +658,30 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       transcript.push(message);
       onTranscriptMessage?.(message);
     };
+    const cancelScope = conversationId ?? runId;
+    const perCallControllers = new Map<string, AbortController>();
+    const ensureToolCallCancel = (id: string): AbortController | undefined => {
+      if (!cancelScope) return undefined;
+      let controller = perCallControllers.get(id);
+      if (!controller) {
+        controller = registerToolCall(cancelScope, id);
+        perCallControllers.set(id, controller);
+      }
+      return controller;
+    };
+    const clearToolCallCancel = (id: string): void => {
+      if (!perCallControllers.delete(id) || !cancelScope) return;
+      releaseToolCall(cancelScope, id);
+    };
+    const clearAllToolCallCancels = (): void => {
+      for (const id of [...perCallControllers.keys()]) clearToolCallCancel(id);
+    };
     const unansweredTools = new Set<string>();
     const recordToolCall = (
       ti: Pick<ToolInteraction, 'id' | 'name' | 'argsJson'>,
       messageId?: string,
     ): void => {
+      ensureToolCallCancel(ti.id);
       unansweredTools.add(ti.id);
       recordMessage({
         role: 'assistant',
@@ -650,6 +690,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       }, messageId);
     };
     const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean; media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
+      clearToolCallCancel(ti.id);
       if (!unansweredTools.delete(ti.id)) return;
       recordMessage({
         role: 'tool',
@@ -857,11 +898,15 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             let localMedia: CallToolResult['content'] = [];
             let isError = false;
             let failed = false;
+            const perCallController = ensureToolCallCancel(callId);
+            const localSignal = perCallController && signal
+              ? AbortSignal.any([signal, perCallController.signal])
+              : (perCallController?.signal ?? signal);
             try {
               abortController.signal.throwIfAborted();
               await beforeToolDispatch?.(callId);
               abortController.signal.throwIfAborted();
-              const split = splitToolResultMedia(await localExec(args ?? {}, { signal, toolCallId: callId }) as CallToolResult);
+              const split = splitToolResultMedia(await localExec(args ?? {}, { signal: localSignal, toolCallId: callId }) as CallToolResult);
               localMedia = split.mediaItems;
               failed = split.textResult?.isError === true;
               resultContent = savedToolResult(split.textResult);
@@ -873,6 +918,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
               isError = true;
               failed = true;
+            } finally {
+              clearToolCallCancel(callId);
             }
             abortController.signal.throwIfAborted();
             if (toolScopeClosed) throw new Error('Claude tool scope has ended.');
@@ -940,29 +987,38 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             recordToolResult({ id: callId, resultContent: freshness.reason, failed: true });
             return { content: [{ type: 'text', text: freshness.reason }], isError: true };
           }
-          const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-            freshness.tool.server,
-            originalTool,
-            effectiveArgs,
-            timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
-            onToolProgress
-              ? (progress) => { if (!toolScopeClosed && !abortController.signal.aborted) onToolProgress({
-                  toolCallId: callId,
-                  name: readableName,
-                  progress: progress.progress,
-                  total: progress.total,
-                  message: progress.message,
-                }); }
-              : undefined,
-            callerNodeId,
-            abortController.signal,
-            'model',
-            // Issue #413: same canonical run owner key as the ModelHandler and
-            // Codex paths, so run-owned Bash sessions are releasable here too.
-            ownerScopeForRun({ runId, conversationId }),
-            conversationId ? { conversationId } : undefined,
-            ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
-          ));
+          const perCallController = ensureToolCallCancel(callId);
+          const mcpCallSignal = perCallController
+            ? AbortSignal.any([abortController.signal, perCallController.signal])
+            : abortController.signal;
+          let result: Awaited<ReturnType<typeof mcpService.callTool>>;
+          try {
+            result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
+              freshness.tool.server,
+              originalTool,
+              effectiveArgs,
+              timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
+              onToolProgress
+                ? (progress) => { if (!toolScopeClosed && !abortController.signal.aborted) onToolProgress({
+                    toolCallId: callId,
+                    name: readableName,
+                    progress: progress.progress,
+                    total: progress.total,
+                    message: progress.message,
+                  }); }
+                : undefined,
+              callerNodeId,
+              mcpCallSignal,
+              'model',
+              // Issue #413: same canonical run owner key as the ModelHandler and
+              // Codex paths, so run-owned Bash sessions are releasable here too.
+              ownerScopeForRun({ runId, conversationId }),
+              conversationId ? { conversationId } : undefined,
+              ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
+            ));
+          } finally {
+            clearToolCallCancel(callId);
+          }
           // A cooperative MCP abort can still return after the run lease changed.
           // Reject that late result before statistics, resource writes or a
           // transcript message can observe it.
@@ -970,7 +1026,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           abortController.signal.throwIfAborted();
           if (toolScopeClosed) throw new Error('Claude tool scope has ended.');
           if (runId) {
-            const cancelled = Boolean(abortController.signal.aborted || toolCancellationReason(result));
+            const cancelled = Boolean(mcpCallSignal.aborted || toolCancellationReason(result));
             recordStatisticsEvent(createStatisticsEvent({
               type: 'tool.invocation',
               runId,
@@ -984,27 +1040,39 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           }
           let callResult: CallToolResult;
           let resultContent: string;
+          let capturedMedia: import('@/shared/types/model/media').ModelMediaPart[] = [];
           if (result.success) {
-            callResult = result.data as CallToolResult;
-            // Media is split out BEFORE anything is measured or stringified.
-            // The Agent SDK accepts native image/audio blocks inside a
-            // tool_result, so this path is one of the few that can give the
-            // model real vision — but base64 counted against a byte budget
-            // destroyed exactly that: a ~37 KB image already exceeds the 50 KB
-            // default once JSON-stringified, so the bound replaced the whole
-            // content array (picture included) with a text marker. Bounding is
-            // a guard against TEXT flooding the context; media has its own
-            // size story and must be exempt from it.
-            const { mediaItems, textResult } = splitToolResultMedia(callResult);
-            // Match the OpenAI path's tool-result encoding (JSON of the result
-            // data), minus the media payloads — this string is also what gets
-            // recorded into the transcript, which should never carry base64.
+            const rawCallResult = result.data as CallToolResult;
+            const resultStore = !executionExtensionContext ? (toolResults?.store ?? conversationId) : undefined;
+            const captured = await captureAdapterToolResult({
+              rawResult: rawCallResult,
+              resultStore,
+              server,
+              toolName: originalTool,
+              toolCallId: callId,
+              nodeId: callerNodeId,
+              settings: runResourceSettings,
+              commitDurableMutation,
+              onCaptured: conversationId && !executionExtensionContext
+                ? entry => executionEventBus.emit(conversationId, {
+                    type: 'resource:write',
+                    ...(callerNodeId || nodeId ? { node: { nodeId: (callerNodeId ?? nodeId)! } } : {}),
+                    server: 'flujo',
+                    uri: entry.uri,
+                    name: entry.name,
+                    mimeType: entry.mimeType,
+                    size: entry.size,
+                    source: 'tool-result',
+                    toolCallId: callId,
+                  })
+                : undefined,
+            });
+            const { effectiveResult, liveMediaItems, textResult } = captured;
+            capturedMedia = captured.capturedMedia;
+            callResult = effectiveResult !== rawCallResult && liveMediaItems.length > 0
+              ? { ...effectiveResult, content: [...effectiveResult.content, ...liveMediaItems] }
+              : effectiveResult;
             resultContent = JSON.stringify(textResult);
-            // Tool-boundary bound (#251): this path bypasses ModelHandler's
-            // processToolCalls, so without bounding here the guarantee would
-            // silently not apply on Claude-subscription runs. Spill oversized
-            // results to a run resource and show a head+tail preview instead.
-            const resultStore = toolResults?.store ?? conversationId;
             if (resultStore) {
               try {
                 const settings = runResourceSettings ?? await getRunResourceSettings();
@@ -1023,12 +1091,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
                 });
                 if (bounded.spilled) {
                   resultContent = bounded.content;
-                  // callResult is what the SDK feeds the MODEL, so it must be
-                  // bounded too (not just the recorded transcript) or the model
-                  // still sees the full result on this path. Media blocks are
-                  // re-attached verbatim: the text was too big, the picture was
-                  // never the problem.
-                  callResult = withBoundedToolText(callResult, mediaItems, bounded.content);
+                  callResult = withBoundedToolText(effectiveResult, liveMediaItems, bounded.content);
                 }
               } catch (err) {
                 log.warn('boundToolResult failed on subscription path; keeping full result', err);
@@ -1059,6 +1122,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             id: callId,
             resultContent,
             failed: callResult.isError === true,
+            ...(capturedMedia.length ? { media: capturedMedia } : {}),
             ...(ui ? { ui } : {}),
           });
           return callResult;
@@ -1189,11 +1253,17 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           for (const message of delivery.messages) recordSteeringMessage(message);
           await delivery.beforeSend();
           if (inputClosed || signal?.aborted) throw new Error('Claude steering cancelled before delivery.');
+          const steeredWire = await prepareSteeringWireMessages(delivery, {
+            model,
+            conversationId,
+            nodeId,
+            commitDurableMutation,
+          });
           const uuid = uuidv5(canonicalSessionValue({ conversationId, nodeId, messages: delivery.messages.map(message => message.id) }), uuidv5.URL);
           resultCorrelation.submitted(uuid);
           yield {
             type: 'user', parent_tool_use_id: null, uuid: uuid as SDKUserMessage['uuid'],
-            message: { role: 'user', content: steeringText(delivery) },
+            message: { role: 'user', content: buildClaudeSteeringContent(steeredWire, runResourceMarkers) },
           };
           // Advancing the iterable means the SDK accepted the preceding write.
           await delivery.acknowledge();
@@ -2033,6 +2103,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       // Close also cancels outstanding local callbacks, including queries
       // that naturally ended or threw without an external stop signal.
       abortController.abort();
+      clearAllToolCallCancels();
       const processExited = await finish(async () => {
         if (nativeOriginalProcessHost) {
           await nativeOriginalProcessHost.waitForExit();
@@ -2154,12 +2225,13 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         || !sessionReusable) {
         await invalidateSession(sessionTracking.key);
       } else {
+        const transcriptHistory = sessionHistoryMessages ? toApiMessages(transcript) : transcript;
         await recordSession(sessionTracking.key, {
           sessionId: capturedSessionId,
           prefixHash: sessionTracking.prefixHash,
-          seenMessageCount: durableMessages.length + transcript.length,
+          seenMessageCount: historyMessages.length + transcriptHistory.length,
           leadingSystemMessageCount,
-          historyHash: computeHistoryHash([...durableMessages, ...transcript], leadingSystemMessageCount),
+          historyHash: computeHistoryHash([...historyMessages, ...transcriptHistory], leadingSystemMessageCount),
           usageCheckpoint: usageTracker.getCheckpoint(),
           transcriptCheckpoint,
         });

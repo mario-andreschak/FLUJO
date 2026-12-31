@@ -20,7 +20,7 @@ import { COPYABLE_SETTINGS } from './copyRules';
 import { shapeFlow, shapeModel, shapeServer, shapeSetting, type WithSecrets } from './copyShape';
 import { FleetError } from './errors';
 import { canonical } from './machineChanges';
-import { serverRelayOf } from './relayHolders';
+import { serverRelayOf } from './relayPaths';
 
 /** The things of this FLUJO that can be kept in step with another machine (#1892), and how two states are told apart. */
 

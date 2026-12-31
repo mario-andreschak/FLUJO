@@ -12,8 +12,6 @@ import type { FlujoPackage } from '@/shared/types/package/package';
 import type { PlannedExecution } from '@/shared/types/plannedExecution/plannedExecution';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 
-jest.setTimeout(60_000);
-
 /** Every setting an AI can have. The compiler asks for a new one here too. */
 const writer: Required<Omit<Model, 'fallbackPolicy' | 'ownerCredentialBinding' | 'fleet' | 'a2a'>> = {
   id: 'writer', name: 'gpt-5', displayName: 'Writer', apiName: 'writer', description: 'Writes', ApiKey: 'sk-very-private', baseUrl: 'https://ai.example/v1',

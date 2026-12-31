@@ -8,12 +8,11 @@ import { buildLaunchEnv, forwardNextShutdown } from '../../scripts/launch-next.m
 
 jest.mock('@next/env', () => ({ __esModule: true, default: { loadEnvConfig: jest.fn() } }));
 
-jest.setTimeout(60000);
 let root: string;
 beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-instance-test-')); });
 afterEach(async () => {
   expect(path.basename(root)).toMatch(/^flujo-instance-test-/);
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 const environment = () => ({ FLUJO_EXPOSURE_MODE: 'localhost', FLUJO_LOCAL_INSTANCE_DIR: path.join(root, 'instances'),
   FLUJO_DATA_DIR: path.join(root, 'data') });

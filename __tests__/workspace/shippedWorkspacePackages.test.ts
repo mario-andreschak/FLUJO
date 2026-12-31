@@ -55,7 +55,7 @@ describe('workspace copies of shipped application packages', () => {
     else process.env.FLUJO_APP_ROOT = previousApp;
     if (previousData === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previousData;
-    await fs.rm(fixture, { recursive: true, force: true });
+    await fs.rm(fixture, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('creates independent package sources for each workspace without moving templates or runtime data', async () => {
@@ -198,7 +198,7 @@ describe('workspace copies of shipped application packages', () => {
     expect(evidence.warnings).toEqual([]);
     expect(evidence.runtimeError).toBeUndefined();
     expect(evidence.values).toEqual(['external dependency works']);
-  }, 35_000);
+  });
 
   it('preserves existing edits across repeated startup and application updates; future copies use the new template', async () => {
     await release('3.48.0');
@@ -323,7 +323,7 @@ describe('workspace copies of shipped application packages', () => {
     await fs.mkdir(lock);
     await fs.writeFile(path.join(lock, 'owner.json'), JSON.stringify({ ...await getRuntimeProcessIdentity(), at: Date.now(), id: 'other' }));
     let released = false;
-    const release1s = setTimeout(() => { released = true; void fs.rm(lock, { recursive: true, force: true }); }, 1_000);
+    const release1s = setTimeout(() => { released = true; void fs.rm(lock, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }, 1_000);
     try {
       await ensureShippedWorkspacePackages(getWorkspaceDir('fresh-lock'));
     } finally {
@@ -359,7 +359,7 @@ describe('workspace copies of shipped application packages', () => {
     await fs.writeFile(path.join(newer, 'package.json'), JSON.stringify({ name: 'flujo-ai', version: '3.50.0' }));
     await fs.writeFile(path.join(newer, 'mcp-servers/bash/dist/index.js'), 'export const value = "newer build";');
     await ensureShippedWorkspacePackages(getWorkspaceDir('newer-broken'), newer, ['bash']);
-    await fs.rm(path.join(newer, 'node_modules'), { recursive: true });
+    await fs.rm(path.join(newer, 'node_modules'), { recursive: true, maxRetries: 10, retryDelay: 100 });
 
     await ensureShippedWorkspacePackages(getWorkspaceDir('newer-broken'), application, ['bash']);
     expect(await fs.realpath(copied('newer-broken', 'bash/node_modules'))).toBe(await fs.realpath(path.join(application, 'node_modules')));
@@ -381,7 +381,7 @@ describe('workspace copies of shipped application packages', () => {
     expect(await fs.realpath(links)).toBe(await fs.realpath(path.join(newer, 'node_modules')));
 
     // Once the newer installation is gone, the older one takes the copy back with its own dependencies.
-    await fs.rm(newer, { recursive: true });
+    await fs.rm(newer, { recursive: true, maxRetries: 10, retryDelay: 100 });
     await ensureShippedWorkspacePackages(getWorkspaceDir('newer-code'), application, ['bash']);
     await expect(fs.readFile(copied('newer-code', 'bash/dist/index.js'), 'utf8')).resolves.toBe('export { value } from "fixture-dependency";');
     expect(await fs.realpath(links)).toBe(await fs.realpath(path.join(application, 'node_modules')));
@@ -439,9 +439,9 @@ describe('workspace copies of shipped application packages', () => {
 
   it('clones distributed artifacts when a packaged application has no source tree or shared build helper', async () => {
     for (const descriptor of SHIPPED_MCP_SERVERS) {
-      await fs.rm(path.join(application, 'mcp-servers', descriptor.packageDirectory, 'src'), { recursive: true });
+      await fs.rm(path.join(application, 'mcp-servers', descriptor.packageDirectory, 'src'), { recursive: true, maxRetries: 10, retryDelay: 100 });
     }
-    await fs.rm(path.join(application, 'mcp-servers/shared'), { recursive: true });
+    await fs.rm(path.join(application, 'mcp-servers/shared'), { recursive: true, maxRetries: 10, retryDelay: 100 });
     await fs.rm(path.join(application, 'mcp-servers/embed-shared.mjs'));
     await createWorkspace('packaged');
     await expect(fs.readFile(copied('packaged', 'bash/dist/index.js'), 'utf8')).resolves.toContain('fixture-dependency');
@@ -450,7 +450,7 @@ describe('workspace copies of shipped application packages', () => {
 
   it('rejects a linked source tree and rolls back only the newly-created workspace', async () => {
     const source = path.join(application, 'mcp-servers/bash/src');
-    await fs.rm(source, { recursive: true });
+    await fs.rm(source, { recursive: true, maxRetries: 10, retryDelay: 100 });
     await fs.symlink(path.join(application, 'mcp-servers/filesystem/src'), source,
       process.platform === 'win32' ? 'junction' : 'dir');
     await expect(createWorkspace('unsafe')).rejects.toThrow('must not contain links');
@@ -499,7 +499,7 @@ describe('workspace copies of shipped application packages', () => {
 
   it('repairs missing dependencies without overwriting edits and rejects an unrelated package', async () => {
     await createWorkspace('existing');
-    await fs.rm(copied('existing', 'bash/node_modules'), { recursive: true });
+    await fs.rm(copied('existing', 'bash/node_modules'), { recursive: true, maxRetries: 10, retryDelay: 100 });
     await fs.writeFile(copied('existing', 'bash/src/index.ts'), 'preserved');
     await ensureShippedWorkspacePackages(getWorkspaceDir('existing'), application, ['bash']);
     expect(await fs.realpath(copied('existing', 'bash/node_modules'))).toBe(await fs.realpath(path.join(application, 'node_modules')));
@@ -522,7 +522,7 @@ describe('workspace copies of shipped application packages', () => {
     await expect(fs.readFile(path.join(application, 'node_modules/fixture-dependency/index.js'), 'utf8')).resolves.toContain('works');
 
     // The installation the link points at can also be gone, as after a clean or a move.
-    await fs.rm(other, { recursive: true });
+    await fs.rm(other, { recursive: true, maxRetries: 10, retryDelay: 100 });
     await ensureShippedWorkspacePackages(getWorkspaceDir('shared-data'), application, ['bash']);
     expect(await fs.realpath(links)).toBe(await fs.realpath(path.join(application, 'node_modules')));
   });
@@ -566,7 +566,7 @@ describe('workspace copies of shipped application packages', () => {
 
   describe('a package whose whole dist folder is missing', () => {
     const failureOf = (pending: Promise<unknown>) => pending.then(() => new Error('expected a failure'), (error: Error) => error);
-    const removeDist = (root: string) => fs.rm(path.join(root, 'dist'), { recursive: true });
+    const removeDist = (root: string) => fs.rm(path.join(root, 'dist'), { recursive: true, maxRetries: 10, retryDelay: 100 });
 
     it('names the package and "npm run build:mcp" in a source checkout that was never built', async () => {
       await removeDist(path.join(application, 'mcp-servers/bash'));
@@ -578,7 +578,7 @@ describe('workspace copies of shipped application packages', () => {
     });
 
     it('asks a packaged installation without sources to be reinstalled', async () => {
-      await fs.rm(path.join(application, 'mcp-servers/bash/src'), { recursive: true });
+      await fs.rm(path.join(application, 'mcp-servers/bash/src'), { recursive: true, maxRetries: 10, retryDelay: 100 });
       await removeDist(path.join(application, 'mcp-servers/bash'));
       const { message } = await failureOf(createWorkspace('broken-install'));
       expect(message).toContain('Shipped package is not built: bash.');
@@ -651,7 +651,7 @@ describe('workspace copies of shipped application packages', () => {
     }));
     await createWorkspace('repair');
     const dependencies = copied('repair', 'filesystem/node_modules');
-    await fs.rm(dependencies, { recursive: true });
+    await fs.rm(dependencies, { recursive: true, maxRetries: 10, retryDelay: 100 });
     await fs.writeFile(copied('repair', 'filesystem/src/index.ts'), 'preserved edit');
     const originalSymlink = fs.symlink.bind(fs);
     const spy = jest.spyOn(fs, 'symlink');

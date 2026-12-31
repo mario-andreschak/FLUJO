@@ -6,8 +6,6 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import os from 'node:os';
 
-jest.setTimeout(60_000);
-
 type Report = {
   kind: string;
   pid: number;
@@ -70,7 +68,7 @@ afterEach(async () => {
   if (path.dirname(resolvedSandbox) !== path.resolve(os.tmpdir()) || !path.basename(resolvedSandbox).startsWith('flujo-execution-process-ordering-')) {
     throw new Error('Unsafe execution-process fixture cleanup');
   }
-  await fs.rm(resolvedSandbox, { recursive: true, force: true });
+  await fs.rm(resolvedSandbox, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function start(phase: 'pause' | 'resume', conversationId: string): OwnedChild {

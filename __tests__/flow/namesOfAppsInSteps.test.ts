@@ -39,6 +39,22 @@ test('a call of an AI with a loop of its own has that name at once, while it wor
   const emit = jest.fn();
   const live = createLiveModelProjection({ emit, toolNameMap, durableContext: {} });
   live.onTranscriptMessage?.({ id: 'step', role: 'assistant', content: '', timestamp: 1, tool_calls: calls } as FlujoChatMessage);
+  live.onTranscriptMessage?.({ id: 'step-res', role: 'tool', tool_call_id: 'call-notes-laptop_note', content: 'saved', timestamp: 2 } as FlujoChatMessage);
   await live.finish();
   expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'message', message: expect.objectContaining({ mcpToolCalls: target }) }));
+  expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'tool:call',
+    toolCallId: 'call-notes-laptop_note',
+    tool: 'note',
+    app: 'notes-laptop',
+    appShownAs: 'notes · Laptop',
+  }));
+  expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'tool:result',
+    toolCallId: 'call-notes-laptop_note',
+    tool: 'note',
+    app: 'notes-laptop',
+    appShownAs: 'notes · Laptop',
+    isError: false,
+  }));
 });

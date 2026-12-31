@@ -6,6 +6,7 @@ import {
 import { Result } from '../errors';
 import { createMCPError } from '../errorFactory';
 import { mcpService } from '@/backend/services/mcp';
+import { currentServerName } from '@/backend/services/mcp/appNames';
 import { untilAppIsReady } from '@/backend/services/mcp/untilAppIsReady';
 
 const log = createLogger('backend/flow/execution/handlers/MCPHandler');
@@ -17,7 +18,8 @@ export class MCPHandler {
   static async executeMCP(
     input: MCPExecutionInput
   ): Promise<Result<MCPExecutionResult>> {
-    const { mcpServer, enabledTools, nodeId, nodeRoots } = input;
+    const { enabledTools, nodeId, nodeRoots } = input;
+    const mcpServer = await currentServerName(input.mcpServer);
     
     // Add verbose logging of the input
     log.verbose('executeMCP input', JSON.stringify(input));

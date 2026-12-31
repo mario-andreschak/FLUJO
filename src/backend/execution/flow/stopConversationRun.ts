@@ -1,6 +1,8 @@
+import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { persistConversationAtRest, persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
 import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
@@ -11,6 +13,7 @@ import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { answerStoppedCalls } from '@/backend/execution/flow/stoppedCalls';
 import { CallStopped } from '@/shared/utils/stoppedCall';
 import { stopStart } from '@/backend/execution/flow/chatDelivery';
+import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { holdMessages } from '@/backend/execution/flow/chatOutbox';
 import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoordinator';
 import { clearSteeringInbox } from '@/backend/execution/flow/steeringInbox';
@@ -86,7 +89,52 @@ export async function endStandingPersonaRun(conversationId: string, activityId: 
       setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
       return endStandingRun(chat, dropPendingInputs(chat));
     });
+    if (chatRunOf(conversationId)) executionEventBus.emit(conversationId, { type: 'run:done', status: 'error' });
   });
+}
+
+export async function endStoppedMeetingGuest(
+  conversationId: string,
+  isSetAside: (state: Omit<SharedState, 'messages'> | undefined) => boolean,
+): Promise<void> {
+  const memory = getConversationStates().get(conversationId);
+  const disk = await loadConversationFileMetadata<SharedState>(conversationId);
+  if (!isSetAside(memory) && !isSetAside(disk)) return;
+  clearPendingQuestions(conversationId);
+  clearPendingElicitations(conversationId);
+  clearPendingApprovals(conversationId);
+  const settle = withConversationExecutionLock(conversationId, async () => {
+    const chat = await loadConversationState(conversationId);
+    const saved = await loadConversationFileMetadata<SharedState>(conversationId);
+    if (!chat || (!isSetAside(chat) && !isSetAside(saved))) return;
+    if (chat.executionAuthority?.signal.aborted) delete chat.executionAuthority;
+    if (isAnsweredByPersona(chat) || !isUnderWay(chat)) {
+      const wasUnderWay = isUnderWay(chat);
+      await changeAtRest(conversationId, chat, () => {
+        setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
+        if (wasUnderWay) return endStandingRun(chat, dropPendingInputs(chat));
+        if (chat.pendingInputs?.length) dropPendingInputs(chat);
+      });
+      if (wasUnderWay) executionEventBus.emit(conversationId, { type: 'run:done', status: 'error' });
+      return;
+    }
+    await stopConversationRun(conversationId, chat, conversationId);
+  });
+  await Promise.race([settle, new Promise<void>((resolve) => setTimeout(resolve, STOPPING_HOLDS_ANSWER_MS).unref())]);
+}
+
+/** Stop also holds the goal of the chat (#1225), so FLUJO starts no new turn for it. The person's next message lets it go on. */
+export const holdGoalOnStop = (conversationId: string) => pauseChatGoal(conversationId, 'stopped').catch((error: unknown) =>
+  log.warn('Could not pause the chat goal on Stop', { conversationId, error }));
+
+/**
+ * The person leaves it at that: the work of an agent with memory had ended, so no dispatcher closes its chat. The caller
+ * holds the lock of the chat.
+ */
+export async function closeEndedPersonaRun(conversationId: string, chat: SharedState): Promise<void> {
+  await Promise.all([holdMessages(conversationId), holdGoalOnStop(conversationId)]);
+  setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
+  await savedNowOrLater(conversationId, persistConversationAtRest(conversationId, chat));
 }
 
 /**
@@ -106,10 +154,7 @@ export async function stopConversationRun(
 ): Promise<'stopped' | 'save_failed'> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
   const held = endedBy === 'stop' ? holdMessages(conversationId) : undefined;
-  // Stop also holds the chat's goal (#1225), so FLUJO starts no new goal turn.
-  // The person's next message lets it go on.
-  if (endedBy !== 'deletion') await pauseChatGoal(conversationId, 'stopped').catch((error) =>
-    log.warn('Could not pause the chat goal on Stop', { requestId, conversationId, error }));
+  if (endedBy !== 'deletion') await holdGoalOnStop(conversationId);
 
   // 3. Durably record the cancellation request BEFORE signalling the live
   // state. The legacy isCancelled flag remains the cooperative abort signal;

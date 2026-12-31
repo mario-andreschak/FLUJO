@@ -2,6 +2,7 @@ import { isHandoffToolName } from '@/shared/utils/handoffNaming';
 import { refusalText } from '@/shared/utils/refusalText';
 import type { ToolDecision } from '@/shared/types/approval';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import OpenAI from 'openai';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { v4 as uuidv4 } from 'uuid';
@@ -12,6 +13,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { registerToolCall, releaseToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { newFolder } from '@/utils/newFolder';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
@@ -19,6 +21,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
+import { captureAdapterToolResult } from '@/backend/services/runResources/capture';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { withBoundedToolText } from '@/backend/services/runResources/toolResultBound';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
@@ -31,7 +34,7 @@ import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { CompletionAdapter, CompletionInput, CompletionResult, type SteeringDelivery } from './types';
-import { steeringSource, steeringText, watchSteering, UncertainSteeringSubmissionError } from './liveSteering';
+import { prepareSteeringWireMessages, steeringSource, steeringTextOfMessages, watchSteering, UncertainSteeringSubmissionError } from './liveSteering';
 import { normalizeMessageInput } from './messageNormalization';
 import { assertCodexTransportInput } from './codexInputCompaction';
 import { startCodexToolBridge, BridgeTool } from './codexToolBridge';
@@ -339,10 +342,29 @@ export class CodexAdapter implements CompletionAdapter {
       transcript.push(message);
       onTranscriptMessage?.(message);
     };
+    const cancelScope = conversationId ?? runId;
+    const perCallControllers = new Map<string, AbortController>();
+    const ensureToolCallCancel = (id: string): AbortController | undefined => {
+      if (!cancelScope) return undefined;
+      let controller = perCallControllers.get(id);
+      if (!controller) {
+        controller = registerToolCall(cancelScope, id);
+        perCallControllers.set(id, controller);
+      }
+      return controller;
+    };
+    const clearToolCallCancel = (id: string): void => {
+      if (!perCallControllers.delete(id) || !cancelScope) return;
+      releaseToolCall(cancelScope, id);
+    };
+    const clearAllToolCallCancels = (): void => {
+      for (const id of [...perCallControllers.keys()]) clearToolCallCancel(id);
+    };
     const recordToolCall = (
       ti: Pick<ToolInteraction, 'id' | 'name' | 'argsJson'>,
       messageId?: string,
     ): void => {
+      ensureToolCallCancel(ti.id);
       unansweredTools.add(ti.id);
       recordMessage({
         role: 'assistant',
@@ -360,6 +382,7 @@ export class CodexAdapter implements CompletionAdapter {
       requestSignal?: AbortSignal,
     ): Promise<void> => {
       requestSignal?.throwIfAborted();
+      ensureToolCallCancel(ti.id);
       // Reserve the tool boundary before paced argument projection yields.
       unansweredTools.add(ti.id);
       const messageId = getStreamMessageId(`toolcall_${ti.id}`);
@@ -373,6 +396,7 @@ export class CodexAdapter implements CompletionAdapter {
       }); } finally { recordToolCall(ti, messageId); }
     };
     const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean; media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
+      clearToolCallCancel(ti.id);
       if (!unansweredTools.delete(ti.id)) return;
       recordMessage({
         role: 'tool',
@@ -536,8 +560,12 @@ export class CodexAdapter implements CompletionAdapter {
                 let localMedia: CallToolResult['content'] = [];
                 let isError = false;
                 let failed = false;
+                const perCallController = ensureToolCallCancel(callId);
+                const localSignal = perCallController && requestSignal
+                  ? AbortSignal.any([requestSignal, perCallController.signal])
+                  : (perCallController?.signal ?? requestSignal);
                 try {
-                  const localResult = await localExec(args ?? {}, { signal: requestSignal, toolCallId: callId });
+                  const localResult = await localExec(args ?? {}, { signal: localSignal, toolCallId: callId });
                   const split = splitToolResultMedia(localResult as CallToolResult);
                   localMedia = split.mediaItems;
                   failed = split.textResult?.isError === true;
@@ -547,6 +575,8 @@ export class CodexAdapter implements CompletionAdapter {
                   resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
                   isError = true;
                   failed = true;
+                } finally {
+                  clearToolCallCancel(callId);
                 }
                 requestSignal?.throwIfAborted();
                 recordToolResult({ id: callId, resultContent, failed, media: extractNativeMediaParts(localMedia) });
@@ -640,37 +670,46 @@ export class CodexAdapter implements CompletionAdapter {
             }
             log.debug('Codex tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
-            const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
-              freshness.tool.server,
-              originalTool,
-              effectiveArgs,
-              timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
-              onToolProgress
-                ? (progress) => onToolProgress({
-                    toolCallId: callId,
-                    name: readableName,
-                    progress: progress.progress,
-                    total: progress.total,
-                    message: progress.message,
-                  })
-                : undefined,
-              callerNodeId,
-              callSignal,
-              'model',
-              // Issue #413: the self-orchestrating adapters must derive the SAME
-              // run owner key as the normal ModelHandler path. Without it a
-              // Codex-driven Bash session landed under `caller:<nodeId>` and was
-              // never released when the run ended.
-              ownerScopeForRun({ runId, conversationId }),
-              conversationId ? { conversationId } : undefined,
-              ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
-            ));
+            const perCallController = ensureToolCallCancel(callId);
+            const mcpCallSignal = perCallController
+              ? AbortSignal.any([callSignal, perCallController.signal])
+              : callSignal;
+            let result: Awaited<ReturnType<typeof mcpService.callTool>>;
+            try {
+              result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
+                freshness.tool.server,
+                originalTool,
+                effectiveArgs,
+                timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
+                onToolProgress
+                  ? (progress) => onToolProgress({
+                      toolCallId: callId,
+                      name: readableName,
+                      progress: progress.progress,
+                      total: progress.total,
+                      message: progress.message,
+                    })
+                  : undefined,
+                callerNodeId,
+                mcpCallSignal,
+                'model',
+                // Issue #413: the self-orchestrating adapters must derive the SAME
+                // run owner key as the normal ModelHandler path. Without it a
+                // Codex-driven Bash session landed under `caller:<nodeId>` and was
+                // never released when the run ended.
+                ownerScopeForRun({ runId, conversationId }),
+                conversationId ? { conversationId } : undefined,
+                ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
+              ));
+            } finally {
+              clearToolCallCancel(callId);
+            }
             if (executionExtensionContext) {
               await assertExecutionExtensionCurrent(executionExtensionContext, { conversationId, runId });
             }
             await afterToolDispatch?.();
             if (runId) {
-              const cancelled = Boolean(callSignal.aborted || toolCancellationReason(result));
+              const cancelled = Boolean(mcpCallSignal.aborted || toolCancellationReason(result));
               recordStatisticsEvent(createStatisticsEvent({
                 type: 'tool.invocation',
                 runId,
@@ -684,20 +723,39 @@ export class CodexAdapter implements CompletionAdapter {
             }
             let callResult: CallToolResult;
             let resultContent: string;
+            let capturedMedia: import('@/shared/types/model/media').ModelMediaPart[] = [];
             if (result.success) {
-              callResult = result.data as CallToolResult;
-              // Media is exempt from the size bound, same rationale as the
-              // subscription path: base64 measured against a byte budget
-              // silently deleted every real image (a ~37 KB picture already
-              // blows the 50 KB default once stringified). Bound the text,
-              // forward the media blocks untouched over the MCP bridge.
-              const { mediaItems, textResult } = splitToolResultMedia(callResult);
+              const rawCallResult = result.data as CallToolResult;
+              const resultStore = !executionExtensionContext ? (toolResults?.store ?? conversationId) : undefined;
+              const captured = await captureAdapterToolResult({
+                rawResult: rawCallResult,
+                resultStore,
+                server,
+                toolName: originalTool,
+                toolCallId: callId,
+                nodeId: callerNodeId,
+                commitDurableMutation,
+                onCaptured: conversationId && !executionExtensionContext
+                  ? entry => executionEventBus.emit(conversationId, {
+                      type: 'resource:write',
+                      ...(callerNodeId || nodeId ? { node: { nodeId: (callerNodeId ?? nodeId)! } } : {}),
+                      server: 'flujo',
+                      uri: entry.uri,
+                      name: entry.name,
+                      mimeType: entry.mimeType,
+                      size: entry.size,
+                      source: 'tool-result',
+                      toolCallId: callId,
+                    })
+                  : undefined,
+              });
+              const { effectiveResult, liveMediaItems, textResult } = captured;
+              capturedMedia = captured.capturedMedia;
+              callResult = effectiveResult !== rawCallResult && liveMediaItems.length > 0
+                ? { ...effectiveResult, content: [...effectiveResult.content, ...liveMediaItems] }
+                : effectiveResult;
               resultContent = JSON.stringify(textResult);
-              // Tool-boundary bound (#251), same as the subscription path: this
-              // bypasses ModelHandler's processToolCalls, so bound here or the
-              // guarantee silently wouldn't apply on Codex runs.
-              const resultStore = toolResults?.store ?? conversationId;
-              if (resultStore && !executionExtensionContext) {
+              if (resultStore) {
                 const bound = async () => {
                   try {
                     const settings = await getRunResourceSettings();
@@ -722,7 +780,7 @@ export class CodexAdapter implements CompletionAdapter {
                   : await bound();
                 if (bounded?.spilled) {
                   resultContent = bounded.content;
-                  callResult = withBoundedToolText(callResult, mediaItems, bounded.content);
+                  callResult = withBoundedToolText(effectiveResult, liveMediaItems, bounded.content);
                 }
               }
             } else {
@@ -748,6 +806,7 @@ export class CodexAdapter implements CompletionAdapter {
               id: callId,
               resultContent,
               failed: callResult.isError === true,
+              ...(capturedMedia.length ? { media: capturedMedia } : {}),
               ...(ui ? { ui } : {}),
             });
             return callResult;
@@ -843,6 +902,37 @@ export class CodexAdapter implements CompletionAdapter {
 
     type CodexInputItem = { type: 'text'; text: string } | { type: 'local_image'; path: string };
     const inputItems: CodexInputItem[] = [];
+    const appendCodexImages = async (
+      images: ReturnType<typeof normalizeMessageInput>['images'],
+      target: CodexInputItem[],
+    ): Promise<void> => {
+      for (const image of images) {
+        if (image.base64) {
+          const dir = await ensureScratchDir();
+          const ext = codexImageExtension(image.mimeType);
+          const file = path.join(dir, `img_${tempFiles.length}.${ext}`);
+          await fs.writeFile(file, Buffer.from(image.base64, 'base64'));
+          tempFiles.push(file);
+          target.push({ type: 'local_image', path: file });
+        } else {
+          target.push({ type: 'text', text: `[image: ${image.url}]` });
+        }
+      }
+    };
+    const buildCodexSteeringPrompt = async (batch: SteeringDelivery): Promise<string | CodexInputItem[]> => {
+      const steeredWire = await prepareSteeringWireMessages(batch, {
+        model,
+        conversationId,
+        nodeId,
+        commitDurableMutation,
+      });
+      const text = steeringTextOfMessages(steeredWire);
+      const normalizedSteer = normalizeMessageInput(steeredWire, runResourceMarkers);
+      if (normalizedSteer.images.length === 0) return text;
+      const items: CodexInputItem[] = text ? [{ type: 'text', text }] : [];
+      await appendCodexImages(normalizedSteer.images, items);
+      return items;
+    };
     let bridge: Awaited<ReturnType<typeof startCodexToolBridge>> | undefined;
     let resultText = '';
     let usage: CodexUsageLike | undefined;
@@ -901,6 +991,7 @@ export class CodexAdapter implements CompletionAdapter {
       const ephemeralTailCount = Math.min(messages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
       const durableMessages = ephemeralTailCount > 0 ? messages.slice(0, -ephemeralTailCount) : messages;
       const ephemeralTail = ephemeralTailCount > 0 ? messages.slice(-ephemeralTailCount) : [];
+      const historyMessages = input.sessionHistoryMessages ?? durableMessages;
       sessionTracking =
         sessionRegistryKey && sessionResume
           ? {
@@ -909,11 +1000,11 @@ export class CodexAdapter implements CompletionAdapter {
               prefixHash: computeCodexPrefixHash(configuration, systemPrompt, effectiveBridgeTools),
             }
           : undefined;
-      if (sessionTracking) {
+      if (sessionTracking && historyMessages.length === durableMessages.length) {
         const reusable = findReusableCodexSession(
           sessionTracking.key,
           sessionTracking.prefixHash,
-          durableMessages,
+          historyMessages,
           codexSession,
         );
       if (reusable && (!ordinaryThreadPath || reusable.totalUsage) && durableMessages.length > reusable.seenMessageCount) {
@@ -937,7 +1028,7 @@ export class CodexAdapter implements CompletionAdapter {
           }
         }
         if (!resumeThreadId && ordinaryThreadPath) {
-          const candidate = findForkableCodexSession(sessionTracking.key, sessionTracking.prefixHash, durableMessages, codexSession);
+          const candidate = findForkableCodexSession(sessionTracking.key, sessionTracking.prefixHash, historyMessages, codexSession);
           if (candidate) {
             const delta = normalizeMessageInput([...durableMessages.slice(candidate.checkpoint.seenMessageCount), ...ephemeralTail], runResourceMarkers);
             if (delta.text.length || delta.images.length) {
@@ -961,20 +1052,7 @@ export class CodexAdapter implements CompletionAdapter {
       if (normalizedInput.text) {
         inputItems.push({ type: 'text', text: normalizedInput.text });
       }
-      for (const image of normalizedInput.images) {
-        if (image.base64) {
-          const dir = await ensureScratchDir();
-          const ext = codexImageExtension(image.mimeType);
-          const file = path.join(dir, `img_${tempFiles.length}.${ext}`);
-          await fs.writeFile(file, Buffer.from(image.base64, 'base64'));
-          tempFiles.push(file);
-          inputItems.push({ type: 'local_image', path: file });
-        } else {
-          // Remote URLs can't be attached (the CLI reads local paths only);
-          // reference them in text so the model at least knows they exist.
-          inputItems.push({ type: 'text', text: `[image: ${image.url}]` });
-        }
-      }
+      await appendCodexImages(normalizedInput.images, inputItems);
 
       for (const message of messages) {
         if (message.role !== 'user') continue;
@@ -995,7 +1073,7 @@ export class CodexAdapter implements CompletionAdapter {
       ]);
       if (resumeThreadId) {
         if (ordinaryThreadPath) protocolBaseline = codexSession?.totalUsage
-          ?? findReusableCodexSession(sessionTracking!.key, sessionTracking!.prefixHash, messages)?.totalUsage;
+          ?? findReusableCodexSession(sessionTracking!.key, sessionTracking!.prefixHash, historyMessages)?.totalUsage;
         else baselineSnapshot = await readCodexTokenSnapshot(runtime.home, resumeThreadId);
       }
       const config = {
@@ -1181,9 +1259,9 @@ export class CodexAdapter implements CompletionAdapter {
               if (!ordinaryThread.canSteer()) { batch.requeue(); return; }
               for (const message of batch.messages) recordSteeringMessage(message);
               await batch.beforeSend();
-              const text = steeringText(batch);
+              const steerPrompt = await buildCodexSteeringPrompt(batch);
               try {
-                if (await ordinaryThread.steer(text)) await batch.acknowledge();
+                if (await ordinaryThread.steer(steerPrompt)) await batch.acknowledge();
                 else { ordinarySessionCompatible = false; batch.requeue(); }
               } catch (error) { throw new UncertainSteeringSubmissionError(error); }
               return;
@@ -1445,10 +1523,15 @@ export class CodexAdapter implements CompletionAdapter {
             if (text) recordMessage({ role: 'assistant', content: text }, streamId(itemId));
           }
           const steeringMessages = turnSteering.messages;
-          const correction = steeringText(turnSteering);
-          nextTurnInput = providerInputStarted ? correction
-            : typeof initialInput === 'string' ? `${initialInput}\n\n${correction}`
-              : [...initialInput, { type: 'text' as const, text: correction }];
+          const correction = await buildCodexSteeringPrompt(turnSteering);
+          if (typeof correction === 'string') {
+            nextTurnInput = providerInputStarted ? correction
+              : typeof initialInput === 'string' ? `${initialInput}\n\n${correction}`
+                : [...initialInput, { type: 'text' as const, text: correction }];
+          } else {
+            nextTurnInput = providerInputStarted ? correction
+              : [...(typeof initialInput === 'string' ? [{ type: 'text' as const, text: initialInput }] : initialInput), ...correction];
+          }
           nextTurnDelivery = turnSteering;
           nextTurnWireMessages = structuredClone(steeringMessages);
           // The next answer, not the superseded pre-intervention draft, is the
@@ -1503,6 +1586,7 @@ export class CodexAdapter implements CompletionAdapter {
       // A handoff aborts the stream on purpose; only genuine errors propagate.
       if (handoffCalls.length === 0 && !endedByCaller) throw err;
     } finally {
+      clearAllToolCallCancels();
       signal?.removeEventListener('abort', onExternalAbort);
       const closingThread = ordinaryThread?.close().catch(error => {
         // Another process may still hold this Codex thread, so the next turn starts from the saved chat.
@@ -1587,8 +1671,10 @@ export class CodexAdapter implements CompletionAdapter {
       if (reusable) {
         const ephemeralTailCount = Math.min(messages.length, Math.max(0, Math.floor(input.ephemeralTailCount ?? 0)));
         const durableMessages = ephemeralTailCount > 0 ? messages.slice(0, -ephemeralTailCount) : messages;
-        const historyHash = computeCodexHistoryHash([...durableMessages, ...transcript]);
-        const seenMessageCount = durableMessages.length + transcript.length;
+        const historyBase = input.sessionHistoryMessages ?? durableMessages;
+        const transcriptHistory = input.sessionHistoryMessages ? toApiMessages(transcript) : transcript;
+        const historyHash = computeCodexHistoryHash([...historyBase, ...transcriptHistory]);
+        const seenMessageCount = historyBase.length + transcriptHistory.length;
         const completedNativeTurn = ordinaryThread?.completedTurnId?.();
         const earlier = completedCodexCheckpoints(sessionBefore).filter(checkpoint => !forkCandidate
           || checkpoint.seenMessageCount <= forkCandidate.checkpoint.seenMessageCount);

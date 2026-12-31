@@ -19,6 +19,7 @@ import { keepForUndo } from './interruptedRun';
 import { openPersonaWork, type OpenPersonaWork } from './openPersonaWork';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
+import { holdWorkflowsOfDeletedChats } from './ultracode/workflowEngine';
 import { listUltrateams } from '@/backend/services/ultrateam/teamStore';
 import type { SharedState } from './types';
 
@@ -186,6 +187,7 @@ async function deleteNow(
     stopWork(family, atWork),
     endPersonaWork(gone),
     endTeamWork(gone),
+    holdWorkflowsOfDeletedChats(gone).catch(error => log.warn('Could not stop the workflows of deleted chats.', error)),
     forgetWaitingResponsesOf(gone),
     forgetPermissionsOf(gone).catch(error => log.warn('What was allowed for deleted chats could not be taken back.', error)),
   ]).finally(atRest.resolve);

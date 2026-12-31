@@ -10,8 +10,6 @@ import { waitUntil } from '../helpers/waitFor';
 import { makeLocalRequest } from '../utils/localRequest';
 
 jest.mock('@/utils/logger', () => ({ ...jest.requireActual('@/utils/logger'), createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
-jest.setTimeout(120_000);
-
 let chats: ChatsWithAis;
 let rings = 0;
 const dropBell = registerToolSet('bell', {

@@ -11,6 +11,7 @@ import { assertOwnerRequest, MAX_OWNER_POLICY_BYTES } from '@/backend/services/s
 import {
   authenticateOwnerBearer, issueOwnerCredential, ownerPolicySchema, OWNER_SCOPES, type OwnerPolicy,
 } from '@/backend/services/security/ownerCredentials';
+import { refusalIn } from '../helpers/refusals';
 
 describe('owner credentials at real proxy and handler admission', () => {
   let directory: string;
@@ -34,7 +35,7 @@ describe('owner credentials at real proxy and handler admission', () => {
     delete process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN;
   });
   afterEach(() => {
-    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -66,7 +67,7 @@ describe('owner credentials at real proxy and handler admission', () => {
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toBe('Bearer');
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.json()).toEqual({ error: 'Unauthorized' });
+    expect(await refusalIn(response)).toEqual({ error: 'Unauthorized' });
   });
   it('uses each public AI protocol for an invalid credential', async () => {
     const messages = await proxy(request('/v1/messages', 'not-a-token', {}, 'POST'));

@@ -1,4 +1,5 @@
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 let privateFixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
 beforeEach(async () => { privateFixture = await installPrivateProfileFixture(); });
 afterEach(async () => { await privateFixture?.restore(); });
@@ -33,7 +34,7 @@ describe('browse route', () => {
   });
 
   afterEach(async () => {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('lists a directory with folders first, names case-insensitively sorted', async () => {
@@ -85,6 +86,18 @@ describe('browse route', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.path).toBe(os.homedir());
+  });
+
+  it('resolves workspace-relative app folders inside the workspace data directory', async () => {
+    const managed = path.join(getWorkspaceDataDir(), 'mcp-servers', 'Feature HTTP fixture');
+    await fs.mkdir(managed, { recursive: true });
+    await fs.writeFile(path.join(managed, 'config.json'), '{}');
+
+    const response = await call('mcp-servers/Feature HTTP fixture');
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.path).toBe(managed);
+    expect(body.entries.map((e: { name: string }) => e.name)).toContain('config.json');
   });
 
   it('400s a nonexistent path and a file path with friendly messages', async () => {

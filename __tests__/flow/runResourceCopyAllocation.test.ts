@@ -54,7 +54,7 @@ afterEach(async () => {
   if (path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('flujo-run-resource-copy-')) {
     throw new Error('Unsafe fixture cleanup directory');
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function instrument(hooks: {

@@ -11,6 +11,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import os from 'os';
 import * as storage from '@/utils/storage/backend';
+import { runResourceUriInChat } from '@/backend/services/runResources/inChat';
 import {
   writeRunResource,
   listRunResources,
@@ -18,6 +19,8 @@ import {
   readRunResource,
   readRunResourceRange,
   copyRunResourceToConversation,
+  copyFileFromPerson,
+  takeRunResourcesAlong,
   getRunResourceLocalPath,
   findRunResourceByName,
   deleteRunResources,
@@ -56,7 +59,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   _setRunResourcesDirForTests(previousDir);
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 beforeEach(() => {
@@ -504,4 +507,101 @@ it('refuses a ranged payload substituted with a directory before any descriptor 
     expect(swapped).toBe(true);
     expect(reads.every(read => read.mock.calls.length === 0)).toBe(true);
   } finally { jest.restoreAllMocks(); }
+});
+
+describe('takeRunResourcesAlong + runResourceUriInChat + copyFileFromPerson', () => {
+  it('links payloads at most 16 at once, falls back to copying, skips missing files and archives, resets lineage and strips idempotency receipts', async () => {
+    const from = 'copy_source';
+    const to = 'copy_dest';
+    const kept = await writeRunResource({
+      conversationId: from, idempotencyKey: 'effect-1', name: 'doc.txt', mimeType: 'text/plain',
+      kind: 'text', data: { text: 'hello world' }, producedBy: { source: 'user-input' },
+    }) as RunResourceEntry;
+    await executeRunResourceTool(READ_RESOURCE_TOOL_NAME, { uri: kept.uri, expected_sha256: kept.sha256 }, { conversationId: from });
+
+    const missing = await writeRunResource({
+      conversationId: from, kind: 'text', data: { text: 'vanished' }, producedBy,
+    }) as RunResourceEntry;
+    await fs.unlink(path.join(tmpDir, from, `${missing.id}.dat`));
+
+    const linkEntry = await writeRunResource({
+      conversationId: from, kind: 'link', mimeType: 'text/csv',
+      producedBy: { source: 'mcp-link', server: 'srv' }, origin: { server: 'srv', uri: 'srv://csv' },
+    }) as RunResourceEntry;
+
+    await writeRunResource({
+      conversationId: from, name: 'context-archive-1', idempotencyKey: 'context-archive-1',
+      mimeType: 'application/json', kind: 'text', data: { text: '[]' },
+      producedBy: { source: 'compaction-artifact' },
+    });
+
+    const batchIds: string[] = [];
+    for (let i = 0; i < 24; i++) {
+      const item = await writeRunResource({
+        conversationId: from, kind: 'text', data: { text: `item-${i}` }, producedBy,
+      }) as RunResourceEntry;
+      batchIds.push(item.id);
+    }
+
+    let inFlight = 0;
+    let peak = 0;
+    const realLink = fs.link.bind(fs);
+    const linkSpy = jest.spyOn(fs, 'link').mockImplementation(async (src, dst) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      try {
+        await new Promise(resolve => setImmediate(resolve));
+        if (String(src).endsWith(`${batchIds[0]}.dat`)) {
+          throw Object.assign(new Error('cross-device'), { code: 'EXDEV' });
+        }
+        return await realLink(src, dst);
+      } finally {
+        inFlight -= 1;
+      }
+    });
+
+    try {
+      const taken = await takeRunResourcesAlong(from, to);
+      expect(peak).toBeLessThanOrEqual(16);
+      expect(taken.has(kept.id)).toBe(true);
+      expect(taken.has(linkEntry.id)).toBe(true);
+      expect(taken.has(missing.id)).toBe(false);
+    } finally {
+      linkSpy.mockRestore();
+    }
+
+    const copiedEntries = await listRunResources(to);
+    expect(copiedEntries.some(e => e.producedBy.source === 'compaction-artifact')).toBe(false);
+    expect(copiedEntries.some(e => e.id === missing.id)).toBe(false);
+
+    const copiedKept = copiedEntries.find(e => e.id === kept.id)!;
+    expect(copiedKept.uri).toBe(buildRunResourceUri(to, kept.id));
+    expect(copiedKept.readBy).toEqual([]);
+    expect(copiedKept.verifications).toEqual([]);
+    expect(copiedKept.idempotencyKey).toBeUndefined();
+    expect(copiedKept.effectFingerprint).toBeUndefined();
+
+    // EXDEV fallback copied batchIds[0] intact
+    const fallbackRead = await readRunResource(buildRunResourceUri(to, batchIds[0]));
+    expect(fallbackRead?.contents.contents[0]).toMatchObject({ text: 'item-0' });
+
+    // Later write in `to` with the same idempotencyKey neither returns `copiedKept` nor throws RunResourceIdempotencyError
+    const freshWrite = await writeRunResource({
+      conversationId: to, idempotencyKey: 'effect-1', name: 'other.txt', mimeType: 'text/plain',
+      kind: 'text', data: { text: 'different content in copy' }, producedBy: { source: 'user-input' },
+    }) as RunResourceEntry;
+    expect(freshWrite.id).not.toBe(copiedKept.id);
+    expect((await readRunResource(freshWrite.uri))?.contents.contents[0]).toMatchObject({ text: 'different content in copy' });
+
+    // copyFileFromPerson returns the existing entry in `to` without storing a second one
+    const beforeCount = (await listRunResources(to)).length;
+    const reused = await copyFileFromPerson(kept.uri, to) as RunResourceEntry;
+    expect(reused.id).toBe(kept.id);
+    expect(reused.uri).toBe(buildRunResourceUri(to, kept.id));
+    expect(await listRunResources(to)).toHaveLength(beforeCount);
+
+    // runResourceUriInChat resolves to `to` when `to` has the id, and leaves unrelated chats untouched
+    expect(await runResourceUriInChat(kept.uri, to)).toBe(buildRunResourceUri(to, kept.id));
+    expect(await runResourceUriInChat(kept.uri, 'unrelated_chat')).toBe(kept.uri);
+  });
 });

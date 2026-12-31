@@ -5,6 +5,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatNewsAt, type ConversationListItem } from '@/shared/types/chatPage';
 import { useChatStore } from '../store/react';
 import { timeWords } from '../store/timeWords';
+import ChooseBox from './ChooseBox';
 import type { PlacedRow } from './listLayout';
 import { sayWhyFailed } from './rowFacts';
 import styles from './ChatList.module.css';
@@ -60,15 +61,7 @@ export const TroubleRow = memo(function TroubleRow({ placed, top, startOfToday, 
         data-row
       />
       {props.choosing && (
-        <input
-          type="checkbox"
-          className={`${styles.checkbox} ${styles.touchable}`}
-          checked={props.chosen}
-          readOnly
-          tabIndex={tabIndex}
-          aria-label={name}
-          data-part="check"
-        />
+        <ChooseBox isChosen={props.chosen} tabIndex={tabIndex} aria-label={name} />
       )}
       <span className={styles.title} data-part="title">{name}</span>
       <span className={styles.below}>

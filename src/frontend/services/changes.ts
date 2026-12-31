@@ -32,146 +32,200 @@ const ON_ITS_WAY_MS = 2_000;
 /** After a failure everything asks again after the same pauses, however rarely it is read otherwise. */
 const RETRY_MS = 2_000;
 
-const watchers = new Set<Watcher>();
 const returns = new Set<() => void>();
-let stopHearing: (() => void) | undefined;
-let timer: ReturnType<typeof setTimeout> | undefined;
-let upToDateAt = 0;
-/** Until FLUJO has said how often it sends one. */
-let signOfLifeEvery = 2_000;
-let saidHello = false;
-let failures = 0;
-let stopWatchingWindow: (() => void) | undefined;
 
 const isHidden = () => document.visibilityState === 'hidden';
 const pauseAfter = (failed: number, first: number) => Math.min(Math.max(first, LONGEST_PAUSE_MS), first * 2 ** failed);
 
-function tell(topics: readonly ChangeTopic[]): void {
-  for (const watcher of [...watchers]) if (watcher.topics().some((topic) => topics.includes(topic))) watcher.changed();
+interface Channel {
+  watchers: Set<Watcher>;
+  add(watcher: Watcher): () => void;
+  tryAtOnce(): void;
 }
 
-function waitForAWord(): void {
-  clearTimeout(timer);
-  timer = setTimeout(broke, PATIENCE_MS);
-  expectWord();
-}
+function makeChannel(workspace?: string, onEmpty?: () => void): Channel {
+  const isMain = workspace === undefined;
+  const watchers = new Set<Watcher>();
+  let stopHearing: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let upToDateAt = 0;
+  let signOfLifeEvery = 2_000;
+  let saidHello = false;
+  let failures = 0;
+  let stopWatchingWindow: (() => void) | undefined;
 
-/** When FLUJO answers a question while nothing comes over the connection, only the connection is dead. */
-function expectWord(): void {
-  reach.expectWord(signOfLifeEvery * 1.5, (cameBack) => {
-    if (cameBack) tryAtOnce();
-    else if (saidHello) broke();
-    else expectWord();
-  });
-}
-
-const askWhetherItIsThere = () => void reach.ask((cameBack) => {
-  if (cameBack) tryAtOnce();
-  else if (stopHearing) expectWord();
-});
-
-function sayItIsBack(cameBack: boolean): void {
-  for (const watcher of [...watchers]) watcher.reachable(cameBack);
-  if (cameBack) for (const back of [...returns]) back();
-}
-
-function heard(): void {
-  upToDateAt = Date.now();
-  waitForAWord();
-}
-
-function hear(word: HeardWord): void {
-  reach.heard();
-  switch (word.type) {
-    case 'hello': {
-      const cameBack = failures > 0;
-      reach.close(false);
-      serverSaysItIs(word.data.now);
-      answeredBy(word.data.build);
-      signOfLifeEvery = word.data.pingEvery;
-      saidHello = true;
-      failures = 0;
-      waitForAWord();
-      sayItIsBack(cameBack);
-      return;
-    }
-    case 'unchanged': {
-      const missed = Date.now() - upToDateAt + ON_ITS_WAY_MS;
-      heard();
-      tell(CHANGE_TOPICS.filter((topic) => word.data[topic] < missed));
-      return;
-    }
-    case 'changed':
-      heard();
-      if (word.data.topics.includes('closed')) reach.close(true);
-      if (word.data.moves) reach.moves(word.data.moves);
-      tell(word.data.topics);
-      return;
-    case 'ping':
-      serverSaysItIs(word.data.now);
-      heard();
+  function tell(topics: readonly ChangeTopic[]): void {
+    for (const watcher of [...watchers]) if (watcher.topics().some((topic) => topics.includes(topic))) watcher.changed();
   }
+
+  function expectWord(): void {
+    if (!isMain) return;
+    reach.expectWord(signOfLifeEvery * 1.5, (cameBack) => {
+      if (cameBack) tryAtOnce();
+      else if (saidHello) broke();
+      else expectWord();
+    });
+  }
+
+  function waitForAWord(): void {
+    clearTimeout(timer);
+    timer = setTimeout(broke, PATIENCE_MS);
+    expectWord();
+  }
+
+  const askWhetherItIsThere = () => {
+    if (!isMain) return;
+    void reach.ask((cameBack) => {
+      if (cameBack) tryAtOnce();
+      else if (stopHearing) expectWord();
+    });
+  };
+
+  function sayItIsBack(cameBack: boolean): void {
+    for (const watcher of [...watchers]) watcher.reachable(cameBack);
+    if (isMain && cameBack) for (const back of [...returns]) back();
+  }
+
+  function heard(): void {
+    upToDateAt = Date.now();
+    waitForAWord();
+  }
+
+  function hear(word: HeardWord): void {
+    if (isMain) reach.heard();
+    switch (word.type) {
+      case 'hello': {
+        const cameBack = failures > 0;
+        if (isMain) {
+          reach.close(false);
+          serverSaysItIs(word.data.now);
+          answeredBy(word.data.build);
+        }
+        signOfLifeEvery = word.data.pingEvery;
+        saidHello = true;
+        failures = 0;
+        waitForAWord();
+        sayItIsBack(cameBack);
+        return;
+      }
+      case 'unchanged': {
+        const missed = Date.now() - upToDateAt + ON_ITS_WAY_MS;
+        heard();
+        tell(CHANGE_TOPICS.filter((topic) => word.data[topic] < missed));
+        return;
+      }
+      case 'changed':
+        heard();
+        if (isMain && word.data.topics.includes('closed')) reach.close(true);
+        if (isMain && word.data.moves) reach.moves(word.data.moves);
+        tell(word.data.topics);
+        return;
+      case 'ping':
+        if (isMain) serverSaysItIs(word.data.now);
+        heard();
+    }
+  }
+
+  function open(): void {
+    stopHearing = listen({ wish: () => ({ changes: true }), hear, lost: broke }, workspace);
+    waitForAWord();
+  }
+
+  function close(): void {
+    clearTimeout(timer);
+    timer = undefined;
+    if (isMain) reach.rest();
+    stopHearing?.();
+    stopHearing = undefined;
+    saidHello = false;
+  }
+
+  function broke(): void {
+    close();
+    timer = setTimeout(() => {
+      if (failures > 1) for (const watcher of [...watchers]) if (watcher.topics().length > 0) watcher.readSoon();
+      open();
+    }, pauseAfter(failures, FIRST_PAUSE_MS));
+    failures += 1;
+    askWhetherItIsThere();
+  }
+
+  function look(): void {
+    if (watchers.size === 0 || isHidden()) close();
+    else if (!stopHearing && timer === undefined) open();
+  }
+
+  function tryNow(): void {
+    close();
+    failures = 0;
+    look();
+    sayItIsBack(true);
+  }
+
+  function watchWindow(): () => void {
+    const onVisibility = () => {
+      look();
+      if (!isHidden()) for (const watcher of [...watchers]) watcher.seen();
+    };
+    const stopWorkspace = isMain
+      ? onWorkspaceChanged(() => {
+        close();
+        upToDateAt = Date.now();
+        look();
+        tell(CHANGE_TOPICS);
+      })
+      : () => undefined;
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener(ENCRYPTION_UNLOCKED_EVENT, tryNow);
+    window.addEventListener('online', tryNow);
+    window.addEventListener('offline', askWhetherItIsThere);
+    return () => {
+      stopWorkspace();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, tryNow);
+      window.removeEventListener('online', tryNow);
+      window.removeEventListener('offline', askWhetherItIsThere);
+    };
+  }
+
+  return {
+    watchers,
+    tryAtOnce: tryNow,
+    add(watcher: Watcher) {
+      if (watchers.size === 0) {
+        upToDateAt = Date.now();
+        failures = 0;
+        stopWatchingWindow = watchWindow();
+      }
+      watchers.add(watcher);
+      look();
+      return () => {
+        if (!watchers.delete(watcher) || watchers.size > 0) return;
+        stopWatchingWindow?.();
+        close();
+        onEmpty?.();
+      };
+    },
+  };
 }
 
-function open(): void {
-  stopHearing = listen({ wish: () => ({ changes: true }), hear, lost: broke });
-  waitForAWord();
-}
+const mainChannel = makeChannel();
+const workspaceChannels = new Map<string, Channel>();
 
-function close(): void {
-  clearTimeout(timer);
-  timer = undefined;
-  reach.rest();
-  stopHearing?.();
-  stopHearing = undefined;
-  saidHello = false;
-}
-
-function broke(): void {
-  close();
-  timer = setTimeout(() => {
-    if (failures > 1) for (const watcher of [...watchers]) if (watcher.topics().length > 0) watcher.readSoon();
-    open();
-  }, pauseAfter(failures, FIRST_PAUSE_MS));
-  failures += 1;
-  askWhetherItIsThere();
-}
-
-function look(): void {
-  if (watchers.size === 0 || isHidden()) close();
-  else if (!stopHearing && timer === undefined) open();
+function channelFor(workspace?: string): Channel {
+  if (!workspace) return mainChannel;
+  let channel = workspaceChannels.get(workspace);
+  if (!channel) {
+    channel = makeChannel(workspace, () => workspaceChannels.delete(workspace));
+    workspaceChannels.set(workspace, channel);
+  }
+  return channel;
 }
 
 /** What kept FLUJO from answering is over, so no pause is waited out. */
 export function tryAtOnce(): void {
-  close();
-  failures = 0;
-  look();
-  sayItIsBack(true);
-}
-
-function watchWindow(): () => void {
-  const onVisibility = () => {
-    look();
-    if (!isHidden()) for (const watcher of [...watchers]) watcher.seen();
-  };
-  const stopWorkspace = onWorkspaceChanged(() => {
-    close();
-    upToDateAt = Date.now();
-    look();
-    tell(CHANGE_TOPICS);
-  });
-  document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener(ENCRYPTION_UNLOCKED_EVENT, tryAtOnce);
-  window.addEventListener('online', tryAtOnce);
-  window.addEventListener('offline', askWhetherItIsThere);
-  return () => {
-    stopWorkspace();
-    document.removeEventListener('visibilitychange', onVisibility);
-    window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, tryAtOnce);
-    window.removeEventListener('online', tryAtOnce);
-    window.removeEventListener('offline', askWhetherItIsThere);
-  };
+  mainChannel.tryAtOnce();
+  for (const channel of [...workspaceChannels.values()]) channel.tryAtOnce();
 }
 
 /** Calls each time FLUJO answers again after the connection was broken, until the returned function is called. */
@@ -190,7 +244,8 @@ export type UpToDateSubscription = (() => void) & { checkAgain: () => void };
  * broke may never be answered, so it is not waited for any more. Returns the function that ends it; its `checkAgain`
  * asks for one more call, like a change does.
  */
-export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => unknown, apartMs: number): UpToDateSubscription {
+export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => unknown, apartMs: number, workspace?: string): UpToDateSubscription {
+  const channel = channelFor(workspace);
   let startedAt = 0;
   let running = false;
   let again = false;
@@ -214,7 +269,7 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
     running = false;
     const worksAgain = failed > 0 && answer !== false;
     failed = answer === false ? failed + 1 : 0;
-    if (worksAgain) for (const other of [...watchers]) if (other !== watcher) other.reachable(false);
+    if (worksAgain) for (const other of [...channel.watchers]) if (other !== watcher) other.reachable(false);
     if (again || failed > 0) readSoon();
   };
   const readSoon = () => {
@@ -245,20 +300,12 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
     readSoon();
   };
   const watcher: Watcher = { topics, changed, readSoon, reachable, seen };
-  if (watchers.size === 0) {
-    upToDateAt = Date.now();
-    failures = 0;
-    stopWatchingWindow = watchWindow();
-  }
-  watchers.add(watcher);
-  look();
+  const removeWatcher = channel.add(watcher);
   void run();
   const stop = () => {
     ended = true;
     clearTimeout(next);
-    if (!watchers.delete(watcher) || watchers.size > 0) return;
-    stopWatchingWindow?.();
-    close();
+    removeWatcher();
   };
   return Object.assign(stop, { checkAgain: changed });
 }

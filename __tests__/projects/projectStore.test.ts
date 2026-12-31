@@ -57,7 +57,7 @@ describe('workspace projects', () => {
   afterEach(async () => {
     if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = priorDataDir;
-    await fs.rm(dataRoot, { recursive: true, force: true });
+    await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('adds folders as projects and tracks the one new chats start in', async () => {
@@ -109,7 +109,7 @@ describe('workspace projects', () => {
     await inWorkspace(() => bindChatProject('chat-1', one, worktree));
     await expect(inWorkspace(() => getChatProject('chat-1'))).resolves.toEqual({ project: one, path: worktree });
     // A vanished worktree falls back to the project's main checkout.
-    await fs.rm(worktree, { recursive: true });
+    await fs.rm(worktree, { recursive: true, maxRetries: 10, retryDelay: 100 });
     await expect(inWorkspace(() => getChatProject('chat-1'))).resolves.toEqual({ project: one, path: one });
   });
 

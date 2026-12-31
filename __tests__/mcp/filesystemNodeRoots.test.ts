@@ -74,8 +74,8 @@ describe('filesystem confinement honors node-level roots', () => {
       .__flujoFilesystemNodeDataDir;
     delete (globalThis as typeof globalThis & { __flujoFilesystemNodeWorkspaceDir?: string })
       .__flujoFilesystemNodeWorkspaceDir;
-    await fsp.rm(dataDir, { recursive: true, force: true });
-    await fsp.rm(workspace, { recursive: true, force: true });
+    await fsp.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('allows an absolute node root and blocks paths outside it', async () => {

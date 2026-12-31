@@ -45,7 +45,7 @@ const shared = (): ReportState => installState<ReportState>('reachReports', () =
 /** Whether no route reached `link`'s machine the last time one was tried. */
 export function isAway(link: FleetLinkRecord): boolean {
   const known = shared().away.get(link.machineId);
-  return known?.pairedAt === link.pairedAt ? known.active : Boolean(link.unreachableSince);
+  return known !== undefined && known.pairedAt === link.pairedAt ? known.active : Boolean(link.unreachableSince);
 }
 
 function slowState(link: FleetLinkRecord): SlowState {
@@ -120,4 +120,5 @@ export function reportLinkReached(link: FleetLinkRecord, kind = OPEN_LINE): void
     recoveredFrom: wasAway ? 'away' : 'slow',
     text: `${linkName(link)} ${wasAway ? 'can be reached again' : 'answers again'}.`,
   });
+  void import('@/backend/services/ultrateam').then(({ wakeWaitingUltrateamMembers }) => wakeWaitingUltrateamMembers()).catch(() => undefined);
 }

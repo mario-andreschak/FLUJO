@@ -157,6 +157,38 @@ test('with one alone it says what is missing and cannot begin', async () => {
   expect(sheet.getByRole('button', { name: 'Start the meeting' })).toHaveProperty('disabled', true);
 });
 
+describe('while FLUJO still looks who takes part', () => {
+  const NEEDS_TWO = 'A meeting needs at least two.';
+
+  async function whileItLooks() {
+    const found = Promise.withResolvers<[]>();
+    const agentsWithMemory = jest.fn(() => found.promise);
+    await openAt('/?meeting=', { services: { agentsWithMemory } });
+    const sheet = await panel();
+    await waitFor(() => expect(agentsWithMemory).toHaveBeenCalled());
+    return { sheet, found };
+  }
+
+  test('it does not say that somebody is missing', async () => {
+    const { sheet, found } = await whileItLooks();
+    expect(sheet.getByRole('button', { name: 'Add somebody' })).toBeTruthy();
+    expect(sheet.queryByText(NEEDS_TWO)).toBeNull();
+    await act(async () => found.resolve([]));
+    await waitFor(() => expect(members(sheet)).toHaveLength(2));
+    expect(sheet.queryByText(NEEDS_TWO)).toBeNull();
+  });
+
+  test('two that are added by hand can begin already', async () => {
+    const { sheet } = await whileItLooks();
+    fireEvent.click(sheet.getByRole('button', { name: 'Add somebody' }));
+    for (const name of [/^Claude Sonnet/, /^Shop/]) fireEvent.click(await sheet.findByRole('checkbox', { name }));
+    back(sheet);
+    await waitFor(() => expect(members(sheet)).toEqual(['Claude Sonnet', 'Shop']));
+    about(sheet, 'Which plan do we take?');
+    expect(sheet.getByRole('button', { name: 'Start the meeting' })).toHaveProperty('disabled', false);
+  });
+});
+
 test('the same one can take part twice, each with a name of their own', async () => {
   const { sheet } = await openPanel();
   const [first] = members(sheet);

@@ -35,7 +35,7 @@ describe('whether agents can work in a chat folder', () => {
   afterEach(async () => {
     if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = priorDataDir;
-    await fs.rm(dataRoot, { recursive: true, force: true });
+    await fs.rm(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('allows any folder while folder restrictions are off', async () => {
@@ -66,7 +66,7 @@ describe('whether agents can work in a chat folder', () => {
   });
 
   it('flags a project folder that was deleted or whose drive is gone', async () => {
-    await fs.rm(project, { recursive: true });
+    await fs.rm(project, { recursive: true, maxRetries: 10, retryDelay: 100 });
     await expect(inWorkspace(() => chatFolderUse(project))).resolves.toEqual({ missing: true, agentsCanWork: true });
   });
 });

@@ -5,9 +5,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { realFolderOf } from '@/backend/services/approvals/chatPlace';
+import { leadsTo, realFolderOf } from '@/backend/services/approvals/chatPlace';
 import type { TouchedFiles } from '@/backend/services/approvals/needsApproval';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { chatAboveOf } from '@/backend/execution/flow/summarizeConversation';
+import { askerOfWork } from '@/backend/services/projects/chatFolder';
 import { linkedMachineAtWork, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { noteFileChanges } from '@/backend/services/fleet/machineChanges';
 import { programsHaveEnded, runOfOwnerScope, saysProgramGoesOn } from '@/backend/services/mcp/ownerScope';
@@ -59,7 +61,8 @@ interface Touched {
   isElsewhere: boolean;
 }
 
-const isFolder = (folder: string) => fs.stat(folder).then(stat => stat.isDirectory(), () => false);
+const isFolder = async (folder: string) =>
+  await fs.stat(folder).then(stat => stat.isDirectory(), () => false) && await leadsTo(folder) === folder;
 const isInside = (folder: string, file: string) => {
   const rest = path.relative(folder, file);
   return !/^\.\.([\\/]|$)/.test(rest) && !path.isAbsolute(rest);
@@ -121,6 +124,19 @@ async function touchedBy({ serverName, toolName, args, conversationId, marks }: 
   };
 }
 
+function rootChatOf(own: string): string {
+  const states = getConversationStates();
+  const seen = new Set<string>();
+  let at = own;
+  for (;;) {
+    seen.add(at);
+    const state = states.get(at);
+    const next = state?.rootConversationId ?? (state && chatAboveOf(state)) ?? (at === own ? askerOfWork() : undefined);
+    if (!next || seen.has(next)) return at;
+    at = next;
+  }
+}
+
 function factsOf({ serverName, toolName, conversationId, ownerScope }: CallOnFiles): CallFacts {
   const made = toolCallOfRun();
   const own = conversationId ?? made?.conversationId ?? runOfOwnerScope(ownerScope)?.conversationId;
@@ -129,7 +145,7 @@ function factsOf({ serverName, toolName, conversationId, ownerScope }: CallOnFil
   return {
     app: serverName,
     tool: toolName,
-    ...(own ? { conversation: own, chat: state?.rootConversationId ?? own } : {}),
+    ...(own ? { conversation: own, chat: rootChatOf(own) } : {}),
     ...(made ? { toolCall: made.toolCallId } : {}),
     ...(step ? { node: step } : {}),
     ...(linkedMachineAtWork() ? { machine: linkedMachineAtWork() } : {}),

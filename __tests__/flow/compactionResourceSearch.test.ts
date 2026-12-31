@@ -29,10 +29,10 @@ beforeAll(async () => {
   let sequence = 0;
   root = (await writeArchiveTree(messages, async (payload, sourceMessageCount) =>
     ({ resourceUri: (await store('node-' + sequence++, payload)).uri, sourceMessageCount })))!.resourceUri;
-}, 60_000);
+});
 afterAll(async () => {
   _setRunResourcesDirForTests(previous); _clearRunResourceSettingsCache();
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 it('recovers omitted facts and later corrections across 200,000 original messages with exact roles', async () => {
   const outcome = await executeRunResourceTool('read_resource', { uri: root, search_text: 'AUDIT-482' }, { conversationId: 'search-test' });

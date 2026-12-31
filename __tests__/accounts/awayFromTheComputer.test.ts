@@ -69,7 +69,6 @@ const forBen = (route: string) => `${route}${route.includes('?') ? '&' : '?'}wor
 async function verdicts(request: Request) {
   const route = withWorkspaceRoute(async (current: Request) => Response.json({
     person: assertLocalRequest(current, { strictLoopback: true }) === null,
-    ownersPage: assertLocalRequest(current, { strictLoopback: true, ownerGate: true }) === null,
     ownersChange: assertOwnerWriteRequest(current) === null,
     computer: assertLocalRequest(current, { strictLoopback: true, thisComputerOnly: true }) === null,
     outside: calledFromOutside(),
@@ -81,7 +80,7 @@ async function verdicts(request: Request) {
 describe('a signed-in person away from the computer FLUJO runs on', () => {
   it('counts like at the computer, except for what belongs to the computer itself', async () => {
     const page = { cookie: cookies.ben, 'content-type': 'application/json', 'x-flujo-owner-action': '1', 'sec-fetch-site': 'same-origin' };
-    const same = { person: true, ownersPage: true, ownersChange: true, outside: false };
+    const same = { person: true, ownersChange: true, outside: false };
     expect(await verdicts(ask(forBen('/api/flow'), { headers: page }))).toEqual({ ...same, computer: false, away: true });
     process.env.FLUJO_EXPOSURE_MODE = 'localhost';
     expect(await verdicts(ask(forBen('/api/flow'), { host: HERE, headers: page }))).toEqual({ ...same, computer: true, away: false });
@@ -92,7 +91,7 @@ describe('a signed-in person away from the computer FLUJO runs on', () => {
   it('is not somebody another website sends', async () => {
     const page = { cookie: cookies.ben, 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
     expect(await verdicts(ask(forBen('/api/flow'), { headers: { ...page, origin: 'http://192.168.1.99' } })))
-      .toMatchObject({ person: false, ownersPage: false, ownersChange: false });
+      .toMatchObject({ person: false, ownersChange: false });
     expect(await verdicts(ask(forBen('/api/flow'), { headers: { ...page, 'sec-fetch-site': 'cross-site' } })))
       .toMatchObject({ ownersChange: false });
   });

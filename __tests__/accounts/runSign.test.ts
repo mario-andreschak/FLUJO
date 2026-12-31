@@ -18,7 +18,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { proxy } from '@/proxy';
 import { currentActor, runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { attachRunSigns, RUN_SIGN_HEADER } from '@/backend/services/accounts/runSign';
-import { mutateAccounts } from '@/backend/services/accounts/store';
+import { accountsFilePath, mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import type { AccountPrincipal, AccountsFile } from '@/shared/types/accounts';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -128,6 +128,17 @@ describe('the app FLUJO, when people sign in', () => {
       await change(({ users }) => ({ users: users.map(user => user.id === ids.anna ? { ...user, disabled: true } : user) }));
       expect(await use(client, 'anna-ws')).toMatchObject({ status: 401 });
     });
+  });
+
+  it('goes on with the work that runs while the list of people is gone, and nobody else gets in', async () => {
+    const client = await connect();
+    expect(await as(anna, () => use(client, 'anna-ws'))).toMatchObject({ status: 200 });
+    await fs.rm(path.dirname(accountsFilePath()), { recursive: true, maxRetries: 10, retryDelay: 100 });
+    expect(await as(anna, () => use(client, 'anna-ws'))).toMatchObject({ status: 200 });
+    expect(await as(anna, () => use(client, 'admin-ws'))).toMatchObject({ status: 404 });
+    expect(await callFlujo('/api/mcp/flujo/flows', 'anna-ws', {})).toMatchObject({ status: 503, code: 'ACCOUNTS_DAMAGED' });
+    resetAccountsStoreCache();
+    expect(await as(anna, () => use(client, 'anna-ws'))).toMatchObject({ status: 503 });
   });
 
   it('works in an automation for whoever set it up, else for the owner of the workspace', async () => {

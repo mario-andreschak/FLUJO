@@ -1,8 +1,10 @@
 import type { InstallationRefusal, mcpService } from '@/frontend/services/mcp';
+import { renameAppInMcpSkillSessions } from '@/frontend/services/mcp/skillSessionStore';
 import { ChangesStore, type SaveAnswer, type SaveProblem } from '@/frontend/utils/changesStore';
-import type { MCPServerConfig } from '@/shared/types/mcp';
+import { appCalled, type MCPServerConfig } from '@/shared/types/mcp';
 import { appNamed } from './appFacts';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
+import type { AppForPeopleAnswer } from '@/shared/types/mcp/appUse';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
 
@@ -15,6 +17,7 @@ export interface AppProblem extends SaveProblem {
 
 export interface AppsNews {
   statuses: AppStatuses;
+  areStatusesRead: boolean;
   /** Apps that are being switched on or restarted right now. */
   starting: ReadonlySet<string>;
   usage?: WhereUsed;
@@ -22,7 +25,7 @@ export interface AppsNews {
   newNames: Readonly<Record<string, string>>;
 }
 
-type Service = Pick<typeof mcpService, 'loadServerConfigs' | 'loadStatuses' | 'loadUsage' | 'updateServerConfig' | 'restartServer' | 'startInstallation' | 'endInstallation'>;
+type Service = Pick<typeof mcpService, 'loadServerConfigs' | 'loadStatuses' | 'loadUsage' | 'updateServerConfig' | 'restartServer' | 'answerForPeople' | 'startInstallation' | 'endInstallation'>;
 
 const renamed = <Value>(all: Readonly<Record<string, Value>>, from: string, to: string): Record<string, Value> =>
   Object.fromEntries(Object.entries(all).map(([name, value]) => [name === from ? to : name, value]));
@@ -30,16 +33,25 @@ const renamed = <Value>(all: Readonly<Record<string, Value>>, from: string, to: 
 /** The apps, how they are doing, who uses them, and what the person changed. What was refused is as it was before. */
 export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProblem, AppsNews> {
   constructor(private readonly service: Service) {
-    super({ statuses: {}, starting: new Set(), newNames: {} });
+    super({ statuses: {}, areStatusesRead: false, starting: new Set(), newNames: {} });
   }
 
   protected idOf({ name }: MCPServerConfig): string {
     return name;
   }
 
+  protected override isSameItem(saved: MCPServerConfig, other: MCPServerConfig): boolean {
+    return Boolean(appCalled([saved], other.name));
+  }
+
   protected async read(): Promise<MCPServerConfig[]> {
     const loaded = await this.service.loadServerConfigs();
     if (!Array.isArray(loaded)) throw loaded.failure;
+    for (const app of loaded) {
+      for (const { name: former } of app.formerNames ?? []) {
+        if (appCalled(loaded, former) === app) renameAppInMcpSkillSessions(former, app.name);
+      }
+    }
     return loaded;
   }
 
@@ -65,6 +77,7 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
 
   protected override follow(from: string, to: string): void {
     super.follow(from, to);
+    renameAppInMcpSkillSessions(from, to);
     const { statuses, usage, newNames } = this.getView();
     const { [to]: _taken, ...others } = newNames;
     this.showMore({
@@ -80,7 +93,7 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
   /** Asks how all apps are doing. Without an answer the last one stays. */
   look = async (): Promise<boolean> => {
     const statuses = await this.service.loadStatuses();
-    if (statuses) this.showMore({ statuses });
+    if (statuses) this.showMore({ statuses, areStatusesRead: true });
     return statuses !== undefined;
   };
 
@@ -123,6 +136,13 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
       this.showMore({ starting: new Set([...this.getView().starting].filter(item => item !== name)) });
       await this.look();
     }
+  }
+
+  /** Who may use an app that reaches the whole computer. Resolves to whether FLUJO took the answer. */
+  async answerForPeople(name: string, answer: AppForPeopleAnswer): Promise<boolean> {
+    const isTaken = await this.service.answerForPeople(await this.nameOnceSaved(name), answer);
+    await this.look();
+    return isTaken;
   }
 
   /** Updates or installs an app. FLUJO does it by itself; `statuses` say how far it is. Resolves to why it did not begin, or to nothing. */

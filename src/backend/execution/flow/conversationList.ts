@@ -6,9 +6,10 @@ import minBy from 'lodash/minBy';
 import orderBy from 'lodash/orderBy';
 import pick from 'lodash/pick';
 import sortBy from 'lodash/sortBy';
-import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
+import { choosesConversationsInList, exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
+import { currentAgentNameOf, openListedAgents, openListedPersonas } from '@/backend/services/flow/listedAgents';
 import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
 import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -19,6 +20,7 @@ import {
   groupChats,
   countNews,
   isInChatList,
+  newsMarksOf,
   type ChatFilterChoices,
   type ChatGroup,
   type ChatHelper,
@@ -47,7 +49,7 @@ import { humanWaitOfChild } from './subflowHumanWait';
 import type { SharedState } from './types';
 import { lineOf } from '@/shared/utils/lineOf';
 import { createLogger } from '@/utils/logger';
-import { shortTurn } from '@/utils/shortTurn';
+import { inShortTurns, shortTurn } from '@/utils/shortTurn';
 import { chatAboveOf, conversationSidebarTitle, isRunOfAutomation, savedWaitOf, waitOfCall, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { teamOfChat } from './teamsOfChats';
 import { listLiveApprovals, listPendingToolCalls } from './toolApprovalRegistry';
@@ -139,6 +141,7 @@ function chatsOf(
     runsOf: source.runsOf,
     *ids() { for (const id of source.ids()) if (this.get(id)) yield id; },
     async learn(ids) {
+      if (!choosesConversationsInList()) return refused.clear();
       for (const id of ids) {
         await shortTurn();
         if (await exposeExecutionConversationInList(id)) refused.delete(id);
@@ -156,6 +159,7 @@ export async function openChats(personas: boolean, chat?: string): Promise<Chats
   void openWaitingNotes().catch((error) => log.warn('Could not read which notes wait for the person; the list goes on without them', error));
   const [index] = await Promise.all([
     openConversationIndex(chat),
+    openListedAgents().catch((error) => log.warn('Could not read what the agents are called now; the list goes on without them', error)),
     openListedAutomations().catch((error) => log.warn('Could not read what the automations told last; the list goes on without it', error)),
   ]);
   const chats = chatsOf(index, personas);
@@ -172,7 +176,10 @@ export async function openChat(id: string, personas: boolean): Promise<Conversat
 
 /** The chats in the trash. Only what was deleted together still belongs together. */
 async function openDeletedChats(personas: boolean): Promise<{ chats: Chats; deleted: ReadonlyMap<string, DeletedConversation> }> {
-  const deleted = await deletedConversations();
+  const [deleted] = await Promise.all([
+    deletedConversations(),
+    openListedAgents().catch((error) => log.warn('Could not read what the agents are called now; the list goes on without them', error)),
+  ]);
   const helpers = new Map<string, string[]>();
   const versions = groupBy([...deleted.values()].map(({ summary }) => summary), summary => summary.versionOf?.first ?? summary.id);
   for (const [id, { summary, deletedAt }] of deleted) {
@@ -299,7 +306,10 @@ function runInList(id: string, { hasPerson }: ConversationSummary, { automation,
 /** The rows of chats at rest. There is nothing in them but the summary, the person's marks and the name of where a meeting began. */
 const restingRows = new WeakMap<
   ConversationSummary,
-  { person: string; mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined; run: RunOf | undefined; row: ConversationListItem }
+  {
+    person: string; mark: PersonMarks['marks'][string] | undefined; since: number; from: string | undefined;
+    agentName: string | undefined; run: RunOf | undefined; row: ConversationListItem;
+  }
 >();
 
 /** Makes rows out of chats. Everything it needs is there already, so a row and the version read beside it fit together. */
@@ -364,6 +374,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const branchOf = branchedFrom(chat);
     const team = teamOfChat(id);
     const automation = runOf(id);
+    const agentName = currentAgentNameOf(chat);
     return {
       id,
       title: chat.title,
@@ -405,7 +416,8 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(team ? { team } : {}),
       ...(chat.folder ? { folder: chat.folder } : {}),
       ...(chat.ai ? { ai: chat.ai } : {}),
-      ...(chat.agentName ? { agentName: chat.agentName } : {}),
+      ...(agentName ? { agentName } : {}),
+      ...(chat.personaId || chat.personaArchived ? { withMemory: true } : {}),
       ...(chat.machine ? { machine: chat.machine } : {}),
       ...(from ? { from } : {}),
       ...(chat.broughtIn ? { broughtIn: chat.broughtIn } : {}),
@@ -422,10 +434,12 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     if (!isAtRest(id, summary)) return rowOf(id);
     const mark = markOf(marks, id);
     const from = beganIn(summary);
+    const agentName = currentAgentNameOf(summary);
     const run = runOf(id);
     let known = restingRows.get(summary);
-    if (!known || known.person !== marks.person || known.mark !== mark || known.since !== marks.since || known.from !== from || !isEqual(known.run, run)) {
-      known = { person: marks.person, mark, since: marks.since, from, run, row: rowOf(id) };
+    if (!known || known.person !== marks.person || known.mark !== mark || known.since !== marks.since
+      || known.from !== from || known.agentName !== agentName || !isEqual(known.run, run)) {
+      known = { person: marks.person, mark, since: marks.since, from, agentName, run, row: rowOf(id) };
       restingRows.set(summary, known);
     }
     return known.row;
@@ -463,18 +477,18 @@ export async function chatsInList(
   const { chats, rowOf } = query.view === 'deleted'
     ? await deletedRowMaker(personas)
     : { chats: live, rowOf: rowMaker(live, marks) };
+  const { version, isReading } = live;
   const rows: ConversationListItem[] = [];
   const archivedThatWait: ConversationListItem[] = [];
-  for (const id of chats.ids()) {
-    await shortTurn();
-    if (!eachHelper && rootOf(chats, id) !== id) continue;
+  await inShortTurns(chats.ids(), id => {
+    if (!chats.get(id) || (!eachHelper && rootOf(chats, id) !== id)) return;
     const row = rowOf(id);
     if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
     else if (chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' })) archivedThatWait.push(row);
-  }
+  });
   await shortTurn();
   const groups = groupChats(rows);
-  return { rows: Object.values(groups).flat(), groups, archivedThatWait, version: live.version, isReading: live.isReading, chats };
+  return { rows: Object.values(groups).flat(), groups, archivedThatWait, version, isReading, chats };
 }
 
 export const isConversationId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -514,7 +528,7 @@ export async function readChatList(
     ...(place || !archivedThatWait.length ? {} : { archivedThatWait }),
     ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
     total: rows.length,
-    ...(query.newsFrom === undefined ? {} : { news: countNews(rows) }),
+    ...(query.newsFrom === undefined ? {} : { news: countNews(rows), newsOf: newsMarksOf(rows) }),
     ...(isReading ? { isReading } : {}),
     version,
   };
@@ -522,12 +536,14 @@ export async function readChatList(
 
 /** Everything the chats can be filtered by, also of those in the archive and in the trash. */
 export async function readChatFilterChoices(personas: boolean): Promise<ChatFilterChoices> {
-  const [live, { chats: deleted }] = await Promise.all([openChats(personas), openDeletedChats(personas)]);
+  const [live, { chats: deleted }] = await Promise.all([openChats(personas), openDeletedChats(personas), openListedPersonas().catch(() => undefined)]);
   const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
   for (const chats of [live, deleted]) {
     for (const id of chats.ids()) {
-      const { agentName, ai, folder, machine, isMemoryUpkeep, isTry } = chats.get(id)!;
+      const summary = chats.get(id)!;
+      const { ai, folder, machine, isMemoryUpkeep, isTry } = summary;
       if (rootOf(chats, id) !== id || isMemoryUpkeep || isTry) continue;
+      const agentName = currentAgentNameOf(summary);
       if (agentName) found.agent.set(agentName, agentName);
       if (ai) found.ai.set(ai, ai);
       if (folder) found.folder.set(folder.path, folder.name);

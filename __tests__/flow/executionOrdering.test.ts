@@ -87,8 +87,6 @@ import { fingerprintTrustedHostExecutable, fingerprintTrustedHostSource } from '
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 
-jest.setTimeout(30_000);
-
 type Observation = { conversationId: string; operation: string };
 type Dispatch = { conversationId: string; nodeId: string; id: string };
 const observations: Observation[] = [];

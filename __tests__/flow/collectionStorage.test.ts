@@ -39,7 +39,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = priorDataDir;
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('collection storage helpers', () => {

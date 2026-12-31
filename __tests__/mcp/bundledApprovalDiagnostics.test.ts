@@ -100,9 +100,9 @@ test.each(['success', 'seed-success', 'publication-failure'] as const)('protecte
     if (!cleanup.length) {
       try {
         if (path.dirname(root) !== parent || !/^flujo-approval-control-[A-Za-z0-9]+$/.test(path.basename(root)) || fs.lstatSync(root).isSymbolicLink()) throw new Error('Unsafe approval fixture cleanup.');
-        fs.rmSync(root, { recursive: true, force: true });
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       } catch (error) { cleanup.push(error); }
     }
     if (cleanup.length) throw new AggregateError(failed ? [primary, ...cleanup] : cleanup, 'Approval fixture cleanup failed.');
   }
-}, 60_000);
+});

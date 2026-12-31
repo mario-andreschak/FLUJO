@@ -4,6 +4,7 @@ import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
 import { StorageKey } from '@/shared/types/storage';
 import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
+import { tellChange } from '@/utils/workspaceChanges';
 import {
   deleteCollectionItem,
   listCollectionItems,
@@ -42,7 +43,20 @@ export interface TrashOptions {
 
 export interface StoredTrashItem<T = unknown> extends TrashEntry {
   payload: T;
+  /** The id or name it comes back under, written down by the first try before the thing is there. */
+  comesBackAs?: string;
+  /** Of an entry with members: which of their ids become which, written down before the first member is back. */
+  newIds?: Record<string, string>;
 }
+
+/** By kind: whether something has this id now. */
+export type InUse = Partial<Record<string, (id: string) => Promise<boolean>>>;
+
+/**
+ * Says where a thing comes back: at `place` on the first try, and after that wherever the first try wanted it. So a try
+ * after a restart, or by a second FLUJO on the same folder, finds the thing instead of bringing it back twice.
+ */
+export type PlaceFor = (place: string, isInUse: (id: string) => boolean | Promise<boolean>) => Promise<{ id: string; isThere: boolean }>;
 
 function metadata({ payload: _payload, ...entry }: StoredTrashItem): TrashEntry {
   return entry;
@@ -57,6 +71,7 @@ async function disposeWithMembers(item: StoredTrashItem): Promise<void> {
   for (const member of await withTrashMembers(item)) {
     await discardExpiredTrashPayload(member);
     await deleteCollectionItem(StorageKey.TRASH, member.id);
+    if (member.kind === 'ticket') tellChange('tickets');
   }
 }
 
@@ -129,6 +144,13 @@ export function deleteTrashItemForGood(id: string): Promise<boolean> {
 }
 
 const KINDS_WITH_MEMBERS = new Set(['package', 'outside-agent']);
+const MEMBER_RESTORE_ORDER: Record<string, number> = {
+  model: 0,
+  'mcp-server': 1,
+  flow: 2,
+  automation: 3,
+};
+const memberOrder = (kind: string): number => MEMBER_RESTORE_ORDER[kind] ?? 4;
 
 /**
  * Everything that was deleted with an entry, for example the agents of a package, and then the entry itself. Members
@@ -136,7 +158,35 @@ const KINDS_WITH_MEMBERS = new Set(['package', 'outside-agent']);
  */
 export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<StoredTrashItem<T>[]> {
   if (!KINDS_WITH_MEMBERS.has(item.kind)) return [item];
-  return [...(await readTrashItems<T>({ now: 0 })).filter(({ parentId }) => parentId === item.id), item];
+  const members = (await readTrashItems<T>({ now: 0 }))
+    .filter(({ parentId }) => parentId === item.id)
+    .sort((left, right) => memberOrder(left.kind) - memberOrder(right.kind) || right.deletedAt - left.deletedAt);
+  return [...members, item];
+}
+
+const placeForThingOf = (trashId: string): PlaceFor => async (place, isInUse) => {
+  const entry = await loadTrashItem(trashId);
+  if (!entry) return { id: place, isThere: true };
+  if (entry.comesBackAs) return { id: entry.comesBackAs, isThere: await isInUse(entry.comesBackAs) };
+  await updateTrashItem({ ...entry, comesBackAs: place });
+  return { id: place, isThere: false };
+};
+
+/**
+ * Members whose ids are in use again, for example because their package was installed anew, come back beside the others
+ * under new ids. All of these are known before the first member is back, so the members go on meaning each other.
+ */
+async function newIdsFor(item: StoredTrashItem, members: readonly StoredTrashItem[], isInUse: InUse): Promise<Record<string, string>> {
+  if (item.newIds) return item.newIds;
+  const newIds: Record<string, string> = {};
+  for (const { id, kind, itemId } of members) if (await isInUse[kind]?.(itemId)) newIds[itemId] = id;
+  await updateTrashItem({ ...item, newIds });
+  return newIds;
+}
+
+function withIds<T>(payload: T, newIds: Record<string, string>): T {
+  if (Object.keys(newIds).length === 0) return payload;
+  return JSON.parse(JSON.stringify(payload), (_key, value: unknown) => typeof value === 'string' && Object.hasOwn(newIds, value) ? newIds[value] : value);
 }
 
 /**
@@ -145,16 +195,19 @@ export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<Sto
  */
 export function restoreTrashItem<T>(
   id: string,
-  restore: (payload: T, entry: TrashEntry) => Promise<void>,
+  restore: (payload: T, entry: TrashEntry, placeFor: PlaceFor) => Promise<void>,
+  isInUse: InUse = {},
 ): Promise<TrashEntry | null> {
   return inTrashTurn(id, async () => {
     const item = await loadTrashItem<T>(id);
     if (!item) return null;
     const failures: unknown[] = [];
-    for (const member of await withTrashMembers(item)) {
+    const members = await withTrashMembers(item);
+    const newIds = members.length > 1 ? await newIdsFor(item, members, isInUse) : {};
+    for (const member of members) {
       if (member === item && failures.length > 0) break;
       try {
-        await restore(member.payload, metadata(member));
+        await restore(withIds(member.payload, newIds), metadata(member), placeForThingOf(member.id));
         await deleteCollectionItem(StorageKey.TRASH, member.id);
       } catch (error) {
         failures.push(error);

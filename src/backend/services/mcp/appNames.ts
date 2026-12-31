@@ -1,6 +1,7 @@
 // What an app was called before, so that whatever still knows it by an earlier name finds it.
 import type { Flow } from '@/shared/types/flow';
-import type { MCPServerConfig } from '@/shared/types/mcp';
+import { appCalled, type MCPServerConfig } from '@/shared/types/mcp/mcp';
+export { appCalled };
 import { StorageKey } from '@/shared/types/storage';
 import type { StoredTrashItem } from '@/backend/services/trash';
 import { agentWithAppNames, appsNamedInAgent } from '@/utils/shared/appNamesInAgent';
@@ -69,11 +70,18 @@ const deletedApps = collectionIndex(StorageKey.TRASH, (item: StoredTrashItem<MCP
 });
 
 /** The app that was called `name` at that time and is called something else now. */
-function renamedSince(apps: readonly NamedApp[], name: string, at: number): string | undefined {
+export function renamedSince(apps: readonly NamedApp[], name: string, at: number): string | undefined {
   return apps
     .flatMap(({ name: now, formerNames = [] }) => formerNames.filter((former) => former.name === name && former.until >= at).map(({ until }) => ({ now, until })))
     .sort((left, right) => left.until - right.until)[0]?.now;
 }
+
+/** A window shows a new name only some moments after the app got it. */
+const SHOWN_LATER_MS = 10_000;
+
+/** What the app is called now that a person still sees as `name`: it got another one since they asked, or just before. */
+export const nameNowOf = (apps: readonly NamedApp[], name: string, askedAt: number): string | undefined =>
+  renamedSince(apps, name, askedAt) ?? (apps.some((app) => app.name === name) ? name : renamedSince(apps, name, askedAt - SHOWN_LATER_MS));
 
 /** When an app got the name it has, as far as FLUJO knows. */
 export const namedAt = ({ formerNames, nameSince = 0 }: NamedApp): number => Math.max(nameSince, formerNames?.at(-1)?.until ?? 0);
@@ -108,13 +116,6 @@ export async function appNamesAsNow(names: readonly string[], at: number): Promi
 /** An agent from that time, with the names its apps have now. */
 export const agentAsNow = async (agent: Flow, at: number): Promise<Flow> =>
   agentWithAppNames(agent, await currentAppNames(appsNamedInAgent(agent), at));
-
-/** The app with this name, or else the one that had it last. */
-export function appCalled<App extends NamedApp>(apps: readonly App[], asked: string): App | undefined {
-  return apps.find(({ name }) => name === asked) ?? apps
-    .flatMap((app) => (app.formerNames ?? []).filter(({ name }) => name === asked).map(({ until }) => ({ app, until })))
-    .sort((left, right) => right.until - left.until)[0]?.app;
-}
 
 /** Work that runs while an app is renamed still calls it by its old name; this is the app it means. */
 export async function currentServerName(asked: string): Promise<string> {

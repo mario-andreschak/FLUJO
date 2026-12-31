@@ -12,6 +12,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { assertOAuthCredentialsAvailable, readOAuthClientInformation, readOAuthCodeVerifier, readOAuthTokens, sealOAuthCredential } from './oauthCredentialStorage';
 import { resolveOAuthClientMetadataUrl } from './oauthClientMetadata';
 import { isValidOAuthIssuer, knownOAuthIssuer } from '@/utils/mcp/oauthIssuer';
+import { placeOfSignIn } from '@/backend/services/sharedValues/places';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/mcp/oauth');
@@ -410,7 +411,7 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
       const clientSecret = this.config.oauthClientSecret
         ? await (async () => {
           await assertOAuthCredentialsAvailable();
-          const value = await resolveAndDecryptApiKey(this.config.oauthClientSecret!);
+          const value = await resolveAndDecryptApiKey(this.config.oauthClientSecret!, placeOfSignIn(this.config));
           if (!value || value === '********' || value.startsWith('encrypted:') || value.includes('${global:')) {
             throw new Error('Stored OAuth credentials are unavailable. Unlock this workspace or restore matching credentials.');
           }

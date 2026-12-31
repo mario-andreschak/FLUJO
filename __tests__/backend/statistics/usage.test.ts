@@ -47,7 +47,7 @@ describe('the numbers of the Usage page', () => {
 
   afterEach(async () => {
     _setStatisticsDirForTests(previous);
-    await fs.rm(folder, { recursive: true, force: true });
+    await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function record(...events: StatisticsEvent[]) {

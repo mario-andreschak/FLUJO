@@ -2,14 +2,15 @@
 /**
  * Manage multi-user sign-in from the server machine (#574). Access to the
  * server is the recovery authority: this is how a forgotten admin password is
- * reset, and how a damaged accounts file is switched off.
+ * reset, and how FLUJO goes on when its list of people is missing.
  *
  *   node bin/flujo.mjs users <command> …      (npm package, data in ~/.flujo)
  *   npm run users -- <command> …              (git checkout, data next to the app)
+ *   docker compose exec flujo node scripts/accounts-cli.mjs <command> …   (container)
  *
  * Commands:
  *   list                              people, roles and workspace owners
- *   init <name>                       turn multi-user mode on with a first admin
+ *   init <name>                       turn multi-user mode on with a first admin; without the old list, start a new one
  *   on | off                          turn the mode on again / off (nothing is deleted)
  *   add <name> [--admin] [--host-access] [--display-name <text>]
  *   disable <name> | enable <name>
@@ -18,9 +19,8 @@
  * Options: --data <folder> (the FLUJO data folder), --password-stdin (read the
  * password from the first line of standard input instead of asking).
  *
- * The file format is fixed in src/shared/types/accounts.ts and the running
- * server checks it on every read; __tests__/accounts/accountsCli.test.ts proves
- * the files written here are accepted there. Passwords never go on the command
+ * The running server judges a list with the same rules (people-list.mjs), so
+ * what is written here is accepted there. Passwords never go on the command
  * line, where other people on the machine could see them.
  */
 import fs from 'node:fs/promises';
@@ -28,23 +28,21 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { randomBytes, scrypt } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-
-export const USER_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-export const WORKSPACE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-export const SCRYPT = Object.freeze({ logN: 17, r: 8, p: 1, saltBytes: 16, keyBytes: 32, maxmem: 256 * 1024 * 1024 });
-export const PASSWORD_MIN_LENGTH = 15;
-export const PASSWORD_MAX_LENGTH = 256;
+import {
+  PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, SCRYPT_MAXMEM_BYTES, SCRYPT_PARAMETERS, USER_NAME_PATTERN, WORKSPACE_NAME_PATTERN, accountsFileSchema,
+} from './people-list.mjs';
+import { SIGN_IN_NOTE_FILE, nextRevision, noteFits, parseSignInNote, peopleListProblem, signInNoteFor } from './sign-in-note.mjs';
 
 class CliError extends Error {}
 
 function hashPassword(password) {
-  const salt = randomBytes(SCRYPT.saltBytes);
+  const { logN, r, p, saltBytes, keyBytes } = SCRYPT_PARAMETERS;
+  const salt = randomBytes(saltBytes);
   return new Promise((resolve, reject) => {
-    scrypt(password.normalize('NFKC'), salt, SCRYPT.keyBytes,
-      { N: 2 ** SCRYPT.logN, r: SCRYPT.r, p: SCRYPT.p, maxmem: SCRYPT.maxmem }, (error, key) => {
-        if (error) reject(error);
-        else resolve(`scrypt-v1$${SCRYPT.logN}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64url')}$${key.toString('base64url')}`);
-      });
+    scrypt(password.normalize('NFKC'), salt, keyBytes, { N: 2 ** logN, r, p, maxmem: SCRYPT_MAXMEM_BYTES }, (error, key) => {
+      if (error) reject(error);
+      else resolve(`scrypt-v1$${logN}$${r}$${p}$${salt.toString('base64url')}$${key.toString('base64url')}`);
+    });
   });
 }
 
@@ -66,56 +64,82 @@ function paths(dataDir) {
     backup: path.join(directory, 'accounts.json.bak'),
     sessions: path.join(directory, 'sessions.json'),
     audit: path.join(directory, 'audit.jsonl'),
+    note: path.join(dataDir, 'workspaces', SIGN_IN_NOTE_FILE),
   };
 }
 
-async function writeAtomic(file, text) {
+/** Written beside its place first, so a full disk is met before anything has changed. */
+async function writeBeside(file, text) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = `${file}.tmp.${randomBytes(8).toString('hex')}`;
+  const discard = () => fs.unlink(temporary).catch(() => undefined);
   const handle = await fs.open(temporary, 'wx', 0o600);
   try { await handle.writeFile(text, 'utf8'); await handle.sync(); }
-  finally { await handle.close(); }
+  catch (error) { await handle.close().catch(() => undefined); await discard(); throw error; }
+  await handle.close();
+  return { discard, putInPlace: () => replaceFile(temporary, file).catch(async error => { await discard(); throw error; }) };
+}
+
+async function replaceFile(from, to) {
   for (let attempt = 1; ; attempt++) {
-    try { await fs.rename(temporary, file); return; }
+    try { return await fs.rename(from, to); }
     catch (error) {
-      if (attempt >= 8 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) {
-        await fs.unlink(temporary).catch(() => undefined);
-        throw error;
-      }
+      if (attempt >= 8 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
       await new Promise(resolve => setTimeout(resolve, 20 * attempt));
     }
   }
 }
 
-function looksLikeAccounts(value) {
-  return value && typeof value === 'object' && value.schemaVersion === 1 && typeof value.enabled === 'boolean'
-    && Number.isSafeInteger(value.revision) && Array.isArray(value.users) && Array.isArray(value.teams)
-    && value.workspaces && typeof value.workspaces === 'object' && Array.isArray(value.apiTokens);
+const writeAtomic = async (file, text) => (await writeBeside(file, text)).putInPlace();
+
+const textOf = file => fs.readFile(file, 'utf8').catch(error => {
+  if (error.code === 'ENOENT') return null;
+  return '';
+});
+
+function accountsIn(text) {
+  try { return accountsFileSchema.parse(JSON.parse(text)); } catch { return null; }
 }
 
-async function readAccounts(files) {
+/** The list that lies there, the note that sign-in is on, and what is wrong between them. */
+async function readPeople(files) {
+  const [main, backup, noted] = await Promise.all([files.accounts, files.backup, files.note].map(textOf));
+  const accounts = accountsIn(main) ?? accountsIn(backup);
+  const note = parseSignInNote(noted);
+  return { accounts, note, problem: peopleListProblem(accounts, main !== null || backup !== null, note) };
+}
+
+/** What cannot be used any more stays beside it: nothing is deleted. */
+async function setOldListAside(files) {
+  const moment = Date.now();
+  let place;
   for (const file of [files.accounts, files.backup]) {
-    try {
-      const value = JSON.parse(await fs.readFile(file, 'utf8'));
-      if (looksLikeAccounts(value)) return { accounts: value, damaged: false };
-    } catch (error) {
-      if (error.code === 'ENOENT' && file === files.accounts) {
-        try { await fs.stat(files.backup); } catch { return { accounts: null, damaged: false }; }
-      }
-    }
+    try { await replaceFile(file, `${file}.old-${moment}`); place ??= `${file}.old-${moment}`; }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  const exists = await fs.stat(files.accounts).then(() => true, () => false);
-  return { accounts: null, damaged: exists };
+  return place;
 }
 
-async function saveAccounts(files, accounts) {
-  const activeAdmin = accounts.users.some(user => user.role === 'admin' && !user.disabled);
-  if (accounts.enabled && !activeAdmin) throw new CliError('There must always be at least one active admin.');
-  const next = { ...accounts, revision: accounts.revision + 1 };
+const noteText = accounts => `${JSON.stringify(signInNoteFor(accounts, Date.now()))}\n`;
+
+/** Saves the list and beside the workspaces whether sign-in is on; without a list to go on from, the old files are set aside. */
+async function savePeople(files, accounts, note, { isNewList = false } = {}) {
+  const { data: next, error } = accountsFileSchema.safeParse({ ...accounts, revision: nextRevision(accounts, note) });
+  if (error) throw new CliError(`This cannot be saved: ${error.issues[0].message}.`);
   const text = `${JSON.stringify(next, null, 2)}\n`;
-  await writeAtomic(files.accounts, text);
-  await writeAtomic(files.backup, text);
-  return next;
+  const waiting = [];
+  let setAside;
+  try {
+    if (!noteFits(note, next)) waiting.push(await writeBeside(files.note, noteText(next)));
+    waiting.unshift(await writeBeside(files.accounts, text));
+    if (isNewList) setAside = await setOldListAside(files);
+    for (const file of waiting) await file.putInPlace();
+  } catch (error) {
+    await Promise.all(waiting.map(file => file.discard()));
+    throw error;
+  }
+  await writeAtomic(files.backup, text).catch(() => undefined);
+  return setAside;
 }
 
 async function audit(files, action, target, detail) {
@@ -216,10 +240,31 @@ function findUser(accounts, rawName) {
 
 function newUser(name, displayName, passwordHash, role, hostAccess) {
   if (!USER_NAME_PATTERN.test(name)) throw new CliError('Use a sign-in name of lower-case letters, digits, dots, dashes or underscores.');
+  if (displayName?.trim().length > 100) throw new CliError('Use a display name of at most 100 characters.');
   return {
     id: `u_${randomBytes(12).toString('base64url')}`, name, displayName: (displayName ?? '').trim() || name, passwordHash,
     role, hostAccess: role === 'admin' || hostAccess, disabled: false, generation: 1, createdAt: Date.now(),
   };
+}
+
+const NO_PEOPLE = Object.freeze({ schemaVersion: 1, enabled: false, revision: 0, users: [], teams: [], workspaces: {}, apiTokens: [] });
+
+/** The line that brought the person here, so what is said next can be typed as it stands. */
+const typedAs = () => process.env.FLUJO_CONTAINER === '1' ? 'docker compose exec flujo node scripts/accounts-cli.mjs'
+  : process.env.npm_lifecycle_event === 'users' ? 'npm run users --' : 'npx flujo-ai users';
+
+function whatIsWrong(problem, files) {
+  const what = {
+    missing: 'The list of people of this FLUJO is missing, so nobody can sign in. Chats, agents and files are all there.',
+    damaged: 'The list of people of this FLUJO cannot be read, so nobody can sign in. Chats, agents and files are all there.',
+    other: 'The list of people that lies here is not the one sign-in was turned on with, so nobody can sign in. Chats, agents and files are all there.',
+  }[problem];
+  return `${what}
+Choose one:
+  - Put the old list back. It belongs at ${files.accounts}. FLUJO goes on by itself, without a restart.
+  - "${typedAs()} init <name>" makes a new first person, who is an admin. What belonged to the people of before stays, and an admin can give it to somebody.${
+  problem === 'other' ? `\n  - "${typedAs()} on" goes on with the list that lies here now.` : ''}
+  - "${typedAs()} off" turns sign-in off: whoever opens FLUJO then uses everything in it.`;
 }
 
 const HELP = `Usage: users <list|init|on|off|add|disable|enable|reset-password|assign> [name] [options]
@@ -238,27 +283,30 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
     const dataDir = path.resolve(options.data ?? defaultDataDir);
     const files = paths(dataDir);
     if (!command || command === 'help' || command === '--help') { say(HELP); return command ? 0 : 1; }
-    const { accounts, damaged } = await readAccounts(files);
+    const { accounts, note, problem } = await readPeople(files);
+    const neverOn = `Multi-user sign-in has never been turned on for the FLUJO that keeps its data in ${dataDir}. For another one add --data <folder>.`;
+    const saveAccounts = (changed, options) => savePeople(files, changed, note, options);
 
     if (command === 'off') {
-      if (damaged) {
-        const aside = `${files.accounts}.damaged-${Date.now()}`;
-        await fs.rename(files.accounts, aside).catch(() => undefined);
-        await fs.rename(files.backup, `${aside}.bak`).catch(() => undefined);
-        await saveAccounts(files, { schemaVersion: 1, enabled: false, revision: 0, users: [], teams: [], workspaces: {}, apiTokens: [] });
-        say(`The damaged accounts file was moved to ${aside}. Multi-user sign-in is off; FLUJO is a single-user installation again.`);
+      if (problem) {
+        const setAside = await saveAccounts({ ...(problem === 'other' ? accounts : NO_PEOPLE), enabled: false }, { isNewList: problem !== 'other' });
+        say(`Multi-user sign-in is off; FLUJO is a single-user installation again.${setAside ? ` The files that could not be used are kept as ${setAside}.` : ''}`);
       } else if (accounts?.enabled) {
-        await saveAccounts(files, { ...accounts, enabled: false });
+        await saveAccounts({ ...accounts, enabled: false });
         say('Multi-user sign-in is off. Nothing was deleted; everyone is signed out.');
-      } else say('Multi-user sign-in is already off.');
+      } else {
+        if (!accounts && !note) await writeAtomic(files.note, noteText(null));
+        say('Multi-user sign-in is already off.');
+      }
       await endSessions(files, () => false);
       await audit(files, 'mode-disabled', { type: 'installation', id: 'accounts' });
       return 0;
     }
-    if (damaged) throw new CliError('The accounts file is damaged. Restore accounts.json, or run "users off" to start over.');
+    const goesOn = command === 'init' || (command === 'on' && problem === 'other');
+    if (problem && !goesOn) throw new CliError(whatIsWrong(problem, files));
 
     if (command === 'list') {
-      if (!accounts) { say('Multi-user sign-in has never been turned on here.'); return 0; }
+      if (!accounts) { say(neverOn); return 0; }
       say(`Multi-user sign-in is ${accounts.enabled ? 'on' : 'off'}.`);
       for (const user of accounts.users) {
         say(`  ${user.name.padEnd(20)} ${user.role.padEnd(7)} ${user.disabled ? 'turned off' : 'active    '} ${user.role === 'admin' || user.hostAccess ? 'host access' : ''}`.trimEnd());
@@ -272,9 +320,11 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
     }
 
     if (command === 'init' || command === 'on') {
-      if (accounts?.enabled) { say('Multi-user sign-in is already on.'); return 0; }
-      if (accounts?.users.some(user => user.role === 'admin' && !user.disabled)) {
-        await saveAccounts(files, { ...accounts, enabled: true });
+      const isNewList = Boolean(problem) && command === 'init';
+      if (accounts?.enabled && !problem) { say('Multi-user sign-in is already on.'); return 0; }
+      if (!isNewList && accounts?.users.some(user => user.role === 'admin' && !user.disabled)) {
+        await saveAccounts({ ...accounts, enabled: true });
+        if (problem) await endSessions(files, () => false);
         await audit(files, 'mode-enabled', { type: 'installation', id: 'accounts' });
         say('Multi-user sign-in is on again with the people from before.');
         return 0;
@@ -283,30 +333,33 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
       const name = String(rest[0] ?? '').trim().toLowerCase();
       if (!name) throw new CliError('Say the first admin\'s sign-in name: users init <name>.');
       const admin = newUser(name, options.displayName, await hashPassword(await readNewPassword(options, io, name)), 'admin', true);
-      const file = accounts ?? { schemaVersion: 1, enabled: true, revision: 0, users: [], teams: [], workspaces: {}, apiTokens: [] };
+      const file = structuredClone(isNewList ? NO_PEOPLE : accounts ?? NO_PEOPLE);
       if (file.users.some(user => user.name === name)) throw new CliError('That sign-in name is already taken.');
       file.enabled = true;
       file.users.push(admin);
-      for (const workspace of await listWorkspaceNames(dataDir)) {
+      for (const workspace of isNewList ? ['default-workspace'] : await listWorkspaceNames(dataDir)) {
         file.workspaces[workspace] ??= { ownerType: 'user', ownerId: admin.id, assignedAt: Date.now() };
       }
       const known = new Set(file.apiTokens.flatMap(token => [token.id, token.digest]));
-      for (const token of await ownerTokens(admin.id)) if (!known.has(token.id) && !known.has(token.digest)) file.apiTokens.push(token);
-      await saveAccounts(files, file);
+      for (const token of isNewList ? [] : await ownerTokens(admin.id)) if (!known.has(token.id) && !known.has(token.digest)) file.apiTokens.push(token);
+      const setAside = await saveAccounts(file, { isNewList });
+      if (isNewList) await endSessions(files, () => false);
       await audit(files, 'user-added', { type: 'user', id: admin.id }, { role: 'admin' });
       await audit(files, 'mode-enabled', { type: 'installation', id: 'accounts' });
-      say(`Multi-user sign-in is on. "${name}" is the first admin and owns every existing workspace.`);
+      say(isNewList
+        ? `Multi-user sign-in goes on with a new list of people. "${name}" is the first admin and owns the first workspace. The others wait for an owner: "users assign <workspace> <name>".${setAside ? ` The old files are kept as ${setAside}.` : ''}`
+        : `Multi-user sign-in is on. "${name}" is the first admin and owns every existing workspace.`);
       return 0;
     }
 
-    if (!accounts) throw new CliError('Multi-user sign-in has never been turned on here. Start with "users init <name>".');
+    if (!accounts) throw new CliError(`${neverOn} Start with "users init <name>".`);
 
     if (command === 'add') {
       const name = String(rest[0] ?? '').trim().toLowerCase();
       if (accounts.users.some(user => user.name === name)) throw new CliError('That sign-in name is already taken.');
       const role = options.admin ? 'admin' : 'member';
       const user = newUser(name, options.displayName, await hashPassword(await readNewPassword(options, io, name)), role, options.hostAccess);
-      await saveAccounts(files, { ...accounts, users: [...accounts.users, user] });
+      await saveAccounts({ ...accounts, users: [...accounts.users, user] });
       await audit(files, 'user-added', { type: 'user', id: user.id }, { role });
       say(`Added "${name}" as ${role === 'admin' ? 'an admin' : 'a member'}.`);
       return 0;
@@ -316,7 +369,7 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
       const disabled = command === 'disable';
       const users = accounts.users.map(candidate => candidate.id !== user.id ? candidate
         : { ...candidate, disabled, generation: candidate.generation + (disabled && !candidate.disabled ? 1 : 0) });
-      await saveAccounts(files, { ...accounts, users });
+      await saveAccounts({ ...accounts, users });
       if (disabled) await endSessions(files, session => session.userId !== user.id);
       await audit(files, disabled ? 'user-disabled' : 'user-enabled', { type: 'user', id: user.id });
       say(`"${user.name}" is ${disabled ? 'turned off and signed out' : 'turned on again'}.`);
@@ -327,7 +380,7 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
       const passwordHash = await hashPassword(await readNewPassword(options, io, user.name));
       const users = accounts.users.map(candidate => candidate.id !== user.id ? candidate
         : { ...candidate, passwordHash, generation: candidate.generation + 1 });
-      await saveAccounts(files, { ...accounts, users });
+      await saveAccounts({ ...accounts, users });
       await endSessions(files, session => session.userId !== user.id);
       await audit(files, 'password-changed', { type: 'user', id: user.id });
       say(`"${user.name}" has a new password and was signed out everywhere.`);
@@ -339,7 +392,7 @@ export async function runAccountsCli(argv, { defaultDataDir = process.env.FLUJO_
         throw new CliError(`There is no workspace "${workspace}".`);
       }
       const user = findUser(accounts, owner);
-      await saveAccounts(files, {
+      await saveAccounts({
         ...accounts, workspaces: { ...accounts.workspaces, [workspace]: { ownerType: 'user', ownerId: user.id, assignedAt: Date.now() } },
       });
       await audit(files, 'workspace-owner-changed', { type: 'workspace', id: workspace }, { ownerId: user.id });

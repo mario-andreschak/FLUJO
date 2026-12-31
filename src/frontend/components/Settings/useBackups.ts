@@ -79,7 +79,7 @@ export async function restoreFile(file: File, selections: string[], destination?
 
 export function saveBackup({ id }: BackupJob): void {
   const link = document.createElement('a');
-  link.href = withWorkspaceUrl(`/api/backups/${id}/file`);
+  link.href = withWorkspaceUrl(`/api/backups/${encodeURIComponent(id)}/file`);
   link.download = '';
   document.body.appendChild(link);
   link.click();
@@ -130,7 +130,7 @@ export function useBackups(list: keyof typeof LISTS) {
   }, []);
   const ask = useCallback(async (method: 'POST' | 'DELETE', { id }: BackupJob, body?: { confirmed: true } | { undo: true }) => {
     const sent = body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-    await fetch(`/api/backups/${id}`, { method, ...sent }).catch(() => undefined);
+    await fetch(`/api/backups/${encodeURIComponent(id)}`, { method, ...sent }).catch(() => undefined);
     lookAgain();
   }, []);
 

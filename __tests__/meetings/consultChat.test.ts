@@ -54,6 +54,7 @@ import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { waitUntil } from '../helpers/waitFor';
 
 const CHAT = 'chat-origin';
@@ -94,7 +95,7 @@ async function answersThatAreDue(): Promise<string> {
   const chat = (await loadConversationState(CHAT))!;
   const { messages, ...rest } = structuredClone({ ...chat, executionTrace: undefined });
   const { mirroredSeq: _mirroredSeq, ...due } = await meetingEngine.runToCompletion(id);
-  await fs.rm(path.join(dataDir, 'db', 'conversation-logs'), { recursive: true, force: true });
+  await fs.rm(path.join(dataDir, 'db', 'conversation-logs'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await saveChat(messages, rest);
   await saveMeeting(due);
   return id;
@@ -114,7 +115,7 @@ beforeEach(async () => {
 afterEach(async () => {
   forget();
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
 });
 
 describe('what the guests get to read', () => {
@@ -266,7 +267,7 @@ describe('a long question', () => {
 ${saved.openingPrompt}`, parentMeetingId: id, participants: guests,
     });
     expect(next).toMatchObject({ status: 201, body: { parentMeetingId: id } });
-  }, 60_000);
+  });
 });
 
 it('a second opinion with an id that is taken answers 409 and leaves the first one as it is', async () => {
@@ -366,6 +367,20 @@ describe('the answers', () => {
     expect(await isDue(id)).toBe(true);
     done();
     await busy;
+    await mirrorAnswersToOriginChat(id);
+    expect(await savedAnswers()).toEqual(['One', 'Two']);
+  });
+
+  it('wait while the chat works for somebody else than whoever asked', async () => {
+    await saveChat([{ id: 'first' }]);
+    const id = await runForAutomationStarter('ben', answersThatAreDue);
+    FlowExecutor.conversationStates.set(CHAT, { ...(await loadConversationState(CHAT))!, status: 'running', startedBy: 'cleo' });
+    await mirrorAnswersToOriginChat(id);
+    expect([queuedAnswers(), await isDue(id)]).toEqual([[], true]);
+    FlowExecutor.conversationStates.set(CHAT, { ...(await loadConversationState(CHAT))!, status: 'running', startedBy: 'ben' });
+    await mirrorAnswersToOriginChat(id);
+    expect(queuedAnswers()).toEqual(['One', 'Two']);
+    forget();
     await mirrorAnswersToOriginChat(id);
     expect(await savedAnswers()).toEqual(['One', 'Two']);
   });

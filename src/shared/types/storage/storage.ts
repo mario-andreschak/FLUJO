@@ -37,6 +37,8 @@ export enum StorageKey {
   ENCRYPTION_KEY = 'encryption_key',
   MCP_SERVERS = 'mcp_servers',
   GLOBAL_ENV_VARS = 'global_env_vars',
+  /** Where each shared value may go in a team, and what waits for a yes. */
+  SHARED_VALUE_PLACES = 'shared_value_places',
   SPEECH_SETTINGS = 'speech_settings',
   SPOTLIGHT_SERVERS = 'spotlight_servers',
   PLANNED_EXECUTIONS = 'planned_executions',
@@ -58,6 +60,8 @@ export enum StorageKey {
   AGENT_CAPACITY_SETTINGS = 'agent_capacity_settings',
   /** When this computer is kept from falling asleep; it belongs to the computer, so it is never copied to another one. */
   KEEP_AWAKE = 'keep_awake',
+  /** Other websites that may use the AI and agent addresses; it belongs to the computer, so it is never copied to another one. */
+  WEBSITES = 'websites',
   // Bounds for the remote MCP Tasks lifecycle (issue #404): poll interval
   // clamps, requested TTL, retention and poll-concurrency limits. No secrets.
   MCP_REMOTE_TASK_SETTINGS = 'mcp_remote_task_settings',

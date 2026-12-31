@@ -22,7 +22,7 @@ afterEach(async () => {
   if (path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('flujo-copy-snapshot-')) {
     throw new Error('Unsafe snapshot fixture cleanup');
   }
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 const copy = () => copyPayloadSnapshot(source, initial, destination);
 function statsWith(fields: Partial<BigIntStats>): BigIntStats {

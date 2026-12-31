@@ -11,7 +11,7 @@ beforeEach(() => {
   filename = path.join(directory, 'policy.json');
   fs.writeFileSync(filename, JSON.stringify(policy), { mode: 0o600 });
 });
-afterEach(() => { jest.restoreAllMocks(); fs.rmSync(directory, { recursive: true, force: true }); });
+afterEach(() => { jest.restoreAllMocks(); fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 /** Files of this test only: a write that an earlier test file of the same worker left running also ends up in the spy. */
 const openedPolicyFiles = (open: jest.SpyInstance) => open.mock.calls.map(([file]) => String(file)).filter(file => file.startsWith(directory));

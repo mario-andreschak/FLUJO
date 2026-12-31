@@ -42,9 +42,11 @@ type StatisticsEventInput = StatisticsEvent extends infer Event
 
 /** Keyed by folder: the installation key belongs to one workspace, whichever is selected later. */
 const keyPromises = new Map<string, Promise<Buffer>>();
+const alignedRecordSizes = new Map<string, number>();
 
 export function _setStatisticsDirForTests(dir: string | undefined): string {
   keyPromises.clear();
+  alignedRecordSizes.clear();
   for (const state of statisticsRetries.values()) {
     if (state.timer) clearTimeout(state.timer);
   }
@@ -84,6 +86,31 @@ function preparedStatisticsEvent(event: StatisticsEvent): StatisticsEvent | unde
   } : event);
 }
 
+async function ensureTrailingNewline(target: string): Promise<{ prefix: string; size: number }> {
+  const stat = await fs.stat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (!stat || stat.size === 0) {
+    alignedRecordSizes.set(target, 0);
+    return { prefix: '', size: 0 };
+  }
+  if (alignedRecordSizes.get(target) === stat.size) return { prefix: '', size: stat.size };
+  const handle = await fs.open(target, 'r');
+  try {
+    const tail = Buffer.alloc(1);
+    const { bytesRead } = await handle.read(tail, 0, 1, stat.size - 1);
+    if (bytesRead === 1 && tail[0] !== 0x0a) {
+      alignedRecordSizes.delete(target);
+      return { prefix: '\n', size: stat.size };
+    }
+    alignedRecordSizes.set(target, stat.size);
+    return { prefix: '', size: stat.size };
+  } finally {
+    await handle.close();
+  }
+}
+
 function appendPreparedStatisticsEvent(
   sanitized: StatisticsEvent,
   directory: string,
@@ -95,11 +122,17 @@ function appendPreparedStatisticsEvent(
     : undefined;
   return inTurn(directory, day, async () => {
     const machineId = await machine;
-    const add = () => fs.appendFile(
-      recordsFile(directory, day),
-      `${JSON.stringify(machineId ? { ...sanitized, machineId } : sanitized)}\n`,
-      'utf8',
-    );
+    const target = recordsFile(directory, day);
+    const line = `${JSON.stringify(machineId ? { ...sanitized, machineId } : sanitized)}\n`;
+    const add = async () => {
+      const { prefix, size } = await ensureTrailingNewline(target);
+      const written = prefix + line;
+      await fs.appendFile(target, written, 'utf8').catch((error) => {
+        alignedRecordSizes.delete(target);
+        throw error;
+      });
+      alignedRecordSizes.set(target, size + Buffer.byteLength(written, 'utf8'));
+    };
     await add().catch(async (error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
       if (isWorkspaceGone(workspace)) return;
@@ -173,7 +206,11 @@ async function anonymizeStatisticsPartition(
   const body = await fs.readFile(recordsFile(directory, day), 'utf8').catch(absentAs(undefined));
   if (body !== undefined) {
     const rewritten = body.split('\n').map(without).join('\n');
-    if (changed > 0) await writeFileAtomic(recordsFile(directory, day), rewritten);
+    if (changed > 0) {
+      const target = recordsFile(directory, day);
+      alignedRecordSizes.delete(target);
+      await writeFileAtomic(target, rewritten);
+    }
   }
   const changedInRecords = changed;
   const packed = packedFile(directory, day);
@@ -412,9 +449,42 @@ export async function credentialFingerprint(credential: string | undefined | nul
 }
 
 export function classifyStatisticsError(value: unknown): StatisticsErrorClass {
-  const { code, type } = (typeof value === 'object' && value !== null ? value : {}) as { code?: unknown; type?: unknown };
-  const byCode = statisticsErrorClassOf(`${code ?? type ?? ''} ${value instanceof Error ? value.name : ''}`);
-  return byCode === 'unknown' && code != null && type != null ? statisticsErrorClassOf(String(type)) : byCode;
+  return classifyErrorValue(value, 0);
+}
+
+function classifyErrorValue(value: unknown, depth: number): StatisticsErrorClass {
+  if (typeof value !== 'object' || value === null) return 'unknown';
+  const { code, type, status, statusCode, details, cause } = value as {
+    code?: unknown;
+    type?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    details?: unknown;
+    cause?: unknown;
+  };
+  const hasDetails = typeof details === 'object' && details !== null;
+  if (hasDetails && depth < 2) {
+    const fromDetails = classifyErrorValue(details, depth + 1);
+    if (fromDetails !== 'unknown') return fromDetails;
+  }
+  const httpStatus = typeof status === 'number'
+    ? status
+    : !hasDetails && typeof statusCode === 'number'
+      ? statusCode
+      : undefined;
+  const byCode = statisticsErrorClassOf(`${code ?? type ?? ''} ${httpStatus ?? ''} ${value instanceof Error ? value.name : ''}`);
+  if (byCode !== 'unknown') return byCode;
+  if (code != null && type != null) {
+    const byType = statisticsErrorClassOf(String(type));
+    if (byType !== 'unknown') return byType;
+  }
+  if (cause !== undefined && depth < 2) {
+    const fromCause = classifyErrorValue(cause, depth + 1);
+    if (fromCause !== 'unknown') return fromCause;
+  }
+  if (httpStatus === 408 || httpStatus === 504) return 'timeout';
+  if (httpStatus !== undefined && httpStatus >= 500) return 'provider';
+  return 'unknown';
 }
 
 function statisticsErrorClassOf(raw: string): StatisticsErrorClass {

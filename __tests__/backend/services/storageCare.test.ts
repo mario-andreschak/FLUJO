@@ -31,7 +31,7 @@ describe('what is stored', () => {
     forgetCachedWorkspace(getCurrentWorkspace());
     if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previous;
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function put(name: string, text: string | Buffer) {

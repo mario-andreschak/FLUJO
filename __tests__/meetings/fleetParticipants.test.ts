@@ -131,7 +131,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => undefined);
 });
 
 describe('a linked machine in a meeting', () => {
@@ -220,7 +220,7 @@ describe('a linked machine in a meeting', () => {
     const [error] = await eventsOf(meeting.id, 'participant:error');
     expect(error).toMatchObject({ error: expect.stringMatching(/The run on Build Box waits for an answer there.*Open its chat on Build Box/), fleetRun: { notice: 'awaiting-approval', conversationId: 'there-1' } });
     expect(await eventsOf(meeting.id, 'participant:silent')).toEqual([]);
-  }, 60_000);
+  });
 
   it('ends the call to the machine when the person stops the meeting, and Continue asks the question once', async () => {
     const signals: AbortSignal[] = [];
@@ -240,7 +240,7 @@ describe('a linked machine in a meeting', () => {
     await meetingEngine.runToCompletion(id);
     const inputs = patientFetch.mock.calls.map(([, init]) => JSON.stringify(bodyOf(init).input));
     expect(inputs.map((input) => input.split('Opening brief:').length - 1)).toEqual([1, 1]);
-  }, 60_000);
+  });
 
   describe('that is switched off', () => {
     const askBuilder = async () => {
@@ -271,7 +271,7 @@ describe('a linked machine in a meeting', () => {
       const asked = patientFetch.mock.calls.map(([, init]) => bodyOf(init));
       expect(new Set(asked.map(({ metadata }) => metadata[FLEET_ASK_METADATA])).size).toBe(1);
       expect(asked.at(-1)!.input).toEqual(sendsQuestion ? asked[0].input : undefined);
-    }, 60_000);
+    });
 
     it('is not asked any more once the person presses Stop', async () => {
       patientFetch.mockImplementationOnce(async () => switchedOffAfter('First we', true)).mockImplementation(async () => notDelivered());
@@ -279,7 +279,7 @@ describe('a linked machine in a meeting', () => {
       await waitUntil(async () => (await getMeeting(id))!.participants[0].unreachable === true);
       await stop(id);
       expect(await eventsOf(id, 'participant:error')).toEqual([]);
-    }, 60_000);
+    });
 
     it('says why there is no answer when it no longer knows the run once it is back', async () => {
       patientFetch.mockImplementationOnce(async () => switchedOffAfter('First we', true)).mockImplementation(async () => notKnown());
@@ -287,14 +287,14 @@ describe('a linked machine in a meeting', () => {
       await meetingEngine.runToCompletion(id);
       expect((await eventsOf(id, 'participant:error')).map((event) => event.error)).toEqual([expect.stringContaining('Build Box no longer knows this run')]);
       expect(patientFetch).toHaveBeenCalledTimes(2);
-    }, 60_000);
+    });
 
     it('is asked again at once when only the line broke', async () => {
       patientFetch.mockImplementationOnce(async () => switchedOffAfter('First we', true)).mockImplementation(async () => answered('Use blue-green.'));
       const { id } = await askBuilder();
       await meetingEngine.runToCompletion(id);
       expect((await eventsOf(id, 'participant:spoke')).map((event) => event.content)).toEqual(['Use blue-green.']);
-    }, 60_000);
+    });
   });
 
   it('cancels the answer the machine keeps when Stop comes while it waits for this one', async () => {

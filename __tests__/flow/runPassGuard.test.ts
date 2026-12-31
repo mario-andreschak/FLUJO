@@ -137,7 +137,7 @@ describe('run limits land calmly (#1701)', () => {
     expect({ status: result.status, reason: result.sharedState.cappedReason, rounds: processToolCallsMock.mock.calls.length })
       .toEqual({ status: 'completed', reason: undefined, rounds: 1_000 });
     expect(result.outputText).toBe('DONE');
-  }, 120_000);
+  });
 
   it('a step with a limit its author set lands there with a summary', async () => {
     setMode('tools', { stepLimit: 40 });
@@ -146,7 +146,7 @@ describe('run limits land calmly (#1701)', () => {
     expect(result.sharedState.cappedReason).toBe('maxTurns');
     expect(result.outputText).toBe(SUMMARY);
     expect(processToolCallsMock.mock.calls.length).toBe(39);
-  }, 60_000);
+  });
 
   it('steps that pass the turn back and forth without tools stop at the run limit with a summary', async () => {
     setMode('pingpong');

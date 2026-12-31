@@ -53,6 +53,7 @@ import {
   DEFAULT_GENERATED_SUBFLOW_DEPTH,
   GENERATED_FLOW_AUTHORING_POLICY,
 } from './generationDraft';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 import { refusal } from '@/shared/refusal';
 
 const log = createLogger('backend/services/flow/generateFlow');
@@ -437,7 +438,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
   if (model.ownerCredentialBinding !== undefined) {
     return { success: false, error: 'Owner-bound models require an authorized model-step transport.', statusCode: 403 };
   }
-  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
+  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   // Codex supports a keyless ChatGPT subscription login.  In that case the
   // SDK deliberately receives an empty key and the CLI uses `codex login`.
   // Keep this exception here (as in ModelHandler) rather than rejecting the
@@ -718,7 +719,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
   if (model.ownerCredentialBinding !== undefined) {
     return { success: false, error: 'Owner-bound models require an authorized model-step transport.', statusCode: 403 };
   }
-  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
+  const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
   // An empty Codex key means use the local ChatGPT-plan session from
   // `codex login`; all other unresolved keys remain an error.
   const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
@@ -740,8 +741,9 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
   // unchanged nodes keep their canvas positions after recompilation.
   const currentSpec = flowToSpec(flow);
   const positions: Record<string, { x: number; y: number }> = {};
+  const existingNodes = new Map(flow.nodes.map((n) => [n.id, n]));
   for (const n of flow.nodes) {
-    if (n?.id && n.position && typeof n.position.x === 'number' && typeof n.position.y === 'number') {
+    if (n?.id && n.type !== 'mcp' && n.position && typeof n.position.x === 'number' && typeof n.position.y === 'number') {
       positions[n.id] = { x: n.position.x, y: n.position.y };
     }
   }
@@ -829,6 +831,11 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
     // New nodes the model added without explicit modes get the generated-flow defaults;
     // nodes carried over already have their modes serialized, so they're untouched.
     applyGenerationDefaults(compiled.flow);
+    for (const node of compiled.flow.nodes) {
+      if (existingNodes.get(node.id)?.data.properties?.nameIsCustom === true) {
+        node.data.properties = { ...node.data.properties, nameIsCustom: true };
+      }
+    }
 
     const flowValidation = validateFlow(compiled.flow, {
       models: context.compile.models,

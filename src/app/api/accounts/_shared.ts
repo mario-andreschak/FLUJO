@@ -47,10 +47,10 @@ export function multiUserOff(): Response {
 }
 
 /** Plain answers for the errors the accounts services throw. */
-export function accountErrorResponse(error: unknown): Response {
+export function accountErrorResponse(error: unknown, request?: Request): Response {
   if (error instanceof AccountInputError) return json(refusalOf(error), error.status);
   if (error instanceof AccountsConflictError) return json(refusal('ACCOUNTS_CHANGED', error.message), 409);
-  if (error instanceof AccountsDamagedError) return accountsDamagedResponse();
+  if (error instanceof AccountsDamagedError) return accountsDamagedResponse(error.problem, request);
   if (error instanceof PasswordHashBusyError) {
     return json(refusal('SIGN_IN_BUSY', error.message), 503, { 'Retry-After': String(error.retryAfterSeconds) });
   }

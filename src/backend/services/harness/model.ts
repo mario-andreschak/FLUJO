@@ -16,6 +16,7 @@ import { createLogger } from '@/utils/logger';
 import type { HarnessOperation } from './engine';
 import { HarnessError } from './errors';
 import { harnessDigest, withHarnessExecution, type HarnessAsked, type HarnessExecutionScope } from './executionScope';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const log = createLogger('backend/services/harness/model');
 
@@ -46,7 +47,7 @@ export async function completeHarnessOperation(model: Model, operation: HarnessO
   scope: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'asked'>) {
   const localSignIn = supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter));
   const needsNoKey = Boolean(model.fallbackPolicy) || (localSignIn && !model.ApiKey?.trim());
-  const apiKey = await modelService.resolveAndDecryptApiKey(model.ApiKey) || (needsNoKey ? '' : null);
+  const apiKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model)) || (needsNoKey ? '' : null);
   if (apiKey === null) throw new HarnessError(`The key of ${model.displayName || model.name} cannot be read.`, 409, 'ai-sign-in');
   const started = Date.now();
   const context: HarnessExecutionScope = { ...scope, runtime: {} as HarnessRuntimeSnapshot, tools: [], calls: 0, replayed: 0,

@@ -37,8 +37,6 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 import { _clearAllSessionsForTests } from '@/backend/services/model/adapters/claudeSessionStore';
 
-jest.setTimeout(120_000);
-
 type Block = StandInBlock;
 type Script = StandInScript;
 
@@ -70,7 +68,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await relay.settled();
   await standIn.close();
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 beforeEach(async () => {
   _clearAllSessionsForTests();

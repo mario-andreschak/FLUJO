@@ -27,7 +27,6 @@ import {
   capturePersonaRecovery, decodePersonaRecoveryZip, planPersonaRecoveryRestore, previewPersonaRecovery, restorePersonaRecovery, validatePersonaRecoveryArchive,
 } from './fixtures/recoveryArchive';
 
-jest.setTimeout(120_000);
 let sequence = 0;
 const fresh = <T>(task: () => Promise<T>) => runWithWorkspace(`persona-restore-${process.pid}-${++sequence}`, task);
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -65,7 +64,7 @@ describe('unfinished recovery folders without an owner', () => {
 
     const left = await fs.readdir(root);
     expect(names.filter(name => left.includes(name))).toEqual(names.slice(1));
-    for (const name of names.slice(1)) await fs.rm(path.join(root, name), { recursive: true });
+    for (const name of names.slice(1)) await fs.rm(path.join(root, name), { recursive: true, maxRetries: 10, retryDelay: 100 });
   }));
 });
 

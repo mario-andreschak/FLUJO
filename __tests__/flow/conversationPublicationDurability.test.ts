@@ -55,7 +55,7 @@ afterEach(() => {
   jest.mocked(persistConversationSummary).mockReset().mockResolvedValue(undefined);
   expect(getConversationPublicationDiagnostics()).toMatchObject({ writers: 0, allocationBytes: 0, retainedBytes: 0, chains: 0 });
 });
-afterAll(async () => { _setConversationLogDirForTests(previous); await fs.rm(directory, { recursive: true, force: true }); });
+afterAll(async () => { _setConversationLogDirForTests(previous); await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 it('captures bus messages before authority waits and keeps submission sequence order', async () => {
   const value = state(), blocked = gate();
@@ -119,7 +119,7 @@ it('coalesces four large live-parent checkpoints and acknowledges every lane out
   expect(value.messages[0].content!.length).toBe(2_000_000);
   expect(invocation.lanes.every(lane => lane.input && 'prompt' in lane.input && lane.input.prompt === laneInput)).toBe(true);
   expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: before.owners, fences: before.fences, writers: 0, retainedBytes: 0, allocationBytes: 0 });
-}, 30_000);
+});
 
 it('writes a new cohort for progress arriving after the last dirty check but before publisher settlement', async () => {
   const value = state(), finishedLoop = gate(), blockedSettlement = gate();
@@ -255,7 +255,7 @@ it('streams a 2M parent plus eight 5.6M lanes without retaining transcript bytes
   expect(value.messages).toHaveLength(9);
   expect(value.messages[8].content).toBe(lane);
   expect(Object.isFrozen(value.messages)).toBe(false);
-}, 30_000);
+});
 
 it('serializes replacement, snapshot, and later appends with monotonic SSE cursors', async () => {
   const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
@@ -403,7 +403,7 @@ it('does not block the conversation when a full disk tears this process\'s own i
   expect(Date.now() - started).toBeLessThan(10_000);
   expect((await events(value)).map(event => event.type === 'message' && event.message.id)).toContain('after-full-disk');
   await expect(fs.access(intent)).rejects.toMatchObject({ code: 'ENOENT' });
-}, 60_000);
+});
 
 it('never removes a fresh intent that replaced the abandoned one it inspected', async () => {
   const value = state();

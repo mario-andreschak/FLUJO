@@ -22,7 +22,7 @@ async function search(query: Record<string, string>): Promise<ReferenceFileMatch
 
 describe('GET /api/reference-search/files', () => {
   beforeEach(async () => { root = await mkdtemp(path.join(os.tmpdir(), 'flujo-file-search-')); });
-  afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+  afterEach(async () => { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
   it('finds a file however deep its folder is', async () => {
     const deep = path.join(root, ...Array.from({ length: 40 }, () => 'd'));
@@ -43,7 +43,7 @@ describe('GET /api/reference-search/files', () => {
     const broad = (await search({ q: 'note' })).at(-1)!;
     expect(broad.items).toHaveLength(50);
     expect(broad).toMatchObject({ more: true, done: true });
-  }, 120_000);
+  });
 
   it('lists the best name first and nothing that does not fit, also below a folder with such a name', async () => {
     const shop = path.join(root, 'cart-shop');

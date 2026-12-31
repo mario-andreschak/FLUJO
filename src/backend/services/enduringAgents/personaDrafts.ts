@@ -10,11 +10,12 @@ import {
   type PersonaCreationDraftPayload,
 } from '@/shared/types/enduringAgent';
 import { isSame, mergeChanges } from '@/shared/utils/mergeChanges';
+import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
   assertSafeCollectionId,
   deleteCollectionItem,
-  listCollectionItemEntriesStrict,
+  listCollectionItemsWithStats,
   loadCollectionItem,
   runInWriteChain,
   saveCollectionItem,
@@ -23,6 +24,8 @@ import {
 import { canonicalJson } from './behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { randomEnduringAgentId } from './ids';
+
+const log = createLogger('backend/services/enduringAgents/personaDrafts');
 
 function draftMutation<T>(draftId: string, task: () => Promise<T>): Promise<T> {
   assertSafeCollectionId(draftId);
@@ -54,14 +57,7 @@ function samePayload(
   return canonicalJson(left) === canonicalJson(right);
 }
 
-async function readDraftRecord(draftId: string): Promise<PersonaCreationDraft | null> {
-  assertSafeCollectionId(draftId);
-  const value = await loadCollectionItem<unknown | null>(
-    ENDURING_AGENT_COLLECTIONS.personaCreationDrafts,
-    draftId,
-    null,
-  );
-  if (value === null) return null;
+async function draftIn(value: unknown, draftId: string): Promise<PersonaCreationDraft> {
   const draft = assertCurrentWorkspace(parseDraft(value));
   if (draft.id !== draftId) {
     throw new Error(
@@ -70,6 +66,16 @@ async function readDraftRecord(draftId: string): Promise<PersonaCreationDraft | 
     );
   }
   return withAppsAsNow(draft);
+}
+
+async function readDraftRecord(draftId: string): Promise<PersonaCreationDraft | null> {
+  assertSafeCollectionId(draftId);
+  const value = await loadCollectionItem<unknown | null>(
+    ENDURING_AGENT_COLLECTIONS.personaCreationDrafts,
+    draftId,
+    null,
+  );
+  return value === null ? null : draftIn(value, draftId);
 }
 
 async function withAppsAsNow(draft: PersonaCreationDraft): Promise<PersonaCreationDraft> {
@@ -83,20 +89,14 @@ export function getPersonaCreationDraft(
 }
 
 export async function listPersonaCreationDrafts(): Promise<PersonaCreationDraft[]> {
-  const entries = await listCollectionItemEntriesStrict<unknown>(
+  const stored = await listCollectionItemsWithStats<unknown>(
     ENDURING_AGENT_COLLECTIONS.personaCreationDrafts,
   );
-  const drafts = await Promise.all(entries.map(({ id, item }) => {
-    const draft = assertCurrentWorkspace(parseDraft(item));
-    if (draft.id !== id) {
-      throw new Error(
-        `Persona draft storage id ${JSON.stringify(id)} does not match record id `
-        + `${JSON.stringify(draft.id)}.`,
-      );
-    }
-    return withAppsAsNow(draft);
-  }));
-  return drafts.sort((left, right) => (
+  const drafts = await Promise.all(stored.map(({ id, item }) => draftIn(item, id).catch((error) => {
+    log.warn(`Unfinished Persona ${id} is damaged and left out of the list`, error);
+    return [];
+  })));
+  return drafts.flat().sort((left, right) => (
     right.updatedAt - left.updatedAt || left.id.localeCompare(right.id)
   ));
 }

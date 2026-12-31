@@ -18,6 +18,6 @@ it('refuses exactly the folders in which the system starts no program', async ()
       expect(nearestFolderForPrograms(folder)).toBe(error ? parent : folder);
     }
   } finally {
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

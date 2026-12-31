@@ -7,6 +7,7 @@ import { refusalOf, type Refusal } from '@/shared/refusal';
 import { appendRawForState, messagesNotLogged } from '@/backend/execution/flow/conversationLog';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { withRightAtRest } from '@/backend/execution/flow/executionAuthority';
 import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
@@ -19,16 +20,17 @@ import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversatio
 import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { isAtWorkElsewhere } from '@/backend/execution/flow/runOwner';
+import { activeMeetingOf } from '@/backend/execution/flow/runStateLoading';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { takePermissionAnswer } from '@/backend/services/agentPermissions';
 import { isTerminalDispatch, pumpPersonaFlowDispatches } from '@/backend/services/enduringAgents/personaDispatcher';
 import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
-import { isPersonaTurnedOff } from '@/backend/services/enduringAgents/store';
+import { hasNoTimeFor } from '@/backend/services/enduringAgents/activityRuntime';
 import { formResult } from '@/backend/services/mcp/elicitation';
 import { allowForGood } from '@/backend/services/approvals/permissions';
 import { approveMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
-import type { PermissionScope, ToolDecision } from '@/shared/types/approval';
+import type { HeldToolCall, PermissionScope, ToolDecision } from '@/shared/types/approval';
 import type { ChangedPlaces } from '@/shared/types/chatPage';
 import {
   hasPendingElicitation, InvalidElicitationResponseError, resolveConversationElicitation, validateElicitationResponse,
@@ -136,9 +138,10 @@ async function keepPermission(state: SharedState, question: QuestionSpec, resolu
  * Gives the answer to the open call of a chat whose program is gone. An approved call runs now, once.
  * When its start cannot be saved it does not run, and the person is asked again. Every other save that
  * fails is made up by the next one of the chat. `onToolStart` gets the saved answer while the tool still runs.
+ * Without it no tool runs now: the AI makes the approved call again when the chat goes on, and nobody is asked twice.
  */
 async function answerParkedChat(
-  state: SharedState, input: PendingInput, answer: PersonAnswer, onToolStart: (answer: PendingInputAnswer) => void,
+  state: SharedState, input: PendingInput, answer: PersonAnswer, onToolStart?: (answer: PendingInputAnswer) => void,
 ): Promise<PendingInputAnswer> {
   const resolution = resolutionOf(state, input, answer, true);
   if (input.kind === 'question' && answer.kind === 'question') await keepPermission(state, input.questions[0], answer.resolution);
@@ -151,11 +154,16 @@ async function answerParkedChat(
   const ownCall = input.kind === 'approval' && !input.helper && input.toolCall.id === input.toolCallId && !hasResult(state, input.toolCallId) ? input.toolCall : undefined;
   const isCutOff = input.kind === 'approval' && input.cutOff !== undefined;
   const action = receipt.action === 'happened' ? 'happened' : !approved ? 'reject' : isCutOff ? 'again' : 'approve';
-  const call = ownCall && (approved ? runnableCall(state, ownCall) : isCutOff && state.staticHold?.toolCallId !== ownCall.id ? undefined : ownCall);
+  const callNow = (own: HeldToolCall) => {
+    if (state.staticHold?.toolCallId === own.id) return own;
+    if (!approved) return isCutOff ? undefined : own;
+    return onToolStart && runnableCall(state, own);
+  };
+  const call = ownCall && callNow(ownCall);
   if (call) {
     state.pendingToolCalls = held.map((waiting) => waiting.id === call.id ? call : waiting);
     try {
-      await applyApprovalDecision(state, call.id, action, undefined, () => onToolStart(receipt), answer.kind === 'approval' ? answer.said : undefined);
+      await applyApprovalDecision(state, call.id, action, undefined, () => onToolStart?.(receipt), answer.kind === 'approval' ? answer.said : undefined);
     } catch (error) {
       if (state.pendingToolCalls?.includes(call)) {
         takeBack();
@@ -185,20 +193,25 @@ async function worksElsewhere(chats: SharedState[]): Promise<boolean> {
 
 /**
  * Another FLUJO can work on the chat at this moment, or have the work of an agent with memory or have left it on its way.
- * A person's answer waits until it is free again. An agent that is turned off takes none.
+ * A person's answer waits until it is free again.
  */
-async function whenWorkIsFree<Taken>(root: SharedState, waitMs: number, take: () => Promise<Taken | 'busy'>): Promise<Taken> {
+async function whenWorkIsFree<Taken>(root: SharedState, throughPersona: boolean, waitMs: number, take: () => Promise<Taken | 'busy'>): Promise<Taken> {
   for (const waitsUntil = Date.now() + waitMs; ;) {
     const taken = await take();
     if (taken !== 'busy') return taken;
-    const personaId = isAnsweredByPersona(root) ? workOfPersona(root).personaId : undefined;
-    if (Date.now() >= waitsUntil || (personaId && await isPersonaTurnedOff(personaId))) {
+    const personaId = throughPersona ? workOfPersona(root).personaId : undefined;
+    if (Date.now() >= waitsUntil) {
       throw personaId ? new Error('This agent with memory cannot go on with its work now.') : new ChatWorksElsewhereError();
     }
     if (personaId) void pumpPersonaFlowDispatches(personaId).catch((error) => log.warn('The work of an agent with memory could not be looked at', { personaId, error }));
     await new Promise((lookAgain) => setTimeout(lookAgain, LOOK_AGAIN_MS));
   }
 }
+
+const hasNoTime = (chat: SharedState): Promise<boolean> => {
+  const { personaId, activityId } = workOfPersona(chat);
+  return hasNoTimeFor(personaId, activityId!);
+};
 
 /**
  * The chat of an agent with memory whose helper is `root`, while a FLUJO takes that chat over: the helper asks already and
@@ -233,8 +246,9 @@ async function findMatter(conversationId: string, inputId: string, isFromList: b
  * Answers one matter. The first answer counts and later ones get it back. A run that still waits
  * gets the answer at once; a chat whose program is gone gets it as the result of the open call and
  * goes on in the background, and so does an approved tool. A repeated answer also lets a chat go on
- * that could not before. While another FLUJO works on the chat, or has the work of an agent with memory or takes it
- * over, the answer waits; when that takes long, the person answers there.
+ * that could not before. An agent with memory that has no time now goes on with its answer afterwards. While another FLUJO
+ * works on the chat, or has the work of an agent with memory or takes it over, the answer waits; when that takes long,
+ * the person answers there.
  * `isFromList`: it can also be about a call that the chat of an API model holds.
  */
 export async function answerPendingInput(conversationId: string, inputId: string, answer: PersonAnswer, isFromList = false): Promise<AnswerOutcome> {
@@ -243,9 +257,15 @@ export async function answerPendingInput(conversationId: string, inputId: string
   if (state?.personaArchived) return refused(409, 'An anonymized Persona archive is read-only.');
   // A team goes on asking for approvals when the chat's own run is over (#1965); nothing else does.
   if (!input && !earlier && answer.kind !== 'approval' && ['completed', 'error', 'capped'].includes(state?.status ?? '')) return { outcome: 'not_waiting' };
-  const chats = [...new Set([chat, conversationId, ...parents.map((parent) => parent.conversationId!)])];
-  const throughPersona = isAnsweredByPersona(root);
-  const persona = throughPersona || isAnsweredByPersona(state);
+  const chats = [...new Set([
+    chat,
+    conversationId,
+    ...(state?.approvalConversationId ? [state.approvalConversationId] : []),
+    ...(state?.rootConversationId ? [state.rootConversationId] : []),
+    ...parents.map((parent) => parent.conversationId!),
+  ])];
+  const throughPersona = isAnsweredByPersona(root) && !await activeMeetingOf(root);
+  const persona = throughPersona || isAnsweredByPersona(root) || isAnsweredByPersona(state);
 
   try {
     if (earlier) {
@@ -275,10 +295,13 @@ export async function answerPendingInput(conversationId: string, inputId: string
         if (earlier) return { answer: earlier, repeat: true };
         if (!state || !root || !input) return undefined;
         if (isTakenOver) return 'busy' as const;
-        if (!throughPersona && await worksElsewhere([state, ...parents.slice(0, parents.indexOf(root) + 1)])) return 'busy' as const;
-        const give = (asking: SharedState, asked: PendingInput) => answerParkedChat(asking, asked, answer, (saved) => resolve({ answer: saved }));
-        if (!throughPersona) {
-          const taken = { answer: await give(state, input) };
+        const waiting = [state, ...parents.slice(0, parents.indexOf(root) + 1)];
+        const goesOnLater = throughPersona && await hasNoTime(root);
+        if (!throughPersona && await worksElsewhere(waiting)) return 'busy' as const;
+        const give = (asking: SharedState, asked: PendingInput) =>
+          answerParkedChat(asking, asked, answer, goesOnLater ? undefined : (saved) => resolve({ answer: saved }));
+        if (!throughPersona || goesOnLater) {
+          const taken = { answer: await (goesOnLater || waiting.some(isAnsweredByPersona) ? withRightAtRest(waiting, () => give(state, input)) : give(state, input)) };
           resolve(taken);
           // Such a run holds other work back from the approved tool to its end.
           if (state.superExclusive) await runAnsweredChat(chat);
@@ -298,7 +321,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
         if (answered) return { answer: answered };
         return isTerminalDispatch(stands) ? undefined : 'busy' as const;
       });
-      whenWorkIsFree(root, answer.kind === 'pause' ? 0 : chatAdmissionWaitMs(), take).then(resolve).catch((error) => {
+      whenWorkIsFree(root, throughPersona, answer.kind === 'pause' ? 0 : chatAdmissionWaitMs(), take).then(resolve).catch((error) => {
         log.warn('An answer could not be taken or its chat could not go on', { conversationId: chat, error });
         reject(error);
       });

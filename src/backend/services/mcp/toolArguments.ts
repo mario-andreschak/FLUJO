@@ -14,7 +14,7 @@ function put(into: Container, key: string | number, value: unknown): void {
 /** Everything directly inside a value, as steps that fill its copy. Accessors are refused, never run. */
 function stepsInto(value: object, copy: Container): Step[] {
   const prototype = Object.getPrototypeOf(value);
-  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) return invalid();
+  if (!Array.isArray(value) && prototype !== null && Object.getPrototypeOf(prototype) !== null) return invalid();
   const keys = Array.isArray(value) ? Array.from(value.keys()) : Object.keys(value);
   return keys.flatMap(key => {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);

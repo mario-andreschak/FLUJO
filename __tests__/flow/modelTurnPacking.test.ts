@@ -34,7 +34,7 @@ describe('packing the archived requests of a chat', () => {
   afterEach(async () => {
     jest.restoreAllMocks();
     _setModelTurnArchiveDirForTests(previousDir);
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const dispatch = (count: number) => {
@@ -206,7 +206,7 @@ describe('packing the archived requests of a chat', () => {
     expect((await backup).filter(file => file.startsWith('turns.'))).toEqual(['turns.log']);
     expect(await withoutMedia()).toEqual(['turns.pack']);
     await expectAll(texts);
-  }, 60_000);
+  });
 
   it('keeps every request when it is stopped at any step, and finishes the rest later', async () => {
     const texts = await longChat(3, 5);
@@ -215,7 +215,7 @@ describe('packing the archived requests of a chat', () => {
     await fs.cp(chat, original, { recursive: true, preserveTimestamps: true });
     const { open, rename, rm } = fs;
     for (let stopAt = 1, stopped = true; stopped; stopAt++) {
-      await fs.rm(chat, { recursive: true, force: true });
+      await fs.rm(chat, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       await fs.cp(original, chat, { recursive: true, preserveTimestamps: true });
       forgetTurns(chat);
       packingLooks.clear();

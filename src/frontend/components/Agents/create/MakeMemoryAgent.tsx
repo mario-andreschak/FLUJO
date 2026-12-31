@@ -70,7 +70,7 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, models, a
     });
     if (ai && models) {
       const [main] = aisOfAgent(await personasService.getComposition(persona.id), models).keys();
-      if (main !== undefined && main !== ai.id) await changeAiOfAgent(persona.id, main, ai, models);
+      if (main !== undefined) await changeAiOfAgent(persona.id, main, ai, models);
     }
     return persona.id;
   }, onMade);

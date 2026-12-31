@@ -55,7 +55,7 @@ describe('bash cwd confinement (issue #175)', () => {
   });
   afterEach(async () => {
     await _resetBashSessionsForTests();
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     if (prevFsEnv === undefined) delete process.env.FLUJO_FS_ROOTS; else process.env.FLUJO_FS_ROOTS = prevFsEnv;
     if (prevBashEnv === undefined) delete process.env.FLUJO_BASH_ROOTS; else process.env.FLUJO_BASH_ROOTS = prevBashEnv;
   });
@@ -98,7 +98,7 @@ describe('bash cwd confinement (issue #175)', () => {
       const inside = await bashCallTool('run', { command: 'echo confinement-ok', cwd: dir });
       expect(inside.isError).toBeUndefined();
     } finally {
-      await fsp.rm(otherRoot, { recursive: true, force: true });
+      await fsp.rm(otherRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -124,7 +124,7 @@ describe('bash per-chat project folder', () => {
   });
   afterEach(async () => {
     await _resetBashSessionsForTests();
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   itWithRealShell('starts in the chat project folder and resolves relative cwd from it', async () => {
@@ -159,7 +159,7 @@ describe('bash host environment inheritance', () => {
   });
   afterEach(async () => {
     await _resetBashSessionsForTests();
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     if (prevSecret === undefined) delete process.env.FAKE_SECRET; else process.env.FAKE_SECRET = prevSecret;
     if (prevParentDataDir === undefined) delete process.env.FLUJO_PARENT_DATA_DIR; else process.env.FLUJO_PARENT_DATA_DIR = prevParentDataDir;
     if (prevWorkspace === undefined) delete process.env.FLUJO_WORKSPACE; else process.env.FLUJO_WORKSPACE = prevWorkspace;

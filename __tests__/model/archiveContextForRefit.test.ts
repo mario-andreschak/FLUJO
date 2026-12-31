@@ -22,7 +22,7 @@ beforeAll(async () => {
 afterAll(async () => {
   _setRunResourcesDirForTests(previous);
   _clearRunResourceSettingsCache();
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('searches exact roles and source identities across an archive larger than the per-file read limit', async () => {
@@ -45,7 +45,7 @@ it('searches exact roles and source identities across an archive larger than the
   ]);
   expect(result.matches[1].text).toContain('corrected destination Bogotá.');
   expect(messages[0].content).toContain('do not publish.');
-}, 30_000);
+});
 
 it('gives concurrent identical captures the same immutable readable URI', async () => {
   const messages: OpenAI.ChatCompletionMessageParam[] = [{ role: 'assistant', content: 'IMMUTABLE_RECEIPT' }];

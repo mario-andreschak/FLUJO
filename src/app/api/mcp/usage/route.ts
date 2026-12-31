@@ -15,7 +15,7 @@ async function GET_handler(request: Request) {
   try {
     return json(await readAppUsage({
       personas: assertLocalRequest(request) === null,
-      personaAutomations: assertLocalRequest(request, { strictLoopback: true, ownerGate: true }) === null,
+      personaAutomations: assertLocalRequest(request, { strictLoopback: true }) === null,
     }));
   } catch (error) {
     log.error('Error reading what uses the apps', error);

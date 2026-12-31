@@ -6,6 +6,7 @@ import {
   type DetectedSubscription,
   type SubscriptionProvider,
 } from '@/shared/types/model/subscriptions';
+import { antigravityInputs } from '@/shared/types/model/antigravityInputs';
 import { ANTIGRAVITY_CLI_DEFAULT_MODEL } from '@/shared/types/model/provider';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
@@ -113,8 +114,7 @@ const MODEL_TEMPLATES: Record<SubscriptionProvider, Omit<Model, 'id' | 'name'>> 
     ApiKey: '',
     baseUrl: '',
     promptTemplate: '',
-    inputModalities: ['text'],
-    visionInputCapability: 'unsupported',
+    ...antigravityInputs(),
     supportsTools: true,
   },
 };
@@ -200,7 +200,9 @@ async function addModels(dependencies: AutoSetupDependencies): Promise<Model[]> 
   return added;
 }
 
-const runs = new Map<string, { running?: Promise<Model[]>; retryAt: number }>();
+type Runs = Map<string, { running?: Promise<Model[]>; retryAt: number }>;
+/** The start of FLUJO and the first page look at the same time, each with a copy of this module of its own. */
+const runs = ((globalThis as { __flujoSubscriptionLooks?: Runs }).__flujoSubscriptionLooks ??= new Map());
 
 /**
  * While the workspace has no models, add one for every subscription that is

@@ -3,6 +3,8 @@ import { contentDigest } from 'flujo-factory/workflows';
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 import { board } from './fakeFactoryTeam';
 
+// The accounts file on disk is no part of the steps this suite counts; appUse and teamGatesRealBoard ask it for real.
+jest.mock('@/backend/services/accounts/hostAccess', () => ({ ...jest.requireActual<object>('@/backend/services/accounts/hostAccess'), mayStartHostProgram: async () => true }));
 jest.mock('flujo-factory/team', () => jest.requireActual('./fakeFactoryTeam'), { virtual: true });
 
 const startHelper = jest.fn();
@@ -61,8 +63,9 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: as
 
 import {
   FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, deleteUltrateamsOfChat, holdTeamsOfChat, holdTeamsOfDeletedChat, isAnyTeamAtWork, restAfter, callMemberBoardTool, ensureUltrateamRunning, runningTurnMachine, startUltrateam, stopMemberLoop,
-  isUltrateamLive, pauseUltrateam, resumeTeamsOfRestoredChat, resumeUltrateam, stopUltrateam, sweepUltrateams, ultrateamFleetSummary, ultrateamToolSetName,
+  isUltrateamLive, pauseUltrateam, resumeTeamsOfRestoredChat, resumeUltrateam, stopUltrateam, sweepUltrateams, ultrateamFleetSummary,
 } from '@/backend/services/ultrateam/teamRunner';
+import { ultrateamToolSetName } from '@/backend/services/ultrateam/chatTeams';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { latestTeamMessages, viewUltrateam } from '@/backend/services/ultrateam/teamView';
 import { isToolSetRegistered } from '@/backend/execution/flow/toolSets';
@@ -358,6 +361,16 @@ describe('the Ultrateam runner (#1706)', () => {
     await holdTeamsOfChat('chat-1');
     expect(records.get('team-hold')).toMatchObject({ status: 'paused', pausedBy: 'chat-stopped' });
     await stopUltrateam('team-hold');
+  });
+
+  it('works on when only a later part of its chat goes away', async () => {
+    records.set('team-before', { ...record('team-before'), createdAt: 1_000 });
+    records.set('team-after', { ...record('team-after'), createdAt: 3_000 });
+    expect(await holdTeamsOfChat('chat-1', 2_000)).toEqual(['team-after']);
+    expect(records.get('team-before')).toMatchObject({ status: 'working' });
+    expect(records.get('team-after')).toMatchObject({ status: 'paused', pausedBy: 'chat-stopped' });
+    await stopUltrateam('team-before');
+    await stopUltrateam('team-after');
   });
 
   it('pauses a deleted chat team until the chat is restored, then lets it go on', async () => {

@@ -4,8 +4,6 @@ import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecutio
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(100_000);
-
 const jim = chatWithJim();
 const scheduler = () => jim.flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
 
@@ -127,7 +125,7 @@ it('a deleted automation takes its question along, and brings it back', async ()
   const { undoId } = await scheduler().delete(execution.id);
   await waitUntil(async () => !await isShown(execution), { waitingFor: 'the question to go' });
   const { restoreTrashItem } = jim.flujo.part<typeof import('@/backend/services/trash')>('backend/services/trash');
-  await restoreTrashItem<PlannedExecution>(undoId!, (payload, { deletedAt }) => scheduler().restore(payload, deletedAt));
+  await restoreTrashItem<PlannedExecution>(undoId!, (payload, { deletedAt }, placeFor) => scheduler().restore(payload, deletedAt, placeFor));
   await waitUntil(() => isShown(execution), { waitingFor: 'the question to come back' });
   await scheduler().delete(execution.id);
 });

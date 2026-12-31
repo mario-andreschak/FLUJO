@@ -26,8 +26,6 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
 import { RUNTIME_FOLDER_NOTE } from '@/backend/services/model/adapters/runtimeFolderNote';
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 
-jest.setTimeout(60_000);
-
 interface PeerRecord {
   argv: string[];
   controlRequests: Array<{ subtype?: string; hooks?: Record<string, Array<{ hookCallbackIds?: string[] }>> }>;
@@ -36,7 +34,7 @@ interface PeerRecord {
 
 let root: string;
 beforeAll(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-claude-authority-')); });
-afterAll(async () => { await fs.rm(root, { recursive: true, force: true }); });
+afterAll(async () => { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 /** The options and first prompt FLUJO's adapter hands to query(). */
 async function adapterQuery(systemPromptPolicy: CompletionInput['systemPromptPolicy']): Promise<{ options: Record<string, unknown>; prompt: unknown }> {

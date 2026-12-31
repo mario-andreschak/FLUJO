@@ -21,6 +21,7 @@ import path from 'node:path';
 import { spawnSync, type ChildProcess } from 'node:child_process';
 import type { CompletionInput, ModelSteering } from '@/backend/services/model/adapters/types';
 import type { AgyLaunch } from '@/backend/services/model/adapters/antigravityAcpProfile';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 let mockGenAiBaseUrl = '';
@@ -191,10 +192,7 @@ function input(overrides: Partial<CompletionInput> = {}): CompletionInput {
   };
 }
 
-const alive = (pid: number | undefined) => {
-  if (!pid) return false;
-  try { process.kill(pid, 0); return true; } catch { return false; }
-};
+const alive = (pid: number | undefined) => pid !== undefined && isRunning(pid);
 
 async function logText(): Promise<string> {
   const files: string[] = [];
@@ -295,7 +293,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     await allAgyStopped();
     expect(path.dirname(mockFixtureRoot)).toBe(path.resolve(os.tmpdir()));
     await fs.rm(mockFixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  }, 60_000);
+  });
 
   it('runs one FLUJO tool with approval and hidden presets, exposes only it, and keeps agy running for the next turn', async () => {
     const nonce = randomBytes(16).toString('hex');
@@ -349,7 +347,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     }
     await allAgyStopped();
     expect(alive(mockAgyChildren[0].pid)).toBe(false);
-  }, 120_000);
+  });
 
   it('drains the final answer and usage after a plain handoff and refuses a later tool call', async () => {
     const finalText = `Handoff receipt READY ${randomBytes(12).toString('hex')}`;
@@ -388,7 +386,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it('stops during a hanging model stream, closes that session and serves the next turn from the same agy', async () => {
     const controller = new AbortController();
@@ -411,7 +409,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it('continues one ACP session over turns and a FLUJO restart, sending only new messages and counting each turn once', async () => {
     const standIn = await startStandIn((body, res, streaming) => {
@@ -521,7 +519,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it('offers exactly the effort levels agy lists for each model and passes the chosen one to the model', async () => {
     const standIn = await startStandIn((_body, res, streaming) => respond(res, streaming, [{ text: 'Effort probe answered.' }]));
@@ -578,7 +576,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it('sends nothing when agy runs its own agent instead of FLUJO\'s, and works again with FLUJO\'s', async () => {
     const standIn = await startStandIn((_body, res, streaming) => respond(res, streaming, [{ text: 'With FLUJO\'s agent.' }]));
@@ -596,7 +594,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it.each(['read_file', 'write_file', 'run_command', 'read_url_content', 'invoke_subagent', 'search_web', 'call_mcp_tool'])(
     'gives the model no native %s: nothing is read, written, run or reached',
@@ -642,7 +640,7 @@ async function useCheckedAgy(source: string): Promise<string> {
       } finally {
         await standIn.close();
       }
-    }, 120_000,
+    },
   );
 
   it('loads nothing from a hostile home folder and expands no command-like prompt text', async () => {
@@ -718,7 +716,7 @@ async function useCheckedAgy(source: string): Promise<string> {
       }
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it('delivers a message sent during a slow answer as steering, and counts the turn once', async () => {
     let notify: (() => void) | undefined;
@@ -760,7 +758,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it.each<[string, (body: GenAiRequest, res: ServerResponse, streaming: boolean) => void, string]>([
     ['Google refuses a request', (_body, res) => googleError(res, 400, 'INVALID_ARGUMENT', 'Request contains an invalid argument.', 'BAD_REQUEST'),
@@ -797,7 +795,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it('tries again when the very first answer was unusable and Google refuses what agy sends next, but not when Google refuses FLUJO\'s own request', async () => {
     const states: unknown[] = [];
@@ -826,7 +824,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it('counts an answer with several tool calls as one round of the turn limit', async () => {
     mockMcpCallTool.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'ok' }] } });
@@ -846,7 +844,7 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 
   it('tells Google\'s refusals in FLUJO\'s words: a terms suspension of a key stops nothing, a bad key and a missing model are named', async () => {
     let mode: 'tos' | 'key' | 'schema' | 'missing' | 'ok' = 'tos';
@@ -873,5 +871,5 @@ async function useCheckedAgy(source: string): Promise<string> {
     } finally {
       await standIn.close();
     }
-  }, 120_000);
+  });
 });

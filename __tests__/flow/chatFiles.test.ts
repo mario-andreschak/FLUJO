@@ -163,7 +163,7 @@ describe('the files a chat is saved in', () => {
     expect(ids((await opened('full-disk')).messages)).toEqual(range(0, 253));
     await saveChat(state);
     expect(ids((await opened('full-disk')).messages)).toEqual(range(0, 253));
-  }, 60_000);
+  });
 
   it('makes no copy of a damaged message file, however often it is read', async () => {
     await addAndSave(newChat('damaged'), manySay(0, 250));
@@ -189,7 +189,7 @@ describe('the files a chat is saved in', () => {
     await saveChat(seen);
     expect((await savedFile('log-in-use')).messageSegments).toHaveLength(1);
     expect(ids((await opened('log-in-use')).messages)).toEqual([...range(0, 3), 'logged-only']);
-  }, 60_000);
+  });
 
   it('keeps the text that is still being written out of the file', async () => {
     const state = newChat('writing');
@@ -266,7 +266,7 @@ describe('what a chat shows and what its AI is given', () => {
 
 describe('a chat of 100,000 messages', () => {
   const id = 'endless', count = 100_000;
-  beforeAll(async () => { await addAndSave(newChat(id), manySay(0, count)); }, 120_000);
+  beforeAll(async () => { await addAndSave(newChat(id), manySay(0, count)); });
 
   it('opens its last page from at most two message files, and reads nothing old of the log', async () => {
     await restartFlujo(id);
@@ -277,7 +277,7 @@ describe('a chat of 100,000 messages', () => {
     });
     expect(inMessageFolder(work.opened, id).length).toBeLessThanOrEqual(2);
     expect(work.logBytesRead).toBeLessThan(1024);
-  }, 60_000);
+  });
 
   it('says whose chat it is and how it is set up without opening its messages', async () => {
     const id = 'whose';
@@ -298,7 +298,7 @@ describe('a chat of 100,000 messages', () => {
       expect(page!.messages.some(message => message.id === 'm-54321')).toBe(true);
     });
     expect(inMessageFolder(work.opened, id).length).toBeLessThanOrEqual(4);
-  }, 60_000);
+  });
 
   it('saves one more message with at most two files and under 2 MB, and opens whole after a restart', async () => {
     const state = await opened(id);
@@ -311,7 +311,7 @@ describe('a chat of 100,000 messages', () => {
     const again = await opened(id);
     expect(again.messages).toHaveLength(count + 1);
     expect(again.messages.at(-1)!.id).toBe('one-more');
-  }, 120_000);
+  });
 
   it('continues after a crash with only the last lines of its log', async () => {
     const state = await opened(id);
@@ -321,7 +321,7 @@ describe('a chat of 100,000 messages', () => {
       expect((await loadConversationState(id))!.messages.at(-1)!.id).toBe('logged-only');
     });
     expect(work.logBytesRead).toBeLessThan(2048);
-  }, 120_000);
+  });
 });
 
 describe('chats of FLUJO 3.51.4 and older', () => {

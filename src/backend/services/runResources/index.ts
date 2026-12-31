@@ -21,10 +21,13 @@ import type { MCPReadResourceResult } from '@/shared/types/mcp';
 import type { VisualArchiveResourceMetadata } from '@/shared/types/visualArchive';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { copyChangingFile } from '@/utils/copyChangingFile';
+import { inParallel } from '@/utils/inParallel';
 import { readPayloadProjection } from './readPayloadProjection';
 import { copyPayloadSnapshot, fingerprintPayloadSnapshot } from './copyPayloadSnapshot';
 import { prepareJsonPayload } from './jsonPayload';
 import { forgetHeldTexts, heldEntriesOf, heldTextOf, holdText, partOfText } from './heldTexts';
+import { buildRunResourceUri, parseRunResourceUri, SAFE_ID } from './address';
+export { buildRunResourceUri, parseRunResourceUri } from './address';
 import { waitingLine } from '@/utils/waitingLine';
 import { clearRunResourceIndexCache, invalidateRunResourceIndex, loadRunResourceIndex, publishRunResourceIndex } from './indexCache';
 export { getRunResourceIndexPressure } from './indexCache';
@@ -60,13 +63,6 @@ const copies = waitingLine('run resources: copies');
 let runResourcesDirOverride: string | undefined;
 const runResourcesDir = () =>
   runResourcesDirOverride ?? path.join(getWorkspaceDataDir(), 'db', 'run-resources');
-
-// Ids and conversation ids become file/directory names, so they must pass the
-// same gate as storage collection ids — anything else could escape the store
-// directory (path traversal). URIs are PARSED into these ids and re-validated;
-// they are never joined into paths directly (Windows-safe: only uuid-shaped
-// names ever reach the filesystem).
-const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function assertSafeId(id: string, what: string): void {
   if (typeof id !== 'string' || !SAFE_ID.test(id)) {
@@ -113,24 +109,6 @@ const chainKey = (conversationId: string) => `run-resources/${conversationId}`;
 // Conversation ids are unique only within a workspace, so the process-wide index
 // cache must be namespaced by workspace (#406).
 const cacheKey = (conversationId: string) => workspaceCacheKey('run-resources', conversationId);
-
-export function buildRunResourceUri(conversationId: string, id: string): string {
-  return `${RUN_RESOURCE_SCHEME}${conversationId}/${id}`;
-}
-
-/**
- * Parse a flujo://run/<conversationId>/<id> URI. Returns null for anything
- * else (including URIs whose segments would be unsafe as file names).
- */
-export function parseRunResourceUri(uri: string): { conversationId: string; id: string } | null {
-  if (typeof uri !== 'string' || !uri.startsWith(RUN_RESOURCE_SCHEME)) return null;
-  const rest = uri.slice(RUN_RESOURCE_SCHEME.length);
-  const parts = rest.split('/');
-  if (parts.length !== 2) return null;
-  const [conversationId, id] = parts;
-  if (!SAFE_ID.test(conversationId) || !SAFE_ID.test(id)) return null;
-  return { conversationId, id };
-}
 
 // --- Settings ---------------------------------------------------------------
 
@@ -315,12 +293,13 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
   if (input.data) {
     if ('base64' in input.data) {
       payload = Buffer.from(input.data.base64, 'base64');
-      encoding = 'base64';
+      encoding = input.kind === 'text' ? 'utf8' : 'base64';
     }
   }
   return storePreparedRunResource(input, {
     size: payload?.byteLength ?? 0,
     encoding,
+    fingerprint: input.idempotencyKey && payload ? async () => createHash('sha256').update(payload).digest('hex') : undefined,
     persist: payload ? async filename => {
       await writeNewFile(filename, payload);
       return createHash('sha256').update(payload).digest('hex');
@@ -329,6 +308,8 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
 }
 
 const isFromPerson = (producer: RunResourceProducer) => producer.source === 'user-input';
+const isSharedWithRuns = (producer: RunResourceProducer) =>
+  isFromPerson(producer) || (producer.source === 'capture' && producer.toolName === 'ultrateam');
 
 /** The entry of this address when it is a file or text a person added to that chat. */
 export async function fileFromPerson(uri: string): Promise<RunResourceEntry | undefined> {
@@ -336,6 +317,13 @@ export async function fileFromPerson(uri: string): Promise<RunResourceEntry | un
   if (!parsed) return undefined;
   const entry = (await loadIndex(parsed.conversationId)).find(({ id }) => id === parsed.id);
   return entry && isFromPerson(entry.producedBy) ? structuredClone(entry) : undefined;
+}
+
+export async function fileSharedWithRuns(uri: string): Promise<RunResourceEntry | undefined> {
+  const parsed = parseRunResourceUri(uri);
+  if (!parsed) return undefined;
+  const entry = (await loadIndex(parsed.conversationId)).find(({ id }) => id === parsed.id);
+  return entry && isSharedWithRuns(entry.producedBy) ? structuredClone(entry) : undefined;
 }
 
 /** Leaves no half-written file behind, so the same write can be tried again. */
@@ -741,6 +729,85 @@ export async function copyRunResourceToConversation(
   }));
 }
 
+const LINKS_AT_ONCE = 16;
+
+async function takePayloadAlong(source: string, destination: string): Promise<boolean> {
+  try {
+    await fs.link(source, destination);
+    return true;
+  } catch (error) {
+    const code = fileErrorCode(error);
+    if (code === 'EEXIST') return true;
+    if (code === 'ENOENT') return false;
+  }
+  try {
+    await copyChangingFile(source, destination);
+    return true;
+  } catch (error) {
+    await fs.rm(destination, { force: true }).catch(() => undefined);
+    if (fileErrorCode(error) === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+/**
+ * Takes the files of `from` along into `to` under their own ids. Archives stay, and so do the files in `besides`,
+ * unless a person gave them, and what steps saved since `later`.
+ */
+export async function takeRunResourcesAlong(
+  from: string, to: string, besides: ReadonlySet<string> = new Set(), later = Infinity,
+): Promise<Set<string>> {
+  assertSafeId(from, 'conversationId');
+  assertSafeId(to, 'conversationId');
+  if (from === to) return new Set((await loadIndex(to)).map(({ id }) => id));
+  const source = (await loadIndex(from)).filter(({ id, producedBy, createdAt }) => producedBy.source !== 'compaction-artifact'
+    && (producedBy.source === 'user-input' || !besides.has(id))
+    && !(producedBy.source === 'capture' && createdAt >= later));
+  if (source.length === 0) return new Set();
+  return mutateIndex(to, async entries => {
+    const known = new Set(entries.map(({ id }) => id));
+    const candidates = source.filter(({ id }) => !known.has(id));
+    if (candidates.length === 0) return { next: entries, result: known };
+    if (candidates.some(entry => entry.kind !== 'link')) {
+      await fs.mkdir(conversationDir(to), { recursive: true });
+    }
+    const ready = new Set<string>();
+    await inParallel(candidates, async entry => {
+      if (entry.kind === 'link' || await takePayloadAlong(payloadPath(from, entry.id), payloadPath(to, entry.id))) {
+        ready.add(entry.id);
+      }
+    }, LINKS_AT_ONCE);
+    if (ready.size === 0) return { next: entries, result: known };
+    const added = candidates.filter(({ id }) => ready.has(id)).map(entry => {
+      known.add(entry.id);
+      const { idempotencyKey: _key, effectFingerprint: _fingerprint, ...kept } = structuredClone(entry);
+      return {
+        ...kept,
+        conversationId: to,
+        uri: buildRunResourceUri(to, entry.id),
+        readBy: [],
+        verifications: [],
+      };
+    });
+    return { next: [...entries, ...added], result: known };
+  });
+}
+
+/** Copies a file a person added to a chat into another chat. Asked again, or for the same chat, it finds what is there. */
+export async function copyFileFromPerson(uri: string, conversationId: string): Promise<WriteRunResourceResult | null> {
+  const parsed = parseRunResourceUri(uri);
+  if (!parsed) return null;
+  assertSafeId(conversationId, 'conversationId');
+  const own = await fileFromPerson(buildRunResourceUri(conversationId, parsed.id));
+  if (own && (own.kind === 'link' || await fs.access(payloadPath(conversationId, parsed.id)).then(() => true, () => false))) {
+    return own;
+  }
+  const file = await fileFromPerson(uri);
+  return file
+    ? copyRunResourceToConversation({ uri: file.uri, conversationId, name: file.name, idempotencyKey: file.uri, producedBy: { source: 'user-input' } })
+    : null;
+}
+
 /**
  * Resolve a stored run resource to its validated, host-local payload path.
  * Returns null for links, missing resources/payloads, and malformed URIs.
@@ -785,7 +852,7 @@ export async function getRunResourceLocalPath(uri: string): Promise<string | nul
  */
 export async function readRunResourceBounded(
   uri: string,
-  options: { maxChars?: number; startChar?: number; expectedSha256?: string; access: RunResourceAccess },
+  options: { maxChars?: number; startChar?: number; expectedSha256?: string; access?: RunResourceAccess },
 ): Promise<{
   entry: RunResourceEntry;
   content: string;
@@ -830,28 +897,31 @@ export async function readRunResourceBounded(
     ? projection.text
     : `[binary run resource ${entry.mimeType ?? entry.kind} (${entry.size} bytes) at ${entry.uri}]`;
   const content = raw.slice(0, maxChars);
-  try {
-    await mutateIndex<void>(parsed.conversationId, async (current) => {
-      const target = current.find((candidate) => candidate.id === parsed.id);
-      if (!target) return { next: current, result: undefined };
-      const updated: RunResourceEntry = {
-        ...target,
-        readBy: [...target.readBy, options.access],
-        verifications: verification
-          ? [...(target.verifications ?? []), {
-              at: options.access.at,
-              expectedSha256: verification.expectedSha256,
-              actualSha256: verification.actualSha256,
-              ok: verification.ok,
-              source: options.access.source,
-              nodeId: options.access.nodeId,
-            }]
-          : target.verifications,
-      };
-      return { next: current.map((candidate) => candidate === target ? updated : candidate), result: undefined };
-    });
-  } catch (error) {
-    log.warn(`Failed to persist bounded read lineage for ${uri}`, error);
+  if (options.access) {
+    const { access } = options;
+    try {
+      await mutateIndex<void>(parsed.conversationId, async (current) => {
+        const target = current.find((candidate) => candidate.id === parsed.id);
+        if (!target) return { next: current, result: undefined };
+        const updated: RunResourceEntry = {
+          ...target,
+          readBy: [...target.readBy, access],
+          verifications: verification
+            ? [...(target.verifications ?? []), {
+                at: access.at,
+                expectedSha256: verification.expectedSha256,
+                actualSha256: verification.actualSha256,
+                ok: verification.ok,
+                source: access.source,
+                nodeId: access.nodeId,
+              }]
+            : target.verifications,
+        };
+        return { next: current.map((candidate) => candidate === target ? updated : candidate), result: undefined };
+      });
+    } catch (error) {
+      log.warn(`Failed to persist bounded read lineage for ${uri}`, error);
+    }
   }
   const truncated = projection.truncated || raw.length > content.length;
   const endChar = startChar + content.length;

@@ -300,12 +300,14 @@ export interface AloneAutomation {
 }
 /**
  * This chat cannot go on yet. `place`: too much works at the same time; `memory`: this computer has too little free
- * memory; else an automation that runs alone holds it back. `over`: it does not wait any more.
+ * memory; `busy`: its agent with memory works elsewhere right now; else an automation that runs alone holds it back.
+ * `over`: it does not wait any more.
  */
 export interface RunHeldEvent extends ExecutionEventBase {
   type: 'run:held';
-  waitsFor?: 'place' | 'memory';
+  waitsFor?: 'place' | 'memory' | 'busy';
   automation?: AloneAutomation;
+  agent?: string;
   over?: true;
 }
 /**
@@ -523,12 +525,16 @@ export interface FilesChangedEvent extends ExecutionEventBase {
   toolCallId?: string;
   files: ChangedFileInTalk[];
 }
-/** The person brought files back to how they were before `calls`. Taking that back in turn names `by` in its `calls`. */
+/**
+ * The person brought files back to how they were before `calls`. Taking that back in turn names `by` in its `calls`.
+ * `left`: asked for as well, but they stay as they are, and another try would change nothing about it.
+ */
 export interface FilesBackEvent extends ExecutionEventBase {
   type: 'files:back';
   files: string[];
   calls: number[];
   by: number;
+  left?: { files: string[]; calls: number[] };
 }
 export interface ModelStartEvent extends ExecutionEventBase {
   type: 'model:start';

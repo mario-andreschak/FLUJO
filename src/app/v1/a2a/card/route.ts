@@ -6,17 +6,6 @@ import { requestOrigin } from '@/utils/http/requestOrigin';
 
 export const dynamic = 'force-dynamic';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': '*',
-  'Cache-Control': 'no-store',
-};
-
-async function OPTIONS_handler(_request: NextRequest) {
-  return new NextResponse(null, { status: 204, headers: corsHeaders });
-}
-
 async function GET_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
@@ -24,12 +13,11 @@ async function GET_handler(request: NextRequest) {
   const agentRef = url.searchParams.get('agent') ?? undefined;
   try {
     const card = await buildLocalAgentCard(requestOrigin(request), { agentRef });
-    return NextResponse.json(card, { status: 200, headers: corsHeaders });
+    return NextResponse.json(card, { status: 200, headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'A2A agent not found.';
-    return NextResponse.json({ error: message }, { status: 404, headers: corsHeaders });
+    return NextResponse.json({ error: message }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
   }
 }
 
-export const OPTIONS = withWorkspaceRoute(OPTIONS_handler);
 export const GET = withWorkspaceRoute(GET_handler);

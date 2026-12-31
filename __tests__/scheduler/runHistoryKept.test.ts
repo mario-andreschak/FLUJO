@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RunRecord } from '@/shared/types/plannedExecution';
 import {
-  anonymizeRunHistoryPersonaAttribution, appendRunRecord, deleteRunHistory, findRunRecord, loadLastRunRecord, loadRunHistoryPage, loadRunRecords, loadRunsBetween, updateRunRecord,
+  anonymizeRunHistoryPersonaAttribution, appendRunRecord, deleteRunHistory, findRunRecord, loadLastRunRecord, loadRunHistoryPage, loadRunRecords, loadRunsBetween, removeRunRecords, updateRunRecord,
   upsertStableRunRecord,
 } from '@/backend/services/scheduler/runHistory';
 import { DEFAULT_WORKSPACE, getWorkspaceDataDir } from '@/utils/workspace';
@@ -37,7 +37,7 @@ describe('the run history of an automation', () => {
   afterEach(async () => {
     if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = previous;
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('finds the runs of a span of time, also those that moved to older pages', async () => {
@@ -135,5 +135,54 @@ describe('the run history of an automation', () => {
     expect(all.every((record) => record.personaArchived && !record.personaId && !record.activityId)).toBe(true);
     await deleteRunHistory('plan');
     expect(await fs.readdir(files())).toEqual([]);
+  });
+
+  it('refuses to overwrite prior runs when the history file cannot be read', async () => {
+    await runs(3);
+    const planFile = path.join(files(), 'plan.json');
+    const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    const realReadFile = fs.readFile.bind(fs);
+
+    let failReads = 5;
+    const retrySpy = jest.spyOn(fs, 'readFile').mockImplementation(((filePath: Parameters<typeof fs.readFile>[0], ...rest: unknown[]) => {
+      if (String(filePath) === planFile && failReads > 0) {
+        failReads -= 1;
+        return Promise.reject(busy());
+      }
+      return (realReadFile as (...args: unknown[]) => Promise<unknown>)(filePath, ...rest);
+    }) as typeof fs.readFile);
+    try {
+      await appendRunRecord('plan', run(3));
+    } finally {
+      retrySpy.mockRestore();
+    }
+    expect((await loadRunRecords('plan')).map((record) => record.runId)).toEqual(['run-0', 'run-1', 'run-2', 'run-3']);
+
+    const persistentSpy = jest.spyOn(fs, 'readFile').mockImplementation(((filePath: Parameters<typeof fs.readFile>[0], ...rest: unknown[]) => {
+      if (String(filePath) === planFile) return Promise.reject(busy());
+      return (realReadFile as (...args: unknown[]) => Promise<unknown>)(filePath, ...rest);
+    }) as typeof fs.readFile);
+    try {
+      await expect(appendRunRecord('plan', run(4))).rejects.toMatchObject({ code: 'EBUSY' });
+      await expect(updateRunRecord('plan', 'run-0', { outputText: 'changed' })).rejects.toMatchObject({ code: 'EBUSY' });
+      await expect(removeRunRecords('plan', ['run-0'])).rejects.toMatchObject({ code: 'EBUSY' });
+      await expect(upsertStableRunRecord('plan', run(5))).rejects.toMatchObject({ code: 'EBUSY' });
+    } finally {
+      persistentSpy.mockRestore();
+    }
+
+    expect((await loadRunRecords('plan')).map((record) => record.runId)).toEqual(['run-0', 'run-1', 'run-2', 'run-3']);
+
+  });
+
+  it('begins anew when its file is damaged, and keeps a copy of it', async () => {
+    await runs(3);
+    await fs.writeFile(path.join(files(), 'plan.json'), '{damaged json');
+    expect(await loadRunRecords('plan')).toEqual([]);
+    await appendRunRecord('plan', run(3));
+    await updateRunRecord('plan', 'run-3', { outputText: 'changed' });
+    expect(await loadRunRecords('plan')).toEqual([expect.objectContaining({ runId: 'run-3', outputText: 'changed' })]);
+    const copy = (await fs.readdir(files())).find(name => name.includes('.corrupted.'));
+    expect(await fs.readFile(path.join(files(), copy!), 'utf8')).toBe('{damaged json');
   });
 });

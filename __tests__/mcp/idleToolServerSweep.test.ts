@@ -62,6 +62,7 @@ import { StorageKey } from '@/shared/types/storage/storage';
 import { loadItem } from '@/utils/storage/backend';
 import { tellStoredChange } from '@/utils/storage/storedChanges';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
+import { isRunning } from '../helpers/isRunning';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 const setIdleMinutes = (workspace: string, minutes: number) => {
@@ -72,17 +73,13 @@ const setIdleMinutes = (workspace: string, minutes: number) => {
 const FIXTURES = path.join(__dirname, 'fixtures');
 const OTHER_WORKSPACE = 'idle-sweep-other';
 
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch { return false; }
-}
-
 describe('closing tool servers nobody uses', () => {
   let dir: string;
   let pidFile: string;
   let service: MCPService;
   const startedPids = () => fs.existsSync(pidFile)
     ? fs.readFileSync(pidFile, 'utf8').split('\n').filter(Boolean).map(Number) : [];
-  const runningPids = () => startedPids().filter(alive);
+  const runningPids = () => startedPids().filter(isRunning);
 
   function useServers(...names: string[]) {
     (configModule as unknown as { __configState: { configs: unknown[] } }).__configState.configs = names.map(name => ({
@@ -119,8 +116,8 @@ describe('closing tool servers nobody uses', () => {
     for (const workspace of [DEFAULT_WORKSPACE, OTHER_WORKSPACE]) {
       await runWithWorkspace(workspace, () => service.disconnectAll('test cleanup'));
     }
-    for (const pid of startedPids()) if (alive(pid)) process.kill(pid);
-    fs.rmSync(dir, { recursive: true, force: true });
+    for (const pid of startedPids()) if (isRunning(pid)) process.kill(pid);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     jest.restoreAllMocks();
   });
 
@@ -153,7 +150,7 @@ describe('closing tool servers nobody uses', () => {
     await waitUntil(() => retiringServerConfig('tools') === undefined);
     await waitUntil(() => mockReleaseServerFiles.mock.calls.length === 1);
     expect(await call('tools')).toMatchObject({ success: false });
-  }, 30_000);
+  });
 
   it('lets a running call finish after its server was deleted', async () => {
     jest.spyOn(configModule, 'saveConfig').mockResolvedValue({ success: true });
@@ -163,21 +160,21 @@ describe('closing tool servers nobody uses', () => {
     lease.lease!.release();
     await waitUntil(() => runningPids().length === 0);
     await waitUntil(() => retiringServerConfig('tools') === undefined);
-  }, 30_000);
+  });
 
   it('closes a server started by first use once it sat idle, and starts it again on the next call', async () => {
     expect(await call('tools')).toMatchObject({ success: true });
     const [first] = startedPids();
-    expect(alive(first)).toBe(true);
+    expect(isRunning(first)).toBe(true);
 
     age('tools', 9);
     expect(await sweepIdleToolServers()).toEqual([]);
-    expect(alive(first)).toBe(true);
+    expect(isRunning(first)).toBe(true);
 
     age('tools', 11);
     expect(await sweepIdleToolServers()).toEqual([{ workspace: DEFAULT_WORKSPACE, server: 'tools', reason: 'idle' }]);
     expect(jest.mocked(loadItem).mock.calls.filter(([key]) => key === StorageKey.SPEECH_SETTINGS)).toHaveLength(1);
-    await waitUntil(() => !alive(first));
+    await waitUntil(() => !isRunning(first));
     expect(service.getClient('tools')).toBeUndefined();
     // Closed on purpose is no failure: the page shows it waiting for its next use.
     expect(await service.getServerStatus('tools')).toMatchObject({ status: 'disconnected', message: NOT_RUNNING_MESSAGE });
@@ -185,7 +182,7 @@ describe('closing tool servers nobody uses', () => {
     expect(await call('tools')).toMatchObject({ success: true });
     expect(startedPids()).toHaveLength(2);
     expect(runningPids()).toEqual([startedPids()[1]]);
-  }, 30_000);
+  });
 
   it('keeps a server that is pinned, held by a model turn or proxy request, or in a running call', async () => {
     useServers('pinned', 'held', 'leased');
@@ -206,7 +203,7 @@ describe('closing tool servers nobody uses', () => {
     age('leased', 11);
     expect((await sweepIdleToolServers()).map(closed => closed.server).sort()).toEqual(['held', 'leased']);
     expect(service.getClient('pinned')).toBeDefined();
-  }, 30_000);
+  });
 
   it('keeps a server while a proxied request is running and closes it after', async () => {
     expect(await call('tools')).toMatchObject({ success: true });
@@ -216,7 +213,7 @@ describe('closing tool servers nobody uses', () => {
     expect(service.getClient('tools')).toBeDefined();
     age('tools', 11);
     expect(await sweepIdleToolServers()).toEqual([{ workspace: DEFAULT_WORKSPACE, server: 'tools', reason: 'idle' }]);
-  }, 30_000);
+  });
 
   it('counts listing tools as use, so a just-listed server is not closed', async () => {
     expect(await call('tools')).toMatchObject({ success: true });
@@ -224,7 +221,7 @@ describe('closing tool servers nobody uses', () => {
     expect((await service.listServerTools('tools')).tools.map(tool => tool.name)).toEqual(['echo']);
     expect(await sweepIdleToolServers()).toEqual([]);
     expect(runningPids()).toHaveLength(1);
-  }, 30_000);
+  });
 
   it('keeps a server that reports work of its own until it reports that work is done', async () => {
     expect(await service.callTool('tools', 'echo', { busy: true })).toMatchObject({ success: true });
@@ -236,14 +233,14 @@ describe('closing tool servers nobody uses', () => {
     await waitUntil(() => !hasDemand('tools'));
     age('tools', 11);
     expect(await sweepIdleToolServers()).toEqual([{ workspace: DEFAULT_WORKSPACE, server: 'tools', reason: 'idle' }]);
-  }, 30_000);
+  });
 
   it('forgets a busy notice when the connection goes, so a restarted server starts idle', async () => {
     expect(await service.callTool('tools', 'echo', { busy: true })).toMatchObject({ success: true });
     await waitUntil(() => hasDemand('tools'));
     await service.disconnectServer('tools');
     expect(hasDemand('tools')).toBe(false);
-  }, 30_000);
+  });
 
   it('over the machine\'s server limit, closes the least recently used idle server first', async () => {
     jest.spyOn(os, 'totalmem').mockReturnValue(4 * 1024 ** 3);
@@ -256,7 +253,7 @@ describe('closing tool servers nobody uses', () => {
     expect(await sweepIdleToolServers()).toEqual([{ workspace: DEFAULT_WORKSPACE, server: 'oldest', reason: 'capacity' }]);
     expect(service.getClient('middle')).toBeDefined();
     expect(service.getClient('newest')).toBeDefined();
-  }, 30_000);
+  });
 
   it('leaves a server running when a call takes it while its close is being prepared', async () => {
     expect(await call('tools')).toMatchObject({ success: true });
@@ -266,7 +263,7 @@ describe('closing tool servers nobody uses', () => {
     expect(await closing).toMatchObject({ success: false });
     expect(service.getClient('tools')).toBeDefined();
     expect(runningPids()).toHaveLength(1);
-  }, 30_000);
+  });
 
   it('sweeps every workspace with its own idle time; "never" keeps that workspace running', async () => {
     setIdleMinutes(DEFAULT_WORKSPACE, 5);
@@ -279,7 +276,7 @@ describe('closing tool servers nobody uses', () => {
     expect(await sweepIdleToolServers()).toEqual([{ workspace: DEFAULT_WORKSPACE, server: 'tools', reason: 'idle' }]);
     expect(runWithWorkspace(OTHER_WORKSPACE, () => service.getClient('other'))).toBeDefined();
     expect(runningPids()).toHaveLength(1);
-  }, 30_000);
+  });
 });
 
 describe('a lease and a close at the same time', () => {

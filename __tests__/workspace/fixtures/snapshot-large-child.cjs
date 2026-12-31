@@ -79,7 +79,7 @@ const { tmpdir } = require('node:os');
   } finally {
     clearInterval(observe);
     await captured?.dispose?.();
-    if (archive) await fsp.rm(archive.stagingDir, { recursive: true, force: true });
-    await fsp.rm(root, { recursive: true, force: true });
+    if (archive) await fsp.rm(archive.stagingDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 })().catch(error => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });

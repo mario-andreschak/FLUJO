@@ -7,12 +7,12 @@ import { v5 as uuidv5 } from 'uuid';
 import { ZodError } from 'zod';
 import { openZipInput } from '@/backend/utils/zip/zipFile';
 import { ZipFormatError } from '@/backend/utils/zip/zipReader';
-import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import { whoAsks } from '@/backend/services/accounts/workspaceAdminStep';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { PersonaRecoveryError, PersonaRecoveryNewerError } from '@/backend/services/enduringAgents/personaRecoveryError';
 import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
-import { getRuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
+import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { LastingJobs, type LastingJob } from '@/backend/services/lastingJobs';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
@@ -247,7 +247,7 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
   }
 }
 
-async function shown({ source: _source, startedBy: _startedBy, confirmed: _confirmed, worker: _worker, roomToCome: _roomToCome, isLookedAt: _isLookedAt, endedAt: _endedAt, ...job }: StoredJob): Promise<BackupJob> {
+async function shown({ source: _source, startedBy: _startedBy, maySeeKeys: _maySeeKeys, confirmed: _confirmed, worker: _worker, roomToCome: _roomToCome, isLookedAt: _isLookedAt, endedAt: _endedAt, ...job }: StoredJob): Promise<BackupJob> {
   const hasFile = job.kind === 'backup' && job.state === 'finished' && await mayStartHostProgram();
   return hasFile ? { ...job, path: filesOf(job.id).archive } : job;
 }
@@ -262,9 +262,9 @@ export async function startBackup(selections: string[], source?: BackupSource, {
   const job: StoredJob = {
     id: randomUUID(), kind: source ? 'restore' : 'backup', state: 'waiting', createdAt: now.getTime(), selections,
     fileName: source && 'uploadId' in source ? source.fileName : source ? (await jobs.load(source.backupId))?.fileName ?? '' : `flujo-${isOfAgents({ selections }) ? 'agents-' : ''}backup-${stamp}.zip`,
-    bytesDone: 0, bytesTotal: 0, leftOut: [], source, startedBy: currentAccountPrincipal()?.userId,
+    bytesDone: 0, bytesTotal: 0, leftOut: [], source, ...await whoAsks(),
     agents: source && isOfAgents({ selections }) ? { destination } : undefined, isLookedAt,
-    worker: await getRuntimeProcessIdentity(),
+    worker: await learnRunOwner(),
   };
   await save(job);
   await jobs.start(job);
@@ -278,12 +278,14 @@ export async function startBackup(selections: string[], source?: BackupSource, {
 export async function retryBackup(id: string, confirmed = false): Promise<BackupJob | undefined> {
   const job = await jobs.load(id);
   if (!job) return undefined;
-  const mayStart = job.selections.length > 0 && (job.state === 'review' ? confirmed : job.state === 'failed' || job.kind === 'restore');
+  const mayStart = job.selections.length > 0 && (job.state === 'review'
+    ? confirmed
+    : job.state === 'failed' ? job.error !== 'invalid' : job.state === 'finished' && Boolean(job.restore?.retryHelps));
   if (isAtWork(job) || !mayStart || job.undone) return shown(job);
   await jobs.ended(id);
+  const person = await whoAsks();
   if (!jobs.working(id)) {
-    Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed: job.confirmed || confirmed });
-    await jobs.start(job);
+    await jobs.start(Object.assign(job, { bytesDone: 0, restore: undefined, confirmed: job.confirmed || confirmed }, person));
   }
   return shown(jobs.working(id) ?? job);
 }
@@ -293,7 +295,8 @@ export async function undoBackup(id: string): Promise<BackupJob | undefined> {
   const job = await jobs.load(id);
   if (!job?.undoUntil || isAtWork(job)) return job && shown(job);
   await jobs.ended(id);
-  if (!jobs.working(id)) await jobs.start(Object.assign(job, { isUndoing: true, startedBy: currentAccountPrincipal()?.userId }));
+  const person = await whoAsks();
+  if (!jobs.working(id)) await jobs.start(Object.assign(job, { isUndoing: true }, person));
   return shown(jobs.working(id) ?? job);
 }
 

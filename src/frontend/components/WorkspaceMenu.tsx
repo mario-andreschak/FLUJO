@@ -25,6 +25,7 @@ import { CutText, Field, Question, QuietButton, Reason, Section, Sheet, UndoToas
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import NotSaved from '@/frontend/components/shared/NotSaved';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
+import { useStayInView } from '@/frontend/hooks/useStayInView';
 import { useWorkspaceNames } from '@/frontend/hooks/useWorkspaceNames';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import { workspaceColor, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
@@ -166,6 +167,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
   const { workspaces, selected, select, create, edit, remove, refresh } = useWorkspaces();
   const nameOf = useWorkspaceNames(workspaces);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { action, content } = useStayInView();
   const [isCreating, setIsCreating] = useState(false);
   const [described, setDescribed] = useState<string>();
   const shown = workspaces.find(({ name }) => name === described);
@@ -206,69 +208,72 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
       </Button>
 
       <Popover
+        action={action}
         open={Boolean(anchor)}
         anchorEl={anchor}
         onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{ paper: { role: 'dialog', 'aria-label': t('workspace.all'), sx: { width: 320, maxWidth: 'calc(100vw - 24px)' } } }}
       >
-        <List aria-label={t('workspace.all')} dense sx={{ p: 0.5 }}>
-          {workspaces.filter(({ name }) => !deletion.leaving.has(name)).map(workspace => {
-            const { name, color, isDefault, may } = workspace;
-            const mayChangeIt = !may || may.includes('admin');
-            const isSelected = name === selected;
-            return (
-              <ListItem key={name} disablePadding>
-                <ListItemButton
-                  selected={isSelected}
-                  autoFocus={isSelected}
-                  aria-current={isSelected ? 'true' : undefined}
-                  onClick={inMenu(() => {
-                    select(name);
-                    onSwitch?.();
-                  })}
-                  sx={{ gap: 1.25, minWidth: 0 }}
-                >
-                  <Box aria-hidden sx={{ flex: 'none', width: 10, height: 10, borderRadius: '50%', bgcolor: color || workspaceColor(name) }} />
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <CutText lines={2}>{nameOf(name)}</CutText>
-                    {workspace.owner && <Typography component="div" variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{t(WHOSE[workspace.owner.kind], { name: workspace.owner.name })}</Typography>}
-                  </Box>
-                  {isSelected && <CheckRounded color="primary" fontSize="small" aria-hidden />}
-                </ListItemButton>
-                {mayChangeIt && (
-                  <Tooltip title={t('workspace.edit')}>
-                    <IconButton
-                      size="small"
-                      aria-label={`${t('workspace.edit')}: ${nameOf(name)}`}
-                      onClick={inMenu(() => setDescribed(name))}
-                    >
-                      <DriveFileRenameOutlineRounded fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                )}
-                {mayChangeIt && !isDefault && (
-                  <Tooltip title={t('workspace.delete')}>
-                    <IconButton
-                      size="small"
-                      aria-label={`${t('workspace.delete')}: ${nameOf(name)}`}
-                      onClick={inMenu(() => (!workspace.owner || workspace.owner.kind === 'me' ? void deletion.remove([workspace]) : setAsked(workspace)))}
-                    >
-                      <ActionIcon.Delete fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                )}
-              </ListItem>
-            );
-          })}
-        </List>
-        <Divider />
-        <QuietButton startIcon={<AddRounded />} onClick={inMenu(() => setIsCreating(true))} sx={{ m: 0.5 }}>
-          {t('workspace.create')}
-        </QuietButton>
-        <QuietButton startIcon={<ActionIcon.Delete />} onClick={inMenu(() => setIsTrashOpen(true))} sx={{ m: 0.5 }}>
-          {t('trash.recentlyDeleted')}
-        </QuietButton>
+        <Box ref={content}>
+          <List aria-label={t('workspace.all')} dense sx={{ p: 0.5 }}>
+            {workspaces.filter(({ name }) => !deletion.leaving.has(name)).map(workspace => {
+              const { name, color, isDefault, may } = workspace;
+              const mayChangeIt = !may || may.includes('admin');
+              const isSelected = name === selected;
+              return (
+                <ListItem key={name} disablePadding>
+                  <ListItemButton
+                    selected={isSelected}
+                    autoFocus={isSelected}
+                    aria-current={isSelected ? 'true' : undefined}
+                    onClick={inMenu(() => {
+                      select(name);
+                      onSwitch?.();
+                    })}
+                    sx={{ gap: 1.25, minWidth: 0 }}
+                  >
+                    <Box aria-hidden sx={{ flex: 'none', width: 10, height: 10, borderRadius: '50%', bgcolor: color || workspaceColor(name) }} />
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <CutText lines={2}>{nameOf(name)}</CutText>
+                      {workspace.owner && <Typography component="div" variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{t(WHOSE[workspace.owner.kind], { name: workspace.owner.name })}</Typography>}
+                    </Box>
+                    {isSelected && <CheckRounded color="primary" fontSize="small" aria-hidden />}
+                  </ListItemButton>
+                  {mayChangeIt && (
+                    <Tooltip title={t('workspace.edit')}>
+                      <IconButton
+                        size="small"
+                        aria-label={`${t('workspace.edit')}: ${nameOf(name)}`}
+                        onClick={inMenu(() => setDescribed(name))}
+                      >
+                        <DriveFileRenameOutlineRounded fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  {mayChangeIt && !isDefault && (
+                    <Tooltip title={t('workspace.delete')}>
+                      <IconButton
+                        size="small"
+                        aria-label={`${t('workspace.delete')}: ${nameOf(name)}`}
+                        onClick={inMenu(() => (!workspace.owner || workspace.owner.kind === 'me' ? void deletion.remove([workspace]) : setAsked(workspace)))}
+                      >
+                        <ActionIcon.Delete fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                </ListItem>
+              );
+            })}
+          </List>
+          <Divider />
+          <QuietButton startIcon={<AddRounded />} onClick={inMenu(() => setIsCreating(true))} sx={{ m: 0.5 }}>
+            {t('workspace.create')}
+          </QuietButton>
+          <QuietButton startIcon={<ActionIcon.Delete />} onClick={inMenu(() => setIsTrashOpen(true))} sx={{ m: 0.5 }}>
+            {t('trash.recentlyDeleted')}
+          </QuietButton>
+        </Box>
       </Popover>
 
       {isCreating && (

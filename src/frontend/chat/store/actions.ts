@@ -96,7 +96,8 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       chats: new Set(chatIds),
       row: row => row && withMarks(row, marks),
       lanes: chatIds.flatMap(id => [`marks:${id}`, ...sending.behindFirstMessage(id)]),
-      request: () => api.markChats(chatIds, marks),
+      sets: Object.keys(marks),
+      request: chats => api.markChats(chats, marks),
       about: 'marks',
       id: nameOf(chatIds),
       refused: 'chat.page.marksNotSaved',
@@ -115,7 +116,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       id: '',
       refused: 'chat.page.notDeleted',
     });
-    if (answer) list.copy.reset();
+    if (answer) list.reset();
   };
 
   return {
@@ -130,6 +131,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         chats: new Set([chatId]),
         row: row => row && { ...row, title },
         lanes: [`title:${chatId}`, ...sending.behindFirstMessage(chatId)],
+        sets: ['title'],
         request: () => api.renameChat(chatId, title),
         about: 'rename',
         id: chatId,
@@ -142,6 +144,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         chats: new Set([chatId]),
         content: content => content && { ...content, setup },
         lanes: [workLane(chatId)],
+        sets: ['setup'],
         request: () => api.changeSetup(chatId, setup),
         about: 'setup',
         id: chatId,
@@ -160,7 +163,8 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         chats: new Set(chatIds),
         row: row => row && { ...row, deletedAt },
         lanes: chatIds.flatMap(id => [lifeLane(id), ...sending.behindFirstMessage(id)]),
-        request: () => api.deleteChats(chatIds),
+        sets: ['deletedAt'],
+        request: chats => api.deleteChats(chats),
         about: 'delete',
         id: nameOf(chatIds),
         refused: 'chat.page.notDeleted',
@@ -178,19 +182,23 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       return kept;
     },
     async restoreChats(chatIds: readonly string[]) {
-      chatIds.forEach(sending.chatIsBack);
+      const allOf = (ids: readonly string[]) => [...new Set(ids.flatMap(id => [
+        id, ...(core.state.getState().rows.get(id)?.versions?.map(version => version.chat) ?? []),
+      ]))];
+      allOf(chatIds).forEach(sending.chatIsBack);
       const answer = await changes.make({
         chats: new Set(chatIds),
         row: row => row && omit(row, 'deletedAt'),
         lanes: chatIds.map(lifeLane),
-        request: () => api.restoreChats(chatIds),
+        sets: ['deletedAt'],
+        request: chats => api.restoreChats(chats),
         about: 'restore',
         id: nameOf(chatIds),
         refused: 'chat.page.notRestored',
         whenGone: chatIds.some(sending.firstMessage) ? { at: {} } : undefined,
       });
       if (!answer) return;
-      for (const chatId of chatIds) {
+      for (const chatId of allOf(chatIds)) {
         chats.isBack(chatId);
         drafts.saveAgain(chatId);
         sending.saveAgain(chatId);
@@ -232,13 +240,13 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
      * such a message the server is asked at once and again behind it. Only the talk of the opened chat follows its work;
      * of the others the row knows it, so it is the list that has to be new enough and not the talk.
      */
-    async stopChat(chatId: string) {
+    async stopChat(chatId: string, runId?: string) {
       const { rows, chats: shown } = core.state.getState();
       const content = shown.get(chatId);
       const row = rows.get(chatId);
       const isOpened = () => core.openedChat() === chatId;
       const work: StopChat = {
-        run: (isOpened() ? content?.run?.id : undefined) ?? row?.run,
+        run: (isOpened() ? content?.run?.id : undefined) ?? row?.run ?? runId,
         messages: content ? messagesAtWork(content) : [],
       };
       const request = async () => ({ at: omit((await api.stopChat(chatId, work)).at, 'chat') });
@@ -273,6 +281,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
           ...(action === 'retry' ? afterAnswerToEnd(matterId, answer)
             : { row: (row: ConversationListItem | undefined) => row && { ...failed.get(chatId)!, ...pick(row, 'pinned', 'archivedAt', 'seenAt') } }),
           lanes: lanesOf(matterId, chatId),
+          sets: ['again'],
           request: () => api.answerMatter(matterId, answer),
           about: 'again',
           id: chatId,

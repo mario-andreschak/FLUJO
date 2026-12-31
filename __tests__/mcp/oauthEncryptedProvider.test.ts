@@ -98,7 +98,7 @@ test('a separate OS process unlocks persisted OAuth credentials without borrowin
   expect(result.status).toBe(0);
   expect(result.stdout).toContain('OAUTH_SOURCE_RESTART_PASS');
   expect(result.stderr).toBe('');
-}, 40_000);
+});
 
 test('refresh rotation stores the replacement encrypted without destroying issuer or expiration metadata', async () => {
   await provider().saveTokens(tokens);

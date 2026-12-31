@@ -35,7 +35,7 @@ beforeAll(async () => {
   project = await canonicalRealpath(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-cut-off-')));
   await fs.writeFile(path.join(project, 'old.txt'), 'before');
 });
-afterAll(() => fs.rm(project, { recursive: true, force: true }));
+afterAll(() => fs.rm(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 /** The app does this and then says nothing any more, until FLUJO is gone. */
 async function appDoes(chat: SharedState, toolCallId: string, change: () => Promise<unknown>): Promise<void> {
@@ -99,7 +99,7 @@ it('is told by what each call had said last', async () => {
   const [talks, silent] = await askedAfterRestart(chat);
   expect(talks).toMatchObject({ tool: 'run_it', startedAt: expect.any(Number), output: 'copied 1 of 3\n[still running, 20 s]\ncopied 2 of 3\n' });
   expect(silent).not.toHaveProperty('output');
-}, 20_000);
+});
 
 it.each([['before the step began', false], ['while the call ran', true]])('is told by the files that changed since it began, with the chat saved %s', async (_, isSaved) => {
   const id = isSaved ? 'saved-late' : 'saved-early';
@@ -127,7 +127,7 @@ it('reads the same when nobody is asked, and looks for itself', async () => {
   expect(status).toBe('awaiting_tool_approval');
   const [result] = messages.flatMap(({ role, content }) => role === 'tool' ? [String(content)] : []);
   for (const known of ['nobody knows whether it finished', 'copied 1 of 3', path.join(project, 'looks.txt')]) expect(result).toContain(known);
-}, 20_000);
+});
 
 it('says nothing about files when none changed, and names the others also when FLUJO does not keep how they were any more', async () => {
   const same = await chatInAStep('nothing-changed', 'writes');

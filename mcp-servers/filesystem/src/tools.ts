@@ -25,16 +25,17 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import readline from 'node:readline';
 import type { Tool, CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import {
   assertProjectDirAvailable,
   createLogger,
+  isForOwnFilesOnly,
   loadEffectiveRoots,
   workingBaseDir,
 } from '@flujo-ai/mcp-shared';
-import { confineFilesystemPath } from './pathConfinement.js';
+import { assertNotKeptByGit, confineFilesystemPath } from './pathConfinement.js';
 import { recordTouchedFile } from './resources.js';
 import { decodeText, detectMediaFile, encodeText, looksBinaryHeuristic } from './media.js';
 
@@ -257,6 +258,13 @@ async function resolvePath(input: unknown, roots: string[]): Promise<string> {
     : path.resolve(workingBaseDir(roots), normalized);
 
   return confineFilesystemPath(resolved, roots);
+}
+
+/** The same for a path whose file is written, moved or deleted. */
+async function resolvePathToChange(input: unknown, roots: string[]): Promise<string> {
+  const resolved = await resolvePath(input, roots);
+  if (isForOwnFilesOnly()) await assertNotKeptByGit(resolved);
+  return resolved;
 }
 
 export function filesystemToolDefinitions(): Tool[] {
@@ -929,7 +937,7 @@ async function saveText(filePath: string, text: string, before: Buffer): Promise
 }
 
 async function writeFileTool(args: Record<string, unknown>, roots: string[]): Promise<CallToolResult> {
-  const filePath = await resolvePath(args.path, roots);
+  const filePath = await resolvePathToChange(args.path, roots);
   const content = typeof args.content === 'string' ? args.content : '';
   const mode = args.mode === 'append' || args.mode === 'insert' ? args.mode : 'overwrite';
   const hasRange = typeof args.startLine === 'number' || typeof args.endLine === 'number';
@@ -1014,7 +1022,7 @@ function regionOffsets(text: string, start?: number, end?: number): { lo: number
 }
 
 async function editFileTool(args: Record<string, unknown>, roots: string[]): Promise<CallToolResult> {
-  const filePath = await resolvePath(args.path, roots);
+  const filePath = await resolvePathToChange(args.path, roots);
   const hasDiff = typeof args.diff === 'string' && args.diff.trim().length > 0;
   const hasEdits = Array.isArray(args.edits) && args.edits.length > 0;
 
@@ -1824,21 +1832,52 @@ async function getFileInfoTool(args: Record<string, unknown>, roots: string[]): 
 }
 
 async function createDirectoryTool(args: Record<string, unknown>, roots: string[]): Promise<CallToolResult> {
-  const dirPath = await resolvePath(args.path, roots);
+  const dirPath = await resolvePathToChange(args.path, roots);
   await fs.mkdir(dirPath, { recursive: true });
   return dualResult({ path: dirPath, created: true });
 }
 
+async function sameEntry(left: string, right: string): Promise<boolean> {
+  const leftName = path.basename(left), rightName = path.basename(right);
+  if (leftName === rightName) return false;
+  const [one, other, oneDir, otherDir] = await Promise.all([
+    fs.lstat(left, { bigint: true }).catch(() => undefined),
+    fs.lstat(right, { bigint: true }).catch(() => undefined),
+    fs.stat(path.dirname(left), { bigint: true }).catch(() => undefined),
+    fs.stat(path.dirname(right), { bigint: true }).catch(() => undefined),
+  ]);
+  if (
+    !one || !other || !oneDir || !otherDir
+    || one.dev !== other.dev || one.ino !== other.ino
+    || oneDir.dev !== otherDir.dev || oneDir.ino !== otherDir.ino
+  ) return false;
+  if (Boolean(one.ino)) return true;
+  if (leftName.toLowerCase() !== rightName.toLowerCase()) return false;
+  const names = await fs.readdir(path.dirname(left)).catch(() => undefined);
+  return !(names && names.includes(leftName) && names.includes(rightName));
+}
+
 async function moveTool(args: Record<string, unknown>, roots: string[]): Promise<CallToolResult> {
-  const source = await resolvePath(args.source, roots);
-  const destination = await resolvePath(args.destination, roots);
+  const source = await resolvePathToChange(args.source, roots);
+  const destination = await resolvePathToChange(args.destination, roots);
   await fs.mkdir(path.dirname(destination), { recursive: true });
-  await fs.rename(source, destination);
+  if (await sameEntry(source, destination)) {
+    const hop = path.join(path.dirname(destination), `.${randomUUID()}.flujo`);
+    await fs.rename(source, hop);
+    try {
+      await fs.rename(hop, destination);
+    } catch (error) {
+      await fs.rename(hop, source).catch(() => undefined);
+      throw error;
+    }
+  } else {
+    await fs.rename(source, destination);
+  }
   return dualResult({ source, destination });
 }
 
 async function deleteTool(args: Record<string, unknown>, roots: string[]): Promise<CallToolResult> {
-  const target = await resolvePath(args.path, roots);
+  const target = await resolvePathToChange(args.path, roots);
   const recursive = args.recursive === true;
   await fs.rm(target, { recursive, force: false });
   return dualResult({ path: target, deleted: true });

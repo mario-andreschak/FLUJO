@@ -27,6 +27,7 @@ export {
   callFoldersOf,
   callRootsOf,
   currentProjectDir,
+  isForOwnFilesOnly,
   missingProjectDirMessage,
   narrowToCallRoots,
   projectDirOf,

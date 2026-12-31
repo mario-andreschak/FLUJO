@@ -59,4 +59,4 @@ it('stays connected when an app declines one request', async () => {
   } finally {
     await service.disconnectServer('shop');
   }
-}, 30000);
+});

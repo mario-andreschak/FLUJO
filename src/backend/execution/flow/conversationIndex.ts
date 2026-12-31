@@ -14,7 +14,7 @@ import { FILES_AT_ONCE_WHEN_SOMEBODY_WAITS, inParallel } from '@/utils/inParalle
 import { FolderIndex, idsIn, markOf, type ChangedFile } from '@/utils/storage/folderIndex';
 import type { FileMark } from '@/utils/storage/storedChanges';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir, sameFilesystemPath } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { getChatProject } from '@/backend/services/projects/projectStore';
 import { FLEET_UNREACHABLE_STATUS } from '@/shared/fleetModels';
@@ -64,6 +64,8 @@ interface ConversationIndex {
   compareAgainAt: number;
   /** Nothing was known yet. Until the newest chats are there. */
   firstLook?: Promise<void>;
+  readingBeganAt?: number;
+  onReadingBegins: Set<() => void>;
   /** The chats the list had not heard of at the start. They are read for it. */
   notReadYet: Set<string>;
   /** Some chats could not be read; they are tried again. */
@@ -74,6 +76,7 @@ const host = globalThis as typeof globalThis & {
   __flujoConversationIndexes?: Map<string, ConversationIndex>;
   __flujoServerLife?: string;
   __flujoEveryChatListeners?: Set<(workspace: string, id: string) => void>;
+  __flujoWaitingStates?: WeakMap<ConversationSummary, Omit<SharedState, 'messages'>>;
 };
 
 /** Another one after every start of the server. */
@@ -101,7 +104,7 @@ function currentIndex(): ConversationIndex {
         take: (id, summary, file) => remember(created, id, summary, file),
       }),
       helpers: new Map(), laterVersions: new Map(), runs: new Map(), activity: new Map(), steps: new Map(), changedAt: new Map(),
-      firstVersion: version, version, listeners: new Set(),
+      firstVersion: version, version, listeners: new Set(), onReadingBegins: new Set(),
       loaded: false, compareAgainAt: 0, notReadYet: new Set(), hasUnread: false,
     };
     indexes.set(key, index = created);
@@ -179,12 +182,19 @@ function changed(index: ConversationIndex, id: string): void {
   }
 }
 
-function store(index: ConversationIndex, id: string, summary: ConversationSummary, file: FileMark): void {
+const waitingStates = host.__flujoWaitingStates ??= new WeakMap();
+
+export const waitingStateOf = (row: ConversationSummary): Omit<SharedState, 'messages'> | undefined => waitingStates.get(row);
+
+function store(index: ConversationIndex, id: string, summary: ConversationSummary, file: FileMark, onlyIfChanged = false): void {
   const before = index.summaries.entries.get(id);
   const oldParent = parentOf(before);
+  const wasReading = index.notReadYet.size > 0;
   setSummary(index, id, summary, file);
   index.notReadYet.delete(id);
   index.summaries.saveSoon();
+  const endedReading = wasReading && index.notReadYet.size === 0;
+  if (onlyIfChanged && !endedReading && isEqual(before, summary)) return;
   if (oldParent && oldParent !== parentOf(summary)) changed(index, oldParent);
   if (!before) for (const helper of index.helpers.get(id) ?? []) changed(index, helper);
   changed(index, id);
@@ -303,7 +313,9 @@ async function writeSummaryFile(index: ConversationIndex, id: string, summary: C
 }
 
 /** Reads one chat file. A save that arrives meanwhile is newer and wins. Returns how its summary is written down. */
-async function readChat(index: ConversationIndex, id: string, earlier?: ConversationSummary): Promise<(() => Promise<void>) | undefined> {
+async function readChat(
+  index: ConversationIndex, id: string, earlier?: ConversationSummary, onlyIfChanged = false,
+): Promise<(() => Promise<void>) | undefined> {
   const before = index.summaries.entries.get(id);
   let summary: ConversationSummary;
   let file: FileMark;
@@ -318,6 +330,7 @@ async function readChat(index: ConversationIndex, id: string, earlier?: Conversa
         async () => withSummaryMessages(id, JSON.parse(await opened.readFile('utf8')) as SharedState));
       await forgetOutdatedCopy(id);
       summary = await summaryOf(index, id, state, earlier);
+      if (summary.waitingFor !== undefined) waitingStates.set(summary, omit(state, 'messages'));
       file = { mtimeMs: stats.mtimeMs, size: stats.size };
     } finally {
       await opened.close();
@@ -330,7 +343,7 @@ async function readChat(index: ConversationIndex, id: string, earlier?: Conversa
     throw error;
   }
   if (index.summaries.entries.get(id) !== before || isConversationDeleted(id)) return;
-  store(index, id, summary, file);
+  store(index, id, summary, file, onlyIfChanged);
   return () => writeSummaryFile(index, id, summary, file);
 }
 
@@ -339,6 +352,9 @@ const isDamage = (error: unknown) => fileErrorCode(error) === undefined;
 
 /** One chat after the other, the newest first. The disk takes many summaries as fast as one, so nobody waits for each of them. */
 async function readChats(index: ConversationIndex, files: ReadonlyArray<ChangedFile>): Promise<void> {
+  index.readingBeganAt ??= Date.now();
+  for (const listener of index.onReadingBegins) listener();
+  index.onReadingBegins.clear();
   const missed = (id: string) => (error: unknown) => {
     if (isTransientFileError(error)) index.hasUnread = true;
     log.warn(`Could not read chat ${id} for the chat list.`, error);
@@ -346,7 +362,7 @@ async function readChats(index: ConversationIndex, files: ReadonlyArray<ChangedF
   let writing: Promise<void>[] = [];
   for (const { id, file } of files) {
     if (isConversationDeleted(id)) continue;
-    const write = await readChat(index, id).catch((error: unknown) => {
+    const write = await readChat(index, id, undefined, true).catch((error: unknown) => {
       missed(id)(error);
       if (isDamage(error) && !index.summaries.entries.has(id)) index.summaries.set(id, undefined, file);
     });
@@ -363,7 +379,12 @@ async function compareOnce(index: ConversationIndex): Promise<void> {
   const started = Date.now();
   const folder = await markOf(index.chatsDir);
   index.hasUnread = false;
-  await index.summaries.compare();
+  try {
+    await index.summaries.compare();
+  } finally {
+    index.readingBeganAt = undefined;
+    index.onReadingBegins.clear();
+  }
   const [unreadable] = index.notReadYet;
   index.notReadYet.clear();
   if (unreadable) changed(index, unreadable);
@@ -387,8 +408,17 @@ const cannotCompare = (error: unknown) => log.warn('Could not compare the chat l
 /** The newest chats, or all when they are read soon. */
 function lookFirst(index: ConversationIndex): Promise<void> {
   return index.firstLook ??= new Promise<void>(resolve => {
-    const timer = setTimeout(resolve, FIRST_LOOK_MS);
-    void compare(index).catch(cannotCompare).then(resolve).finally(() => clearTimeout(timer));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      const wait = Math.max(0, FIRST_LOOK_MS - (Date.now() - (index.readingBeganAt ?? Date.now())));
+      timer = setTimeout(resolve, wait);
+    };
+    if (index.readingBeganAt !== undefined) arm();
+    else index.onReadingBegins.add(arm);
+    void compare(index).catch(cannotCompare).then(resolve).finally(() => {
+      index.onReadingBegins.delete(arm);
+      clearTimeout(timer);
+    });
   }).finally(() => { index.firstLook = undefined; });
 }
 
@@ -471,6 +501,7 @@ export async function indexSavedConversation(id: string, state: SharedState, fil
   const index = currentIndex();
   void load(index);
   const summary = await summaryOf(index, id, state);
+  if (summary.waitingFor !== undefined) waitingStates.set(summary, omit(state, 'messages'));
   const newer = index.summaries.entries.get(id);
   const newerFile = index.summaries.files.get(id);
   if (isConversationDeleted(id) || (newer && newerFile && (newerFile.mtimeMs > file.mtimeMs
@@ -526,6 +557,36 @@ export function touchRunsInIndex(automation: string, everyRun: boolean): void {
   if (runs) touchConversationsInIndex(everyRun ? runs.all : [runs.newest]);
 }
 
+export function renameAgentInConversationIndex(flowId: string, agentName: string): void {
+  const index = host.__flujoConversationIndexes?.get(getWorkspaceDataDir());
+  if (!index) return;
+  const before = index.version;
+  for (const [id, summary] of index.summaries.entries) {
+    if (summary.flowId !== flowId || summary.personaId || summary.agentName === agentName) continue;
+    index.summaries.entries.set(id, { ...summary, agentName });
+    changed(index, id);
+  }
+  if (index.version === before) return;
+  index.summaries.saveSoon();
+  tellChange('chats');
+}
+
+/** Chats with agents with memory show what those are called now. */
+export function renamePersonasInConversationIndex(names: ReadonlyMap<string, string>): void {
+  const index = host.__flujoConversationIndexes?.get(getWorkspaceDataDir());
+  if (!index) return;
+  const before = index.version;
+  for (const [id, summary] of index.summaries.entries) {
+    const agentName = summary.personaId && !summary.personaArchived ? names.get(summary.personaId) : undefined;
+    if (!agentName || summary.agentName === agentName) continue;
+    index.summaries.entries.set(id, { ...summary, agentName });
+    changed(index, id);
+  }
+  if (index.version === before) return;
+  index.summaries.saveSoon();
+  tellChange('chats');
+}
+
 export function conversationActivity(id: string): ChatActivity | undefined {
   return currentIndex().activity.get(id)?.says;
 }
@@ -550,6 +611,21 @@ export function watchEveryConversationIndex(listener: (workspace: string, id: st
 }
 
 function take(index: ConversationIndex, news: ConversationNews): void {
+  if (news.type === 'branch:changed') {
+    const before = index.version;
+    for (const [chatId, summary] of index.summaries.entries) {
+      if (!summary.folder || !sameFilesystemPath(summary.folder.path, news.folder)) continue;
+      if ((summary.folder.branch ?? null) === news.branch) continue;
+      const folder = news.branch ? { ...summary.folder, branch: news.branch } : omit(summary.folder, 'branch');
+      index.summaries.entries.set(chatId, { ...summary, folder });
+      changed(index, chatId);
+    }
+    if (index.version !== before) {
+      index.summaries.saveSoon();
+      tellChange('chats', index.workspace);
+    }
+    return;
+  }
   const id = news.conversationId;
   const patch = (fields: Partial<ConversationSummary>) => {
     const summary = index.summaries.entries.get(id);
@@ -568,7 +644,8 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       break;
     case 'node:enter': {
       const { nodeName, nodeType } = news.node;
-      if (nodeName && nodeType !== 'finish' && index.summaries.entries.get(id)?.agentName) index.steps.set(id, nodeName);
+      const summary = index.summaries.entries.get(id);
+      if (nodeName && nodeType !== 'finish' && (summary?.agentName || summary?.personaId)) index.steps.set(id, nodeName);
       thinks();
       break;
     }

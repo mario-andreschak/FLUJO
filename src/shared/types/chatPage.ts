@@ -116,6 +116,8 @@ export interface ConversationListItem {
   };
   ai?: string;
   agentName?: string;
+  /** An agent with memory answers there. Its chats cannot be copied. */
+  withMemory?: true;
   machine?: string;
   /** A meeting that began in a chat, in another meeting or on another machine: the name of that. */
   from?: string;
@@ -344,16 +346,33 @@ export interface ChatListQuery {
 /** How many chats of a list ended, wait or could not go on, and how many of them nobody has looked at. */
 export type ChatNewsCount = Record<'finished' | 'waiting' | 'failed' | 'unread', number>;
 
+export function newsMarkOf(row: ConversationListItem): number {
+  const state = chatStateOf(row);
+  const kind = state === 'needs-you' ? 1 : state === 'failed' ? 2 : state === 'done' ? 3 : 0;
+  return kind + (isUnread(row) ? 4 : 0);
+}
+
+export function addNewsMark(count: ChatNewsCount, mark: number, step: 1 | -1 = 1): void {
+  const kind = mark & 3;
+  if (kind === 1) count.waiting += step;
+  else if (kind === 2) count.failed += step;
+  else if (kind === 3) count.finished += step;
+  if (mark & 4) count.unread += step;
+}
+
 export function countNews(rows: readonly ConversationListItem[]): ChatNewsCount {
   const count = { finished: 0, waiting: 0, failed: 0, unread: 0 };
-  for (const row of rows) {
-    const state = chatStateOf(row);
-    if (state === 'needs-you') count.waiting += 1;
-    else if (state === 'failed') count.failed += 1;
-    else if (state === 'done') count.finished += 1;
-    if (isUnread(row)) count.unread += 1;
-  }
+  for (const row of rows) addNewsMark(count, newsMarkOf(row));
   return count;
+}
+
+export function newsMarksOf(rows: readonly ConversationListItem[]): Record<string, number> {
+  const marks: Record<string, number> = {};
+  for (const row of rows) {
+    const mark = newsMarkOf(row);
+    if (mark) marks[row.id] = mark;
+  }
+  return marks;
 }
 
 /** What the chats have that a list can be filtered by. `name` is what a person reads. */
@@ -442,6 +461,7 @@ export interface ChatListAnswer {
   total: number;
   /** Of the whole list, when it was asked for by the time of its news. */
   news?: ChatNewsCount;
+  newsOf?: Record<string, number>;
   /** The list is made for the first time: more chats are being read and follow as changes. */
   isReading?: true;
   version: number;
@@ -623,7 +643,7 @@ export interface ChatRun {
   /** Why another machine does not answer. */
   there?: FleetErrorText;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'machine-soon' | 'app' | 'place' | 'memory' | 'automation' | 'test';
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'machine' | 'machine-soon' | 'app' | 'place' | 'memory' | 'busy' | 'automation' | 'test';
   held?: HeldWork;
   /** The app that is updated, or the computer that has to be reachable, before the work can go on. */
   app?: string;
@@ -631,6 +651,8 @@ export interface ChatRun {
   waitingCall?: string;
   /** The automation that works alone, so that everything else waits. */
   automation?: string;
+  /** The agent with memory that works elsewhere right now. */
+  agent?: string;
 }
 
 /**
@@ -672,7 +694,7 @@ export interface SendMessage {
   isTrial?: true;
 }
 
-export interface OutboxEntry extends Pick<SendMessage, 'to'> {
+export interface OutboxEntry extends Pick<SendMessage, 'to' | 'skills'> {
   clientId: string;
   text: string;
   files?: FileReference[];
@@ -808,7 +830,7 @@ export interface MatterOptions {
   /** `instead`: what the agent has noted until now. */
   note: { agent: string; instead?: string };
   /** Work that stopped: an error, FLUJO that was closed, or a call of which nobody knows whether it happened. */
-  decision: { error?: NormalizedChatError; recovery?: RecoveryRecord; ai?: { id: string; name: string } } & Partial<MatterOptions['approval'] & CutOffCall>;
+  decision: { error?: NormalizedChatError; recovery?: RecoveryRecord; ai?: { id: string; name: string }; agent?: string } & Partial<MatterOptions['approval'] & CutOffCall>;
 }
 
 export interface MatterAnswer {

@@ -7,8 +7,6 @@ import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(30_000);
-
 let flujo: RealChatServer;
 let page: ChatStore;
 let leavePage: () => void;

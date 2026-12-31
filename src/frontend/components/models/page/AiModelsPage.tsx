@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
+import WaitingValues from '@/frontend/components/shared/values/WaitingValues';
 import { v4 as uuid } from 'uuid';
 import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
@@ -26,7 +27,7 @@ import { rowAfter } from '@/frontend/utils/rowAfter';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
-import { canAnswerChats } from '@/shared/types/model/newChats';
+import { answersNewChats, canAnswerChats } from '@/shared/types/model/newChats';
 import type { KeyAnswer } from '@/shared/types/model/keyCheck';
 import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import { collectFolders } from '@/utils/shared/cardGrouping';
@@ -184,8 +185,9 @@ export default function AiModelsPage() {
     if (address.openId !== model.id) address.openModel(model.id);
   };
   const move = async (model: Model, changes: ModelChanges) => {
+    const first = answersNewChats(models);
     change(model.id, changes);
-    if (changes.before === models[0].id && canAnswerChats(model, models)) {
+    if ((changes.before === models[0]?.id || changes.before === first?.id) && canAnswerChats(model, models)) {
       await forgetLastAnswerer().catch(error => setFailed(reasonOf(error)));
     }
     await save();
@@ -250,6 +252,7 @@ export default function AiModelsPage() {
       tour="models-overview"
     >
       <Box>
+        <WaitingValues of={['ai', 'agent']} />
         {gone && (
           <Alert severity="warning" sx={{ mb: 2 }} onClose={forgetGone}>
             {t('aiModels.goneElsewhere', { name: nameOfModel(gone) })}
@@ -358,7 +361,7 @@ export default function AiModelsPage() {
           onMove={target => {
             setMovingId(undefined);
             changeForPerson(moving, placedNextTo(models, moving, target, 'below'));
-            void save().then(flows.readAgain);
+            void save().then(() => { void flows.readAgain(); void readAnswererAgain(); });
           }}
           onClose={() => setMovingId(undefined)}
         />

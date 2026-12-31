@@ -40,12 +40,9 @@ import { negotiatedProtocolVersion } from '@/backend/services/mcp/negotiatingCli
 import { forgetVersionNegotiationForTests } from '@/backend/services/mcp/versionNegotiation';
 import { createRemoteTaskRecord } from '@/backend/services/mcp/remoteTaskStore';
 import * as configModule from '@/backend/services/mcp/config';
+import { isRunning } from '../helpers/isRunning';
 
 const FIXTURES = path.join(__dirname, 'fixtures');
-
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch { return false; }
-}
 
 describe('stdio protocol negotiation through the MCP service', () => {
   let dir: string;
@@ -72,8 +69,8 @@ describe('stdio protocol negotiation through the MCP service', () => {
 
   afterEach(async () => {
     for (const name of ['modern', 'classic', 'quitter']) await service.disconnectServer(name).catch(() => undefined);
-    for (const pid of startedPids()) if (alive(pid)) process.kill(pid);
-    fs.rmSync(dir, { recursive: true, force: true });
+    for (const pid of startedPids()) if (isRunning(pid)) process.kill(pid);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('speaks 2026-07-28 with a modern server on a single process', async () => {
@@ -86,7 +83,7 @@ describe('stdio protocol negotiation through the MCP service', () => {
     const called = await service.callTool('modern', 'echo', { text: 'hi' });
     expect(called).toMatchObject({ success: true });
     expect(JSON.stringify(called.data)).toContain('echo:hi');
-  }, 30_000);
+  });
 
   it('runs a modern Task over stdio: durable record, polling, result', async () => {
     useServer('modern', 'modernStdioServer.mjs');
@@ -98,7 +95,7 @@ describe('stdio protocol negotiation through the MCP service', () => {
       remoteTaskId: 'task-1', generation: '2026-07-28', serverName: 'modern',
     }));
     expect(startedPids()).toHaveLength(1);
-  }, 30_000);
+  });
 
   it('falls back to initialize on the same process when a classic server answers Method not found', async () => {
     useServer('classic', 'classicStdioServer.mjs');
@@ -106,7 +103,7 @@ describe('stdio protocol negotiation through the MCP service', () => {
     expect(negotiatedProtocolVersion(service.getClient('classic')!)).not.toBe('2026-07-28');
     expect(startedPids()).toHaveLength(1);
     expect((await service.listServerTools('classic')).tools?.map(tool => tool.name)).toEqual(['echo']);
-  }, 30_000);
+  });
 
   it('restarts a server that quits on server/discover with the classic handshake and remembers it', async () => {
     useServer('quitter', 'classicStdioServer.mjs', { CLASSIC_EARLY_REQUEST: 'exit' });
@@ -118,7 +115,7 @@ describe('stdio protocol negotiation through the MCP service', () => {
     await service.disconnectServer('quitter');
     expect(await service.connectServer('quitter')).toMatchObject({ success: true });
     expect(startedPids()).toHaveLength(3);
-  }, 45_000);
+  });
 
   it('Test Run gets the same classic restart without reporting a failure first', async () => {
     const config = useServer('quitter', 'classicStdioServer.mjs', { CLASSIC_EARLY_REQUEST: 'exit' });
@@ -127,5 +124,5 @@ describe('stdio protocol negotiation through the MCP service', () => {
     expect(result).toMatchObject({ success: true });
     expect(events.filter(event => event.type === 'result')).toEqual([expect.objectContaining({ success: true })]);
     expect(startedPids()).toHaveLength(2);
-  }, 45_000);
+  });
 });

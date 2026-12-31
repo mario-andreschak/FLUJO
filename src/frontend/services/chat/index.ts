@@ -305,9 +305,10 @@ class ChatService {
     return (await parse<{ resources: RunResourceEntry[] }>(response)).resources;
   }
 
-  runResourceUrl(conversationId: string, resourceId: string): string {
-    return withWorkspaceUrl(
-      `${BASE}/${encodeURIComponent(conversationId)}/resources/${encodeURIComponent(resourceId)}/content`);
+  /** `from` is the chat the file was saved with, when `conversationId` may be a copy of it. */
+  runResourceUrl(conversationId: string, resourceId: string, from = conversationId): string {
+    const address = `${BASE}/${encodeURIComponent(conversationId)}/resources/${encodeURIComponent(resourceId)}/content`;
+    return withWorkspaceUrl(from === conversationId ? address : `${address}?from=${encodeURIComponent(from)}`);
   }
 
   /** A resource never changes, so the browser keeps what it read once. `undefined` when the server keeps it no longer. */
@@ -520,12 +521,15 @@ class ChatService {
     return (await parse<{ steps: FileStep[] }>(response)).steps;
   }
 
-  /** Brings files back to how they were before the chat, or before `calls`. Without `paths`: all these calls changed. */
-  async bringFilesBack(id: string, paths: readonly string[] | undefined, calls?: readonly number[]): Promise<BroughtBackFiles> {
+  /**
+   * Brings files back to how they were before the chat, or before `calls`. Without `paths`: all these calls changed, but
+   * for what the person may have changed. `again`: the way back these files stayed at before.
+   */
+  async bringFilesBack(id: string, paths: readonly string[] | undefined, calls?: readonly number[], again?: number): Promise<BroughtBackFiles> {
     return parse<BroughtBackFiles>(await fetch(`${BASE}/${encodeURIComponent(id)}/files`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths, calls }),
+      body: JSON.stringify({ paths, calls, again }),
     }));
   }
 

@@ -19,6 +19,9 @@ const ADDS = { step: 'agentEdit.addStepAfter', app: 'agentEdit.map.addApp', file
 
 const isKind = (type: string | undefined): type is NodeType => type !== undefined && type in STEP_HANDLES;
 const stopForMap = (event: SyntheticEvent) => event.stopPropagation();
+/** Where a line begins or ends: a dot to draw from on the map, the bare edge of the step in a picture. */
+const DOT = { width: 12, height: 12, bgcolor: 'background.paper', border: '1.5px solid', borderColor: 'text.secondary', '&:hover, &.connectingfrom, &.connectingto': { borderColor: 'primary.main' } };
+const EDGE = { width: '1px', height: '1px', minWidth: 0, minHeight: 0, visibility: 'hidden' };
 
 /** A step as the map and every picture of an agent draw it: its name and one line that says what it does. */
 const StepOnMap = memo(function StepOnMap({ id, type, data, selected }: NodeProps) {
@@ -68,13 +71,13 @@ const StepOnMap = memo(function StepOnMap({ id, type, data, selected }: NodeProp
         position: 'relative',
         borderColor: selected ? 'primary.main' : 'divider',
         ...(map?.atWork?.step === id ? { outline: 2, outlineColor: 'primary.main' } : {}),
-        '& .react-flow__handle': { width: 12, height: 12, bgcolor: 'background.paper', border: '1.5px solid', borderColor: 'text.secondary', '&:hover, &.connectingfrom, &.connectingto': { borderColor: 'primary.main' } },
+        '& .react-flow__handle': map ? DOT : EDGE,
         '& .react-flow__handle::after': { content: '""', position: 'absolute', inset: -8, borderRadius: '50%' },
         '@media (pointer: coarse)': { '& .react-flow__handle::after': { inset: -17 } },
       }}
     >
       {STEP_HANDLES[kind].map(({ id: handleId, side, type: end, at, title }) => (
-        <Handle key={handleId} id={handleId} type={end} position={POSITION[side]} style={at ? { top: at } : undefined} title={t(title)} aria-label={t(title)} />
+        <Handle key={handleId} id={handleId} type={end} position={POSITION[side]} style={at ? { top: at } : undefined} title={map ? t(title) : undefined} />
       ))}
       <Box sx={{ minWidth: 0, px: 1.5, py: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', borderRadius: 'inherit', bgcolor: selected ? 'action.selected' : undefined }}>
         <CutText sx={{ fontWeight: 570 }}>{name}</CutText>

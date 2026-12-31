@@ -265,7 +265,7 @@ function failedIn(choice: Choice | undefined, isRunning: (version: Version) => b
 async function settle(): Promise<void> {
   const dataRoot = getDataDir();
   const running = runningVersion();
-  const isRunning = ({ place }: Version) => place === running.place;
+  const isRunning = ({ version, place }: Version) => place === running.place && (Boolean(place) || version === running.version);
   const choice = await readChoice(dataRoot);
   const { renewal } = await load();
   const failed = failedIn(choice, isRunning);

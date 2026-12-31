@@ -166,11 +166,15 @@ export async function mayGoOn(state: SharedState): Promise<boolean> {
 
 type SavedChat = Omit<SharedState, 'messages'>;
 
-async function waitsFor({ helperCalls = {}, subflowInvocations = {}, launchedTaskIds = [] }: SavedChat, helperId: string): Promise<boolean> {
+async function waitsFor(
+  { helperCalls = {}, subflowInvocations = {}, launchedTaskIds = [] }: SavedChat,
+  helperId: string,
+  originId?: string,
+): Promise<boolean> {
   return Object.values(helperCalls).includes(helperId)
     || Object.values(subflowInvocations).some(({ lanes }) =>
       lanes.some((lane) => lane.conversationId === helperId && (lane.status === 'running' || lane.status === 'waiting')))
-    || isHelperAtWork(launchedTaskIds, helperId);
+    || isHelperAtWork(launchedTaskIds, helperId, originId);
 }
 
 async function isExpected({ conversationId, parentRunId }: SharedState): Promise<boolean> {
@@ -182,7 +186,7 @@ async function isExpected({ conversationId, parentRunId }: SharedState): Promise
 /** The chat it helped knows nothing of it and asks another helper. */
 async function isForgotten({ conversationId, parentRunId, resultFor }: SharedState): Promise<boolean> {
   const parent = parentRunId && !resultFor ? await loadConversationFileMetadata<SharedState>(parentRunId) : undefined;
-  return parent !== undefined && !await waitsFor(parent, conversationId!);
+  return parent !== undefined && !await waitsFor(parent, conversationId!, parentRunId);
 }
 
 /** It was started by a call that no longer waits for it, so its question is asked for nobody: the call is made again, with another helper. */

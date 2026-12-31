@@ -6,6 +6,7 @@
  * (list/preview reads swallow errors; build returns a structured result).
  */
 import { createLogger } from '@/utils/logger';
+import { tellTheWindow } from '@/frontend/services/deletions';
 import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
 import type {
   BuildManifestResult,
@@ -135,7 +136,9 @@ class PackageService {
     if (!response.ok && body?.ok === undefined) {
       throw new RequestError(body, response.status);
     }
-    return body as InstallSummary;
+    const summary = body as InstallSummary;
+    if (input.consentGranted !== false && summary.ok && !summary.dryRun) tellTheWindow();
+    return summary;
   }
 
   /**
@@ -148,7 +151,9 @@ class PackageService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(change),
     });
-    return { needsKey: (await answerOf<{ needsKey?: boolean }>(response)).needsKey ?? false };
+    const needsKey = (await answerOf<{ needsKey?: boolean }>(response)).needsKey ?? false;
+    if (change.type === 'model') tellTheWindow();
+    return { needsKey };
   }
 
   /** Build the package manifest; returns the structured build result. */

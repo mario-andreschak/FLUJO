@@ -50,7 +50,7 @@ export async function buildDependencyIndex(manifest: FlujoPackage, placesHere: R
     for (const name of serverSecretRefs(server)) add(secrets, name, use);
     for (const name of serverGlobalRefs(server)) add(globals, name, use);
   }
-  for (const model of manifest.models ?? []) {
+  const models = (manifest.models ?? []).map((model) => {
     const use: PackageValueUse = {
       type: 'model', name: model.displayName || model.name,
       ...placesHere.get(partKey({ type: 'model', id: model.id })) ?? {
@@ -63,7 +63,8 @@ export async function buildDependencyIndex(manifest: FlujoPackage, placesHere: R
     };
     if (model.apiKeyRef.kind === 'secret') add(secrets, model.apiKeyRef.secret, use);
     if (model.apiKeyRef.kind === 'global') add(globals, model.apiKeyRef.var, use);
-  }
+    return { model, use };
+  });
 
   // Free-text `{{secret.NAME}}` placeholders inside flows / planned executions.
   const scanPlaceholders = (value: unknown, entry: PackageValueUse) => {
@@ -77,11 +78,12 @@ export async function buildDependencyIndex(manifest: FlujoPackage, placesHere: R
     const re = new RegExp(SECRET_PLACEHOLDER_REGEX.source, 'g');
     let match: RegExpExecArray | null;
     while ((match = re.exec(serialized)) !== null) add(secrets, match[1], entry);
-    const globalRe = /\$\{global:([A-Za-z_][A-Za-z0-9_]*)\}/g;
+    const globalRe = /\$\{global:([A-Za-z0-9_.-]+)\}/g;
     let globalMatch: RegExpExecArray | null;
     while ((globalMatch = globalRe.exec(serialized)) !== null) add(globals, globalMatch[1], entry);
   };
   for (const { server, use } of servers) scanPlaceholders(server, use);
+  for (const { model, use } of models) scanPlaceholders([model, manifest.modelExtras?.[model.id]], use);
   for (const packaged of manifest.flows ?? []) {
     scanPlaceholders(packaged.flow, { type: 'flow', name: packaged.flow?.name ?? '' });
   }

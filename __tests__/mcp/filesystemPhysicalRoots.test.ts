@@ -57,7 +57,7 @@ describe('filesystem physical roots', () => {
     if (path.dirname(resolved) !== parent || !path.basename(resolved).startsWith('flujo-physical-roots-')) {
       throw new Error('Refusing cleanup outside the owned fixture.');
     }
-    await fs.rm(resolved, { recursive: true, force: true });
+    await fs.rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const blockedOperations: Array<[string, string, (target: string, inside: string) => Record<string, unknown>]> = [

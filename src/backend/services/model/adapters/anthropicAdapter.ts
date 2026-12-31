@@ -10,6 +10,7 @@ import {
   toAnthropicImageMediaType,
   parseToolArgs,
 } from './messageUtils';
+import { capProviderToolName } from './providerToolNames';
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/config/timeouts';
 import { v4 as uuidv4 } from 'uuid';
 import type { ModelMediaPart } from '@/shared/types/model/media';
@@ -217,6 +218,7 @@ export function toAnthropicMessages(messages: OpenAI.ChatCompletionMessageParam[
       const text = extractText(msg.content);
       const media = extractMediaParts(msg.content);
       if (media.length === 0) {
+        if (!text) continue;
         out.push({ role: 'user', content: text });
         continue;
       }
@@ -272,16 +274,19 @@ export function toAnthropicMessages(messages: OpenAI.ChatCompletionMessageParam[
         blocks.push({
           type: 'tool_use',
           id: tc.id,
-          name: tc.function.name,
+          name: capProviderToolName(tc.function.name),
           input: parseToolArgs(tc.function.arguments),
         });
       }
 
-      // Anthropic rejects an empty content array; fall back to a (possibly
-      // empty) text string when there is nothing to send.
-      out.push({ role: 'assistant', content: blocks.length > 0 ? blocks : text });
+      if (blocks.length === 0) continue;
+      out.push({ role: 'assistant', content: blocks });
       continue;
     }
+  }
+
+  while (out.length > 0 && out[0].role === 'assistant') {
+    out.shift();
   }
 
   // Anthropic API requires the last message to be a user turn.

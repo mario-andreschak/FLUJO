@@ -106,6 +106,15 @@ export const chatMessageRows = {
   'chat.talk.state.app': ['{app} is being updated. The chat goes on by itself when that is done.', '{app} se está actualizando. El chat sigue solo cuando termine.', '{app} wird aktualisiert. Der Chat geht danach von selbst weiter.', '{app} est en cours de mise à jour. Le chat continue tout seul ensuite.', '{app} si sta aggiornando. Poi la chat va avanti da sola.', '{app} está sendo atualizado. Depois o chat continua sozinho.', '{app} 正在更新，完成后聊天会自动继续。'],
   'chat.talk.state.place': ['FLUJO has a lot to do right now. This chat goes on as soon as there is room, or when you stop another one.', 'FLUJO tiene mucho que hacer ahora mismo. Este chat sigue en cuanto haya sitio, o cuando detengas otro.', 'FLUJO hat gerade viel zu tun. Dieser Chat geht weiter, sobald Platz ist oder du einen anderen stoppst.', 'FLUJO a beaucoup à faire en ce moment. Ce chat continue dès qu’il y a de la place, ou quand vous en arrêtez un autre.', 'FLUJO ha molto da fare in questo momento. Questa chat va avanti appena c’è posto, o quando ne fermi un’altra.', 'O FLUJO tem muito a fazer agora. Este chat continua assim que houver lugar, ou quando você parar outro.', 'FLUJO 现在很忙。一有空位，或你停止另一个聊天后，此聊天就会继续。'],
   'chat.talk.state.memory': ['FLUJO has too little free memory right now. This chat goes on by itself as soon as there is room, or when you stop another one.', 'FLUJO tiene ahora muy poca memoria libre. Este chat sigue solo en cuanto haya sitio, o cuando detengas otro.', 'FLUJO hat gerade zu wenig freien Arbeitsspeicher. Dieser Chat geht von selbst weiter, sobald Platz ist oder du einen anderen stoppst.', 'FLUJO a trop peu de mémoire libre en ce moment. Ce chat continue tout seul dès qu’il y a de la place, ou quand vous en arrêtez un autre.', 'In questo momento FLUJO ha troppo poca memoria libera. Questa chat va avanti da sola appena c’è posto, o quando ne fermi un’altra.', 'O FLUJO tem pouca memória livre agora. Este chat continua sozinho assim que houver lugar, ou quando você parar outro.', 'FLUJO 当前的可用内存太少。一有空间，或你停止另一个聊天后，此聊天就会自动继续。'],
+  'chat.talk.state.busy': [
+    '“{name}” is busy with something else right now. It answers here after that.',
+    '“{name}” está ocupado con otra cosa ahora mismo. Responde aquí después.',
+    '„{name}“ ist gerade mit etwas anderem beschäftigt. Danach antwortet er hier.',
+    '« {name} » est occupé à autre chose en ce moment. Il répond ici ensuite.',
+    '“{name}” è occupato con altro in questo momento. Poi risponde qui.',
+    '“{name}” está ocupado com outra coisa agora. Depois ele responde aqui.',
+    '“{name}”现在正忙着别的事。之后它会在这里回答。',
+  ],
   'chat.talk.state.automation': ['An automation that runs alone is at work. This chat goes on when it is done, or as soon as you stop it under Automations.', 'Hay una automatización en marcha que se ejecuta sola. Este chat sigue cuando termine, o en cuanto la detengas en Automatizaciones.', 'Eine Automation, die allein läuft, arbeitet gerade. Dieser Chat geht weiter, wenn sie fertig ist oder sobald du sie unter „Automationen“ stoppst.', 'Une automatisation qui s’exécute seule est en cours. Ce chat reprend quand elle a fini, ou dès que vous l’arrêtez sous « Automatisations ».', 'È al lavoro un’automazione che viene eseguita da sola. Questa chat continua quando ha finito, o appena la fermi in Automazioni.', 'Uma automação que roda sozinha está em andamento. Este chat continua quando ela terminar, ou assim que você a parar em Automações.', '一个独占运行的自动化正在工作。它完成后，或你在“自动化”中停止它后，此聊天会继续。'],
   'chat.talk.state.automationNamed': [
     'Waits until the automation “{name}”, which runs alone, is done. It goes on by itself then, or as soon as you stop that automation under Automations.',
@@ -288,6 +297,10 @@ export const chatMessageRows = {
     'Lavora senza {name}: qualcuno deve prima consentirla.',
     'Trabalha sem {name}: alguém precisa permiti-lo antes.',
     '不使用 {name} 继续：需要先有人允许它。',
+  ],
+  'chat.messages.worksWithout.waits_for_yes': [
+    'Works without {name}: it waits for a yes from somebody who may see keys, to use {values}.', 'Funciona sin {name}: espera el sí de alguien que puede ver las claves para usar {values}.', 'Arbeitet ohne {name}: Die App wartet auf ein Ja von jemandem, der Schlüssel sehen darf, um {values} zu benutzen.',
+    'Travaille sans {name} : elle attend l’accord d’une personne qui peut voir les clés pour utiliser {values}.', 'Lavora senza {name}: aspetta il sì di qualcuno che può vedere le chiavi per usare {values}.', 'Trabalha sem {name}: espera o sim de alguém que pode ver as chaves para usar {values}.', '在没有 {name} 的情况下工作：它在等待可以查看密钥的人同意使用 {values}。',
   ],
   'chat.messages.worksWithout.broken': ['Works without {name}: it does not start.', 'Funciona sin {name}: no se inicia.', 'Arbeitet ohne {name}: Die App startet nicht.', 'Travaille sans {name} : elle ne démarre pas.', 'Lavora senza {name}: non si avvia.', 'Trabalha sem {name}: não inicia.', '不使用 {name} 继续：它无法启动。'],
   'chat.messages.showApp': ['Show the app', 'Mostrar la app', 'App zeigen', 'Afficher l’app', 'Mostra l’app', 'Mostrar o app', '查看应用'],

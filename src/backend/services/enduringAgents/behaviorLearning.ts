@@ -7,7 +7,6 @@ import {
   BehaviorProposalSchema,
   BehaviorRevisionSchema,
   ENDURING_AGENT_SCHEMA_VERSION,
-  RoleVersionSchema,
   type BehaviorProposal,
   type BehaviorProposalAuditEvent,
   type BehaviorProposalEvalResult,
@@ -40,17 +39,16 @@ import { randomEnduringAgentId, stableEnduringAgentId } from './ids';
 import { authoredCoreFlowRef } from './personaComposition';
 import { PersonaCoreResolutionError } from './personaCoreResolver';
 import { normalizeMemorySourceRefs } from './provenance';
+import { addBehaviorToRole } from './roleAdmin';
 import {
   activateBehaviorBindingRevision,
   createBehaviorRevision,
-  createRoleVersion,
   getBehaviorBinding,
   getBehaviorRevision,
   getPersona,
   getRoleVersion,
   listBehaviorBindings,
   listBehaviorRevisions,
-  listRoleVersions,
 } from './store';
 
 const log = createLogger('backend/services/enduringAgents/behaviorLearning');
@@ -976,6 +974,18 @@ export async function rollbackBehaviorProposal(
   });
 }
 
+function assertSamePromotion(existing: RoleVersion, input: PromoteBehaviorProposalInput): void {
+  const requestedName = input.name?.trim();
+  if (
+    existing.migrationNotes !== input.migrationNotes.trim()
+    || (requestedName && existing.name !== requestedName)
+  ) {
+    throw new BehaviorProposalConflictError(
+      'Role promotion retry changed its reviewed name or migration notes.',
+    );
+  }
+}
+
 async function promotedRoleVersion(
   proposal: BehaviorProposal,
   input: PromoteBehaviorProposalInput,
@@ -985,18 +995,7 @@ async function promotedRoleVersion(
     proposalId: proposal.id,
   });
   const existing = await getRoleVersion(stableId);
-  if (existing) {
-    const requestedName = input.name?.trim();
-    if (
-      existing.migrationNotes !== input.migrationNotes.trim()
-      || (requestedName && existing.name !== requestedName)
-    ) {
-      throw new BehaviorProposalConflictError(
-        'Role promotion retry changed its reviewed name or migration notes.',
-      );
-    }
-    return existing;
-  }
+  if (existing) assertSamePromotion(existing, input);
 
   const persona = requirePersona(await getPersona(proposal.personaId), proposal.personaId);
   const source = await getRoleVersion(persona.roleVersionId);
@@ -1007,9 +1006,7 @@ async function promotedRoleVersion(
   if (!slot || !proposal.candidateFlow) {
     throw new BehaviorProposalConflictError('Proposal does not map to a Role behavior slot.');
   }
-  const versions = await listRoleVersions(source.roleDefinitionId);
-  const version = Math.max(0, ...versions.map((candidate) => candidate.version)) + 1;
-  const templateFlow = snapshotBehaviorFlow({
+  const flowTemplate = snapshotBehaviorFlow({
     ...proposal.candidateFlow,
     id: stableEnduringAgentId('flow', {
       purpose: 'promoted-role-template-v1',
@@ -1018,19 +1015,12 @@ async function promotedRoleVersion(
     }),
     name: slot.flowTemplate.name,
   });
-  return createRoleVersion(RoleVersionSchema.parse({
-    ...source,
+  return addBehaviorToRole(source.roleDefinitionId, {
     id: stableId,
-    version,
-    name: input.name?.trim() || source.name + ' v' + version,
-    behaviorSlots: source.behaviorSlots.map((candidate) => (
-      candidate.key === proposal.slotKey
-        ? { ...candidate, flowTemplate: templateFlow }
-        : candidate
-    )),
+    behavior: { ...slot, flowTemplate },
+    name: input.name?.trim(),
     migrationNotes: requireText(input.migrationNotes, 'Promotion migration notes'),
-    createdAt: Math.max(source.createdAt + 1, proposal.createdAt),
-  }));
+  });
 }
 
 export async function promoteBehaviorProposalToRoleVersion(
@@ -1052,15 +1042,7 @@ export async function promoteBehaviorProposalToRoleVersion(
     if (!existing) {
       throw new BehaviorProposalConflictError('Promoted RoleVersion audit reference is missing.');
     }
-    const requestedName = input.name?.trim();
-    if (
-      existing.migrationNotes !== input.migrationNotes.trim()
-      || (requestedName && existing.name !== requestedName)
-    ) {
-      throw new BehaviorProposalConflictError(
-        'Role promotion retry changed its reviewed name or migration notes.',
-      );
-    }
+    assertSamePromotion(existing, input);
     return existing;
   }
 

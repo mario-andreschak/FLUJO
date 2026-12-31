@@ -4,16 +4,15 @@ import { isAway } from '@/frontend/components/Fleet/problemWords';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { serverNow } from '@/frontend/services/serverClock';
-import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { FleetErrorCode, FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import { actOnTeam, readEventsPage, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace, type TeamRead } from './api';
 import { messagesOf, type MessageEvent } from './replay';
 import { reasonOf, reasonText, RequestError } from '@/frontend/utils/request';
 
-const WORKING_REFRESH_MS = 3_000;
-const RESTING_REFRESH_MS = 30_000;
 const EVENTS_PER_PAGE = 1_000;
+const FAR_WORKING_MS = 3_000;
+const FAR_PAUSED_MS = 30_000;
 
 /** Changes the team; false when it did not work (the team view then says why). `task`: the task that was changed or made. */
 export type Act = (action: UltrateamAction) => Promise<{ task?: string } | false>;
@@ -30,16 +29,18 @@ export interface TeamMachines {
 }
 
 /**
- * Reads now and after each change of the team. A team in another workspace or on a linked machine cannot tell this
- * window what changed, so it is asked again as long as it is not over.
+ * Reads now and after each change of the team. A linked machine does not tell this window what changes there, so it is
+ * asked again as long as the team is not over.
  */
 function useTeamChanges(teamId: string, place: TeamPlace, status: UltrateamView['status'] | undefined, read: () => Promise<boolean>) {
-  const working = status === 'working';
-  const far = Boolean(place.machineId) || (place.workspace !== undefined && place.workspace !== getSelectedWorkspace());
-  useUpToDate(working ? ['teams', 'work'] : ['teams'], read, { of: `${place.machineId}/${place.workspace}/${teamId}`, apartMs: WORKING_REFRESH_MS });
+  const isFar = Boolean(place.machineId);
+  useUpToDate(isFar ? [] : ['teams'], read, {
+    of: `${place.machineId}/${place.workspace}/${teamId}`,
+    ...(isFar ? {} : { workspace: place.workspace }),
+  });
   useInterval(
     () => { if (document.visibilityState === 'visible') void read(); },
-    far && working ? WORKING_REFRESH_MS : far && status === 'paused' ? RESTING_REFRESH_MS : null,
+    isFar && status === 'working' ? FAR_WORKING_MS : isFar && status === 'paused' ? FAR_PAUSED_MS : null,
   );
 }
 

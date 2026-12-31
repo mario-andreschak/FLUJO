@@ -39,7 +39,7 @@ describe('portable Codex authentication', () => {
       if (previous[index] === undefined) delete process.env[key];
       else process.env[key] = previous[index];
     });
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('keeps refreshed child tokens across runs and transfers them while the host login is unchanged', async () => {

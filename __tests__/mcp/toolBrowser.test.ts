@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { newFolder } from '@/utils/newFolder';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
 const SETTINGS = ['NODE_OPTIONS', 'FLUJO_APP_ROOT', 'FLUJO_SKIP_PATCHRIGHT_DOWNLOAD', 'FLUJO_BROWSER_EXECUTABLE_PATH'] as const;
@@ -39,7 +40,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const [name, value] of before) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
-  await fs.rm(app, { recursive: true, force: true });
+  await fs.rm(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const start = async () => {
@@ -79,7 +80,7 @@ it('ends with FLUJO while it is fetched, with everything the download started', 
   const another = await readPid();
   await end();
   await done;
-  expect(() => process.kill(another, 0)).toThrow('ESRCH');
+  expect(isRunning(another)).toBe(false);
   expect(await asked()).toEqual(['--is-there', 'install']);
 });
 

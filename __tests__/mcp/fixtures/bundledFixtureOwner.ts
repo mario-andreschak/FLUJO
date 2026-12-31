@@ -16,7 +16,7 @@ export function installBundledFixtureOwner({ lifetimeMs = 120_000 }: { lifetimeM
     if (path.dirname(path.resolve(directory)) !== parent
         || !/^flujo-bundled-owner-[A-Za-z0-9]+$/.test(path.basename(directory))
         || fs.lstatSync(directory).isSymbolicLink()) throw new Error('Unsafe bundled owner fixture cleanup');
-    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   };
   try {
     const expiresAt = Date.now() + lifetimeMs;

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startOwnedCodexAppServer, assertCodexOwnedProcessRegistration, probeCodexOwnedProcessRegistration, type CodexOwnedProcessRegistration } from '@/backend/services/model/adapters/codexAppServerProcess';
 import { probeRuntimeProcessIdentity, _setPersonaRuntimeLockProcessBirthProbeForTests } from '@/backend/services/enduringAgents/runtimeLock';
-import { endIfRunning } from '../helpers/isRunning';
+import { endIfRunning, isRunning } from '../helpers/isRunning';
 import { waitForCalls, waitUntil } from '../helpers/waitFor';
 let uncertainProbe=false;
 let birthReads=0,lastBirthPid=0;
@@ -86,7 +86,7 @@ afterEach(async()=>{
     for(const registration of registrations.splice(0)){registration.requestStop();await registration.close;}
   } finally {
     if(path.dirname(path.resolve(root))!==path.resolve(os.tmpdir()) || !path.basename(root).startsWith('codex-owned-process-'))throw new Error('Unexpected fixture cleanup path');
-    await fs.rm(root,{recursive:true,force:true});
+    await fs.rm(root,{recursive:true,force:true, maxRetries: 10, retryDelay: 100});
   }
   const failures=stopped.filter((result): result is PromiseRejectedResult=>result.status==='rejected');
   if(failures.length)throw new AggregateError(failures.map(result=>result.reason),'Owned process cleanup failed');
@@ -160,7 +160,7 @@ it('does not multiply exhausted startup probes and closes without registration o
   await expect(startOwnedCodexAppServer(options())).rejects.toThrow('Child process birth identity is unavailable');
   expect(observations.mock.calls).toEqual([[lastBirthPid],[lastBirthPid],[lastBirthPid]]);
   expect(birthReads).toBe(1);expect(registrations).toHaveLength(0);expect(await wire()).toBe('');
-  expect(()=>process.kill(lastBirthPid,0)).toThrow();
+  expect(isRunning(lastBirthPid)).toBe(false);
 });
 
 it('keeps native/default admission requests refused without an input callback',async()=>{
@@ -186,7 +186,7 @@ it('reads a message of any size this computer can hold',async()=>{
   children.push(child);
   await expect(child.request('initialize',{})).resolves.toEqual({});
   expect(sizes).toEqual([20*1024*1024]);
-},60_000);
+});
 
 it('answers every one of many requests, and one it cannot answer ends nothing',async()=>{
   const callback=jest.fn(async(request:{params:unknown})=>{
@@ -257,27 +257,25 @@ it('registers the born child before writing and brands it for only its owner',as
 it('a forced stop also ends the helpers Codex started, so cancelling leaves no orphan process',async()=>{
   const child=await startOwnedCodexAppServer(options('helper'));children.push(child);
   const {helperPid}=await child.request('initialize',{}) as {helperPid:number};
-  expect(()=>process.kill(helperPid,0)).not.toThrow();
+  expect(isRunning(helperPid)).toBe(true);
   child.registration.requestStop();
   await child.registration.close;
-  await waitUntil(()=>{try{process.kill(helperPid,0);return false;}catch{return true;}},{waitingFor:'the helper process to end'});
-  expect(()=>process.kill(helperPid,0)).toThrow();
+  await waitUntil(()=>!isRunning(helperPid),{waitingFor:'the helper process to end'});
 });
 
-const running=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
 it.each(['helper','helper-holding-output','helper-writing-output'])('a normal stop ends at once and the %s Codex left running is ended behind it',async mode=>{
   const child=await startOwnedCodexAppServer(options(mode));children.push(child);
   const {helperPid}=await child.request('initialize',{}) as {helperPid:number};
-  expect(running(helperPid)).toBe(true);
+  expect(isRunning(helperPid)).toBe(true);
   try {
     const exit=child.registration.exit.then(()=>performance.now());
     await child.stop();
     expect(performance.now()-await exit).toBeLessThan(5_000);
     expect(await child.registration.exit).toEqual({code:0,signal:null});
     await child.registration.close;
-    expect(running(helperPid)).toBe(false);
+    expect(isRunning(helperPid)).toBe(false);
   } finally {endIfRunning(helperPid);}
-},60_000);
+});
 
 it('a helper that holds the output of a Codex that ended by itself does not hold up the end of the connection',async()=>{
   const child=await startOwnedCodexAppServer(options('helper-holding-output'));children.push(child);
@@ -289,9 +287,9 @@ it('a helper that holds the output of a Codex that ended by itself does not hold
     await child.registration.ended;
     expect(performance.now()-waited).toBeLessThan(5_000);
     await child.registration.close;
-    expect(running(helperPid)).toBe(false);
+    expect(isRunning(helperPid)).toBe(false);
   } finally {endIfRunning(helperPid);}
-},60_000);
+});
 
 it.each(['last-words','last-words-with-helper'])('reads everything Codex wrote before it ended (%s)',async mode=>{
   const lines:unknown[]=[];
@@ -301,14 +299,14 @@ it.each(['last-words','last-words-with-helper'])('reads everything Codex wrote b
   await child.registration.ended;
   expect(lines).toEqual(Array.from({length:200},(_,line)=>line));
   await child.registration.close;
-},60_000);
+});
 
 it.each(['program','working folder'])('fails at once with the real error when the %s Codex needs is missing',async missing=>{
   const input=options();const register=jest.fn(async()=>{});
   const place=missing==='program'?{executable:path.join(root,'missing-codex')}:{cwd:path.join(root,'missing-folder')};
   await expect(startOwnedCodexAppServer({...input,...place,register})).rejects.toMatchObject({code:'ENOENT'});
   expect(register).not.toHaveBeenCalled();
-},10_000);
+});
 
 it('closes the original child when registration fails without any wire input',async()=>{
   const input=options();

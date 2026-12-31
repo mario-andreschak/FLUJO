@@ -69,7 +69,7 @@ async function existingReceipt(compatibility?: Record<string, string>) {
 afterEach(async () => {
   fetchMock.mockRestore();
   if (path.dirname(mockWorkspace) !== os.tmpdir() || !path.basename(mockWorkspace).startsWith('flujo-update-test-')) throw new Error('Unsafe cleanup');
-  await fs.rm(mockWorkspace, { recursive: true, force: true });
+  await fs.rm(mockWorkspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 it('checks an update without starting Codex\'s plugin sync, which runs git against GitHub', async () => {

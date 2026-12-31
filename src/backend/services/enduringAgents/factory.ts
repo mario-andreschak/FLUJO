@@ -30,6 +30,7 @@ import {
 } from '@/shared/types/enduringAgent';
 import { createLogger } from '@/utils/logger';
 import { generatedFlowName } from '@/utils/shared/flowNamePolicy';
+import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
@@ -94,7 +95,7 @@ function sha256(value: unknown): string {
   return createHash('sha256').update(canonicalJson(value)).digest('hex');
 }
 
-function withDefaultPersonaAbilities(source: Flow): Flow {
+export function withDefaultPersonaAbilities(source: Flow): Flow {
   const flow = structuredClone(source);
   for (const node of flow.nodes) {
     if (node.type !== 'process') continue;
@@ -253,14 +254,14 @@ async function resolveDefaultModelId(
     ?? roleVersion.behaviorSlots
       .map((slot) => firstBoundModel(slot.flowTemplate as Flow))
       .find((modelId): modelId is string => Boolean(modelId));
-  if (authoredDefault) return authoredDefault;
+  const models = await modelService.loadModels();
+  if (authoredDefault && models.some((model) => model.id === authoredDefault)) return authoredDefault;
 
   // Model storage order is the workspace's stable user-configured precedence.
   // Persona creation must not dead-end merely because an otherwise valid Flow
   // leaves its model blank; materialization fills only missing bindings and
   // never overwrites an authored model choice.
-  const models = await modelService.loadModels();
-  return models[0]?.id;
+  return standInModel(models, coreTemplate.allowedModels)?.id ?? models[0]?.id ?? authoredDefault;
 }
 
 async function requireRunnableGeneratedFlow(flow: Flow, label: string, trustedDependencies = false): Promise<Flow> {
@@ -489,7 +490,7 @@ async function preparePersonaCreationFlows(
   ));
   const preparedBehaviorFlows = await Promise.all(behaviorFlows.map(
     (flow) => requireRunnableGeneratedFlow(
-      bindDefaultModelToFlow(flow, defaultModelId),
+      bindDefaultModelToFlow(withDefaultPersonaAbilities(flow), defaultModelId),
       `Behavior Flow ${JSON.stringify(flow.name)}`,
     ),
   ));

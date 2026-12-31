@@ -1,12 +1,15 @@
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
+  addNewsMark,
   compareChats,
   hasNoChatHere,
   isInChatList,
+  newsMarkOf,
   type ChatListAnswer,
   type ChatHelper,
   type ChatListQuery,
+  type ChatNewsCount,
   type ChatPageWord,
   type ConversationListItem,
 } from '@/shared/types/chatPage';
@@ -66,6 +69,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
   let isReading: true | undefined;
   let typing: ReturnType<typeof setTimeout> | undefined;
   const oldRows = new Set<string>();
+  const newsCopies = new Set<ReturnType<typeof createNumberedCopy<ListWord, ChatListAnswer>>>();
 
   const show = () => server.setList({ ...lists.get(keyOf(query)) ?? { query, total: 0, loaded: false }, isReading });
 
@@ -214,7 +218,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       clearTimeout(typing);
       if (!lists.has(keyOf(query))) void readPage();
       void said.read();
-      onReadAgain(new Set(rows.keys()));
+      onReadAgain(new Set([...rows.values()].flatMap(row => [row.id, ...(row.versions?.map(version => version.chat) ?? [])])));
       return readAt;
     },
     apply(word) {
@@ -245,6 +249,105 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
 
   return {
     copy,
+    take(word: ListWord) {
+      copy.take(word.from, word.version, word);
+      for (const newsCopy of newsCopies) newsCopy.take(word.from, word.version, word);
+    },
+    goesOnFrom(version: number) {
+      copy.goesOnFrom(version);
+      for (const newsCopy of newsCopies) newsCopy.goesOnFrom(version);
+    },
+    reset() {
+      copy.reset();
+      for (const newsCopy of newsCopies) newsCopy.reset();
+    },
+    followNews(newsFrom: number, newsTo: number, onNews: (news: ChatNewsCount) => void): () => void {
+      const window: ChatListQuery = { newsFrom, newsTo };
+      let stopped = false;
+      let ready = false;
+      let marks = new Map<string, number>();
+      let count: ChatNewsCount = { finished: 0, waiting: 0, failed: 0, unread: 0 };
+      let lastShown: ChatNewsCount | undefined;
+      let hadExtra = false;
+
+      const markFor = (row: ConversationListItem | undefined): number =>
+        row && !hasNoChatHere(row.id) && isInChatList(row, window) ? newsMarkOf(row) : 0;
+
+      const putMark = (id: string, next: number): boolean => {
+        const before = marks.get(id) ?? 0;
+        if (before === next) return false;
+        if (before) addNewsMark(count, before, -1);
+        if (next) {
+          addNewsMark(count, next, 1);
+          marks.set(id, next);
+        } else marks.delete(id);
+        return true;
+      };
+
+      const tell = () => {
+        if (stopped || !ready) return;
+        const shown = { ...count };
+        if (core.hasExtraNews()) {
+          const { rows } = core.state.getState();
+          for (const id of core.extraNewsIds()) {
+            const row = rows.get(id);
+            if (hasNoChatHere(id)) {
+              if (row && isInChatList(row, window)) addNewsMark(shown, newsMarkOf(row), 1);
+            } else {
+              if (!row && !core.server.row(id)) continue;
+              const before = marks.get(id) ?? 0;
+              const next = markFor(row);
+              if (before !== next) {
+                if (before) addNewsMark(shown, before, -1);
+                if (next) addNewsMark(shown, next, 1);
+              }
+            }
+          }
+        }
+        if (lastShown
+          && lastShown.finished === shown.finished
+          && lastShown.waiting === shown.waiting
+          && lastShown.failed === shown.failed
+          && lastShown.unread === shown.unread) return;
+        lastShown = shown;
+        onNews(shown);
+      };
+
+      const newsCopy = createNumberedCopy<ListWord, ChatListAnswer>({
+        asking,
+        request: () => api.list({ newsFrom, newsTo, limit: 1 }),
+        install(answer) {
+          count = answer.news ? { ...answer.news } : { finished: 0, waiting: 0, failed: 0, unread: 0 };
+          marks = new Map(Object.entries(answer.newsOf ?? {}));
+          ready = true;
+          hadExtra = core.hasExtraNews();
+          tell();
+          return answer.version;
+        },
+        apply(word) {
+          let moved = false;
+          for (const row of word.rows) if (putMark(row.id, markFor(row))) moved = true;
+          for (const id of word.removed) if (putMark(id, 0)) moved = true;
+          if (moved) tell();
+        },
+        onMoved: () => undefined,
+        onFailed: () => undefined,
+        isFinal: error => stopped || isRefusal(error),
+      });
+      newsCopies.add(newsCopy);
+      const stopState = core.state.subscribe(() => {
+        const hasExtra = core.hasExtraNews();
+        if (!hadExtra && !hasExtra) return;
+        hadExtra = hasExtra;
+        tell();
+      });
+      void newsCopy.load();
+      return () => {
+        stopped = true;
+        newsCopies.delete(newsCopy);
+        stopState();
+      };
+    },
     keepForNextVisit() {
       const whole = lists.get(keyOf(everything));
       if (!whole?.loaded) return;

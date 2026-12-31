@@ -93,6 +93,7 @@ declare global {
   var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_go_on_cron: Cron | undefined;
   var __flujo_backup_cron: Cron | undefined;
+  var __flujo_deletion_cron: Cron | undefined;
   var __flujo_chat_import_cron: Cron | undefined;
   var __flujo_app_installation_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
@@ -302,19 +303,21 @@ function setMemo(kind: 'init' | 'secret', promise: Promise<void> | undefined): v
  * removed because it is old: when the disk is nearly full, what belongs to no
  * chat any more goes, oldest first.
  */
-const resumeAppInstallations = () => sweepEveryWorkspace('app installation', async () => {
+const resumeInstallationsHere = async () => {
   const { resumeInterruptedInstallations } = await import('@/backend/services/mcp/appInstallations');
   return resumeInterruptedInstallations();
-});
+};
+const resumeAppInstallations = () => sweepEveryWorkspace('app installation', resumeInstallationsHere);
 
 const sweepDeletedWorkspaces = () => import('@/backend/services/workspace/workspaceDeletion')
   .then(({ clearExpiredWorkspaces }) => clearExpiredWorkspaces())
   .catch(error => log.warn('Workspaces that were deleted long ago are removed with the next hourly sweep:', error));
 
-const followAppRenames = () => sweepEveryWorkspace('app rename', async () => {
+const followRenamesHere = async () => {
   const { followServerRenames } = await import('@/backend/services/mcp/serverRename');
   return followServerRenames();
-});
+};
+const followAppRenames = () => sweepEveryWorkspace('app rename', followRenamesHere);
 
 function armRetentionSweep(): void {
   // Human steps (#1095): a deadline must hold even when nobody looks, and a saved answer
@@ -368,6 +371,24 @@ function armRetentionSweep(): void {
     global.__flujo_backup_cron = new Cron('* * * * *', { unref: true }, () => { void sweepBackups(); });
     void sweepBackups();
     log.info('Armed backup sweep (every minute)');
+  }
+  if (!global.__flujo_deletion_cron) {
+    const sweepDeletions = () => sweepEveryWorkspace('deletion', async () => {
+      if (isWorkerMode() || process.env.FLUJO_OWNER_AUTH_FILE !== undefined || await isEncryptionLocked()) return { resumed: 0 };
+      const [{ getExposureMode }, { loadAccountsState }] = await Promise.all([
+        import('@/utils/http/exposureMode'),
+        import('@/backend/services/accounts/store'),
+      ]);
+      if (getExposureMode() !== 'localhost' || (await loadAccountsState()).mode !== 'off') return { resumed: 0 };
+      const [{ resumeInterruptedDeletions }, { localHandsOfWorkspace }] = await Promise.all([
+        import('@/backend/services/trash/deletions'),
+        import('@/app/api/deletions/addresses'),
+      ]);
+      return resumeInterruptedDeletions(localHandsOfWorkspace(getCurrentWorkspace()));
+    });
+    global.__flujo_deletion_cron = new Cron('* * * * *', { unref: true }, () => { void sweepDeletions(); });
+    void sweepDeletions();
+    log.info('Armed deletion sweep (every minute)');
   }
   // An update or installation of an app goes on after a restart, right before the apps start.
   if (!global.__flujo_app_installation_cron) {
@@ -778,8 +799,8 @@ function startSecretDependentServices(): Promise<void> {
       }
 
       // Their files may be changed only halfway: such an app starts when it is finished.
-      await resumeAppInstallations();
-      await followAppRenames();
+      await resumeInstallationsHere().catch(error => log.warn('Apps that were being installed go on with the next minute:', error));
+      await followRenamesHere().catch(error => log.warn('What uses a renamed app follows with the next minute:', error));
       if (await wasDeletedMeanwhile()) return;
 
       // startEnabledServers() never rejects in practice (it catches per-server

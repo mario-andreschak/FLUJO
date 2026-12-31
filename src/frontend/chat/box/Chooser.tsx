@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Popover, type PopoverActions } from '@mui/material';
+import { Popover } from '@mui/material';
 import { CutText, QuietButton } from '@/frontend/components/ui';
+import { useStayInView } from '@/frontend/hooks/useStayInView';
 import styles from './Chooser.module.css';
 
 const canBeChosen = 'button:not(:disabled), a[href], input:not(:disabled)';
@@ -40,17 +41,15 @@ export interface ChooserProps {
 /** One quiet button under the text. It opens its choices in place, on the side with more room, also where there is no room for the button. */
 export function Chooser({ label, value, icon, open, onOpen, onClose, className, tour, isMissing, children }: ChooserProps) {
   const button = useRef<HTMLButtonElement>(null);
-  const popover = useRef<PopoverActions>(null);
+  const { action, content } = useStayInView();
   const [isBelow, setIsBelow] = useState(false);
   const place = useCallback(() => button.current?.offsetParent ? button.current : button.current?.parentElement ?? null, []);
-  const standAtButton = useCallback((content: HTMLElement | null) => {
-    if (!content) return undefined;
+  const standAtButton = useCallback((element: HTMLElement | null) => {
+    if (!element) return undefined;
     const { top = 0, bottom = 0 } = place()?.getBoundingClientRect() ?? {};
     setIsBelow(window.innerHeight - bottom > top);
-    const observer = new ResizeObserver(() => popover.current?.updatePosition());
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [place]);
+    return content(element);
+  }, [content, place]);
   return (
     <>
       <QuietButton
@@ -66,7 +65,7 @@ export function Chooser({ label, value, icon, open, onOpen, onClose, className, 
         <CutText component="span" variant="inherit">{value}</CutText>
       </QuietButton>
       <Popover
-        action={popover}
+        action={action}
         open={open}
         onClose={onClose}
         anchorEl={open ? place : undefined}

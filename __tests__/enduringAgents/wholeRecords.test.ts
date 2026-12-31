@@ -20,8 +20,6 @@ import { createPersonaFromRole } from './fixtures/personaFactory';
 import { capturePersonaRecovery, planPersonaRecoveryRestore } from './fixtures/recoveryArchive';
 import { storeRetentionState } from './fixtures/retentionState';
 
-jest.setTimeout(120_000);
-
 const DAY = 24 * 60 * 60 * 1_000;
 let sequence = 0;
 const fresh = <T>(task: () => Promise<T>) => runWithWorkspace(`whole-records-${process.pid}-${++sequence}`, task);
@@ -95,7 +93,7 @@ describe('old work of an agent with memory', () => {
     expect((await listPersonaFlowDispatches(persona.id))[0].flowInput).toBeUndefined();
     expect(await read()).toEqual(now);
 
-    await fs.rm(folder(), { recursive: true });
+    await fs.rm(folder(), { recursive: true, maxRetries: 10, retryDelay: 100 });
     expect(await read()).toEqual({ result: 'The second one', removed: true });
     expect(await readPersonaHistoryDetails(persona.id, 'history_unknown')).toBeNull();
   }));

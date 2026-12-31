@@ -8,7 +8,7 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { BroughtBackFiles, FileChange, FileStep } from '@/shared/types/earlierFiles';
+import type { BroughtBackFiles, FileAsBefore, FileChange, FileStep } from '@/shared/types/earlierFiles';
 import { Buttons, Quiet, Section, Trouble, Waiting } from '../pieces';
 import type { ItemProps } from '../types';
 import { useDoing } from '../useDoing';
@@ -19,13 +19,14 @@ import styles from './Files.module.css';
 interface FileOfChat {
   file?: FileChange;
   /** It differs no more. */
-  asBefore?: Pick<FileChange, 'path' | 'shown'>;
+  asBefore?: FileAsBefore;
   steps: FileStep[];
 }
 
 /** What of a file a person wants to know before they take changes back. */
-function Notes({ of: { canComeBack, isChangedSince, isUnsure } }: { of: FileChange }) {
+function Notes({ of: { canComeBack, isChangedSince, isUnsure, isOutOfReach } }: { of: FileChange }) {
   const { t } = useI18n();
+  if (isOutOfReach) return <Quiet>{t('files.outOfReach')}</Quiet>;
   return (
     <>
       {isChangedSince && <Quiet>{t('files.changedSince')}</Quiet>}
@@ -42,19 +43,22 @@ export default function FileChanges({ chatId, id }: ItemProps) {
     const { files, asBefore } = await chatService.getChangedFiles(chatId);
     const isIt = ({ path, shown }: Pick<FileChange, 'path' | 'shown'>) => path === id || shown === id;
     const file = files.find(isIt);
-    return { file, asBefore: asBefore.find(isIt), steps: file ? await chatService.getStepsOfFile(chatId, file.path) : [] };
+    return { file, asBefore: asBefore.find(isIt), steps: file && !file.isOutOfReach ? await chatService.getStepsOfFile(chatId, file.path) : [] };
   }, [chatId, id]);
   const copy = useServerCopy(read, useChangesOf(chatId, 'files'));
   const { isBusy, problem, start } = useDoing();
   const [undone, setUndone] = useState<BroughtBackFiles>();
   const { file, asBefore, steps } = copy.value ?? { steps: [] };
+  if (file && undone?.files.some(({ outcome }) => outcome === 'back')) setUndone(undefined);
   const shown = file?.shown ?? asBefore?.shown ?? id;
-  const isBack = undone?.files.some(({ outcome }) => outcome === 'back') === true;
+  const target = file?.path ?? asBefore?.path;
+  const redo = !file ? asBefore?.back ?? (undone?.files.some(({ outcome }) => outcome === 'back') ? undone.id : undefined) : undefined;
+  const isBack = redo !== undefined;
 
   const bringBack = () => {
     if (isBusy) return;
     void start(async () => {
-      const answer = await (isBack ? chatService.bringFilesBack(chatId, undefined, [undone.id]) : chatService.bringFilesBack(chatId, [file!.path]));
+      const answer = await (isBack ? chatService.bringFilesBack(chatId, target ? [target] : undefined, [redo]) : chatService.bringFilesBack(chatId, [file!.path]));
       setUndone(isBack ? undefined : answer);
       await copy.reload();
     });
@@ -71,7 +75,7 @@ export default function FileChanges({ chatId, id }: ItemProps) {
         {file?.isThere && (
           <QuietButton size="small" href={withWorkspaceUrl(chatService.fileUrl(chatId, file.path))} target="_blank" rel="noopener">{t('files.open')}</QuietButton>
         )}
-        {(isBack || file?.canComeBack) && <QuietButton size="small" changes onClick={bringBack}>{t(isBack ? 'ui.redo' : 'ui.undo')}</QuietButton>}
+        {(isBack || file?.canComeBack) && <QuietButton size="small" disabled={isBusy} changes onClick={bringBack}>{t(isBack ? 'ui.redo' : 'ui.undo')}</QuietButton>}
       </Buttons>
       {problem && <Trouble says={t('chat.details.notDone')} detail={problem} />}
       {steps.map(step => (

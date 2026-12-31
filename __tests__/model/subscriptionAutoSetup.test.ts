@@ -85,7 +85,7 @@ describe('addDetectedSubscriptionModels', () => {
     expect(await stored()).toEqual([]);
     expect(await suggestSubscriptionModel('antigravity-cli', deps)).toEqual({ model: expect.objectContaining({
       name: 'default', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '',
-      inputModalities: ['text'], visionInputCapability: 'unsupported',
+      inputModalities: ['text', 'image'], visionInputCapability: 'supported',
     }) });
   });
 
@@ -98,6 +98,18 @@ describe('addDetectedSubscriptionModels', () => {
     expect(deps.adoptForAgent).toHaveBeenCalledWith(expect.objectContaining({ id: added[0].id }));
     expect(await loadItem(StorageKey.SUBSCRIPTION_AUTO_SETUP, null))
       .toEqual({ version: 1, offered: ['codex', 'claude-subscription'] });
+  });
+
+  it('looks once when the start of FLUJO and the first page ask at the same time, each with its own copy of this module', async () => {
+    const deps = dependencies();
+    const atTheStart = addDetectedSubscriptionModels(deps);
+    let forThePage!: Promise<Model[]>;
+    await jest.isolateModulesAsync(async () => {
+      forThePage = (await import('@/backend/services/model/subscriptionAutoSetup')).addDetectedSubscriptionModels(deps);
+    });
+    expect((await forThePage).map(({ id }) => id)).toEqual((await atTheStart).map(({ id }) => id));
+    expect(deps.detect).toHaveBeenCalledTimes(1);
+    expect(await stored()).toHaveLength(1);
   });
 
   it('adds nothing for Claude without a usable login', async () => {

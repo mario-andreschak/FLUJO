@@ -132,23 +132,63 @@ describe('a start that waits', () => {
     expect(mockRuns).toHaveLength(0);
 
     await Promise.resolve();
-    const replayed = scheduler.reconcileDurableFileWatchIntents(true);
-    await waitUntil(() => mockRuns.length === 1);
+    await scheduler.reconcileDurableFileWatchIntents(true);
+    await waitUntil(() => mockRuns.length === 1 && waiting(execution) === 1);
     expect(mockRuns[0].prompt.match(/"event": "add"/g)).toHaveLength(50);
-    expect(Object.keys((store.get('scheduler-file-watch-intents') as {
+    expect(startFiles()).toHaveLength(2);
+    expect((store.get('scheduler-file-watch-intents') as {
       pending: Record<string, unknown>;
-    }).pending)).toHaveLength(2);
+    }).pending).toEqual({});
 
     mockRuns[0].finish();
     await waitUntil(() => mockRuns.length === 2);
     expect(mockRuns[1].prompt.match(/"event": "add"/g)).toHaveLength(1);
     mockRuns[1].finish();
-    await replayed;
+    await waitUntil(() => startFiles().length === 0);
 
     expect(history(execution.id)).toHaveLength(2);
     expect((store.get('scheduler-file-watch-intents') as {
       pending: Record<string, unknown>;
     }).pending).toEqual({});
+  });
+
+  it('shares thousands of files that change during a run between a few runs, each file once', async () => {
+    const execution = await create({ trigger: { type: 'file-watch', path: 'C:\\watched', events: ['add'] }, overlapStrategy: 'skip' });
+    const fire = mockFileFires.at(-1)!;
+    const added = (path: string) => ({ event: 'add' as const, path });
+    const photos = Array.from({ length: 1_200 }, (_, index) => `/watched/photo-${index}.jpg`);
+    await fire({ events: [added('/watched/first.txt')], observedAt: '2026-12-27T12:00:00.000Z' });
+    await waitUntil(() => mockRuns.length === 1);
+    for (let at = 0; at < photos.length; at += 50) {
+      await fire({ events: photos.slice(at, at + 50).map(added), observedAt: new Date(Date.UTC(2026, 11, 27, 13) + at).toISOString() });
+    }
+    await waitUntil(() => Object.keys((store.get('scheduler-file-watch-intents') as { pending: object }).pending).length === 0 && waiting(execution) === 3 && startFiles().length === 4);
+    for (let run = 0; run < 4; run += 1) {
+      await waitUntil(() => mockRuns.length === run + 1);
+      mockRuns[run].finish();
+    }
+    await waitUntil(() => startFiles().length === 0);
+
+    const told = mockRuns.slice(1).map(({ prompt }) => prompt.match(/photo-\d+\.jpg/g)!);
+    expect(told.map(names => names.length)).toEqual([500, 500, 200]);
+    expect(new Set(told.flat()).size).toBe(photos.length);
+  });
+
+  it.each([['parallel', 2, 0], ['queue', 1, 1], ['skip', 1, 1]] as const)('has the next changed files in the line while a run goes on: %s', async (overlapStrategy, atOnce, inLine) => {
+    const execution = await create({ trigger: { type: 'file-watch', path: 'C:\\watched', events: ['add'] }, overlapStrategy });
+    const fire = mockFileFires.at(-1)!;
+    const put = (name: string, observedAt: string) => fire({ events: [{ event: 'add', path: `C:\\watched\\${name}` }], observedAt });
+    await put('first.txt', '2026-12-27T12:00:00.000Z');
+    await waitUntil(() => mockRuns.length === 1);
+    await put('second.txt', '2026-12-27T12:05:00.000Z');
+    await waitUntil(() => mockRuns.length === atOnce && (waiting(execution) ?? 0) === inLine && startFiles().length === 2);
+    await waitUntil(() => Object.keys((store.get('scheduler-file-watch-intents') as { pending: object }).pending).length === 0);
+    mockRuns[0].finish();
+    await waitUntil(() => mockRuns.length === 2);
+    mockRuns[1].finish();
+    await waitUntil(() => startFiles().length === 0);
+    expect(mockRuns.map(({ prompt }) => /first|second/.exec(prompt)?.[0])).toEqual(['first', 'second']);
+    expect(history(execution.id)).toHaveLength(2);
   });
 
   it('runs after a restart with the settings saved then', async () => {
@@ -227,7 +267,7 @@ describe('a start that waits', () => {
     const execution = await create({ id: 'inbox' });
     const { undoId } = await scheduler.delete(execution.id);
     await create({ id: 'inbox', name: 'New inbox' });
-    await restoreTrashItem<PlannedExecution>(undoId!, (payload, { deletedAt }) => scheduler.restore(payload, deletedAt));
+    await restoreTrashItem<PlannedExecution>(undoId!, (payload, { deletedAt }, placeFor) => scheduler.restore(payload, deletedAt, placeFor));
     const names = (await scheduler.list()).map(entry => entry.execution.name);
     expect(names).toEqual(['New inbox', 'Inbox']);
   });

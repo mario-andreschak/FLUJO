@@ -36,10 +36,16 @@ export function readPackage(value: unknown): ReadPackage {
     .flatMap((issue) => issue.code === 'unrecognized_keys' ? issue.keys.map((setting) => ({ path: issue.path, setting })) : []);
   const leftOut = unknown.map(({ path, setting }) => {
     const [list, index] = path;
-    const part: unknown = get(known, [list, index]);
+    const part: unknown = list === 'modelExtras' && Array.isArray(known.models)
+      ? known.models.find((m) => isObject(m) && m.id === index)
+      : get(known, [list, index]);
+    const flow: unknown = isObject(part) ? part.flow : undefined;
     const holder: unknown = get(known, path);
     if (isObject(holder)) delete holder[setting];
-    return { of: isObject(part) ? String(part.displayName ?? part.name ?? '') : '', setting };
+    return {
+      of: isObject(part) ? String(part.displayName ?? part.name ?? (isObject(flow) ? flow.name ?? '' : '')) : '',
+      setting,
+    };
   });
 
   const result = validatePackage(known);

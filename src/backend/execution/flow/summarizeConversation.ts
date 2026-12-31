@@ -133,7 +133,8 @@ export const chatAboveOf = (state: Pick<SharedState, 'parentConversationId' | 'm
 export const hasPlaceOfItsOwn = (state: Parameters<typeof chatAboveOf>[0]): boolean => isRunOfAutomation(state) || chatAboveOf(state) !== undefined;
 
 export function summarizeConversation(state: SharedState, fallbackId: string): ConversationSummary {
-  const agentName = state.flowSnapshot?.name ?? state.statisticsFlowName;
+  const personaId = state.personaAttribution?.personaId ?? state.personaTargetId;
+  const agentName = personaId ? undefined : state.flowSnapshot?.name ?? state.statisticsFlowName;
   const machine = machineOf(state);
   const error = errorOf(state);
   return {
@@ -157,10 +158,10 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
       ? { personaOwned: true as const }
       : {}),
     ...(state.personaArchived ? { personaArchived: true as const } : {}),
-    ...((state.personaAttribution?.personaId ?? state.personaTargetId)
-      ? { personaId: state.personaAttribution?.personaId ?? state.personaTargetId }
+    ...(personaId
+      ? { personaId }
       : {}),
-    ...((state.personaAttribution?.personaId ?? state.personaTargetId) && state.personaBehaviorSlotKey
+    ...(personaId && state.personaBehaviorSlotKey
       ? { personaBehaviorSlotKey: state.personaBehaviorSlotKey }
       : {}),
     ...(state.personaInstructionContext?.behaviorSlotKey === MEMORY_UPKEEP_ROLE ? { isMemoryUpkeep: true as const } : {}),

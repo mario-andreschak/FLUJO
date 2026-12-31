@@ -96,7 +96,7 @@ describe('multi-user mode is opt-in', () => {
     await expect(fs.stat(path.join(dir, 'accounts'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('turns on and off again without changing a byte under workspaces/', async () => {
+  it('turns on and off again without changing a byte of the work under workspaces/', async () => {
     const before = await snapshotTree(path.join(dir, 'workspaces'));
     const turnedOn = await modeRoute(request('POST', '/api/accounts/mode', {}, { enabled: true, name: 'Anna', password: PASSWORD }));
     expect(turnedOn.status).toBe(200);
@@ -113,8 +113,10 @@ describe('multi-user mode is opt-in', () => {
     expect(turnedOff.status).toBe(200);
     expect((await loadAccountsState()).mode).toBe('off');
     expect((await wrapped(request('GET', '/api/flow'))).status).toBe(200);
-    expect(await snapshotTree(path.join(dir, 'workspaces'))).toEqual(before);
-  }, 60_000);
+    const { '.sign-in.json': note, ...work } = await snapshotTree(path.join(dir, 'workspaces'));
+    expect(note).toBeDefined();
+    expect(work).toEqual(before);
+  });
 
   it('signs in and out with a name and password, slowing down wrong guesses', async () => {
     await modeRoute(request('POST', '/api/accounts/mode', {}, { enabled: true, name: 'anna', password: PASSWORD }));
@@ -142,7 +144,7 @@ describe('multi-user mode is opt-in', () => {
     } finally {
       clock.mockRestore();
     }
-  }, 60_000);
+  });
 
   it('keeps owner policy tokens working for the first admin', async () => {
     const policyFile = path.join(dir, 'owner.json');
@@ -160,5 +162,5 @@ describe('multi-user mode is opt-in', () => {
     expect(state.accounts!.apiTokens).toEqual([expect.objectContaining({ id: issued.record.id, digest: issued.record.digest })]);
     const response = await wrapped(request('GET', '/api/flow?workspace=team-notes', { authorization: `Bearer ${issued.token}` }));
     expect(response.status).toBe(200);
-  }, 60_000);
+  });
 });

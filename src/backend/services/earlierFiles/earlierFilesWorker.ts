@@ -91,10 +91,15 @@ interface Questions {
   prepare: { ask: { folders: string[] }; answer: void };
   list: { ask: { selection: Selection }; answer: { files: ListedFile[]; isElsewhere: boolean; goesOn: boolean; asBefore: Array<Omit<FileAsBefore, 'shown'>> } };
   steps: { ask: { selection: Selection; file: string }; answer: Step[] };
-  texts: { ask: { selection: Selection; files: string[] }; answer: Array<{ path: string; was: KeptText; now: KeptText }> };
+  texts: { ask: { selection: Selection; files: string[]; changedOnly?: boolean }; answer: Array<{ path: string; was: KeptText; now: KeptText }> };
   bringBack: {
-    ask: { selection: Selection; paths?: string[]; call: CallFacts; again?: number };
-    answer: { call: number; results: Array<{ path: string; outcome: BroughtBack; beside?: string; calls: number[] }> };
+    /** isAll: nobody named the files, so what the person may have changed stays and is told. */
+    ask: { selection: Selection; paths?: string[]; allowed?: string[]; isAll: boolean; call: CallFacts; again?: number };
+    answer: {
+      call: number;
+      results: Array<{ path: string; outcome: BroughtBack; beside?: string; calls: number[] }>;
+      alsoBack: { files: string[]; calls: number[] };
+    };
   };
   /** Whether the work of another machine goes on in this folder. */
   isAtWork: { ask: { folder: string }; answer: boolean };

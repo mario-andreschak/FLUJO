@@ -7,8 +7,6 @@ import type { EncryptionMetadata, Keyring } from '@/utils/encryption/format';
 import type { SystemKeyStore } from '@/utils/encryption/systemKeyStore';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 
-jest.setTimeout(120_000);
-
 const PASSWORD = 'a password of the person';
 const environmentKeys = ['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_ENCRYPTION_SECRET_FILE', 'FLUJO_WORKER_MODE'] as const;
 let root: string;
@@ -98,7 +96,7 @@ afterEach(async () => {
   environmentKeys.forEach((key, index) => {
     if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index];
   });
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const DAMAGES: Array<[string, (whole: string) => string | null]> = [
@@ -403,6 +401,18 @@ it('begins anew without a word where nothing is saved, and never uses a file it 
   await expect(flujo.getEncryptionType()).rejects.toThrow('Unsupported encryption metadata version');
   expect(await keyFile()).toBe(newer);
   expect(await happened()).toEqual([]);
+});
+
+it('still asks for the password of the person when the key file is missing and nothing is saved yet', async () => {
+  const before = await start(null);
+  expect(await before.initializeEncryption(PASSWORD)).toBe(true);
+  const whole = await damage(() => null);
+
+  const flujo = await start(null);
+  expect(await flujo.getEncryptionStatus()).toMatchObject({ initialized: true, locked: true, protection: 'passphrase' });
+  await expect(flujo.encryptWithPassword('not before the password')).rejects.toThrow(/locked/);
+  expect((await flujo.verifyPassword(PASSWORD)).valid).toBe(true);
+  expect(await keys()).toEqual(await keys(whole));
 });
 
 it('goes with its workspace, and only with that one', async () => {

@@ -68,9 +68,8 @@ import * as configModule from '@/backend/services/mcp/config';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { SchedulerService } from '@/backend/services/scheduler';
 import { loadRunRecords } from '@/backend/services/scheduler/runHistory';
+import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
-
-jest.setTimeout(120_000);
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'eventSourceServer.mjs');
 
@@ -101,15 +100,6 @@ async function waitFor<T>(what: string, check: () => Promise<T | undefined | nul
     throw new Error(`${error instanceof Error ? error.message : String(error)}${last ? `: ${last instanceof Error ? last.message : String(last)}` : ''}`);
   }
   return reached!.value;
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** The fixture announces its own loopback control port; only a valid port number reaches a request. */
@@ -181,15 +171,15 @@ class EventSource {
     const announced = this.announced();
     if (!announced) throw new Error('The event source is not running');
     process.kill(announced.pid);
-    await waitFor('the server process to exit', () => !alive(announced.pid));
+    await waitFor('the server process to exit', () => !isRunning(announced.pid));
     return announced.pid;
   }
 
   dispose(): void {
     const announced = this.announced();
-    if (announced && alive(announced.pid)) process.kill(announced.pid);
-    if (this.child?.pid && alive(this.child.pid)) this.child.kill();
-    fs.rmSync(this.dir, { recursive: true, force: true });
+    if (announced && isRunning(announced.pid)) process.kill(announced.pid);
+    if (this.child?.pid && isRunning(this.child.pid)) this.child.kill();
+    fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
@@ -272,7 +262,7 @@ describe('a real event source process', () => {
     // FLUJO starts it again on its own and resumes from the saved cursor.
     const restarted = await waitFor('a new server process', () => {
       const current = source.announced();
-      return current && current.pid !== firstPid && alive(current.pid) ? current : null;
+      return current && current.pid !== firstPid && isRunning(current.pid) ? current : null;
     });
     await expectRunFor(push, 'stdio-missed-while-down', 2);
     const state = await source.state();
@@ -363,7 +353,7 @@ describe('a real event source process', () => {
       const current = source.announced();
       return current && current.pid !== hungPid ? current : null;
     }, 90_000);
-    await waitFor('the hung process to be ended', () => !alive(hungPid));
+    await waitFor('the hung process to be ended', () => !isRunning(hungPid));
     await expectRunFor(push, 'during-hang', 2);
     expect((await source.state()).streamRequests).toEqual([{ cursor: 'pos-1', pid: replacement.pid }]);
 

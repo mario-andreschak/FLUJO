@@ -15,8 +15,8 @@ explains how to launch a throwaway FLUJO and drive these steps.
   or agents with memory. Each entry's Preconditions line says what it needs first.
 - Run `node scripts/flujo-drive.mjs warm` once after `launch`, so dev mode has
   compiled every page before you time anything.
-- On a fresh instance the guided tour opens on the home page and blocks clicks
-  until "Close tour".
+- The guided tour never opens by itself. Start it from Help;
+  "Close tour" ends it.
 
 ## The frame around every page
 
@@ -27,7 +27,7 @@ Only the sign-in page has none.
   narrow", "New chat", "Search chats", "More for the chat list" (filter, group,
   "All meetings", "Connected chats", "Deleted chats"), the places Agents,
   Automations, Apps, AI models and Machines, the chats, and at the bottom Usage,
-  a phone ("Phone"), Settings and Help.
+  Settings and Help.
 - The workspace menu carries the name of the workspace. It changes to another
   one, creates one, and "Name and folders: <name>" changes its name and the
   folders its agents may use; both are saved by themselves. "Delete: <name>"

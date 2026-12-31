@@ -2,7 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
-import { copyRunResourceToConversation, fileFromPerson, listRunResources, writeRunResource } from '@/backend/services/runResources';
+import { copyFileFromPerson, listRunResources, writeRunResource } from '@/backend/services/runResources';
 import { isUploadId, uploadPath } from '@/backend/services/uploads';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -50,12 +50,6 @@ async function GET_handler(
   }
 }
 
-async function copyOfFile(conversationId: string, uri: string) {
-  const file = await fileFromPerson(uri);
-  if (!file) return null;
-  return copyRunResourceToConversation({ uri, conversationId, name: file.name, idempotencyKey: uri, producedBy: { source: 'user-input' } });
-}
-
 /**
  * Keeps an uploaded file with a chat, for as long as the chat exists. The
  * answer's `uri` is the address `read_resource` takes; the file may be sent
@@ -80,7 +74,7 @@ async function POST_handler(
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(conversationId) || !(isUploadId(uploadId) || typeof copyOf === 'string')) {
     return NextResponse.json({ error: 'Send the id of an uploaded file.' }, { status: 400 });
   }
-  const stored = typeof copyOf === 'string' ? await copyOfFile(conversationId, copyOf) : await writeRunResource({
+  const stored = typeof copyOf === 'string' ? await copyFileFromPerson(copyOf, conversationId) : await writeRunResource({
     conversationId,
     name: `${typeof name === 'string' && name.trim() ? name.trim() : 'attachment'} (${String(uploadId).slice(0, 8)})`,
     mimeType: typeof mimeType === 'string' ? mimeType : undefined,

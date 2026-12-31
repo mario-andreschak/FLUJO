@@ -18,8 +18,6 @@ jest.mock('@/utils/storage/backend', () => {
   return { ...actual, loadItem: jest.fn(actual.loadItem) };
 });
 
-jest.setTimeout(60_000);
-
 const actualLoadItem = jest.requireActual<typeof import('@/utils/storage/backend')>('@/utils/storage/backend').loadItem;
 const loadItem = backend.loadItem as jest.MockedFunction<typeof backend.loadItem>;
 
@@ -43,7 +41,7 @@ afterEach(async () => {
   environmentKeys.forEach((key, index) => {
     if (saved[index] === undefined) delete process.env[key]; else process.env[key] = saved[index];
   });
-  await fs.rm(root, { recursive: true, force: true });
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** The next read of the key file happens just before another request creates it: it finds nothing. */

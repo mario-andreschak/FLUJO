@@ -69,7 +69,7 @@ describe('API workspace creation provisions independent shipped MCP records', ()
   afterEach(async () => {
     jest.restoreAllMocks();
     owner?.restore();
-    await fs.rm(fixture, { recursive: true, force: true });
+    await fs.rm(fixture, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }

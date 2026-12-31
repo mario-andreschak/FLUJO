@@ -88,7 +88,7 @@ afterEach(() => {
     const temp = path.resolve(directory === workspace ? os.tmpdir() : process.platform === 'win32' ? process.env.LOCALAPPDATA! : os.tmpdir());
     const relative = path.relative(temp, directory);
     if (!/^flujo-mcp-(?:isolation|policy-test)-[A-Za-z0-9]+$/.test(relative)) throw new Error('Unsafe test cleanup target');
-    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
   controls.clear();
 });
@@ -407,7 +407,7 @@ test('cleanup observes already absent exact container without arbitrary removal'
 test('the stand-in that loads isolatedMcp.ts without Jest accepts every module it imports', () => {
   const { spawnSync } = jest.requireActual<typeof import('node:child_process')>('node:child_process');
   const host = path.join(__dirname, '..', 'mcp', 'fixtures', 'sandboxCrashHost.cjs');
-  const run = spawnSync(process.execPath, [host, '{}', workspace, 'stand-in'], { encoding: 'utf8', timeout: 60_000 });
+  const run = spawnSync(process.execPath, [host, '{}', workspace, 'stand-in'], { encoding: 'utf8', timeout: 5 * 60_000 });
   if (run.stderr.includes('Unexpected source module')) {
     throw new Error('isolatedMcp.ts imports a module the source allowlists of __tests__/mcp/fixtures/sandboxCrashHost.cjs and __tests__/security/fixtures/isolated-mcp-*.cjs do not name: add that module to each list.');
   }

@@ -20,7 +20,7 @@ export function fleetFailure(error: unknown): Response {
 
 /** Reading: this machine, or the owner's sign-in gate. Returns a refusal or null; the route checks the lock next. */
 export function guardRead(request: Request): Response | null {
-  const notLocal = assertLocalRequest(request, { strictLoopback: true, ownerGate: true });
+  const notLocal = assertLocalRequest(request, { strictLoopback: true });
   if (notLocal) return notLocal;
   startFleetPower();
   return null;

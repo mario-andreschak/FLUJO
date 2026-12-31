@@ -25,7 +25,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
 import { isTransientFileError } from '@/utils/transientFileRetry';
-import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import { discardTrashItem, putInTrash, type PlaceFor } from '@/backend/services/trash';
 import { forgetMachineChanges, itemChangedBy, noteItemSave } from '@/backend/services/fleet/machineChanges';
 import {
   generatedFlowName,
@@ -56,6 +56,7 @@ import {
   readStoredFlow,
   withFlowMutationLock,
 } from './personaOwnedFlows';
+import { placesChosen } from '@/backend/services/sharedValues/agreedPlaces';
 import { RefusedError, refusalOf } from '@/shared/refusal';
 
 export type { FlowExecutionSnapshot } from './executionSnapshot';
@@ -528,6 +529,7 @@ export class FlowService { // Add export keyword here
       // (FlowExecutor → PocketflowEngine → this flowService).
       await this.invalidateExecutionCache(flow.id);
       // The agents made for a new Persona belong to it, and so does the note about them.
+      await placesChosen({ others: [previous] }, { others: [flow] });
       if (previous || !flow.personaOwnership) await noteItemSave('agent', { itemId: flow.id, name: flow.name, before: previous, after: flow });
 
       log.info(`Flow ${flow.id} saved successfully`);
@@ -625,13 +627,15 @@ export class FlowService { // Add export keyword here
    * Brings a deleted flow back with its versions. A new one under the same id keeps it; the old one then gets that of its
    * trash item. The flow comes last, so trying again after a failure goes on with the same one.
    */
-  async restoreFlow(deleted: Flow, trash: TrashEntry): Promise<string> {
-    const taken = await this.getFlow(deleted.id);
-    const flow = taken ? { ...deleted, id: trash.id } : deleted;
-    await bringVersionsBack(trash, flow.id);
-    const restored = await this.saveFlow(flow);
+  async restoreFlow(deleted: Flow, trash: TrashEntry, placeFor: PlaceFor): Promise<string> {
+    const isInUse = async (flowId: string) => Boolean(await this.getFlow(flowId));
+    const { id, isThere } = await placeFor(await isInUse(deleted.id) ? trash.id : deleted.id, isInUse);
+    if (isThere) return id;
+    await bringVersionsBack(trash, id);
+    const restored = await this.saveFlow({ ...deleted, id });
     if (!restored.success) throw RefusedError.of(restored, 'Failed to save flow');
-    return flow.id;
+    void import('@/backend/services/harness/worker').then(worker => worker.startHarnessWorker()).catch(() => undefined);
+    return id;
   }
 
   /** The trash let go of the last flow with this id: what is left under it goes too, unless another one has it now. */
@@ -704,21 +708,14 @@ export class FlowService { // Add export keyword here
 
   /** Archived (superseded) versions of a flow, newest first. */
   async listFlowVersions(flowId: string): Promise<FlowVersionSummary[]> {
-    const summaries = await listFlowVersions(flowId);
-    return this.readableVersions(flowId, summaries);
+    const versions = await listFlowVersions(flowId);
+    const isOwned = versions.length > 0 && await this.getFlowVersion(flowId, versions[0].versionId);
+    return isOwned ? versions : [];
   }
 
   /** The agent as it is now, and after it every earlier version, newest first. */
-  async listFlowVersionsFromNow(now: Flow): Promise<FlowVersionSummary[]> {
-    const [inUse, ...earlier] = await listFlowVersions(now.id, now);
-    return [inUse, ...await this.readableVersions(now.id, earlier)];
-  }
-
-  private async readableVersions(flowId: string, summaries: readonly FlowVersionSummary[]): Promise<FlowVersionSummary[]> {
-    const readable = await Promise.all(summaries.map(async (summary) => (
-      await this.getFlowVersion(flowId, summary.versionId) ? summary : null
-    )));
-    return readable.filter((summary): summary is FlowVersionSummary => summary !== null);
+  listFlowVersionsFromNow(now: Flow): Promise<FlowVersionSummary[]> {
+    return listFlowVersions(now.id, now);
   }
 
   /** One archived version with its full definition, or null. */
@@ -735,9 +732,9 @@ export class FlowService { // Add export keyword here
   }
 
   /**
-   * Restore an archived version as the flow's current definition. Goes through
-   * saveFlow, so the definition being reverted AWAY from is archived first —
-   * a revert is itself reversible.
+   * Restore an archived version as the flow's current definition. It is saved
+   * like any other change, so the definition being reverted AWAY from is
+   * archived first — a revert is itself reversible.
    */
   async revertFlow(flowId: string, versionId: string): Promise<FlowServiceResponse> {
     const record = await getFlowVersion(flowId, versionId);
@@ -745,7 +742,9 @@ export class FlowService { // Add export keyword here
       return { success: false, error: `No version "${versionId}" of flow ${flowId}` };
     }
     // The id is pinned to the live flow id (defensive — records store it too).
-    return this.saveFlow({ ...record.flow, id: flowId });
+    const earlier = { ...record.flow, id: flowId };
+    const reverted = await this.updateStoredFlow(flowId, ({ favorite, folder }) => ({ ...earlier, favorite, folder }));
+    return reverted.found ? reverted : this.saveFlow(earlier);
   }
 
   /**

@@ -19,6 +19,13 @@ Whatever an install writes into a part that can be there already is handed to
 `PackageChanges.remember`, or the next update cannot tell who changed what. Values
 typed for the install are never written into that record.
 
+Agents were still replaced by an update. They go through `savePackagedFlow`: the agent
+is saved as the package has it and stays as a version, then the person's changes are
+merged into it with `mergeFlows`. The record of the package notes only when that first
+state was saved (`agentsSavedAt`), because an agent can hold values typed for the
+install.
+
 Enforced by:
 - `__tests__/packages/keepChanges.test.ts`
+- `__tests__/packages/packageAgentsStay.test.ts`
 - `__tests__/packages/installPackage.test.ts`

@@ -33,7 +33,14 @@ async function agentNames(flows: readonly Flow[]): Promise<Map<string, string>> 
 
 /** Each inner part of an agent with memory, and that agent. */
 async function wholeOfParts(): Promise<Array<[part: string, whole: string]>> {
-  return (await savedFlows()).flatMap(({ id, personaOwnership }): Array<[string, string]> => personaOwnership ? [[id, personaOwnership.personaId]] : []);
+  const live = await savedFlows();
+  const trashedIds = new Set((await readTrashItems({ kind: 'persona' })).map(({ itemId }) => itemId));
+  const trashed = trashedIds.size > 0
+    ? (await (await import('@/utils/storage/backend')).listCollectionItems<Flow>('flows').catch(() => []))
+      .filter(({ personaOwnership }) => personaOwnership && trashedIds.has(personaOwnership.personaId))
+    : [];
+  return [...live, ...trashed].flatMap(({ id, personaOwnership }): Array<[string, string]> =>
+    personaOwnership ? [[id, personaOwnership.personaId]] : []);
 }
 
 const BILLING_THERE: Record<AiPayment, Known['billing']> = { claude: 'subscription', chatgpt: 'subscription', google: 'subscription', perUse: 'api', nothing: 'local' };
@@ -111,8 +118,10 @@ async function inWorkspaces<T>(everyWorkspace: boolean | undefined, read: () => 
   return (await Promise.all((await listWorkspaces()).map(({ name }) => runWithWorkspace(name, read)))).flatMap(found => [...found]);
 }
 
-const knownNow = async (dimension: StatisticsDimension, everyWorkspace?: boolean): Promise<Map<string, Known>> =>
-  new Map(await inWorkspaces(everyWorkspace, () => knownHere(dimension)));
+const knownNow = async (dimension: StatisticsDimension, everyWorkspace?: boolean): Promise<Map<string, Known>> => {
+  const entries = await inWorkspaces(everyWorkspace, () => knownHere(dimension));
+  return new Map([...entries.filter(([, known]) => known.isGone), ...entries.filter(([, known]) => !known.isGone)]);
+};
 
 async function wholeNow(everyWorkspace?: boolean): Promise<Map<string, string>> {
   try {
@@ -164,9 +173,10 @@ export async function foundRows<Row extends Pick<StatisticsRankingRow, 'id' | 'n
 /** Single runs and helper calls carry the same names as the tables. */
 export async function describedDetails(rows: StatisticsDetailRow[]): Promise<StatisticsDetailRow[]> {
   if (rows.every(({ kind }) => kind === 'tool')) return rows;
-  const agents = await knownNow('flows');
+  const [agents, whole] = await Promise.all([knownNow('flows'), wholeNow()]);
+  const nameOf = (id = '') => agents.get(whole.get(id) ?? id)?.name;
   return rows.map((row) => {
-    if (row.kind === 'run') return { ...row, flowName: agents.get(row.flowId ?? '')?.name ?? row.flowName };
-    return row.kind === 'subflow' ? { ...row, subflowName: agents.get(row.subflowId)?.name ?? row.subflowName } : row;
+    if (row.kind === 'run') return { ...row, flowName: nameOf(row.flowId) ?? row.flowName };
+    return row.kind === 'subflow' ? { ...row, subflowName: nameOf(row.subflowId) ?? row.subflowName } : row;
   });
 }

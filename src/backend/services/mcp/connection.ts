@@ -69,7 +69,7 @@ import {
 } from './shippedServers';
 import { bundledServerAddress } from './bundledServerAddress';
 import { ensureShippedWorkspacePackages } from './shippedWorkspacePackages';
-import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
+import { assertMayStartApp } from './appUse';
 import { registerRootsHandler } from "./roots";
 import {
   samplingEnabled,
@@ -81,7 +81,7 @@ import {
   registerElicitationHandler,
   elicitationConfigKey,
 } from "./elicitation";
-import { resolveAndDecryptApiKey, resolveGlobalVars, type SharedValues } from "@/backend/utils/resolveGlobalVars";
+import { resolveAndDecryptApiKey, resolveGlobalVars, type GoesTo, type SharedValues } from "@/backend/utils/resolveGlobalVars";
 import { isMaskedHeaderValue } from "@/utils/mcp/headers";
 import {
   isMcpEnvironmentName,
@@ -106,6 +106,7 @@ import {
   GOAL_ENDURANCE_FIXTURE_TOKEN_ENV,
   resolveGoalEnduranceFixtureToken,
 } from './goalEnduranceFixtureEnvironment';
+import { placeOfApp } from '@/backend/services/sharedValues/places';
 
 interface ClientWithProtectedFingerprint {
   __flujoProtectedConfigFingerprint?: string;
@@ -304,6 +305,7 @@ const log = createLogger("backend/services/mcp/connection");
 export async function resolveConfigHeaders(
   config: MCPServerConfig,
   sharedValues?: SharedValues,
+  to: GoesTo = placeOfApp(config),
 ): Promise<MCPServerConfig> {
   let resolvedConfig = config;
 
@@ -317,14 +319,14 @@ export async function resolveConfigHeaders(
       if (!isMcpEnvironmentName(key)) continue;
       const value = ownMcpStringValue(raw);
       if (!value || isMaskedHeaderValue(value)) continue;
-      const out = await resolveAndDecryptApiKey(value, 0, sharedValues);
+      const out = await resolveAndDecryptApiKey(value, to, sharedValues);
       if (out) resolvedEnv.set(key, out);
     }
     resolvedConfig = { ...resolvedConfig, env: mcpStringDataRecord(resolvedEnv) } as MCPServerConfig;
   }
 
   if (config.transport === "stdio" && !config.isolation && !config.trustedHost && config.args?.some((arg) => arg.includes("${global:"))) {
-    return { ...resolvedConfig, args: await resolveGlobalVars(config.args, { sharedValues }) } as MCPServerConfig;
+    return { ...resolvedConfig, args: await resolveGlobalVars(config.args, to, sharedValues) } as MCPServerConfig;
   }
   if (config.transport !== "streamable" && config.transport !== "sse") {
     return resolvedConfig;
@@ -342,7 +344,7 @@ export async function resolveConfigHeaders(
     // point; any value still masked here (e.g. a masked secret with no stored counterpart)
     // must be dropped so the remote server can't reject it as "badly formatted".
     if (isMaskedHeaderValue(value)) continue;
-    const out = await resolveAndDecryptApiKey(value, 0, sharedValues);
+    const out = await resolveAndDecryptApiKey(value, to, sharedValues);
     if (out) {
       resolved.set(key, out);
     }
@@ -475,7 +477,7 @@ export function createNewClient(config: MCPServerConfig): Client {
   if (isProtectedExecutionServer(config.name)) {
     assertExecutionServerConfig(config);
     // The configured private integration accepts only synchronous tool calls.
-    const client = new CompleteToolDiscoveryClient({ name: `flujo-${config.name}-client`, version: '3.51.4' }, { capabilities: {} });
+    const client = new CompleteToolDiscoveryClient({ name: `flujo-${config.name}-client`, version: '3.52.3' }, { capabilities: {} });
     markClient(client, { __flujoCapKey: capabilityKey(config) });
     rememberConnectedTransport(client);
     Object.defineProperty(client, '__flujoProtectedConfigFingerprint', {
@@ -507,7 +509,7 @@ export function createNewClient(config: MCPServerConfig): Client {
   const client = new CompleteToolDiscoveryClient(
     {
       name: `flujo-${config.name}-client`,
-      version: "3.51.4",
+      version: "3.52.3",
     },
     {
       capabilities: {
@@ -1153,10 +1155,10 @@ export function attachShippedWorkspaceReadiness(
  * owner when FLUJO starts it by itself. Checked last, right before the spawn,
  * so the other launch wrappers clean up exactly as after any failed start.
  */
-export function attachHostAccessCheck(transport: { start: () => Promise<void> }): void {
+export function attachHostAccessCheck(transport: { start: () => Promise<void> }, config: MCPServerConfig): void {
   const start = transport.start.bind(transport);
   transport.start = async () => {
-    await assertHostAccess('local-mcp-server');
+    await assertMayStartApp(config);
     await start();
   };
 }
@@ -1208,7 +1210,7 @@ export async function createStdioTransport(
 
     transport = new StdioClientTransport(transportoptions);
     attachWholeServerEnd(transport);
-    if (!isolation) attachHostAccessCheck(transport);
+    if (!isolation) attachHostAccessCheck(transport, config);
     if (isolation) attachMcpIsolation(transport, config, isolation, retireRuntimeAuthority);
     else if (config.trustedHost) await attachTrustedHost(transport, config, retireRuntimeAuthority, workload);
     else {

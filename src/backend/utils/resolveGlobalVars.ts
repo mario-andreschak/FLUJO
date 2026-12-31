@@ -2,6 +2,8 @@ import { createLogger } from '@/utils/logger';
 import { loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { decryptWithPassword } from '@/utils/encryption/secure';
+import type { ValuePlace } from '@/shared/types/valuePlaces';
+import { assertMayGoTo, SharedValueWaitsError } from '@/backend/services/sharedValues/agreedPlaces';
 
 const log = createLogger('backend/utils/resolveGlobalVars');
 
@@ -14,6 +16,12 @@ interface EnvVarWithMetadata {
   value: string;
   metadata: EnvVarMetadata;
 }
+
+/**
+ * Where a resolved text goes. In a team a secret value needs somebody's yes for each place. `compared-here` is for a
+ * text that never leaves this function's caller, such as a fingerprint; `no-secrets` leaves secret references as they are.
+ */
+export type GoesTo = ValuePlace | 'compared-here' | 'no-secrets';
 
 /** The values apps share, as they are saved. */
 export type SharedValues = Record<string, string> | Record<string, EnvVarWithMetadata>;
@@ -46,13 +54,13 @@ function isNewFormat(data: unknown): data is Record<string, EnvVarWithMetadata> 
  */
 export async function resolveGlobalVars(
   value: unknown,
-  options: { resolveSecrets?: boolean; sharedValues?: SharedValues } = {}
+  to: GoesTo,
+  sharedValues?: SharedValues,
 ): Promise<unknown> {
   log.debug('Entering resolveGlobalVars method');
-  const resolveSecrets = options.resolveSecrets !== false;
 
   // Load global environment variables
-  const rawEnvVars = options.sharedValues ?? await loadItem<SharedValues>(StorageKey.GLOBAL_ENV_VARS, {});
+  const rawEnvVars = sharedValues ?? await loadItem<SharedValues>(StorageKey.GLOBAL_ENV_VARS, {});
   
   // Check if we need to handle the new format
   const isNewFormatData = isNewFormat(rawEnvVars);
@@ -98,13 +106,12 @@ export async function resolveGlobalVars(
         // Prompt interpolation may resolve configuration globals, but must never
         // expose secrets to the model. Old-format encrypted values are treated
         // as secrets even though they do not carry metadata.
-        if (!resolveSecrets && (
-          secretGlobalVars.has(globalVarKey) ||
-          value.startsWith('encrypted:') ||
-          value.startsWith('encrypted_failed:')
-        )) {
-          log.debug(`Keeping secret global variable unresolved: ${globalVarKey}`);
-          continue;
+        if (secretGlobalVars.has(globalVarKey) || value.startsWith('encrypted:') || value.startsWith('encrypted_failed:')) {
+          if (to === 'no-secrets') {
+            log.debug(`Keeping secret global variable unresolved: ${globalVarKey}`);
+            continue;
+          }
+          if (to !== 'compared-here') await assertMayGoTo(globalVarKey, to);
         }
         
         // Check if the value is encrypted
@@ -172,29 +179,15 @@ export async function resolveGlobalVars(
 
 /** Resolve only globals safe to expose in model prompts. Secret references remain literal. */
 export async function resolveNonSecretGlobalVars(value: unknown): Promise<unknown> {
-  return resolveGlobalVars(value, { resolveSecrets: false });
+  return resolveGlobalVars(value, 'no-secrets');
 }
 
 /**
- * Helper function to resolve and decrypt an API key or global variable
- * This handles both global variable references and encrypted values
- * 
- * The process follows this order:
- * 1. Decrypt (if encrypted)
- * 2. Resolve global variables (if it contains references)
- * 3. Repeat from step 1 if necessary (up to 10 levels deep)
- * 
- * @param value The value to resolve and decrypt
- * @param depth Current recursion depth (used internally)
- * @param sharedValues Shared values to use instead of the saved ones
- * @returns The resolved and decrypted value, or null if resolution failed
+ * Decrypts a text and fills in the shared values it names, also those these name, up to 10 levels deep.
+ * What is not there stays as it is written. Nothing when something cannot be decrypted.
  */
-export async function resolveAndDecryptApiKey(
-  value: string, 
-  depth: number = 0,
-  sharedValues?: SharedValues,
-): Promise<string | null> {
-  log.debug(`Entering resolveAndDecryptApiKey method (depth: ${depth})`);
+async function fillIn(value: string, to: GoesTo, depth: number, sharedValues?: SharedValues): Promise<string | null> {
+  log.debug(`Entering fillIn method (depth: ${depth})`);
   
   // Check for empty input
   if (!value) {
@@ -237,20 +230,32 @@ export async function resolveAndDecryptApiKey(
   if (currentValue.includes('${global:')) {
     log.debug(`Resolving global variables at depth ${depth}`);
     try {
-      const resolved = await resolveGlobalVars(currentValue, { sharedValues }) as string;
-      // If the value changed after resolution, process it again recursively
+      const resolved = await resolveGlobalVars(currentValue, to, sharedValues) as string;
       if (resolved !== currentValue) {
         log.debug(`Value changed after resolving globals at depth ${depth}, processing recursively`);
-        return resolveAndDecryptApiKey(resolved, depth + 1, sharedValues);
+        return fillIn(resolved, to, depth + 1, sharedValues);
       }
-      
-      currentValue = resolved;
     } catch (error) {
+      if (error instanceof SharedValueWaitsError) throw error;
       log.error(`Error resolving global variables at depth ${depth}:`, error);
       return null;
     }
   }
   
-  log.debug(`Completed resolveAndDecryptApiKey at depth ${depth}`);
+  log.debug(`Completed fillIn at depth ${depth}`);
   return currentValue;
+}
+
+/** A key or another value ready for use, or null when it cannot be decrypted or names a shared value that is not there. */
+export async function resolveAndDecryptApiKey(value: string, to: GoesTo, sharedValues?: SharedValues): Promise<string | null> {
+  const filled = await fillIn(value, to, 0, sharedValues);
+  if (!filled?.includes('${global:')) return filled;
+  log.warn('A value names a shared value that is not there.');
+  return null;
+}
+
+/** The names of the shared values that this text needs and that are not there. */
+export async function sharedValuesMissingIn(value: string, sharedValues?: SharedValues): Promise<string[]> {
+  const filled = await fillIn(value, 'compared-here', 0, sharedValues) ?? '';
+  return [...filled.matchAll(/\$\{global:([^}]+)\}/g)].map(([, name]) => name);
 }

@@ -52,11 +52,19 @@ jest.mock('@/backend/execution/flow/subflowCommunication', () => ({ publishSubfl
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: jest.fn(async () => undefined) }));
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({ executionEventBus: { emitterFor: () => () => undefined } }));
 
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
 import { acquireBackgroundPlace } from '@/backend/execution/flow/backgroundPlaces';
 import { startHelper } from '@/backend/execution/flow/helperAgents/startHelper';
+import {
+  _setStatisticsDirForTests,
+  flushStatisticsEvents,
+  readStatisticsEvents,
+} from '@/backend/services/statistics';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -255,4 +263,50 @@ it('hands the child conversation its own model settings, on its first and on its
   expect(runFlow.mock.calls[0][0]).toMatchObject({ conversationId: 'member-1', prompt: 'p', modelOverrides: { reasoningEffort: 'high' } });
   expect(runFlow.mock.calls[1][0]).toMatchObject({ conversationId: 'member-1', resumeAsNewTurn: true, modelOverrides: null });
   expect(runFlow.mock.calls[2][0]).not.toHaveProperty('modelOverrides');
+});
+
+it('records subflow.invocation with the underlying provider or schema error class when a helper fails', async () => {
+  const statsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-starthelper-stats-'));
+  const previousDir = _setStatisticsDirForTests(statsDir);
+  try {
+    seedParent();
+    runFlow.mockResolvedValueOnce({
+      status: 'error',
+      runId: 'helper-429-run',
+      outputText: '',
+      error: { message: '429 Too Many Requests', details: { message: '429 Too Many Requests', status: 429 }, statusCode: 429 },
+      sharedState: {},
+    });
+    const rateLimited = await startHelper({ parentConversationId: 'parent', prompt: 'p', label: 'Scout 429' });
+    expect(rateLimited.status).toBe('failed');
+
+    runFlow.mockResolvedValue(answer('still prose'));
+    const badSchema = await startHelper({
+      parentConversationId: 'parent',
+      prompt: 'judge',
+      label: 'Scout Schema',
+      outputSchema: { type: 'object', properties: { a: { type: 'number' } }, required: ['a'] },
+    });
+    expect(badSchema.status).toBe('failed');
+    await flushStatisticsEvents();
+
+    const today = new Date().toISOString().slice(0, 10);
+    const invocations = (await readStatisticsEvents(today)).filter(e => e.type === 'subflow.invocation');
+    expect(invocations).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        subflow: expect.objectContaining({ name: 'Scout 429' }),
+        outcome: 'error',
+        errorClass: 'rate_limit',
+      }),
+      expect.objectContaining({
+        subflow: expect.objectContaining({ name: 'Scout Schema' }),
+        outcome: 'error',
+        errorClass: 'validation',
+      }),
+    ]));
+  } finally {
+    await flushStatisticsEvents();
+    _setStatisticsDirForTests(previousDir);
+    await fs.rm(statsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
 });

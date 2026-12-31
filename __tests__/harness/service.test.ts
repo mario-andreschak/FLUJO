@@ -68,8 +68,6 @@ import { listCollectionItemIds, saveCollectionItem, saveItem } from '@/utils/sto
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(120_000);
-
 const HOURS = encodeToolName('srv', 'fetch_hours');
 const node = (id: string, type: string, properties: Record<string, unknown> = {}) =>
   ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } }) as FlowNode;
@@ -149,7 +147,7 @@ afterEach(async () => {
   for (const id of await openHarnessRunIds()) await stopHarnessDriver(id);
   jest.restoreAllMocks();
   if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previousDataDir;
-  await fs.rm(dataDir, { recursive: true, force: true });
+  await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 async function finished(draft: HarnessInputDraft): Promise<HarnessRun> {

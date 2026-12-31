@@ -137,7 +137,7 @@ describe('profile-aware provider model service', () => {
       'gemini-native',
     )).resolves.toEqual(discovered);
 
-    expect(encryptionMock.resolveAndDecryptApiKey).toHaveBeenCalledWith('direct-key');
+    expect(encryptionMock.resolveAndDecryptApiKey).toHaveBeenCalledWith('direct-key', expect.objectContaining({ kind: 'ai' }));
     expect(providerMock.fetchModelsFromProvider).toHaveBeenCalledWith(
       'gemini',
       '',
@@ -176,7 +176,7 @@ describe('profile-aware provider model service', () => {
     );
 
     expect(encryptionMock.resolveAndDecryptApiKey)
-      .toHaveBeenCalledWith('encrypted:stored-key');
+      .toHaveBeenCalledWith('encrypted:stored-key', expect.objectContaining({ kind: 'ai' }));
     expect(providerMock.fetchModelsFromProvider).toHaveBeenCalledWith(
       'gemini',
       '',
@@ -311,7 +311,7 @@ describe('profile-aware provider model service', () => {
       baseUrl: 'https://api.openai.com/v1', provider: 'openai', adapter: 'openai' }]);
     encryptionMock.resolveAndDecryptApiKey.mockResolvedValue('resolved-stored-key');
     expect(await modelService.fetchProviderModels(requested, 'saved-id')).toEqual(discovered);
-    expect(encryptionMock.resolveAndDecryptApiKey).toHaveBeenCalledWith('encrypted:stored-key');
+    expect(encryptionMock.resolveAndDecryptApiKey).toHaveBeenCalledWith('encrypted:stored-key', { kind: 'ai', name: 'fixture', address: 'api.openai.com' });
     expect(providerMock.fetchModelsFromProvider).toHaveBeenCalledWith('openai', requested, 'resolved-stored-key', 'openai');
   });
 
@@ -336,8 +336,8 @@ describe('profile-aware provider model service', () => {
       baseUrl: 'https://api.openai.com/v1', provider: 'openai', adapter: 'openai' }]);
     encryptionMock.resolveAndDecryptApiKey.mockResolvedValue('resolved-new-key');
     expect(await modelService.fetchProviderModels('https://new.example/v1', 'saved-id', undefined, 'new-key')).toEqual(discovered);
-    expect(encryptionMock.resolveAndDecryptApiKey).toHaveBeenCalledWith('new-key');
-    expect(encryptionMock.resolveAndDecryptApiKey).not.toHaveBeenCalledWith('encrypted:stored-key');
+    expect(encryptionMock.resolveAndDecryptApiKey).toHaveBeenCalledWith('new-key', { kind: 'ai', name: 'fixture', address: 'new.example' });
+    expect(encryptionMock.resolveAndDecryptApiKey).not.toHaveBeenCalledWith('encrypted:stored-key', expect.anything());
   });
 
   it('catalogue failure diagnostics and errors omit URL/search/upstream credential text', async () => {

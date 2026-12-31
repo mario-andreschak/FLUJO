@@ -20,13 +20,13 @@ const readAutomations = () => plannedExecutionsService.list({ throwOnError: true
 
 type Automations = Awaited<ReturnType<typeof readAutomations>>;
 
-function Runs({ entry, all, lastRun, onAsked }: { entry: PlannedExecutionListEntry; all: Automations; lastRun: string; onAsked: () => void }) {
+function Runs({ entry, all, onAsked }: { entry: PlannedExecutionListEntry; all: Automations; onAsked: () => void }) {
   const { names } = useAutomationNames(all.executions, all.timezone);
   const { run, notStarted } = useRunNow(entry.execution.id, hasStarted => { if (hasStarted) onAsked(); });
   return (
     <>
       {notStarted}
-      <LastRuns execution={entry.execution} now={entry.now ?? []} lastRunId={lastRun} at={serverNow()} names={names} onRun={runId => void run(runId)} />
+      <LastRuns execution={entry.execution} now={entry.now ?? []} lastRun={entry.lastRun} at={serverNow()} names={names} onRun={runId => void run(runId)} />
     </>
   );
 }
@@ -37,7 +37,7 @@ function ChatsOfDeleted({ automation, onOpen }: { automation: string; onOpen: (c
   const { t } = i18n;
   const { chatsOf } = useChatActions();
   const [count, setCount] = useState(PAGE);
-  const chats = useReading(automation, () => chatsOf(automation));
+  const chats = useReading(automation, () => chatsOf(automation), ['chats']);
   return (
     <Stack spacing={1}>
       <Typography>{t('chat.automation.gone')}</Typography>
@@ -61,20 +61,19 @@ function ChatsOfDeleted({ automation, onOpen }: { automation: string; onOpen: (c
 }
 
 /** The runs of the automation that wrote a chat, each with its answer. */
-export default function EarlierRuns({ automation, lastRun, onAsked, onOpen }: {
+export default function EarlierRuns({ automation, onAsked, onOpen }: {
   automation: string;
-  lastRun: string;
   onAsked: () => void;
   onOpen: (chatId: string) => void;
 }) {
   const { t } = useI18n();
-  const automations = useReading('automations', readAutomations, ['automations']);
+  const automations = useReading('automations', readAutomations, ['automations', 'agents', 'personas', 'models', 'servers']);
   return (
     <Loaded from={automations} failed={t('automations.page.notRead')}>
       {all => {
         const entry = all.executions.find(({ execution }) => execution.id === automation);
         return entry
-          ? <Runs entry={entry} all={all} lastRun={lastRun} onAsked={onAsked} />
+          ? <Runs entry={entry} all={all} onAsked={onAsked} />
           : <ChatsOfDeleted automation={automation} onOpen={onOpen} />;
       }}
     </Loaded>

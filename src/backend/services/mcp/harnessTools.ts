@@ -1,7 +1,7 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { HarnessPolicySchema, HarnessTargetSchema } from '@/shared/types/harnessIntegration';
-import { configureHarnessProfile, activateHarnessVersion, getHarnessProfile, listHarnessProfiles } from '@/backend/services/harness/profiles';
+import { configureHarnessProfile, activateHarnessVersion, listSyncedHarnessProfiles, syncHarnessProfile } from '@/backend/services/harness/profiles';
 import { harnessTargetOptions } from '@/backend/services/harness/catalog';
 import { getHarnessRun } from '@/backend/services/harness/service';
 import { harnessQueueSummary, startHarnessWorker } from '@/backend/services/harness/worker';
@@ -22,7 +22,8 @@ export async function callHarnessTool(name: string, args: Record<string, unknown
   let result: unknown;
   if (name === 'list_harness_targets') {
     z.object({}).strict().parse(args);
-    result = { targets: await harnessTargetOptions(), profiles: (await listHarnessProfiles()).map(profile => ({ id: profile.id,
+    const targets = await harnessTargetOptions();
+    result = { targets, profiles: (await listSyncedHarnessProfiles()).map(profile => ({ id: profile.id,
       target: profile.target, policy: profile.policy, updatedAt: profile.updatedAt, activeVersionId: profile.activeVersionId })) };
   } else if (name === 'configure_harness') {
     const input = z.object({ target: HarnessTargetSchema, policy: HarnessPolicySchema, expectedUpdatedAt: z.unknown() }).strict().parse(args);
@@ -34,7 +35,7 @@ export async function callHarnessTool(name: string, args: Record<string, unknown
     result = { profileId: profile.id, updatedAt: profile.updatedAt, activeVersionId: profile.activeVersionId, automatic: profile.policy.automatic };
   } else {
     const input = z.object({ profileId: z.string().regex(/^[a-f0-9]{64}$/), experimentId: z.uuid().optional() }).strict().parse(args);
-    const profile = await getHarnessProfile(input.profileId);
+    const profile = await syncHarnessProfile(input.profileId);
     if (!profile) throw new Error('There are no improvement settings with this ID.');
     const experiment = input.experimentId ? await getHarnessRun(input.experimentId) : undefined;
     if (experiment && experiment.profileId !== profile.id) throw new Error('This test belongs to another agent.');
