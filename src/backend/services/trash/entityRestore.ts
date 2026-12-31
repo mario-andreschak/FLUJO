@@ -21,6 +21,7 @@ import {
   type DeletedPersonaTasks,
 } from '@/backend/services/enduringAgents';
 import { appsOfPersona, releasePersonaApp } from '@/backend/services/enduringAgents/personaAppGrants';
+import { pumpPersonaFlowDispatches } from '@/backend/services/enduringAgents/personaDispatcher';
 import { listPersonaAppGrants } from '@/backend/services/enduringAgents/store';
 import type { Persona, PersonaCreationDraft, RoleDefinition } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
@@ -46,6 +47,8 @@ async function restorePersona(persona: Persona, deletedAt: number): Promise<void
   await restorePersonaFromTrash(persona);
   const apps = appsOfPersona(persona, await listPersonaAppGrants(persona.id));
   for (const [before, now] of await currentAppNames(apps, deletedAt)) await releasePersonaApp(persona.id, before, { replaceWith: now });
+  void pumpPersonaFlowDispatches(persona.id)
+    .catch(error => log.warn(`What waited for the agent ${persona.id} could not go on when it came back`, error));
 }
 
 /** Brings a deleted thing back through the service that owns it. All of a package comes back in one turn. */

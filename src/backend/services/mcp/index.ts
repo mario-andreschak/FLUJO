@@ -64,9 +64,12 @@ import {
   waitUntilUnused,
 } from "./lifecycleCoordinator";
 import { stillUpdating } from './restingApps';
+import { stampCreatedTicket } from './createdTicket';
+import { afterClosing, isClosing } from '@/backend/closing';
 import {
   acquireLease,
   closeAfterRunningCalls,
+  endsDuringCalls,
   pinServer,
   staysWhileInUse,
   unpinServer,
@@ -143,7 +146,6 @@ import { foldersOfChat, listWithReconnect } from "./appLists";
 import { leaseForPerson, type AppLease, type AppUseRequest } from "./appUse";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
-  createdTicketIdFromMcpResult,
   injectTrustedFlujoToolContext,
   trustedFlujoTicketConversationId,
   type TrustedMcpToolInvocationContext,
@@ -728,7 +730,7 @@ export class MCPService {
         // as FLUJO-initiated and does not schedule a reconnect (see deregisterClient).
         this.deregisterClient(config.name);
         const replaced = client;
-        const close = () => safelyCloseClient(replaced, config.name, config);
+        const close = () => safelyCloseClient(replaced, config.name, config, endsDuringCalls(replaced));
         try {
           if (!closeAfterRunningCalls(replaced, config.name, config, close)) {
             const closed = await close();
@@ -1249,7 +1251,7 @@ export class MCPService {
         catch (error) { teardownFailure = error; }
         // Cleanup owns the client now and must finish even after request revocation.
         try {
-          const close = () => safelyCloseClient(closingClient, serverName, config);
+          const close = () => safelyCloseClient(closingClient, serverName, config, endsDuringCalls(closingClient));
           if (options.afterRunningCalls && !teardownFailure && closeAfterRunningCalls(closingClient, serverName, config, close)) return;
           const observation = await close();
           if (teardownFailure) throw teardownFailure;
@@ -1405,7 +1407,7 @@ export class MCPService {
       // (see deregisterClient) and does not schedule a competing reconnect.
       this.deregisterClient(serverName);
       const config = await this.getServerConfig(serverName);
-      const close = () => safelyCloseClient(existing, serverName, config || undefined);
+      const close = () => safelyCloseClient(existing, serverName, config || undefined, endsDuringCalls(existing));
       try {
         if (!expectedClient || !closeAfterRunningCalls(existing, serverName, config, close)) await close();
       } catch (closeError) {
@@ -1739,24 +1741,8 @@ export class MCPService {
           ownToolCallInFlight()?.restartLimit();
         }
       });
-      if (result.success && trustedTicketConversationId) {
-        const ticketId = createdTicketIdFromMcpResult(result.data);
-        if (ticketId) {
-          try {
-            const { ticketService } = await import('@/backend/services/ticket');
-            await ticketService.stampPersonaAttributionFromTrustedConversation(
-              ticketId,
-              trustedTicketConversationId,
-            );
-          } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
-            // The ticket already exists; keep the tool result truthful while
-            // surfacing a storage failure for operators instead of trusting an
-            // unverified payload at the HTTP boundary.
-            log.error(`callTool: Failed to stamp trusted ticket attribution for ${ticketId}`, error);
-          }
-        }
-      }
+      if (result.success && trustedTicketConversationId) await stampCreatedTicket(result.data, trustedTicketConversationId);
+      if (!result.success && isClosing()) return afterClosing();
       log.info(`callTool: Called tool ${toolName} on ${serverName}`);
       return result;
     } catch (error) {
