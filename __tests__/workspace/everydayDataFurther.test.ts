@@ -13,8 +13,10 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import JSZip from 'jszip';
 import { act, cleanup, configure, fireEvent, render, within } from '@testing-library/react';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
+import { BACKUP_PARTS } from '@/frontend/components/Settings/BackupParts';
 import {
   draftOf as automationDraftOf,
   inputOf as automationInputOf,
@@ -177,18 +179,28 @@ async function makeTempDir(prefix: string): Promise<string> {
 }
 
 async function withWorkspaceFetch<T>(workspace: string, work: () => Promise<T>): Promise<T> {
-  const prev = globalThis.fetch;
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  const prevGlobal = globalThis.fetch;
+  const prevWindow = window.fetch;
+  const scoped = ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === 'string' && input.startsWith('http://localhost/')) {
+      const parsed = new URL(input);
+      return realFetch(withWorkspaceUrl(`${parsed.pathname}${parsed.search}`, workspace), init);
+    }
     if (typeof input === 'string' && (input.startsWith('/api/') || input.startsWith('/v1/'))) {
       return realFetch(withWorkspaceUrl(input, workspace), init);
     }
     return realFetch(input, init);
   }) as typeof fetch;
+  globalThis.fetch = scoped;
+  window.fetch = scoped;
+  (require('@/frontend/services/flow') as typeof import('@/frontend/services/flow')).flowService.forgetFlows();
   flowService.forgetFlows();
   try {
     return await work();
   } finally {
-    globalThis.fetch = prev;
+    globalThis.fetch = prevGlobal;
+    window.fetch = prevWindow;
+    (require('@/frontend/services/flow') as typeof import('@/frontend/services/flow')).flowService.forgetFlows();
     flowService.forgetFlows();
   }
 }
@@ -298,6 +310,10 @@ async function mountInWorkspace(
   options: { separateContainer?: boolean } = {},
 ): Promise<MountedView> {
   const wsSelection = require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
+  if (!options.separateContainer) {
+    wsSelection.__resetWorkspaceSelectionForTests();
+    installLocalhostFetchBridge();
+  }
   wsSelection.setSelectedWorkspace(workspace);
   window.history.replaceState(null, '', wsSelection.withWorkspaceUrl(url, workspace));
   wsSelection.initializeWorkspaceSelection();
@@ -738,6 +754,352 @@ const rows: DataRow[] = [
       } finally {
         await cleanupWorkspace(ws);
         await cleanupWorkspace(yearOldWs);
+      }
+    },
+  },
+  {
+    what: 'runs nightly and manual backups on the Settings page while chats stream, cancels a kept-backup preview safely, selectively restores parts over same-name apps, agents and streaming chats across reload, and undoes conflict-renamed items',
+    state: 'nightly programmatic backup during live stream, cancelled kept-backup restore preview, selective flows/mcpServers/chatHistory restore over same-name items and active chat across reload, and Undo removing conflict-renamed app',
+    run: async () => {
+      const sourceWs = await makeWorkspace(nextId('Backup Source'));
+      const targetWs = await makeWorkspace(nextId('Backup Target'));
+      try {
+        const played = await seedWorkspaceDefaults(sourceWs);
+        await seedWorkspaceDefaults(targetWs);
+
+        // 1) Populate sourceWs with an agent ("Shared Helper"), a remote MCP app ("mail"), a completed chat with an
+        //    attached file ("shared-chat-id"), and an actively streaming chat while running nightly POST /api/backup
+        //    and manual CreateBackupSettings on the real Settings page!
+        const sourceHelper = newAgent('Shared Helper', {
+          name: 'Draft',
+          model: played,
+          instructions: 'Source workspace helper instructions.',
+        });
+        await withWorkspaceFetch(sourceWs, async () => {
+          expect((await flowService.addFlow(sourceHelper)).success).toBe(true);
+        });
+        expect(
+          (
+            await apiJson(sourceWs, '/api/mcp/servers', 'POST', {
+              name: 'mail',
+              transport: 'streamable',
+              serverUrl: 'https://mail-source.example/mcp',
+              headers: {},
+              disabled: true,
+            })
+          ).status,
+        ).toBe(201);
+
+        const sharedChatId = nextId('shared-live-chat');
+        const bgStreamChat = nextId('nightly-stream-chat');
+        await withWorkspaceFetch(sourceWs, async () => {
+          await flujo.api().sendMessage(sharedChatId, {
+            clientId: 'sc-1',
+            text: 'Archived source conversation text',
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.rest();
+        });
+
+        // Start a live streaming chat in sourceWs while both nightly and manual backups run.
+        flujo.ai.thinks = true;
+        await withWorkspaceFetch(sourceWs, async () => {
+          await flujo.api().sendMessage(bgStreamChat, {
+            clientId: 'bg-1',
+            text: `nightly-work-${bgStreamChat}`,
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.ai.begin(`nightly-work-${bgStreamChat}`, 'Working through the night... ');
+        });
+
+        // Programmatic nightly backup via POST /api/backup while bgStreamChat is actively streaming.
+        const nightlyRes = await realFetch(withWorkspaceUrl('/api/backup', sourceWs), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ selections: BACKUP_PARTS.map(p => p.key) }),
+        });
+        expect(nightlyRes.status).toBe(200);
+        expect(nightlyRes.headers.get('X-Flujo-Backup-Status')).toBe('complete');
+        const nightlyBytes = new Uint8Array(await nightlyRes.arrayBuffer());
+        const nightlyZip = await JSZip.loadAsync(nightlyBytes);
+        expect(nightlyZip.files['backup-info.json']).toBeDefined();
+        expect(nightlyZip.files[`storage/conversations/${sharedChatId}.json`]).toBeDefined();
+
+        // Mount real Settings page at ?section=backup in sourceWs, click "Make a backup", verify auto-download & kept row.
+        const downloads: string[] = [];
+        jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function recordDownload(this: HTMLAnchorElement) {
+          if (this.hasAttribute('download')) downloads.push(this.href);
+        });
+
+        const mountSettings = (workspace: string, section: string) =>
+          mountInWorkspace(workspace, `/settings?section=${section}`, () => {
+            const Settings = (require('@/frontend/components/Settings') as typeof import('@/frontend/components/Settings')).default;
+            return h(Settings);
+          });
+
+        const sourceSettings = await mountSettings(sourceWs, 'backup');
+        const makeBackupBtn = await waitUntil(
+          () => Boolean(within(sourceSettings.container).queryByRole('button', { name: pageWords('settings.backup.create') })),
+          { waitingFor: 'Settings backup section to render Make a backup button' },
+        ).then(() => within(sourceSettings.container).getByRole('button', { name: pageWords('settings.backup.create') }));
+
+        await clickButton(makeBackupBtn);
+        await waitUntil(() => downloads.length === 1, { waitingFor: 'manual backup on Settings page to finish and auto-download' });
+        expect(downloads[0]).toContain('/api/backups/');
+
+        // Open "Your backups" fold if closed, click "Bring it back" on the kept backup, then Cancel the RestoreQuestion dialog
+        // and verify the kept backup file on disk is STILL downloadable!
+        const yourBackupsFold = within(sourceSettings.container).queryByRole('button', {
+          name: pageWords('settings.backup.list'),
+          expanded: false,
+        });
+        if (yourBackupsFold) await clickButton(yourBackupsFold);
+
+        const keptRestoreBtn = await waitUntil(
+          () => Boolean(within(sourceSettings.container).queryByRole('button', { name: pageWords('settings.backup.restoreAction') })),
+          { waitingFor: 'kept backup row to show Restore action button' },
+        ).then(() => within(sourceSettings.container).getByRole('button', { name: pageWords('settings.backup.restoreAction') }));
+        await clickButton(keptRestoreBtn);
+
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'RestoreQuestion preview dialog to open for kept backup',
+        });
+        const cancelPreviewBtn = within(document.querySelector('[role="dialog"]') as HTMLElement).getByRole('button', {
+          name: pageWords('common.cancel'),
+        });
+        await clickButton(cancelPreviewBtn);
+        await waitUntil(() => document.querySelector('[role="dialog"]') === null, {
+          waitingFor: 'RestoreQuestion preview dialog to close on Cancel',
+        });
+
+        const sourceBackupsNow = (await apiJson<{ backups: BackupJob[] }>(sourceWs, '/api/backups')).body.backups;
+        const keptBackup = sourceBackupsNow.find(b => b.kind === 'backup' && b.state === 'finished')!;
+        expect(keptBackup).toBeDefined();
+        const dlRes = await realFetch(withWorkspaceUrl(`/api/backups/${keptBackup.id}/file`, sourceWs));
+        expect(dlRes.status).toBe(200);
+        const archiveBytes = new Uint8Array(await dlRes.arrayBuffer());
+        expect(archiveBytes.byteLength).toBeGreaterThan(100);
+        sourceSettings.unmount();
+
+        await flujo.ai.goOn(`nightly-work-${bgStreamChat}`, 'Nightly work done.');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+
+        // 2) Prepare targetWs AFTER the backup timestamp with:
+        //    - an existing agent also named "Shared Helper" (different id),
+        //    - a newer different MCP app also named "mail" (https://mail-target.example/mcp),
+        //    - an actively streaming chat with the SAME conversation id `sharedChatId`!
+        const targetHelper = newAgent('Shared Helper', {
+          name: 'Review',
+          model: played,
+          instructions: 'Target workspace helper instructions.',
+        });
+        await withWorkspaceFetch(targetWs, async () => {
+          expect((await flowService.addFlow(targetHelper)).success).toBe(true);
+        });
+        expect(
+          (
+            await apiJson(targetWs, '/api/mcp/servers', 'POST', {
+              name: 'mail',
+              transport: 'streamable',
+              serverUrl: 'https://mail-target.example/mcp',
+              headers: {},
+              disabled: true,
+            })
+          ).status,
+        ).toBe(201);
+
+        flujo.ai.thinks = true;
+        await withWorkspaceFetch(targetWs, async () => {
+          await flujo.api().sendMessage(sharedChatId, {
+            clientId: 'live-t1',
+            text: `target-live-${sharedChatId}`,
+            when: 'after',
+            setup: realSetup,
+          });
+          await flujo.ai.begin(`target-live-${sharedChatId}`, 'Streaming live in targetWs... ');
+          await waitUntil(
+            async () => JSON.stringify(await flujo.api().openChat(sharedChatId, {})).includes('Streaming live in targetWs... '),
+            { waitingFor: 'first streamed words to appear in targetWs live chat' },
+          );
+        });
+
+        // 3) On Settings (?section=restore) in targetWs: selectively restore ONLY `flows` first!
+        let targetSettings = await mountSettings(targetWs, 'restore');
+        const restoreSection = await waitUntil(
+          () => document.getElementById('restore'),
+          { waitingFor: 'Settings restore section to mount' },
+        ).then(() => document.getElementById('restore') as HTMLElement);
+
+        await clickButton(within(restoreSection).getByRole('button', { name: pageWords('settings.backup.deselectAll') }));
+        const flowsCheckbox = restoreSection.querySelector('input[type="checkbox"][name="flows"]') as HTMLInputElement;
+        await clickButton(flowsCheckbox);
+
+        const fileInput1 = within(restoreSection).getByLabelText(pageWords('settings.backup.selectFile')) as HTMLInputElement;
+        await act(async () => {
+          fireEvent.change(fileInput1, {
+            target: { files: [new File([archiveBytes], 'selective-flows.zip', { type: 'application/zip' })] },
+          });
+        });
+        await clickButton(within(restoreSection).getByRole('button', { name: pageWords('settings.backup.restore') }));
+
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'RestoreQuestion preview dialog for selective flows restore',
+        });
+        expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Backup Source');
+        await clickButton(
+          within(document.querySelector('[role="dialog"]') as HTMLElement).getByRole('button', {
+            name: pageWords('settings.backup.restoreAction'),
+          }),
+        );
+
+        await waitUntil(async () => {
+          const flowsNow = (await apiJson<Array<{ id: string; name: string; apiName?: string }>>(targetWs, '/api/flow')).body;
+          return flowsNow.some(f => f.id === sourceHelper.id) && flowsNow.some(f => f.id === targetHelper.id);
+        }, { waitingFor: 'selective flows restore to bring sourceHelper beside targetHelper', timeoutMs: 15_000 });
+
+        // Verify ONLY flows came in: targetWs still has only 1 "mail" app and only 1 chat (`sharedChatId`).
+        const appsAfterFlowsOnly = (await apiJson<Array<{ name: string }>>(targetWs, '/api/mcp/servers')).body;
+        expect(appsAfterFlowsOnly.filter(a => a.name.startsWith('mail')).map(a => a.name)).toEqual(['mail']);
+        await withWorkspaceFetch(targetWs, async () => {
+          const listed = await flujo.api().list({});
+          expect([...listed.groups.working, ...listed.rows].map(r => r.id)).toEqual([sharedChatId]);
+        });
+
+        // 4) Now selectively restore ONLY `mcpServers` into targetWs, reload the Settings page while in `review` state,
+        //    click "Inspect" on the folded-open restore row, confirm Restore, verify `mail-2` lands beside `mail`,
+        //    AND verify the "Undo" button appears on the page and removes `mail-2` cleanly!
+        const restoreSection2 = document.getElementById('restore') as HTMLElement;
+        const openPartsFold = within(restoreSection2).queryByRole('button', {
+          name: pageWords('settings.backup.restoreHelp'),
+          expanded: false,
+        });
+        if (openPartsFold) await clickButton(openPartsFold);
+        await clickButton(within(restoreSection2).getByRole('button', { name: pageWords('settings.backup.deselectAll') }));
+        await clickButton(restoreSection2.querySelector('input[type="checkbox"][name="mcpServers"]') as HTMLInputElement);
+
+        const fileInput2 = within(restoreSection2).getByLabelText(pageWords('settings.backup.selectFile')) as HTMLInputElement;
+        await act(async () => {
+          fireEvent.change(fileInput2, {
+            target: { files: [new File([archiveBytes], 'selective-apps.zip', { type: 'application/zip' })] },
+          });
+        });
+        await clickButton(within(restoreSection2).getByRole('button', { name: pageWords('settings.backup.restore') }));
+
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'RestoreQuestion dialog to open for selective mcpServers restore',
+        });
+        // Reload the page BEFORE confirming — the restore stays in `review` state and folds open with "Inspect"!
+        targetSettings = await targetSettings.reload('/settings?section=restore');
+
+        const inspectBtn = await waitUntil(
+          () => Boolean(within(targetSettings.container).queryByRole('button', { name: pageWords('settings.personaRecovery.inspect') })),
+          { waitingFor: 'reloaded Settings page to show Inspect button for waiting review restore' },
+        ).then(() => within(targetSettings.container).getByRole('button', { name: pageWords('settings.personaRecovery.inspect') }));
+        await clickButton(inspectBtn);
+
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'RestoreQuestion dialog to reopen on clicking Inspect after reload',
+        });
+        await clickButton(
+          within(document.querySelector('[role="dialog"]') as HTMLElement).getByRole('button', {
+            name: pageWords('settings.backup.restoreAction'),
+          }),
+        );
+
+        await waitUntil(async () => {
+          const appsNow = (await apiJson<Array<{ name: string; serverUrl?: string }>>(targetWs, '/api/mcp/servers')).body;
+          return appsNow.some(a => a.name === 'mail') && appsNow.some(a => a.name === 'mail-2');
+        }, { waitingFor: 'conflicting app to be restored beside existing mail as mail-2' });
+
+        // Now click Undo on the selective-apps.zip restore row on the Settings page!
+        const restoresSectionAfter = document.getElementById('restore') as HTMLElement;
+        const undoBtns = await waitUntil(
+          () => within(restoresSectionAfter).queryAllByRole('button', { name: pageWords('ui.undo') }).length >= 2,
+          { waitingFor: 'selective-apps.zip restore row to show its Undo button on the Settings page' },
+        ).then(() => within(restoresSectionAfter).getAllByRole('button', { name: pageWords('ui.undo') }));
+
+        // Newest restore is first (index 0 = selective-apps.zip).
+        await clickButton(undoBtns[0]);
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'Undo confirmation dialog to open',
+        });
+        await clickButton(
+          within(document.querySelector('[role="dialog"]') as HTMLElement).getByRole('button', {
+            name: pageWords('ui.undo'),
+          }),
+        );
+
+        await waitUntil(async () => {
+          const appsNow = (await apiJson<Array<{ name: string; serverUrl?: string }>>(targetWs, '/api/mcp/servers')).body;
+          return (
+            appsNow.some(a => a.name === 'mail' && a.serverUrl === 'https://mail-target.example/mcp') &&
+            !appsNow.some(a => a.name === 'mail-2')
+          );
+        }, { waitingFor: 'Undo to remove conflict-renamed mail-2 while keeping targetWs mail' });
+
+        // 5) Restore `chatHistory` while `sharedChatId` is STILL streaming in targetWs: archived chat lands beside the live stream!
+        const restoreSection3 = document.getElementById('restore') as HTMLElement;
+        await clickButton(within(restoreSection3).getByRole('button', { name: pageWords('settings.backup.deselectAll') }));
+        await clickButton(restoreSection3.querySelector('input[type="checkbox"][name="chatHistory"]') as HTMLInputElement);
+        const fileInput3 = within(restoreSection3).getByLabelText(pageWords('settings.backup.selectFile')) as HTMLInputElement;
+        await act(async () => {
+          fireEvent.change(fileInput3, {
+            target: { files: [new File([archiveBytes], 'selective-chats.zip', { type: 'application/zip' })] },
+          });
+        });
+        await clickButton(within(restoreSection3).getByRole('button', { name: pageWords('settings.backup.restore') }));
+        await waitUntil(() => document.querySelector('[role="dialog"]') !== null, {
+          waitingFor: 'RestoreQuestion dialog for selective chatHistory restore',
+        });
+        await clickButton(
+          within(document.querySelector('[role="dialog"]') as HTMLElement).getByRole('button', {
+            name: pageWords('settings.backup.restoreAction'),
+          }),
+        );
+
+        await waitUntil(async () => {
+          const jobs = (await apiJson<{ backups: BackupJob[] }>(targetWs, '/api/backups')).body.backups;
+          return jobs.some(j => j.kind === 'restore' && j.fileName === 'selective-chats.zip' && j.state === 'finished');
+        }, { waitingFor: 'selective-chats.zip restore job to finish while live chat streams' });
+
+        let besideChatId = '';
+        await waitUntil(async () => {
+          let rowsNow: Array<{ id: string }> = [];
+          await withWorkspaceFetch(targetWs, async () => {
+            const listed = await flujo.api().list({});
+            rowsNow = [...listed.groups.working, ...listed.rows];
+          });
+          const other = rowsNow.find(r => r.id !== sharedChatId && r.id !== bgStreamChat);
+          if (other) besideChatId = other.id;
+          return (
+            rowsNow.some(r => r.id === sharedChatId) &&
+            rowsNow.some(r => r.id === bgStreamChat) &&
+            Boolean(besideChatId)
+          );
+        }, { waitingFor: 'archived chat to restore beside actively streaming chat of the same id' });
+
+        expect(flujo.ai.isThinkingAbout(`target-live-${sharedChatId}`)).toBe(true);
+        await flujo.ai.goOn(`target-live-${sharedChatId}`, 'and target stream completed!');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        targetSettings.unmount();
+
+        await restartFlujo();
+        await withWorkspaceFetch(targetWs, async () => {
+          const liveSnap = await flujo.api().openChat(sharedChatId, {});
+          const besideSnap = await flujo.api().openChat(besideChatId, {});
+          const bgSnap = await flujo.api().openChat(bgStreamChat, {});
+          expect(liveSnap.messages.some(m => String(m.content).includes('and target stream completed!'))).toBe(true);
+          expect(besideSnap.messages.some(m => String(m.content).includes('Archived source conversation text'))).toBe(true);
+          expect(bgSnap.messages.some(m => String(m.content).includes(`nightly-work-${bgStreamChat}`))).toBe(true);
+        });
+      } finally {
+        flujo.ai.thinks = false;
+        await cleanupWorkspace(sourceWs);
+        await cleanupWorkspace(targetWs);
       }
     },
   },
