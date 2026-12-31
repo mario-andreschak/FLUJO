@@ -621,6 +621,17 @@ const rows: PromiseRow[] = [
       await waitUntil(async () => (await backendFlows().getFlow(research.id)) !== null, { waitingFor: 'Research brought back' });
     },
   },
+  {
+    entry: 'agents-create-ai',
+    promise: '"New agent" shows "What should it do?", "Built by" and "Create".',
+    async run() {
+      await mountAgentsPage('/flows?new=agent');
+      const dialog = await screen.findByRole('dialog', { name: 'New agent' });
+      expect(within(dialog).getByRole('textbox', { name: 'What should it do?' })).toBeInTheDocument();
+      expect(within(dialog).getByLabelText('Built by')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Create' })).toBeInTheDocument();
+    },
+  },
 ];
 
 describe('docs/feature-map/agents.md promises', () => {
