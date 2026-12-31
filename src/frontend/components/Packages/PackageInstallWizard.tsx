@@ -35,6 +35,7 @@ export default function PackageInstallWizard({ from, packageName, version, updat
   const install = useInstall({ from, version, onInstalled });
   const { names, result } = install;
   const isUpdate = update ?? install.look.value?.preview?.installedVersion !== undefined;
+  const shownName = result?.package?.name ?? install.look.value?.package?.name ?? packageName;
 
   const page = (inside: InstallPreview, shownVersion: string) => {
     const { info, missingApps = [], leftOut = [], serverDetails: apps = [], flowDetails: agents = [], triggerDetails: automations = [] } = inside;
@@ -84,9 +85,9 @@ export default function PackageInstallWizard({ from, packageName, version, updat
   };
 
   return (
-    <Sheet open title={t(isUpdate ? 'packages.install.updateTitle' : 'packages.install.title', { name: packageName })} onClose={onClose}>
+    <Sheet open title={t(isUpdate ? 'packages.install.updateTitle' : 'packages.install.title', { name: shownName })} onClose={onClose}>
       {result
-        ? <InstallResult result={result} name={packageName} onShow={onShow} onAgain={install.tryAgain} onClose={onClose} />
+        ? <InstallResult result={result} name={shownName} onShow={onShow} onAgain={install.tryAgain} onClose={onClose} />
         : (
           <Loaded from={install.look} failed={t('packages.browse.previewFailed')}>
             {({ preview, problem, errors, package: found }) => preview ? page(preview, found?.version ?? version ?? '') : <Failed reason={errors.join('\n')}>{t(problem ? `packages.read.${problem}` : 'packages.browse.previewFailed')}</Failed>}

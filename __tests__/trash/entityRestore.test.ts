@@ -14,7 +14,7 @@ jest.mock('@/backend/services/sharedItems/guard', () => ({
 }));
 jest.mock('@/backend/services/sharedItems/load', () => ({ loadSharedItem: async (_kind: string, id: string) => ({ id }) }));
 const mockRestoreFlow = jest.fn(async () => 'new-id');
-jest.mock('@/backend/services/flow', () => ({ flowService: { restoreFlow: () => mockRestoreFlow() } }));
+jest.mock('@/backend/services/flow', () => ({ flowService: { restoreFlow: () => mockRestoreFlow(), getFlow: async () => null } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
 jest.mock('@/backend/services/model', () => ({ modelService: {} }));
 const mockRestorePackage = jest.fn(async (_record: unknown) => undefined);

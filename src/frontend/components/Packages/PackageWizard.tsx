@@ -30,7 +30,7 @@ export default function PackageWizard({ flowIds, onClose }: { flowIds: readonly 
   const { t } = useI18n();
   const [page, setPage] = useState<Page>('choose');
   const contents = usePackageContents(flowIds);
-  const texts = usePrivateTexts(contents.chosen, contents.imported?.secretNames);
+  const texts = usePrivateTexts(contents.chosen, contents.imported?.secretNames, contents.found?.resolved);
   const file = usePackageFile(contents, texts);
   const { found } = contents;
   const at = PAGES.indexOf(page);
