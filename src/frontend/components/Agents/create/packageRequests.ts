@@ -1,3 +1,5 @@
+import { flowService } from '@/frontend/services/flow';
+import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import { request } from '@/frontend/utils/request';
 import type { DeletedSummary } from '@/shared/types/trash';
 
@@ -27,5 +29,7 @@ export const readUpdates = async (): Promise<Record<string, InstalledPackage>> =
 /** Takes away what the package brought, but nothing that was there before. Undo brings it back. */
 export async function uninstall(packageName: string): Promise<{ deleted?: DeletedSummary; left: string[] }> {
   const { deleted, errors = [] } = await request<{ deleted?: DeletedSummary; errors?: { id: string; label?: string }[] }>('/api/packages/uninstall', 'POST', { packageName });
+  flowService.forgetFlows();
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
   return { deleted, left: errors.map(({ id, label }) => label ?? id) };
 }

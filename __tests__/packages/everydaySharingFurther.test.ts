@@ -1801,6 +1801,198 @@ const ROWS: FurtherSharingRow[] = [
       });
     },
   },
+  {
+    what: 'updates from the directory on the page while keeping saved keys and local agent edits, switches settings in Yours stays with Take the package’s and Undo, turns off dropped automations, and goes back to 1.0.0 from an earlier file while still seeing Update to 1.1.0',
+    run: async () => {
+      const authorWs = await createWorkspace(nextId('Guide Author'));
+      const ws = await createWorkspace(nextId('Guide Updater'));
+      const baseUrl = await playedBaseUrl();
+
+      let guideV1Json = '';
+      let guideV1!: FlujoPackage;
+      let guideV2!: FlujoPackage;
+
+      await withWorkspace(authorWs, async () => {
+        await modelSvc().addModel({
+          id: 'guide-ai',
+          name: 'played',
+          displayName: 'Guide Writer',
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl,
+          temperature: '0.2',
+          ApiKey: 'sk-guide-author',
+        } as Model);
+        await mcpSvc().createServerConfig({
+          name: 'guide-desk',
+          transport: 'streamable',
+          serverUrl: `${remoteAppUrl}?v=1`,
+          source: { type: 'remote' },
+          headers: { Authorization: 'Bearer guide-author-secret' },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+        await flowSvc().addFlow({
+          id: 'guide-flow',
+          name: 'Field Guide',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('read', 'process', { boundModel: 'guide-ai', promptTemplate: 'Read field notes in English.' }),
+            mkNode('sort', 'process', { boundModel: 'guide-ai', promptTemplate: 'Sort notes by priority.' }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'read', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'read', target: 'sort', data: { edgeType: 'standard' } },
+          ],
+        } as unknown as Flow);
+        const keepAuto = await plannedSvc().create({
+          name: 'Morning Field Summary',
+          flowId: 'guide-flow',
+          prompt: 'Morning summary v1',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 8 * * *' },
+        });
+        const dropAuto = await plannedSvc().create({
+          name: 'Legacy Noon Ping',
+          flowId: 'guide-flow',
+          prompt: 'Noon ping v1',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 12 * * *' },
+        });
+
+        const built1 = await packageSvc().build(
+          {
+            flowIds: ['guide-flow'],
+            modelIds: ['guide-ai'],
+            mcpServerNames: ['guide-desk'],
+            plannedExecutionIds: [keepAuto.execution!.id, dropAuto.execution!.id],
+          },
+          { id: 'pkg-field-guide', name: 'Field Guide Pack', version: '1.0.0' },
+        );
+        expect(built1.ok).toBe(true);
+        guideV1Json = built1.json!;
+        guideV1 = JSON.parse(guideV1Json) as FlujoPackage;
+
+        // Author prepares 1.1.0: changes both 'read' and 'sort', bumps temperature to 0.5, updates app URL, and drops Legacy Noon Ping!
+        await modelSvc().changeModel('guide-ai', { temperature: '0.5' });
+        await mcpSvc().updateServerConfig('guide-desk', { serverUrl: `${remoteAppUrl}?v=2` } as Partial<MCPServerConfig>);
+        const oldFlow = (await flowSvc().getFlow('guide-flow'))!;
+        await flowSvc().saveChanges(oldFlow, {
+          ...oldFlow,
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('read', 'process', { boundModel: 'guide-ai', promptTemplate: 'Read field notes in French.' }),
+            mkNode('sort', 'process', { boundModel: 'guide-ai', promptTemplate: 'Sort notes by timestamp v2.' }),
+          ],
+        } as unknown as Flow);
+        const built2 = await packageSvc().build(
+          {
+            flowIds: ['guide-flow'],
+            modelIds: ['guide-ai'],
+            mcpServerNames: ['guide-desk'],
+            plannedExecutionIds: [keepAuto.execution!.id],
+          },
+          { id: 'pkg-field-guide', name: 'Field Guide Pack', version: '1.1.0' },
+        );
+        expect(built2.ok).toBe(true);
+        guideV2 = JSON.parse(built2.json!) as FlujoPackage;
+      });
+
+      directory.seedPackage('guides', guideV1);
+
+      await withWorkspace(ws, async () => {
+        expect((await registrySvc().saveSettings(directory.url)).success).toBe(true);
+        let page = await mountAgentsPage('/flows?new=package');
+
+        // 1) Install 1.0.0 from the directory (creating Guide Writer model and guide-desk app)
+        fireEvent.click(await screen.findByText('Field Guide Pack'));
+        const installBtn = await screen.findByRole('button', { name: 'Install' });
+        for (const input of Array.from(document.querySelectorAll('input[type="password"]')) as HTMLInputElement[]) {
+          fireEvent.change(input, { target: { value: 'Bearer saved-guide-key' } });
+        }
+        fireEvent.click(installBtn);
+        expect(await screen.findByText(/Field Guide Pack is installed\./)).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // Person edits 'read' step on Field Guide, changes Guide Writer temperature to 0.9, and switches Legacy Noon Ping ON!
+        const guideFlow = (await flowSvc().readFlows()).find(f => f.name === 'Field Guide')!;
+        await flowSvc().saveChanges(guideFlow, {
+          ...guideFlow,
+          nodes: guideFlow.nodes.map(n =>
+            n.id === 'read'
+              ? { ...n, data: { ...n.data, properties: { ...n.data.properties, promptTemplate: 'Read field notes in Spanish.' } } }
+              : n,
+          ),
+        });
+        const guideModel = (await modelSvc().loadModels()).find(m => m.displayName === 'Guide Writer')!;
+        await modelSvc().changeModel(guideModel.id, { temperature: '0.9' });
+        const noonAuto = (await listAutomations()).find(a => a.name === 'Legacy Noon Ping')!;
+        await plannedSvc().update(noonAuto.id, { enabled: true });
+
+        // 2) Directory publishes 1.1.0 -> reload /flows?new=package and click "Update to 1.1.0"!
+        directory.seedPackage('guides', guideV2);
+        page = await page.reload('/flows?new=package');
+        fireEvent.click(await screen.findByRole('button', { name: 'Update to 1.1.0' }));
+        expect(await screen.findByText('Update Field Guide Pack')).toBeInTheDocument();
+        expect((await screen.findAllByText(/Already saved\. Leave it empty to keep it\./)).length).toBeGreaterThanOrEqual(1);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+        expect(await screen.findByText(/Field Guide Pack is installed\./)).toBeInTheDocument();
+
+        // Dropped automation was switched off!
+        expect(screen.getByText(/The new version no longer has this automation, so it was switched off\./)).toBeInTheDocument();
+        expect((await listAutomations()).find(a => a.id === noonAuto.id)?.enabled).toBe(false);
+
+        // Agent conflict shown with Versions link; user's 'read' stayed Spanish while 'sort' took 1.1.0's timestamp v2!
+        expect(screen.getByRole('link', { name: /Versions: Field Guide/i })).toBeInTheDocument();
+        const flowAfterUpdate = (await flowSvc().getFlow(guideFlow.id))!;
+        expect(JSON.stringify(flowAfterUpdate.nodes)).toContain('Read field notes in Spanish.');
+        expect(JSON.stringify(flowAfterUpdate.nodes)).toContain('Sort notes by timestamp v2.');
+
+        // Yours stays (KeptChanges) lets the person click "Take the package’s" and then "Undo" right on the result sheet!
+        expect(screen.getByText('Yours stays')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Take the package’s/i }));
+        await waitUntil(
+          async () => (await modelSvc().loadModels()).find(m => m.id === guideModel.id)?.temperature === '0.5',
+          { waitingFor: 'Take the package’s button to apply package temperature 0.5' },
+        );
+        fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+        await waitUntil(
+          async () => (await modelSvc().loadModels()).find(m => m.id === guideModel.id)?.temperature === '0.9',
+          { waitingFor: 'Undo button to restore local temperature 0.9' },
+        );
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // 3) Person goes back to version 1.0.0 by dropping their saved 1.0.0 package file onto Agents page!
+        page = await page.reload('/flows');
+        const dropEvent = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), {
+          dataTransfer: {
+            types: ['Files'],
+            files: [new File([guideV1Json], 'Field-Guide-1.0.0.flujo-package.json', { type: 'application/json' })],
+          },
+        });
+        await act(async () => {
+          window.dispatchEvent(dropEvent);
+        });
+        expect(await screen.findByText('Update Field Guide Pack')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+        expect(await screen.findByText(/Field Guide Pack is installed\./)).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // Going back to 1.0.0 restored 'sort' to 1.0.0 while STILL keeping the person's own Spanish edit on 'read'!
+        const flowAfterRollback = (await flowSvc().getFlow(guideFlow.id))!;
+        expect(JSON.stringify(flowAfterRollback.nodes)).toContain('Read field notes in Spanish.');
+        expect(JSON.stringify(flowAfterRollback.nodes)).toContain('Sort notes by priority.');
+
+        // And opening /flows?new=package shows version 1.0.0 AND still offers "Update to 1.1.0" from the directory!
+        page = await page.reload('/flows?new=package');
+        expect(await screen.findByText(/version 1\.0\.0/i)).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'Update to 1.1.0' })).toBeInTheDocument();
+
+        page.unmount();
+      });
+    },
+  },
 ];
 
 describe('everyday sharing and directory packages — second round', () => {

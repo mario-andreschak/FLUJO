@@ -6,7 +6,9 @@
  * (list/preview reads swallow errors; build returns a structured result).
  */
 import { createLogger } from '@/utils/logger';
+import { flowService } from '@/frontend/services/flow';
 import { lazyBrowserService } from '@/frontend/services/lazyBrowserService';
+import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type {
   BuildManifestResult,
   PackageMetadataInput,
@@ -135,7 +137,12 @@ class PackageService {
     if (!response.ok && body?.ok === undefined) {
       throw new RequestError(body, response.status);
     }
-    return body as InstallSummary;
+    const summary = body as InstallSummary;
+    if (input.consentGranted !== false && summary.ok && !summary.dryRun) {
+      flowService.forgetFlows();
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
+    }
+    return summary;
   }
 
   /**

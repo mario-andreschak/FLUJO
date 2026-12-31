@@ -1,5 +1,7 @@
 import type { TrashEntry } from '@/shared/types/trash';
 import { pageWords } from '@/frontend/i18n/pageWords';
+import { flowService } from '@/frontend/services/flow';
+import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { answerOf, request, RequestError, ToldError } from '@/frontend/utils/request';
 
@@ -26,6 +28,8 @@ export const trashService = {
     await change(id, 'POST').catch((error: unknown) => {
       throw needsInvitation(error) ? new ToldError(pageWords('gone.needsInvitation')) : error;
     });
+    flowService.forgetFlows();
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
   },
   async deleteForGood(id: string): Promise<void> {
     await change(id, 'DELETE');

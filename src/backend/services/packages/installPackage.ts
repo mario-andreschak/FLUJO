@@ -896,7 +896,9 @@ async function installPackageInTurn(input: InstallPackageInput, operationName?: 
     await changeInstallRecords((records) => {
       records[manifest.name] = {
         packageName: manifest.name,
-        ...(input.source === 'file' ? { file: named } : { packageId: input.packageId }),
+        ...(input.source === 'file'
+          ? { file: named, ...(previous?.packageId ? { packageId: previous.packageId } : {}) }
+          : { packageId: input.packageId }),
         modelMappings: input.modelMappings,
         version: oldAppStays && previous ? previous.version : manifest.version,
         installedAt: new Date().toISOString(),
@@ -927,7 +929,7 @@ export async function listInstalledPackages(): Promise<InstalledPackageInfo[]> {
   return Object.values(file).map((record) => ({
     packageName: record.packageName,
     ...(record.packageId ? { packageId: record.packageId } : {}),
-    ...(record.file ? { fromFile: true as const } : {}),
+    ...(!record.packageId && record.file ? { fromFile: true as const } : {}),
     version: record.version,
     installedAt: record.installedAt,
     apps: record.entities?.servers ?? [],
