@@ -988,15 +988,36 @@ async function protectedPlannedExecutionsForUninstall(
   return protectedIds;
 }
 
+function sharedWithOtherPackages(file: PackageInstallsFile, packageName: string): {
+  servers: Set<string>;
+  models: Set<string>;
+} {
+  const others = Object.entries(file)
+    .filter(([other]) => other !== packageName)
+    .map(([, record]) => record);
+  return {
+    servers: new Set(others.flatMap((other) => other.entities?.servers ?? [])),
+    models: new Set(
+      others.flatMap((other) => [
+        ...Object.values(other.entities?.models ?? {}),
+        ...Object.values(other.modelMappings ?? {}),
+      ]),
+    ),
+  };
+}
+
 /** What an uninstall removes: only what the install created, when the ledger says so. */
-function leavingFor(record: PackageInstallRecord): PackageLeaving {
+function leavingFor(
+  record: PackageInstallRecord,
+  shared: { servers: ReadonlySet<string> } = { servers: new Set() },
+): PackageLeaving {
   const created = record.created;
   const createdOnly = (ids: string[], createdIds: string[] | undefined) => (
     created ? ids.filter((id) => createdIds?.includes(id)) : ids
   );
   return {
     flowIds: createdOnly(Object.values(record.entities?.flows ?? {}), created?.flows),
-    serverNames: createdOnly(record.entities?.servers ?? [], created?.servers),
+    serverNames: createdOnly(record.entities?.servers ?? [], created?.servers).filter((id) => !shared.servers.has(id)),
     executionIds: plannedExecutionIdsRemovedByUninstall(record),
   };
 }
@@ -1008,7 +1029,7 @@ export async function inspectPackageUninstall(
   const file = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
   const record = Object.prototype.hasOwnProperty.call(file, packageName) ? file[packageName] : undefined;
   if (!record) return { exists: false, requiresPersonaControl: false, answersTouchPersonaAutomations: false };
-  const usage = await findPackageUsage(packageName, leavingFor(record)).catch(() => null);
+  const usage = await findPackageUsage(packageName, leavingFor(record, sharedWithOtherPackages(file, packageName))).catch(() => null);
   return {
     exists: true,
     requiresPersonaControl: (await protectedPlannedExecutionsForUninstall(record)).length > 0,
@@ -1088,7 +1109,8 @@ async function uninstallPackageInTurn(
   const hasProvenance = created !== undefined;
   const plan = options.plan ?? null;
   const editor = options.editor ?? null;
-  const leaving = leavingFor(record);
+  const shared = sharedWithOtherPackages(file, packageName);
+  const leaving = leavingFor(record, shared);
 
   const refuse = (reason: Refusal): UninstallSummary => {
     summary.ok = false;
@@ -1207,6 +1229,10 @@ async function uninstallPackageInTurn(
       summary.skipped.push({ ...ref, reason: 'adopted-not-created' });
       continue;
     }
+    if (shared.servers.has(name)) {
+      summary.skipped.push({ ...ref, reason: 'shared-with-package' });
+      continue;
+    }
     const placesChanged = await runCheckedDelete(ref, async () => {
       const usage = await findMcpServerUsage(name);
       if (!usage) return { status: 'not-found' };
@@ -1228,6 +1254,10 @@ async function uninstallPackageInTurn(
       summary.skipped.push({ ...ref, reason: 'adopted-not-created' });
       continue;
     }
+    if (shared.models.has(modelId)) {
+      summary.skipped.push({ ...ref, reason: 'shared-with-package' });
+      continue;
+    }
     await runDelete(ref, () => modelService.deleteModel(modelId, trashId));
   }
 
@@ -1238,10 +1268,47 @@ async function uninstallPackageInTurn(
   // so the user can retry. On errors, keep the record for a retry; what is
   // already deleted then stands in the trash by itself.
   if (!summary.hasErrors) {
-    await putInTrash<DeletedPackage>({ id: trashId, kind: 'package', itemId: packageName, label: packageName, payload: record });
+    const handedOverServers = (hasProvenance ? created!.servers : record.entities?.servers ?? [])
+      .filter((name) => shared.servers.has(name));
+    const handedOverModels = (created?.models ?? []).filter((id) => shared.models.has(id));
+    const trashedRecord: DeletedPackage =
+      created && (handedOverServers.length > 0 || handedOverModels.length > 0)
+        ? {
+            ...record,
+            created: {
+              ...created,
+              servers: created.servers.filter((name) => !shared.servers.has(name)),
+              models: created.models.filter((id) => !shared.models.has(id)),
+            },
+          }
+        : record;
+    await putInTrash<DeletedPackage>({ id: trashId, kind: 'package', itemId: packageName, label: packageName, payload: trashedRecord });
     summary.deleted = { ...deleted, trashId };
     try {
-      await changeInstallRecords((records) => { delete records[packageName]; });
+      await changeInstallRecords((records) => {
+        delete records[packageName];
+        const remaining = Object.values(records);
+        for (const serverName of handedOverServers) {
+          if (remaining.some((other) => other.created?.servers.includes(serverName))) continue;
+          const nextOwner = remaining.find((other) => other.entities?.servers?.includes(serverName));
+          if (nextOwner?.created) nextOwner.created.servers.push(serverName);
+        }
+        for (const modelId of handedOverModels) {
+          if (remaining.some((other) => other.created?.models.includes(modelId))) continue;
+          const nextOwner = remaining.find((other) =>
+            Object.values(other.entities?.models ?? {}).includes(modelId)
+            || Object.values(other.modelMappings ?? {}).includes(modelId),
+          );
+          if (nextOwner?.created) {
+            nextOwner.created.models.push(modelId);
+            if (!Object.values(nextOwner.entities?.models ?? {}).includes(modelId)) {
+              const label =
+                Object.entries(record.entities?.models ?? {}).find(([, id]) => id === modelId)?.[0] ?? modelId;
+              nextOwner.entities.models[label] = modelId;
+            }
+          }
+        }
+      });
     } catch (err) {
       log.warn('uninstallPackage: failed to delete ledger entry', err);
     }

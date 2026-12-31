@@ -1169,6 +1169,199 @@ const ROWS: FurtherSharingRow[] = [
       });
     },
   },
+  {
+    what: 'keeps a shared app and AI working for a second package that brought the same names when the first package is deleted, and removes them once the second package is deleted too',
+    run: async () => {
+      const alphaAuthorWs = await createWorkspace(nextId('Alpha Author'));
+      const betaAuthorWs = await createWorkspace(nextId('Beta Author'));
+      const ws = await createWorkspace(nextId('Shared Names FLUJO'));
+      const baseUrl = await playedBaseUrl();
+
+      let alphaManifest!: FlujoPackage;
+      let betaManifest!: FlujoPackage;
+
+      await withWorkspace(alphaAuthorWs, async () => {
+        await modelSvc().addModel({
+          id: 'alpha-writer',
+          name: 'played',
+          displayName: 'Shared Writer',
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-alpha-author',
+        } as Model);
+        await mcpSvc().createServerConfig({
+          name: 'shared-desk',
+          transport: 'streamable',
+          serverUrl: remoteAppUrl,
+          source: { type: 'remote' },
+          headers: { Authorization: 'Bearer alpha-secret-token' },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+        await flowSvc().addFlow({
+          id: 'helper',
+          name: 'Desk Helper',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('mcp-s', 'mcp', { boundServer: 'shared-desk', enabledTools: 'all' }),
+            mkNode('work', 'process', { boundModel: 'alpha-writer', promptTemplate: 'Alpha desk helper answers.' }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'mcp-s', target: 'work', data: { edgeType: 'mcp' } },
+          ],
+        } as unknown as Flow);
+        const autoRes = await plannedSvc().create({
+          name: 'Hourly Sweep',
+          flowId: 'helper',
+          prompt: 'Alpha sweep',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 * * * *' },
+        });
+        const built = await packageSvc().build(
+          {
+            flowIds: ['helper'],
+            modelIds: ['alpha-writer'],
+            mcpServerNames: ['shared-desk'],
+            plannedExecutionIds: [autoRes.execution!.id],
+          },
+          { id: 'pkg-alpha', name: 'Alpha Pack', version: '1.0.0', description: 'First pack bringing shared-desk and Shared Writer' },
+        );
+        expect(built.ok).toBe(true);
+        alphaManifest = JSON.parse(built.json!) as FlujoPackage;
+      });
+
+      await withWorkspace(betaAuthorWs, async () => {
+        await modelSvc().addModel({
+          id: 'beta-writer',
+          name: 'played',
+          displayName: 'Shared Writer',
+          provider: 'litellm',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-beta-author',
+        } as Model);
+        await mcpSvc().createServerConfig({
+          name: 'shared-desk',
+          transport: 'streamable',
+          serverUrl: remoteAppUrl,
+          source: { type: 'remote' },
+          headers: { Authorization: 'Bearer beta-secret-token' },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+        await flowSvc().addFlow({
+          id: 'helper',
+          name: 'Desk Helper',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('mcp-s', 'mcp', { boundServer: 'shared-desk', enabledTools: 'all' }),
+            mkNode('work', 'process', { boundModel: 'beta-writer', promptTemplate: 'Beta desk helper answers.' }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'mcp-s', target: 'work', data: { edgeType: 'mcp' } },
+          ],
+        } as unknown as Flow);
+        const autoRes = await plannedSvc().create({
+          name: 'Hourly Sweep',
+          flowId: 'helper',
+          prompt: 'Beta sweep',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '30 * * * *' },
+        });
+        const built = await packageSvc().build(
+          {
+            flowIds: ['helper'],
+            modelIds: ['beta-writer'],
+            mcpServerNames: ['shared-desk'],
+            plannedExecutionIds: [autoRes.execution!.id],
+          },
+          { id: 'pkg-beta', name: 'Beta Pack', version: '1.0.0', description: 'Second pack bringing shared-desk and Shared Writer' },
+        );
+        expect(built.ok).toBe(true);
+        betaManifest = JSON.parse(built.json!) as FlujoPackage;
+      });
+
+      directory.seedPackage('team-a', alphaManifest);
+      directory.seedPackage('team-b', betaManifest);
+
+      await withWorkspace(ws, async () => {
+        expect((await registrySvc().saveSettings(directory.url)).success).toBe(true);
+        const page = await mountAgentsPage('/flows?new=package');
+
+        // 1) Install Alpha Pack from the directory (workspace has no pre-existing AI, so Shared Writer is created!)
+        fireEvent.click(await screen.findByText('Alpha Pack'));
+        expect(await screen.findByText('Install Alpha Pack')).toBeInTheDocument();
+        const installAlphaBtn = await screen.findByRole('button', { name: 'Install' });
+        for (const input of Array.from(document.querySelectorAll('input[type="password"]')) as HTMLInputElement[]) {
+          fireEvent.change(input, { target: { value: 'Bearer live-shared-secret' } });
+        }
+        fireEvent.click(installAlphaBtn);
+        expect(await screen.findByText(/Alpha Pack is installed\./)).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        // 2) Install Beta Pack from the directory (adopts shared-desk and Shared Writer, creates Beta Pack's Desk Helper and Hourly Sweep!)
+        fireEvent.click(await screen.findByText('Beta Pack'));
+        expect(await screen.findByText('Install Beta Pack')).toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
+        expect(await screen.findByText(/Beta Pack is installed\./)).toBeInTheDocument();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+        expect((await flowSvc().readFlows()).filter(f => f.name === 'Desk Helper')).toHaveLength(2);
+        expect((await listAutomations()).filter(a => a.name === 'Hourly Sweep')).toHaveLength(2);
+
+        // 3) Delete Alpha Pack from InstalledPackages -> Beta Pack's shared-desk and Shared Writer MUST stay so Beta Pack keeps working!
+        fireEvent.click(await screen.findByRole('button', { name: 'More for Alpha Pack' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+        await waitUntil(() => screen.queryByRole('button', { name: 'More for Alpha Pack' }) === null, {
+          waitingFor: 'Alpha Pack to leave Already installed',
+        });
+
+        const remainingFlows = await flowSvc().readFlows();
+        const betaFlow = remainingFlows.find(f => f.name === 'Desk Helper')!;
+        expect(betaFlow).toBeDefined();
+        expect((await modelSvc().loadModels()).some(m => m.displayName === 'Shared Writer')).toBe(true);
+        const configsAfterAlphaRemoved = await mcpSvc().loadServerConfigs();
+        expect((configsAfterAlphaRemoved as MCPServerConfig[]).some(c => c.name === 'shared-desk')).toBe(true);
+
+        // Prove Beta Pack's Desk Helper still runs in a real chat calling shared-desk with Shared Writer!
+        const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+          'backend/execution/flow/handlers/toolNamespace',
+        );
+        const weatherTool = encodeToolName('shared-desk', 'check_weather');
+        const betaChatId = nextId('beta-still-works');
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(betaChatId, {
+          clientId: 'b1',
+          text: 'Beta check Berlin',
+          when: 'now',
+          setup: { answerer: { kind: 'agent', id: betaFlow.id, name: betaFlow.name }, apps: [], level: 'never' },
+        });
+        await waitUntil(() => flujo.ai.isThinkingAbout('Beta check Berlin'), {
+          waitingFor: 'Beta Desk Helper to run with Shared Writer after Alpha Pack removal',
+        });
+        expect(lastAiHeard()).toContain('Beta desk helper answers.');
+        await flujo.ai.goOn('Beta check Berlin', [{ name: weatherTool, args: { city: 'Berlin' } }]);
+        await flujo.ai.goOn('Beta check Berlin', 'Berlin weather ready.');
+        await flujo.rest();
+        expect(remoteAppCalls).toHaveLength(1);
+        expect(remoteAppCalls[0]?.args).toEqual({ city: 'Berlin' });
+
+        // 4) Now delete Beta Pack too -> since no installed package needs shared-desk or Shared Writer anymore, both are removed cleanly!
+        fireEvent.click(await screen.findByRole('button', { name: 'More for Beta Pack' }));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+        expect(await screen.findByText('Nothing from the directory is installed yet.')).toBeInTheDocument();
+
+        expect((await flowSvc().readFlows()).some(f => f.name === 'Desk Helper')).toBe(false);
+        expect((await modelSvc().loadModels()).some(m => m.displayName === 'Shared Writer')).toBe(false);
+        expect(((await mcpSvc().loadServerConfigs()) as MCPServerConfig[]).some(c => c.name === 'shared-desk')).toBe(false);
+
+        page.unmount();
+      });
+    },
+  },
 ];
 
 describe('everyday sharing and directory packages — second round', () => {
