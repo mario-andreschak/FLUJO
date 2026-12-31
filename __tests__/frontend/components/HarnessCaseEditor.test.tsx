@@ -193,6 +193,50 @@ describe('Improve agents', () => {
     } finally { jest.useRealTimers(); }
   });
 
+  describe('an answer that was asked for earlier and comes later', () => {
+    const later = (path: string) => {
+      let answer!: (value: unknown) => Promise<void>;
+      answers[path] = new Promise(resolve => { answer = value => act(async () => { resolve(value); }); });
+      return answer;
+    };
+    beforeEach(() => { jest.useFakeTimers({ advanceTimers: true }); });
+    afterEach(() => { jest.useRealTimers(); });
+
+    it('does not hide that the agent has the better version', async () => {
+      const first = { id: 'v1', createdAt: 1, label: 'Start', prompt: 'Answer.' };
+      const better = { id: 'v2', createdAt: 7, activatedAt: 7, parentId: 'v1', experimentId: 'test', label: 'Shop / Answer', prompt: 'Say please.' };
+      const profile = { id: 'step', target, updatedAt: 1, versions: [first], activeVersionId: 'v1', events: [], queue: { pendingTasks: 0 },
+        policy: { automatic: false, minExamples: 4, cooldownHours: 24, dailyRuns: 1, maxModelCalls: 20 } };
+      await open();
+      await click('Add an example');
+      fireEvent.change(screen.getByRole('textbox', { name: 'What is asked' }), { target: { value: 'When do you open?' } });
+      answers['POST /api/harness'] = view({ status: 'pending', decision: undefined });
+      await click('Start the test');
+      answers['/api/harness/test'] = view();
+      const answerLate = later('/api/harness/profiles');
+      await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+      answers['POST /api/harness/test'] = view({ used: true, updatedAt: 8 });
+      answers['/api/harness/profiles'] = { targets: [option], profiles: [{ ...profile, versions: [first, better], activeVersionId: 'v2' }] };
+      await click('Use the better version');
+      expect(screen.getByText(/^The agent has the better version\./)).toBeInTheDocument();
+      await answerLate({ targets: [option], profiles: [profile] });
+      expect(screen.getByText(/^The agent has the better version\./)).toBeInTheDocument();
+    });
+
+    it('does not bring back a test that was deleted meanwhile', async () => {
+      const list = { models: [], runs: [{ ...row('new test', 9), status: 'pending' }], next: null };
+      answers['/api/harness'] = list;
+      await open();
+      const answerLate = later('/api/harness');
+      await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+      answers['DELETE /api/harness/new%20test'] = answers['DELETE /api/harness/new test'] = { trashId: 'kept' };
+      await click('Delete the test “new test”');
+      expect(screen.getByText('There is no test yet.')).toBeInTheDocument();
+      await answerLate(list);
+      expect(screen.getByText('There is no test yet.')).toBeInTheDocument();
+    });
+  });
+
   it('explains a failure in plain words with the technical text under Details, and can go on', async () => {
     answers['/api/harness/new%20test'] = answers['/api/harness/new test'] = view({ status: 'failed', decision: undefined, errorCode: 'ai-sign-in', error: '401 invalid x-api-key' });
     await open();

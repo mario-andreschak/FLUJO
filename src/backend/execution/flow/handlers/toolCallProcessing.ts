@@ -413,7 +413,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         if (isRunResourceToolName(name)) {
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
           const outcome = await executeRunResourceTool(name, args, {
-            conversationId,
+            conversationId: input.toolResults?.store ?? conversationId,
             node,
             emit,
             mcpNodes: mcpNodes ?? [],

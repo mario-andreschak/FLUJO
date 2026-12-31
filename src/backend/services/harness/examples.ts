@@ -1,6 +1,6 @@
 import type { SharedState } from '@/backend/execution/flow/types';
 import { knownConversationSummaries } from '@/backend/execution/flow/conversationSummaryStore';
-import { isTurnStart } from '@/backend/execution/flow/context/turns';
+import { isTurnStart, messageText } from '@/backend/execution/flow/context/turns';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { getBehaviorBinding } from '@/backend/services/enduringAgents/store';
 import type { HarnessCase, HarnessExamplePage } from '@/shared/types/harness';
@@ -16,12 +16,18 @@ export type RecordedTurn = Pick<HarnessObservation, 'input' | 'tools' | 'message
 
 const startsTurn = (message: SharedState['messages'][number]) =>
   isTurnStart(message) && !message.injected && !message.goalTurn && !message.agentMessage;
+const requestWords = (message: SharedState['messages'][number]): string => {
+  const text = messageText(message).trim();
+  if (text || !Array.isArray(message.content)) return text;
+  return message.content.flatMap(part => part && typeof part === 'object' && 'type' in part
+    ? [`[${String(part.type).replace(/^input_|_url$/g, '')} ${harnessDigest(part).slice(0, 8)}]`] : []).join('\n');
+};
 export const isRequest = (message: SharedState['messages'][number]) =>
-  startsTurn(message) && typeof message.content === 'string' && message.content.trim() !== '';
+  startsTurn(message) && requestWords(message) !== '';
 
 /** How a request was asked, apart from the history before it and what its tools answered. */
 export const turnContext = (state: SharedState, userIndex: number, variables?: Record<string, unknown>): Omit<RecordedTurn, 'tools' | 'messages'> => ({
-  input: String(state.messages[userIndex].content).trim(),
+  input: requestWords(state.messages[userIndex]),
   executionInputs: { variables, mcpAppContexts: state.mcpAppContexts },
   invocation: !state.personaAttribution ? 'flow' : state.personaInstructionContext ? 'persona-activity' : 'persona-behavior',
   ...(state.personaAttribution ? { personaToolPolicy: {
@@ -63,7 +69,7 @@ function* answeredRequests({ messages, toolNameMap }: Pick<SharedState, 'message
     const message = messages[index];
     if (message.role === 'tool') results.add(message.tool_call_id);
     else if (message.role === 'assistant') {
-      answered ||= typeof message.content === 'string' && message.content.trim() !== '';
+      answered ||= messageText(message).trim() !== '' || Boolean(message.media?.length);
       for (const call of message.tool_calls?.toReversed() ?? []) {
         if (call.type !== 'function' || !results.has(call.id)) continue;
         const mapping = toolNameMap?.[call.function.name];
@@ -109,7 +115,7 @@ export async function listHarnessExamples(owner: HarnessOwner, cursor?: string):
       for (const { index: position, message, tools } of state ? answeredRequests(state as SharedState, at === reached ? Number(before) : Infinity) : []) {
         if (examples.length === PAGE) return { examples, next: `${lastPosition}~${at}` };
         examples.push({ from: { conversationId: chat.id, messageId: message.id }, chat: chat.title ?? '', at: message.timestamp,
-          input: String(message.content).trim(), tools });
+          input: requestWords(message), tools });
         lastPosition = position;
       }
     } catch (error) {
