@@ -29,6 +29,22 @@ function grouped(proposals: readonly SecretProposal[]): PrivateText[] {
 
 const NOTHING: SecretProposal[] = [];
 
+function locationStillIn(location: string, before: PackageSelection | undefined, now: PackageSelection): boolean {
+  if (!before || before === now) return true;
+  const match = /^(flow|model|plannedExecution):([^.]+)\./.exec(location);
+  if (!match) return true;
+  const [, kind, id] = match;
+  if (kind === 'plannedExecution') return now.plannedExecutionIds.includes(id);
+  if (kind === 'flow') {
+    return before.flowIds.includes(id)
+      ? now.flowIds.includes(id)
+      : before.flowIds.every(flowId => now.flowIds.includes(flowId));
+  }
+  return before.modelIds.includes(id)
+    ? now.modelIds.includes(id)
+    : before.modelIds.every(modelId => now.modelIds.includes(modelId));
+}
+
 interface Found {
   of: PackageSelection;
   proposals: SecretProposal[];
@@ -48,7 +64,7 @@ export function usePrivateTexts(selection: PackageSelection, importedNames: read
     setLast(now => ({ of: selection, warnings: found?.warnings ?? [], proposals: work(now?.of === selection ? now.proposals : []) }));
 
   /** A second look keeps every choice, name and text a person added. */
-  const join = (news: SecretProposal[], before: SecretProposal[]) => {
+  const join = (news: SecretProposal[], before: SecretProposal[], beforeSelection?: PackageSelection, keepModel = false) => {
     const known = new Map(before.map(proposal => [proposal.id, proposal]));
     const isChosen = ({ suggestedSecretName, confidence }: SecretProposal) => importedNames ? importedNames.includes(suggestedSecretName) : confidence !== 'low';
     const again = news.map(proposal => {
@@ -56,12 +72,18 @@ export function usePrivateTexts(selection: PackageSelection, importedNames: read
       return { ...proposal, accepted: own ? own.accepted : isChosen(proposal), suggestedSecretName: own?.suggestedSecretName ?? proposal.suggestedSecretName };
     });
     const ids = new Set(again.map(({ id }) => id));
-    return [...again, ...before.filter(({ id, source }) => source === 'manual' && !ids.has(id))];
+    return [
+      ...again,
+      ...before.filter(({ id, source, location }) =>
+        !ids.has(id) && (source === 'manual' || (keepModel && source === 'model' && locationStillIn(location, beforeSelection, selection))),
+      ),
+    ];
   };
   const look = (how: Partial<LookOptions> & { modelIdentifier?: string } = {}) =>
     looking.run(() => getPackageService().deriveSecrets(selection, { ...options, ...how }), result => {
       if (newest.current !== selection) return;
-      setLast(now => ({ of: selection, warnings: result.warnings ?? [], proposals: join(result.proposals, now?.proposals ?? []) }));
+      const keepModel = !how.modelIdentifier || (result.warnings?.length ?? 0) > 0;
+      setLast(now => ({ of: selection, warnings: result.warnings ?? [], proposals: join(result.proposals, now?.proposals ?? [], now?.of, keepModel) }));
     });
 
   return {

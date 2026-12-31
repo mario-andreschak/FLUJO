@@ -447,17 +447,31 @@ async function listAutomations(): Promise<PlannedExecution[]> {
   return (await plannedSvc().list()).executions.map(e => e.execution);
 }
 
+let remoteAppDown = false;
+
 async function startRemoteMcpServer(): Promise<void> {
   remoteAppServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
-    const raw = Buffer.concat(chunks).toString('utf8');
+    if (remoteAppDown && req.url?.includes('breakable=1')) {
+      req.resume();
+      res.writeHead(503, { 'Content-Type': 'application/json', Connection: 'close' });
+      res.end(JSON.stringify({ error: 'Remote app temporarily down' }));
+      return;
+    }
     if (req.url?.includes('requireAuth=1') && !req.headers.authorization) {
+      req.resume();
       res.writeHead(401, { 'Content-Type': 'application/json', Connection: 'close' });
       res.end(JSON.stringify({ error: 'Authorization header required' }));
       return;
     }
-    if (req.method !== 'POST' || !raw) {
+    if (req.method !== 'POST') {
+      req.resume();
+      res.writeHead(405, { Connection: 'close' }).end();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk as Buffer));
+    const raw = Buffer.concat(chunks).toString('utf8');
+    if (!raw) {
       res.writeHead(405, { Connection: 'close' }).end();
       return;
     }
@@ -693,6 +707,7 @@ afterEach(async () => {
   cleanup();
   window.localStorage.clear();
   remoteAppCalls.length = 0;
+  remoteAppDown = false;
   directory.reset();
   flujo.ai.thinks = false;
   flujo.ai.refusesWith = undefined;
@@ -2221,6 +2236,252 @@ const ROWS: FurtherSharingRow[] = [
           winOne.unmount();
           winTwoView.unmount();
           boxTwo.remove();
+        }
+      });
+    },
+  },
+  {
+    what: 'combines AI secret scanning (after a transient AI error and slow reply) with extra heuristic toggles and adding an automation in PackageWizard without losing AI-found private texts, then installs the file with prefix renames while its app is down, opens the agent, and recovers the broken app via Try again',
+    run: async () => {
+      const originWs = await createWorkspace(nextId('AI Scan Origin'));
+      const targetWs = await createWorkspace(nextId('Broken App Target'));
+      const baseUrl = await playedBaseUrl();
+      const aiOnlySecret = 'Codename-Nebula-42';
+      const repoSlugSecret = 'acme-internal/billing-core';
+
+      let exportedFile!: File;
+
+      await withWorkspace(originWs, async () => {
+        await modelSvc().addModel({
+          id: 'scan-ai',
+          name: 'played',
+          displayName: 'Scanner AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-scanner-key-1234',
+        } as Model);
+        await mcpSvc().createServerConfig({
+          name: 'billing-app',
+          transport: 'streamable',
+          serverUrl: `${remoteAppUrl}?breakable=1`,
+          source: { type: 'remote' },
+          disabled: false,
+          autoApprove: [],
+        } as unknown as MCPServerConfig);
+        await flowSvc().addFlow({
+          id: 'billing-agent',
+          name: 'Billing Guard',
+          nodes: [
+            mkNode('start', 'start'),
+            mkNode('mcp-b', 'mcp', { boundServer: 'billing-app', enabledTools: 'all' }),
+            mkNode('work', 'process', {
+              boundModel: 'scan-ai',
+              promptTemplate: `Coordinate ${aiOnlySecret} inside ${repoSlugSecret} now`,
+            }),
+          ],
+          edges: [
+            { id: 'e1', source: 'start', target: 'work', data: { edgeType: 'standard' } },
+            { id: 'e2', source: 'mcp-b', target: 'work', data: { edgeType: 'mcp' } },
+          ],
+        } as unknown as Flow);
+        await plannedSvc().create({
+          name: 'Nightly Billing Check',
+          flowId: 'billing-agent',
+          prompt: 'Verify billing queue',
+          enabled: true,
+          trigger: { type: 'schedule', cron: '0 2 * * *' },
+        });
+
+        const unmountWizard = await mountPackageWizard(['billing-agent']);
+        try {
+          await screen.findByRole('button', { name: 'AI models' });
+          fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+          expect(await screen.findByRole('heading', { level: 2, name: 'What stays here' })).toBeInTheDocument();
+          await waitUntil(
+            () => screen.queryByText('Loading…') === null && screen.queryByText('Looking for private texts…') === null,
+            { waitingFor: 'initial resolve and heuristic scan to finish' },
+          );
+
+          // Unfold "Look more closely", choose Scanner AI, fail once with 503, then retry while AI thinks slowly
+          fireEvent.click(await screen.findByRole('button', { name: 'Look more closely' }));
+          fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Let an AI look too' }));
+          fireEvent.click(await screen.findByRole('option', { name: 'Scanner AI' }));
+
+          flujo.ai.refusesWith = '503 AI temporarily busy';
+          fireEvent.click(await screen.findByRole('button', { name: 'Look with this AI' }));
+          expect(await screen.findByText(/503 AI temporarily busy/)).toBeInTheDocument();
+
+          flujo.ai.refusesWith = undefined;
+          flujo.ai.thinks = true;
+          fireEvent.click(screen.getByRole('button', { name: 'Look with this AI' }));
+          await waitUntil(() => flujo.ai.isThinkingAbout(aiOnlySecret), {
+            waitingFor: 'AI secret scan to receive package slices',
+          });
+          const scanMsgs = JSON.parse(flujo.ai.told.at(-1)!) as Array<{ role: string; content: string }>;
+          const slices = JSON.parse(scanMsgs.find(m => m.role === 'user')!.content) as Array<{ location: string; text: string }>;
+          const sliceLoc = slices.find(s => s.text.includes(aiOnlySecret))!.location;
+          await flujo.ai.goOn(
+            aiOnlySecret,
+            JSON.stringify([
+              {
+                location: sliceLoc,
+                excerpt: aiOnlySecret,
+                kind: 'other',
+                suggestedSecretName: 'PROJECT_CODENAME',
+                suggestedDescription: 'Internal project codename',
+                rationale: 'Private project codename',
+              },
+            ]),
+          );
+          flujo.ai.thinks = false;
+
+          expect(await screen.findByRole('checkbox', { name: aiOnlySecret })).toBeChecked();
+
+          // Now ALSO toggle "Also look for project names such as owner/project" in the same "Look more closely" panel!
+          fireEvent.click(screen.getByRole('switch', { name: 'Also look for project names such as owner/project' }));
+          await waitUntil(() => screen.queryByText('Looking for private texts…') === null, {
+            waitingFor: 'repo slug scan to finish',
+          });
+          // Enable the low-confidence repo slug proposal AND verify the AI-found secret is STILL kept!
+          const slugCheckbox = await screen.findByRole('checkbox', { name: repoSlugSecret });
+          fireEvent.click(slugCheckbox);
+          expect(slugCheckbox).toBeChecked();
+          expect(screen.getByRole('checkbox', { name: aiOnlySecret })).toBeChecked();
+
+          // Go Back to Step 1 to include Nightly Billing Check automation, then return to Step 2 -> BOTH secrets stay!
+          fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+          expect(await screen.findByText('What goes in')).toBeInTheDocument();
+          fireEvent.click(await screen.findByRole('button', { name: 'Automations' }));
+          fireEvent.click(await screen.findByLabelText('Nightly Billing Check'));
+          fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+          await waitUntil(
+            () => screen.queryByText('Loading…') === null && screen.queryByText('Looking for private texts…') === null,
+            { waitingFor: 'resolve and scan after adding automation to finish' },
+          );
+          expect(screen.getByRole('checkbox', { name: aiOnlySecret })).toBeChecked();
+          expect(screen.getByRole('checkbox', { name: repoSlugSecret })).toBeChecked();
+
+          // Step 3: export as file and verify neither private text appears anywhere in the exported JSON!
+          fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+          expect(await screen.findByText('Name it and share it')).toBeInTheDocument();
+          fireEvent.change(screen.getByLabelText(/Name/i), { target: { value: 'Billing Guard Pack' } });
+          lastDownloadedBlob = undefined;
+          fireEvent.click(screen.getByRole('button', { name: 'Save as a file' }));
+          expect(await screen.findByText(/Saved as Billing-Guard-Pack-1\.0\.0\.flujo-package\.json/)).toBeInTheDocument();
+          const rawJson = await lastDownloadedBlob!.text();
+          expect(rawJson).not.toContain(aiOnlySecret);
+          expect(rawJson).not.toContain(repoSlugSecret);
+          exportedFile = new File([rawJson], 'Billing-Guard-Pack-1.0.0.flujo-package.json', { type: 'application/json' });
+        } finally {
+          unmountWizard();
+        }
+      });
+
+      // Now install that file in targetWs while the remote app is DOWN, applying prefix renames in "Change names"!
+      remoteAppDown = true;
+      await withWorkspace(targetWs, async () => {
+        await modelSvc().addModel({
+          id: 'target-local-ai',
+          name: 'played',
+          displayName: 'Target Local AI',
+          provider: 'openai',
+          adapter: 'openai',
+          baseUrl,
+          ApiKey: 'sk-target-local-1234',
+        } as Model);
+
+        const page = await mountAgentsPage('/flows?new=agent');
+        try {
+          let fileInput!: HTMLInputElement;
+          await waitUntil(
+            () => {
+              const el = document.querySelector('input[type="file"]') as HTMLInputElement | null;
+              if (!el) return false;
+              fileInput = el;
+              return true;
+            },
+            { waitingFor: 'file input on New agent sheet' },
+          );
+          await act(async () => {
+            fireEvent.change(fileInput, { target: { files: [exportedFile] } });
+          });
+
+          expect(await screen.findByText('Install Billing Guard Pack')).toBeInTheDocument();
+          fireEvent.mouseDown(await screen.findByRole('combobox', { name: /Instead of Scanner AI/ }));
+          fireEvent.click(await screen.findByRole('option', { name: 'Target Local AI' }));
+
+          // Fill the two extracted secrets (AI-found codename + repo slug)
+          fireEvent.change(screen.getByLabelText(/Internal project codename/), { target: { value: 'Live-Falcon-99' } });
+          fireEvent.change(screen.getByLabelText(/REPO_ACME-INTERNAL_BILLING-CORE/), { target: { value: 'live-org/billing-prod' } });
+
+          // Open "Change names" and put "Team " in front of Agents and Automations
+          fireEvent.click(screen.getByRole('button', { name: 'Change names' }));
+          fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Agents' }));
+          fireEvent.click(await screen.findByRole('option', { name: 'Put something in front' }));
+          fireEvent.change(screen.getByLabelText('Put something in front'), { target: { value: 'Team ' } });
+
+          fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Automations' }));
+          fireEvent.click(await screen.findByRole('option', { name: 'Put something in front' }));
+          fireEvent.change(screen.getAllByLabelText('Put something in front').at(-1)!, { target: { value: 'Team ' } });
+
+          fireEvent.click(screen.getByRole('button', { name: 'Install' }));
+          expect(await screen.findByText(/Billing Guard Pack is installed\./)).toBeInTheDocument();
+
+          // Click "Show it" on InstallResult -> navigates to the renamed agent!
+          const showBtn = await screen.findByRole('button', { name: 'Show it' });
+          fireEvent.click(showBtn);
+          const installedFlows = await flowSvc().readFlows();
+          const renamedAgent = installedFlows.find(f => f.name === 'Team Billing Guard')!;
+          expect(renamedAgent).toBeDefined();
+          await waitUntil(() => window.location.search.includes(`flow=${renamedAgent.id}`), {
+            waitingFor: 'Show it button to open the installed agent page',
+          });
+          expect(`${window.location.pathname}${window.location.search}`).toBe(`/flows?flow=${renamedAgent.id}&mode=edit`);
+          expect((await listAutomations()).some(a => a.name === 'Team Nightly Billing Check')).toBe(true);
+        } finally {
+          page.unmount();
+        }
+
+        // Re-open InstalledPackages -> billing-app failed to connect while down, so AppsOfPackage shows "Try again: billing-app"!
+        const checkPage = await mountAgentsPage('/flows?new=package');
+        try {
+          const tryAgainBtn = await screen.findByRole('button', { name: 'Try again: billing-app' });
+          expect(screen.getByRole('list', { name: 'Apps that do not work yet' })).toBeInTheDocument();
+
+          // Bring the remote app up and click "Try again: billing-app" -> app connects and trouble list disappears!
+          remoteAppDown = false;
+          fireEvent.click(tryAgainBtn);
+          await waitUntil(() => screen.queryByRole('list', { name: 'Apps that do not work yet' }) === null, {
+            waitingFor: 'broken app to connect and leave AppsOfPackage after Try again',
+          });
+
+          // Run the renamed agent in a real chat and verify both resolved secrets reach the AI and the recovered app runs!
+          const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+            'backend/execution/flow/handlers/toolNamespace',
+          );
+          const billingTool = encodeToolName('billing-app', 'check_weather');
+          const renamedAgent = (await flowSvc().readFlows()).find(f => f.name === 'Team Billing Guard')!;
+          const chatId = nextId('billing-recovered-chat');
+          flujo.ai.thinks = true;
+          await flujo.api().sendMessage(chatId, {
+            clientId: 'bg1',
+            text: 'Use check_weather for Berlin.',
+            when: 'now',
+            setup: { answerer: { kind: 'agent', id: renamedAgent.id, name: renamedAgent.name }, apps: [], level: 'never' },
+          });
+          await waitUntil(() => flujo.ai.isThinkingAbout('Use check_weather for Berlin.'), {
+            waitingFor: 'Team Billing Guard to run in chat',
+          });
+          expect(lastAiHeard()).toContain('Live-Falcon-99');
+          expect(lastAiHeard()).toContain('live-org/billing-prod');
+          await flujo.ai.goOn('Use check_weather for Berlin.', [{ name: billingTool, args: { city: 'Berlin' } }]);
+          await flujo.ai.goOn('Use check_weather for Berlin.', 'Billing weather checked.');
+          await flujo.rest();
+          expect(remoteAppCalls).toHaveLength(1);
+          expect(remoteAppCalls[0]?.args).toEqual({ city: 'Berlin' });
+        } finally {
+          checkPage.unmount();
         }
       });
     },
