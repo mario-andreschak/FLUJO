@@ -83,9 +83,14 @@ async function drive(id: string, driver: Driver) {
 async function step(id: string, { run: known, controller: { signal }, earlier }: Driver, lock: Lock): Promise<HarnessRun | undefined> {
   const current = known && await harnessRunChangedAt(id) === known.updatedAt;
   const run = current ? known : await loadHarnessRun(id) ?? undefined;
-  if (!run || run.status !== 'pending' || run.paused || (run.waiting?.until ?? 0) > Date.now()) return run;
-  await assertHarnessEnabled();
+  if (!run) return undefined;
   const save = async () => { await lock.assertOwned(); await saveHarnessRun(run); };
+  if (run.status !== 'pending' || run.paused || (run.waiting?.until ?? 0) > Date.now()) {
+    // FLUJO may have ended when the test was saved and its row in the list was not.
+    if (!known) await save();
+    return run;
+  }
+  await assertHarnessEnabled();
   if (run.origin === 'automatic' && !(await getHarnessProfile(run.profileId!))?.policy.automatic) {
     run.status = 'cancelled';
     run.pendingOperation = undefined;
