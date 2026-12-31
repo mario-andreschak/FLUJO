@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
 import { ALERTS_JOB } from './nightly-full-check/report.mjs';
-import { HEAD_CHECK_WAIT_MS, proveCommit, proveMain, readFullCheck, RED_EXIT_CODE, waitingBump, WAITING_EXIT_CODE, WAITING_JOB } from './release-readiness.mjs';
+import { forgiveWhatFullCheckPassed, HEAD_CHECK_WAIT_MS, proveCommit, proveMain, readFullCheck, RED_EXIT_CODE, waitingBump, WAITING_EXIT_CODE, WAITING_JOB } from './release-readiness.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 const HEAD = 'a'.repeat(40);
@@ -157,8 +157,22 @@ test('the release commit needs a full check of its own: none, a red one and one 
 
 test('a full check goes on proving the commit it ran on while only the version was raised since', async () => {
   const full = [fullCheck({ at: 60 })];
-  assert.equal((await github({ full, since: ['Bump version to 3.51.5 (#2100)'] }).verdict(LATER)).state, 'green');
+  const proven = await github({ full, since: ['Bump version to 3.51.5 (#2100)'] }).verdict(LATER);
+  assert.deepEqual([proven.state, proven.sameCode], ['green', true]);
+  assert.equal((await github({ full: [fullCheck({ at: 2 })] }).verdict(HEAD)).sameCode, false);
   assert.equal((await github({ full, since: ['Bump version to 3.51.5 (#2100)', 'Fix the flow list (#12)'] }).verdict(LATER)).state, 'open');
+});
+
+test('a test that failed in main\'s check gets a second try only when a full check passed it with the same code', async () => {
+  const failure = { glitch: false, summary: 'test part 4 of 4: a journey', jobs: [] };
+  const seen = (proof, found = failure) => forgiveWhatFullCheckPassed(async () => found, proof)({ runId: 100 });
+  assert.deepEqual(await seen(async () => ({ state: 'green', sameCode: true })),
+    { ...failure, glitch: true, summary: 'test part 4 of 4: a journey; a full check passed the same tests with the same code' });
+  assert.equal(await seen(async () => ({ state: 'green', sameCode: false })), failure);
+  assert.equal(await seen(async () => ({ state: 'red', sameCode: true })), failure);
+  assert.equal(await seen(async () => { throw new Error('GitHub does not answer'); }), failure);
+  const unread = { glitch: false, undecided: true, summary: 'no log' };
+  assert.equal(await seen(async () => assert.fail('the full check is not asked'), unread), unread);
 });
 
 test('a full check says nothing about a release commit that does not contain the commit it ran on, whether it passed or failed', async () => {
@@ -237,11 +251,21 @@ test('main\'s own check that failed for a real reason stops the release, unless 
   assert.match(proof.message, /Main's check at aaaaaaaa failed for a real reason: test part 1 of 4/);
 
   const fix = mainCheck({ sha: HEAD, ...going });
-  const hub = github({ verify: [mainCheck({ at: 3, ...failure(red()) }), fix], full, tick: () => Object.assign(fix, { status: 'completed', conclusion: 'success', jobs: green() }) });
+  const hub = github({ verify: [mainCheck({ at: 3, sha: LATER, ...failure(red()) }), fix], full, tick: () => Object.assign(fix, { status: 'completed', conclusion: 'success', jobs: green() }) });
   assert.equal((await hub.prove()).state, 'proven');
-  const stays = github({ verify: [mainCheck({ at: 3, ...failure(red()) }), mainCheck({ sha: HEAD, ...going })], full });
+  const stays = github({ verify: [mainCheck({ at: 3, sha: LATER, ...failure(red()) }), mainCheck({ sha: HEAD, ...going })], full });
   assert.equal((await stays.prove()).state, 'red', 'the wait has an end');
   assert.equal(stays.state.paused, HEAD_CHECK_WAIT_MS);
+});
+
+test('a full check that passed for the same or the newest commit outvotes main\'s red check, because it holds the same tests', async () => {
+  const same = await github({ verify: [mainCheck({ at: 3, ...failure(red('test part 3 of 4')) })], full: [fullCheck({ at: 2 })] }).prove();
+  assert.equal(same.state, 'proven');
+  assert.match(same.message, /Main's own check at bbbbbbbb failed for a real reason: test part 3 of 4/);
+  const newest = await github({ verify: [mainCheck({ at: 3, ...failure(red()) })], full: [fullCheck({ sha: HEAD })] }).prove();
+  assert.equal(newest.state, 'proven');
+  const another = await github({ verify: [mainCheck({ sha: LATER, ...failure(red()) })], full: [fullCheck({ at: 2 })] }).prove();
+  assert.equal(another.state, 'red');
 });
 
 test('the check of main\'s newest commit is waited for; on a busy main its newest finished check counts', async () => {
