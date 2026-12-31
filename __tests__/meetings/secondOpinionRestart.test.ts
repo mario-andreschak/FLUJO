@@ -42,7 +42,7 @@ import { meetingEngine } from '@/backend/execution/meeting';
 import type { MeetingEngine } from '@/backend/execution/meeting/MeetingEngine';
 import { claimNextPersonaActivity, completePersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents';
 import { flowService } from '@/backend/services/flow';
-import { getMeeting } from '@/backend/services/meetings/store';
+import { getMeeting, listMeetings } from '@/backend/services/meetings/store';
 import { modelService } from '@/backend/services/model';
 import { translate } from '@/frontend/i18n/messages';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
@@ -283,6 +283,7 @@ describe('a second opinion nobody was asked for yet', () => {
     const restarted = await powerLoss(waits);
     await restarted.healMeetings();
     await waitUntil(async () => (await answersInTheChat()).length === 1);
+    for (const { id } of await listMeetings()) await waitUntil(() => !restarted.isRunning(id));
     expect(sent).toHaveLength(1);
     expect(await getMeeting(waits)).toMatchObject({ status: 'draft' });
   });
