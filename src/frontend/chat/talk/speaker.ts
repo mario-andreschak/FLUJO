@@ -5,14 +5,22 @@ import type { TalkPart, TalkTurn } from './types';
 
 /** Who speaks when it is neither the person nor the AI that answers here. */
 export function speakerOf(
-  { agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage,
+  { agentMessage, content, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage,
   { t, formatList }: Pick<I18nContextValue, 't' | 'formatList'>,
 ): string | undefined {
   if (agentMessage?.kind === 'voice' || agentMessage?.kind === 'opinion') return agentMessage.senderName;
   if (agentMessage?.kind === 'asked') return t('chat.messages.youAsked', { names: formatList(agentMessage.asked ?? []) });
   if (agentMessage) {
     const sender = agentMessage.senderName ?? t('chat.messages.agent');
-    return t(agentMessage.kind === 'completion' ? 'chat.messages.agentCompletion' : 'chat.messages.agentMessage', { sender });
+    if (agentMessage.kind === 'completion') return t('chat.messages.agentCompletion', { sender });
+    const header = typeof content === 'string' ? /^\[[^\n]*\]/.exec(content)?.[0] ?? '' : '';
+    const toFamily = agentMessage.toFamily ?? header.includes(' to the family');
+    const mentioned = agentMessage.mentioned ?? header.includes(', mentioning you');
+    const key = toFamily && mentioned ? 'chat.messages.agentMessageToFamilyMentioning'
+      : toFamily ? 'chat.messages.agentMessageToFamily'
+      : mentioned ? 'chat.messages.agentMessageMentioning'
+      : 'chat.messages.agentMessage';
+    return t(key, { sender });
   }
   if (triggerEvent) {
     return t('chat.messages.triggerEvent', { server: triggerEvent.executionName ?? triggerEvent.serverName });

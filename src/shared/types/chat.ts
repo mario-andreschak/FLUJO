@@ -361,6 +361,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     asked?: string[];
     /** What the person sees when the AI needs more words than the talk does. */
     shown?: string;
+    toFamily?: boolean;
+    mentioned?: boolean;
   };
 
   /**

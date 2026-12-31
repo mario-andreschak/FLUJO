@@ -373,6 +373,64 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await assertMenuAndClose();
     },
   ],
+  [
+    'Family messages show Message from sender with to the family or mentioning you',
+    async () => {
+      const parentId = 'promise-family-parent';
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(parentId, {
+        clientId: 'p1',
+        text: 'coordinate family article',
+        when: 'now',
+        setup: realSetup,
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('coordinate family article'), { waitingFor: 'parent thinking' });
+
+      const { startHelper } = flujo.part<typeof import('@/backend/execution/flow/helperAgents/startHelper')>(
+        'backend/execution/flow/helperAgents/startHelper',
+      );
+      const { executeSubflowCommunicationTool } = flujo.part<typeof import('@/backend/execution/flow/subflowCommunication')>(
+        'backend/execution/flow/subflowCommunication',
+      );
+      void startHelper({ parentConversationId: parentId, prompt: 'research-family-job', label: 'Researcher', deliverToParent: false });
+      void startHelper({ parentConversationId: parentId, prompt: 'edit-family-job', label: 'Editor', deliverToParent: false });
+      await waitUntil(
+        () => flujo.ai.isThinkingAbout('research-family-job') && flujo.ai.isThinkingAbout('edit-family-job'),
+        { waitingFor: 'both sibling helpers thinking' },
+      );
+
+      const helpers = await flujo.api().helpers(parentId);
+      const researcherId = helpers.find(h => h.title.includes('Researcher') || h.helperLabel === 'Researcher')!.id;
+      const editorId = helpers.find(h => h.title.includes('Editor') || h.helperLabel === 'Editor')!.id;
+
+      const sent = await executeSubflowCommunicationTool(
+        'subflow_send_message',
+        { target: 'family', message: 'Outline ready, @Editor please polish.' },
+        { conversationId: researcherId, toolCallId: 'family-broadcast-1' },
+      );
+      expect(sent).toMatchObject({ success: true });
+
+      await flujo.ai.goOn('edit-family-job', [{ name: 'subflow_list', args: {} }]);
+      await flujo.ai.goOn('Outline ready, @Editor please polish.', 'Polished.');
+      await flujo.ai.goOn('coordinate family article', [{ name: 'subflow_list', args: {} }]);
+      flujo.ai.finishAll();
+      await flujo.rest();
+
+      const page = await mountPage(`/chat?conversation=${editorId}`);
+      await waitUntil(
+        () => screen.queryByText('Message from Researcher to the family, mentioning you') !== null,
+        { waitingFor: 'family mention header in Editor chat' },
+      );
+      expect(screen.getByText('Outline ready, @Editor please polish.')).toBeTruthy();
+
+      await act(async () => { window.history.pushState(null, '', `/chat?conversation=${parentId}`); });
+      await waitUntil(
+        () => screen.queryByText('Message from Researcher to the family') !== null,
+        { waitingFor: 'family broadcast header in parent chat' },
+      );
+      page.unmount();
+    },
+  ],
 ];
 
 it.each(PROMISES)('%s', async (_promise, prove) => {
