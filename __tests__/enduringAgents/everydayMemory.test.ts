@@ -76,6 +76,12 @@ async function ensureSchedulerStarted(workspace?: string): Promise<void> {
   expect(res.status).toBe(200);
 }
 
+/** Every chat of the list: what works or waits for a person stands in a group of its own above the others. */
+async function listedChats() {
+  const { rows, groups } = await flujo.api().list({});
+  return [...groups.needsYou, ...groups.working, ...groups.automations, ...rows];
+}
+
 async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
   await flujo.restart(meanwhile);
   flowService.forgetFlows();
@@ -449,7 +455,7 @@ const rows: EverydayMemoryRow[] = [
         await personasService.update(persona.id, { name: 'Luna Reyes' });
         await restartFlujo();
 
-        const listedRow = (await flujo.api().list({})).rows.find(r => r.id === chatId);
+        const listedRow = (await listedChats()).find(r => r.id === chatId);
         expect(listedRow?.agentName).toBe('Luna Reyes');
 
         const chainsAfterRestart = await (await fetch(`/v1/chat/conversation-chains?root=${encodeURIComponent(chatId)}`)).json() as {
@@ -1067,7 +1073,7 @@ const rows: EverydayMemoryRow[] = [
         waitingFor: 'the chat of the meeting to come to rest',
       });
       await restartFlujo();
-      const listedIds = (await flujo.api().list({})).rows.map(r => r.id);
+      const listedIds = (await listedChats()).map(r => r.id);
       expect(listedIds).toEqual(expect.arrayContaining([chatId, meetChatId]));
       const reopened = await flujo.api().openChat(chatId, {});
       expect(reopened.setup?.options?.startAt).toBe(taxCard.slotKey);
@@ -1179,7 +1185,7 @@ const rows: EverydayMemoryRow[] = [
       await restartFlujo();
       const afterRestart = await flujo.api().openChat(chatId, {});
       expect(afterRestart.messages.some(m => JSON.stringify(m.content).includes('evergreen renewal'))).toBe(true);
-      const noraRowAfterRestart = (await flujo.api().list({})).rows.find(r => r.id === chatId)!;
+      const noraRowAfterRestart = (await listedChats()).find(r => r.id === chatId)!;
       expect(actionsFor([noraRowAfterRestart]).has('duplicate')).toBe(false);
     },
   },
