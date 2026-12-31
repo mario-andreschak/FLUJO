@@ -219,6 +219,6 @@ describe('Navigation quick actions (#396)', () => {
     renderMenu();
     await openMcpBranch();
 
-    await waitFor(() => expect(screen.getByText('No favorite apps yet')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('No starred apps yet')).toBeInTheDocument());
   });
 });

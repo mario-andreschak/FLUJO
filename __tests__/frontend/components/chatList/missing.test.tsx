@@ -91,7 +91,7 @@ describe('an agent that others need was deleted', () => {
 
   it('is an owner who is switched off: it says what an administrator can do', async () => {
     await open({ title: '', options: { kind: 'owner', id: 'shop', automations: ['Morning'], agents: [], others: [] }, actions: ['let-rest'] });
-    const title = 'Nobody who may run things here is switched on';
+    const title = 'Everybody who may run things here is turned off';
     expect(rowOf(title)).toHaveTextContent('1 automation waits');
     fireEvent.click(linkOf(title));
     await pass();

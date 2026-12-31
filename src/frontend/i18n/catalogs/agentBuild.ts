@@ -2,7 +2,7 @@ import type { MessageRow } from '../schema';
 
 /** Where an agent goes after a step, in the list, on the map and in the settings of a step. */
 const waysMessageRows = {
-  'agentBuild.answer.any': ['Whatever the answer is', 'Sea cual sea la respuesta', 'Egal, wie die Antwort ist', 'Quelle que soit la réponse', 'Qualunque sia la risposta', 'Seja qual for a resposta', '无论如何回答'],
+  'agentBuild.answer.any': ['Whatever the answer is', 'Sea cual sea la respuesta', 'Egal, wie die Antwort ist', 'Quelle que soit la réponse', 'Qualunque sia la risposta', 'Seja qual for a resposta', '无论回答是什么'],
   'agentBuild.answer.never': ['No answer leads here', 'Ninguna respuesta lleva aquí', 'Keine Antwort führt hierher', 'Aucune réponse ne mène ici', 'Nessuna risposta porta qui', 'Nenhuma resposta leva até aqui', '没有任何回答会到这里'],
   'agentBuild.goesOnWith': ['Goes on with {name}', 'Sigue con {name}', 'Geht weiter mit {name}', 'Continue avec {name}', 'Prosegue con {name}', 'Segue com {name}', '接着执行 {name}'],
   'agentBuild.stops': ['Stops with a message', 'Se detiene con un mensaje', 'Hört mit einer Nachricht auf', 'S’arrête avec un message', 'Si ferma con un messaggio', 'Para com uma mensagem', '停止并显示消息'],
@@ -27,7 +27,7 @@ const waysMessageRows = {
 
 const checkMessageRows = {
   'agentBuild.check.stopAfterNo': ['Stop after a no', 'Detenerse tras un no', 'Nach einem Nein aufhören', 'Arrêter après un non', 'Fermarsi dopo un no', 'Parar depois de um não', '拒绝后停止'],
-  'agentBuild.check.stopsNow': ['Without a yes it stops now.', 'Ahora se detiene sin un sí.', 'Ohne ein Ja hört er jetzt auf.', 'Sans un oui, il s’arrête maintenant.', 'Senza un sì ora si ferma.', 'Sem um sim, agora ele para.', '现在没有同意就会停止。'],
+  'agentBuild.check.stopsNow': ['Without a yes it stops now.', 'Ahora se detiene sin un sí.', 'Ohne ein Ja hört er jetzt auf.', 'Sans un oui, il s’arrête maintenant.', 'Senza un sì ora si ferma.', 'Sem um sim, agora ele para.', '现在未获同意就会停止。'],
   'agentBuild.check.open': ['Open the step', 'Abrir el paso', 'Schritt öffnen', 'Ouvrir l’étape', 'Apri il passo', 'Abrir o passo', '打开步骤'],
 } satisfies Record<string, MessageRow>;
 
@@ -59,7 +59,7 @@ const refsMessageRows = {
   'agentBuild.refs.saved': ['Saved answers', 'Respuestas guardadas', 'Gespeicherte Antworten', 'Réponses enregistrées', 'Risposte salvate', 'Respostas salvas', '已保存的回答'],
   'agentBuild.refs.savedBy': ['Saved by “{name}”', 'La guarda «{name}»', 'Gespeichert von „{name}“', 'Enregistrée par « {name} »', 'Salvata da «{name}»', 'Salva por “{name}”', '由“{name}”保存'],
   'agentBuild.refs.more': ['More', 'Más', 'Mehr', 'Plus', 'Altro', 'Mais', '更多'],
-  'agentBuild.refs.technical': ['Facts about the run, AIs, agents and chats', 'Datos de la ejecución, IA, agentes y chats', 'Angaben zu Lauf, KIs, Agenten und Chats', 'Infos sur l’exécution, IA, agents et chats', 'Dati sull’esecuzione, IA, agenti e chat', 'Dados da execução, IAs, agentes e chats', '运行信息、AI、智能体和聊天'],
+  'agentBuild.refs.technical': ['Facts about the run, AIs, agents and chats', 'Datos de la ejecución, IA, agentes y chats', 'Angaben zu Lauf, KIs, Agenten und Chats', 'Infos sur l’exécution, les IA, les agents et les chats', 'Dati sull’esecuzione, IA, agenti e chat', 'Dados da execução, IAs, agentes e chats', '运行信息、AI、智能体和聊天'],
   'agentBuild.refs.technical.about': ['Only for special cases', 'Solo para casos especiales', 'Nur für besondere Fälle', 'Seulement pour des cas particuliers', 'Solo per casi particolari', 'Só para casos especiais', '仅用于特殊情况'],
   'agentBuild.refs.run': ['This run', 'Esta ejecución', 'Dieser Lauf', 'Cette exécution', 'Questa esecuzione', 'Esta execução', '本次运行'],
   'agentBuild.refs.steps': ['Steps of this agent', 'Pasos de este agente', 'Schritte dieses Agenten', 'Étapes de cet agent', 'Passi di questo agente', 'Passos deste agente', '此智能体的步骤'],
