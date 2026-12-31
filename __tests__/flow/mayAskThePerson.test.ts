@@ -11,6 +11,7 @@ import { ChatsWithAis } from '../helpers/chatsWithAis';
 import { makeLocalRequest } from '../utils/localRequest';
 
 jest.mock('@/utils/logger', () => ({ ...jest.requireActual('@/utils/logger'), createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
+jest.setTimeout(180_000);
 let chats: ChatsWithAis;
 beforeAll(async () => {
   chats = await ChatsWithAis.start();
@@ -61,7 +62,7 @@ it.each<[string, () => Promise<string>]>([
   const { openMattersOf } = await import('@/backend/services/pendingInputs/openMatters');
   const { waitUntil } = await import('../helpers/waitFor');
   const matters = async () => (await openMattersOf(chat, async () => new Map() as never)).matters;
-  await waitUntil(async () => (await matters()).length === 1, { timeoutMs: 30_000, waitingFor: 'the card' });
+  await waitUntil(async () => (await matters()).length === 1, { waitingFor: 'the card' });
   expect(mayAsk()).toBe(true);
   const [{ id, kind }] = await matters();
   expect(kind).toBe('question');

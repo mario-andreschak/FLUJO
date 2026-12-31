@@ -28,6 +28,8 @@ import { packagesStayLoaded } from '../helpers/packagesStayLoaded';
 import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
 jest.mock('@/utils/http/localRequest', () => ({ ...jest.requireActual('@/utils/http/localRequest'), assertLocalRequest: () => null }));
 const mockCallTool = jest.fn();
@@ -444,11 +446,9 @@ async function savedChat(conversationId: string): Promise<SharedState | undefine
     }
   }
 }
-/** Below the time limit of a test, so that a wait that never ends says what it saw instead of only that time ran out. */
-const STUCK_AFTER_MS = 45_000;
 async function reaches(waitingFor: string, reached: () => Promise<boolean>): Promise<void> {
   try {
-    await waitUntil(reached, { waitingFor, timeoutMs: STUCK_AFTER_MS });
+    await waitUntil(reached, { waitingFor });
   } catch (error) {
     const seen = await Promise.all([...chats].map(async (id) => {
       const { status, requireApproval, chosen, pendingInputs, pendingInputAnswers } = await savedChat(id) ?? {};

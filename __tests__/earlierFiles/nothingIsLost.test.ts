@@ -266,4 +266,4 @@ const ownDisk = [['unshare', '-Urm'], ['sudo', '-n', 'unshare', '-m']].find(([pr
   const [program, ...args] = ownDisk!;
   const { stdout } = await promisify(execFile)(program, [...args, 'sh', '-c', 'mount -t tmpfs -o size=64m none /mnt && mkdir /mnt/store && exec "$0" "$1"', process.execPath, script]);
   expect(JSON.parse(stdout)).toEqual({ notKept: [], outcomes: ['back'], text: 'nur hier' });
-}, 60_000);
+});

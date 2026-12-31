@@ -20,10 +20,9 @@ import { runWithWorkspace } from '@/utils/workspace';
 import { hasDemand } from '@/backend/services/mcp/lifecycleCoordinator';
 import { waitUntil } from '../helpers/waitFor';
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
-import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
 import { trustedHostMcpPolicySchema } from '@/backend/services/security/trustedHostMcp';
 
-jest.setTimeout(PRIVATE_READ_TEST_MS);
+jest.setTimeout(180_000);
 
 const PROOF_PREFIX = 'flujo-mcp-app-runtime-proof-v1:';
 const IDE_TOKEN = 'A'.repeat(32);

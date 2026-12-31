@@ -158,8 +158,10 @@ const hosts: Array<{ pid?: number; controlDir?: string }> = [];
 const daemon = (): { containers: DaemonContainer[] } => {
   try { return JSON.parse(fs.readFileSync(path.join(bin, 'daemon.json'), 'utf8')); } catch { return { containers: [] }; }
 };
+jest.setTimeout(180_000);
+
 const eventually = (check: () => boolean, description: string) =>
-  waitUntil(check, { timeoutMs: 10_000, waitingFor: description });
+  waitUntil(check, { waitingFor: description });
 
 async function connect(register: boolean): Promise<Sandbox> {
   const transport = await createStdioTransport(config);

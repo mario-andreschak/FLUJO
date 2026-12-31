@@ -1,7 +1,7 @@
 /** The start of FLUJO and every group of its routes load their modules anew: who stops an agent with memory is seldom the part that runs it. */
 import { chatWithJim } from '../helpers/chatWithJim';
 
-const HANGS_MS = 20_000;
+jest.setTimeout(180_000);
 
 const jim = chatWithJim();
 
@@ -29,7 +29,7 @@ it('Stop ends his work at once', async () => {
   expect(await inAnotherPart(part => part<typeof import('@/backend/execution/flow/stopChat')>('backend/execution/flow/stopChat').stopChat(jim.chat, 'request')))
     .toMatchObject({ body: { success: true } });
   expect(jim.flujo.ai.isThinkingAbout('stopped for Jim')).toBe(false);
-}, HANGS_MS);
+});
 
 it('deleting the chat ends his work at once, and he is free for the next chat', async () => {
   await beginChat('deleted');
@@ -38,4 +38,4 @@ it('deleting the chat ends his work at once, and he is free for the next chat', 
   expect([...deleted]).toEqual(['deleted']);
   expect(jim.flujo.ai.isThinkingAbout('deleted for Jim')).toBe(false);
   await beginChat('next');
-}, HANGS_MS);
+});

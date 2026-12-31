@@ -18,6 +18,7 @@ afterEach(async () => {
   if (before === undefined) delete process.env.FLUJO_BROWSER_MODE; else process.env.FLUJO_BROWSER_MODE = before;
 });
 
+// eslint-disable-next-line flujo/test-waits-without-times -- reporting when browser_open exceeds its timeoutMs is what is tested here
 const open = async () => JSON.stringify((await browserCallTool('browser_open', { timeoutMs: 1_000 }, new AbortController().signal, 'memory-test')).structuredContent);
 const has = (megabytes: number) => { jest.spyOn(os, 'totalmem').mockReturnValue(megabytes * MB); };
 

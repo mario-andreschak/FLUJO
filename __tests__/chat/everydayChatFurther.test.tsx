@@ -24,6 +24,8 @@ import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 jest.mock('react', () => {
   jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts();
   return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
@@ -320,15 +322,15 @@ const hasSkillChip = (name: string) => {
 
 const messageField = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
 
-const until = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number) =>
-  waitUntil(reached, { waitingFor, timeoutMs });
+const until = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
+  waitUntil(reached, { waitingFor });
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string): Promise<T> {
   let latest: T | null | undefined | false;
   await waitUntil(() => {
     latest = find();
     return Boolean(latest);
-  }, { waitingFor, timeoutMs });
+  }, { waitingFor });
   return latest as T;
 }
 

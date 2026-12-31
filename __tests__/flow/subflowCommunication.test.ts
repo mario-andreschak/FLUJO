@@ -131,7 +131,7 @@ it('preserves Persona fencing and does not swallow revoked authority', async () 
 
 it('wakes a waiting child for a parent reply without consuming it inside a tool exchange', async () => {
   state('parent'); state('child', 'parent'); task();
-  const waiting = execute('subflow_wait', { target: 'parent', timeoutMs: 1000 }, { conversationId: 'child' });
+  const waiting = execute('subflow_wait', { target: 'parent' }, { conversationId: 'child' });
   await execute('subflow_send_message', { target: 'child', message: 'Proceed' }, { conversationId: 'parent' });
   expect(await waiting).toMatchObject({ data: { reason: 'message' } });
   expect(peekSteeringMessages('child')).toHaveLength(1);
@@ -272,13 +272,13 @@ describe('family messages (#1706 step 6)', () => {
   it('lets a helper with no children of its own wait for its parent and siblings instead of returning at once', async () => {
     state('parent'); sibling('writer-a', 'researcher'); sibling('writer-b', 'editor');
     expect(await execute('subflow_wait', { timeoutMs: 0 }, { conversationId: 'writer-b' })).toMatchObject({ data: { reason: 'timeout' } });
-    const waiting = execute('subflow_wait', { timeoutMs: 1000 }, { conversationId: 'writer-b' });
+    const waiting = execute('subflow_wait', {}, { conversationId: 'writer-b' });
     await execute('subflow_send_message', { target: 'editor', message: 'Hi editor, the summary comes in a minute.' }, { conversationId: 'writer-a' });
     expect(await waiting).toMatchObject({ data: { reason: 'message' } });
   });
 
   it('answers at once when no one in the family is left to write', async () => {
     state('parent').status = 'completed'; sibling('writer-b', 'editor');
-    expect(await execute('subflow_wait', { timeoutMs: 1000 }, { conversationId: 'writer-b' })).toMatchObject({ data: { reason: 'no_children' } });
+    expect(await execute('subflow_wait', {}, { conversationId: 'writer-b' })).toMatchObject({ data: { reason: 'no_children' } });
   });
 });

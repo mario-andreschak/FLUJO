@@ -37,7 +37,7 @@ import type { Ticket } from '@/shared/types/ticket';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(90_000);
+jest.setTimeout(180_000);
 
 const PLAYED_MODEL: Model = {
   id: 'played',

@@ -25,6 +25,8 @@ import { clearPendingApprovals, listPendingToolCalls, resolvePendingApproval } f
 import { TeamGates } from '@/backend/services/ultrateam/teamGates';
 import { callMemberBoardTool } from '@/backend/services/ultrateam/teamRunner';
 
+jest.setTimeout(180_000);
+
 /** The tests of a task on FACTORY's real board, in real processes: what a stand-in board cannot show (#1965). */
 describe('a team\'s tests on the real board (#1965)', () => {
   let folder: string;
@@ -39,7 +41,8 @@ describe('a team\'s tests on the real board (#1965)', () => {
   const handIn = async (source: string, gate: Record<string, unknown> = {}) => {
     await team.member('boss').call('factory_assign', {
       taskId: 'part-1', assignee: 'ana', problem: 'Write it', acceptance: 'It works', verificationPolicy: { mode: 'objective' },
-      gates: [{ id: 'unit', command: '$node', args: ['test.mjs'], adapter: 'exit-code', scope: 'development', timeoutMs: 1_500, ...gate }],
+      // eslint-disable-next-line flujo/test-waits-without-times -- callMemberBoardTool requires a numeric timeoutMs on every gate
+      gates: [{ id: 'unit', command: '$node', args: ['test.mjs'], adapter: 'exit-code', scope: 'development', timeoutMs: 180_000, ...gate }],
     });
     await team.member('ana').call('factory_workflow', { action: 'claim', taskId: 'part-1' });
     await submit('part-1-v1', source);
@@ -80,7 +83,10 @@ describe('a team\'s tests on the real board (#1965)', () => {
       const helper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
       writeFileSync(${JSON.stringify(pidFile)}, process.pid + ' ' + helper.pid);
       setInterval(() => {}, 1000);
-    `);
+    `, {
+      // eslint-disable-next-line flujo/test-waits-without-times -- ending a gate that exceeds its timeoutMs is what is tested here
+      timeoutMs: 1_500,
+    });
     gates.look();
     await waitUntil(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').includes(' '), { waitingFor: 'the test to start its helper' });
     const [test, helper] = readFileSync(pidFile, 'utf8').split(' ').map(Number);
@@ -98,7 +104,10 @@ describe('a team\'s tests on the real board (#1965)', () => {
       const helper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit', detached: true });
       writeFileSync(${JSON.stringify(pidFile)}, String(helper.pid));
       setInterval(() => {}, 1000);
-    `);
+    `, {
+      // eslint-disable-next-line flujo/test-waits-without-times -- ending a gate soon after its timeoutMs is what is tested here
+      timeoutMs: 1_500,
+    });
     gates.look();
     try {
       await statusBecomes('revision_required');
@@ -169,7 +178,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       import { appendFileSync, existsSync } from 'node:fs';
       appendFileSync(${JSON.stringify(started)}, 'x');
       setInterval(() => { if (existsSync(${JSON.stringify(finish)})) process.exit(0); }, 50);
-    `, { timeoutMs: 60_000 });
+    `);
     gates.look();
     await waitUntil(() => existsSync(started), { waitingFor: 'the test to start' });
     gates.stop();
@@ -213,7 +222,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
 
     it('do not keep asking the person about work that no longer counts, and ask about the new one', async () => {
       requireApproval = true;
-      await handIn('process.exit(1)', { timeoutMs: 60_000 });
+      await handIn('process.exit(1)');
       gates.look();
       await waitUntil(() => asked().length === 1, { waitingFor: 'the question about the first hand-in' });
       const [first] = asked();
@@ -238,7 +247,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
         import { writeFileSync } from 'node:fs';
         writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
         setInterval(() => {}, 1000);
-      `, { timeoutMs: 600_000 });
+      `);
       gates.look();
       await waitUntil(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '', { waitingFor: 'the test to start' });
       const pid = Number(readFileSync(pidFile, 'utf8'));
@@ -270,7 +279,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
         if (process.argv[2]) process.exit(0);
         writeFileSync(${JSON.stringify(started)}, '');
         setInterval(() => {}, 1000);
-      `, { timeoutMs: 600_000 });
+      `);
       gates.look();
       await waitUntil(() => existsSync(started), { waitingFor: 'the first test to start' });
       const [test] = (await task()).gates!;
@@ -304,7 +313,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
         if (existsSync(${JSON.stringify(started)})) process.exit(0);
         writeFileSync(${JSON.stringify(started)}, String(process.pid));
         setInterval(() => {}, 1000);
-      `, { timeoutMs: 600_000 });
+      `);
       gates.look();
       await waitUntil(() => existsSync(started) && readFileSync(started, 'utf8') !== '', { waitingFor: 'the test to start' });
       await change(newText);
@@ -330,7 +339,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
         import { existsSync, writeFileSync } from 'node:fs';
         writeFileSync(${JSON.stringify(started)}, '');
         setInterval(() => { if (existsSync(${JSON.stringify(finish)})) process.exit(1); }, 50);
-      `, { timeoutMs: 60_000 });
+      `);
       gates.look();
       await waitUntil(() => existsSync(started), { waitingFor: 'the test to start' });
       await change({ assignee: 'bea' });

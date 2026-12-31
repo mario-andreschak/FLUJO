@@ -92,7 +92,7 @@ it('holds in every order', async () => {
         const asked = chats.asked.length;
         chats.holdAnswers();
         const answer = chats.send(chat, `Question ${answered.length + 1}`);
-        await waitUntil(() => chats.asked.length > asked, { timeoutMs: 20_000, waitingFor: 'the AI to be asked' });
+        await waitUntil(() => chats.asked.length > asked, { waitingFor: 'the AI to be asked' });
         if (next.do === 'sendAndChange') await apply(during);
         chats.letAnswer();
         expect((await answer).status).toBe(200);
