@@ -11,7 +11,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { letTheBrowserMeasure } from '../helpers/browserParts';
-import { RealChatServer } from '../helpers/realChatServer';
+import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -323,6 +323,54 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       const details = screen.getByRole('complementary', { name: 'Details' });
       await waitUntil(() => details.querySelector('iframe') !== null, { waitingFor: 'app view iframe inside Details Apps' });
       expect(screen.getByRole('button', { name: 'Open app' })).toBeTruthy();
+    },
+  ],
+  [
+    'Menu button, right click and Shift+F10 on a chat offer its actions',
+    async () => {
+      const chatId = 'promise-row-menu';
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chatId, {
+        clientId: 'm1',
+        text: 'Busy orchard chat',
+        when: 'now',
+        setup: realSetup,
+      });
+      await waitUntil(() => flujo.ai.isThinkingAbout('Busy orchard chat'), { waitingFor: 'working chat' });
+
+      await mountPage('/chat');
+      const listRegion = await waitUntil(
+        () => screen.queryByRole('region', { name: 'Chats' }) !== null,
+        { waitingFor: 'Chats region' },
+      ).then(() => screen.getByRole('region', { name: 'Chats' }));
+      await waitUntil(
+        () => within(listRegion).queryByText('Busy orchard chat') !== null,
+        { waitingFor: 'working chat row in list' },
+      );
+
+      const expectedItems = ['Rename', 'Archive', 'Stop', 'Star', 'Duplicate', 'Copy link', 'Delete'];
+      const assertMenuAndClose = async () => {
+        const menu = await waitUntil(() => screen.queryByRole('menu'), { waitingFor: 'row menu' }).then(() => screen.getByRole('menu'));
+        const labels = within(menu).getAllByRole('menuitem').map(el => el.textContent);
+        expect(labels).toEqual(expectedItems);
+        await act(async () => { fireEvent.keyDown(menu, { key: 'Escape' }); });
+        await waitUntil(() => screen.queryByRole('menu') === null, { waitingFor: 'row menu to close' });
+      };
+
+      const row = listRegion.querySelector<HTMLElement>(`[data-chat="${chatId}"]`)!;
+      const moreBtn = row.querySelector<HTMLElement>('[data-part="more"]')!;
+      await act(async () => { fireEvent.click(moreBtn); });
+      await assertMenuAndClose();
+
+      await act(async () => { fireEvent.contextMenu(row); });
+      await assertMenuAndClose();
+
+      const rowLink = row.querySelector<HTMLElement>('[data-row]')!;
+      await act(async () => {
+        rowLink.focus();
+        fireEvent.keyDown(rowLink, { key: 'F10', shiftKey: true });
+      });
+      await assertMenuAndClose();
     },
   ],
 ];
