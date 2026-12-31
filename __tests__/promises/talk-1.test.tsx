@@ -200,7 +200,11 @@ function talkMessage(match: string | RegExp): HTMLElement | undefined {
 async function typeInField(field: HTMLElement, value: string) {
   await act(async () => {
     field.focus();
-    fireEvent.change(field, { target: { value } });
+    fireEvent.change(field, { target: { value, selectionStart: value.length, selectionEnd: value.length } });
+    if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) {
+      field.setSelectionRange(value.length, value.length);
+    }
+    fireEvent.select(field);
   });
 }
 
@@ -306,6 +310,102 @@ const PROMISE_ROWS: PromiseRow[] = [
         holdConversionGate = undefined;
         releaseConversion?.();
         page.unmount();
+      }
+    },
+  },
+  {
+    promise: 'Commands that do not fit the chat are left out, and explain why when typed',
+    run: async () => {
+      const startPage = await mountPage({ chatId: null });
+      try {
+        await waitUntil(
+          () => screen.queryByRole('button', { name: /^Who answers:/ }) !== null,
+          { waitingFor: 'Start page answerer ready' },
+        );
+        await typeInField(messageField(), '/');
+        const listOnStart = await waitUntil(
+          () => {
+            const box = screen.queryByRole('listbox');
+            return box && within(box).queryByRole('option', { name: /\/goal/ }) ? box : false;
+          },
+          { waitingFor: 'slash command suggestions on Start' },
+        );
+        expect(listOnStart).toBeUndefined();
+        const startListbox = screen.getByRole('listbox');
+        expect(within(startListbox).queryByRole('option', { name: /\/goal/ })).not.toBeNull();
+        expect(within(startListbox).queryByRole('option', { name: /\/help/ })).not.toBeNull();
+        expect(within(startListbox).queryByRole('option', { name: /\/(fork|compact|status|context|ultracode|workflows|new)\b/ })).toBeNull();
+
+        const toldBefore = flujo.ai.told.length;
+        await typeInField(messageField(), '/fork');
+        await act(async () => {
+          fireEvent.keyDown(messageField(), { key: 'Enter' });
+        });
+        await waitUntil(
+          () => screen.queryByText('Open or start a chat first.') !== null,
+          { waitingFor: '/fork on Start to explain why' },
+        );
+        expect(flujo.ai.told.length).toBe(toldBefore);
+        expect(openedChatInUrl()).toBeNull();
+      } finally {
+        startPage.unmount();
+      }
+
+      const tag = `slash-fit-${chats}`;
+      const { ensureTestRole, TEST_ROLE_VERSION_ID } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+      await ensureTestRole();
+      const created = await fetch('/v1/personas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Mira',
+          roleVersionId: TEST_ROLE_VERSION_ID,
+          idempotencyKey: `mira-${tag}`,
+          coreFlowRef: 'agent',
+          autonomyLevel: 'locked',
+        }),
+      });
+      const { persona } = await created.json() as { persona: { id: string; name: string } };
+      await flujo.api().sendMessage(chat, {
+        clientId: 'seed',
+        text: `open ${tag}`,
+        when: 'after',
+        setup: { answerer: { kind: 'memory', id: persona.id, name: persona.name }, apps: [], level: 'never' },
+      });
+      const dispatcher = flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>('backend/services/enduringAgents/personaDispatcher');
+      await waitUntil(async () => {
+        await dispatcher.reconcilePersonaFlowDispatches();
+        return (await dispatcher.listPersonaFlowDispatches()).every(({ state }) => state !== 'queued' && state !== 'running');
+      }, { waitingFor: 'Mira turn to settle' });
+      await flujo.rest();
+
+      const chatPage = await mountPage({ chatId: chat });
+      try {
+        await waitUntil(() => talkMessage(`open ${tag}`) !== undefined, { waitingFor: 'opened chat' });
+
+        await typeInField(messageField(), '/');
+        await waitUntil(
+          () => {
+            const box = screen.queryByRole('listbox');
+            return box !== null && within(box).queryByRole('option', { name: /\/status/ }) !== null;
+          },
+          { waitingFor: 'slash command suggestions in memory-agent chat' },
+        );
+        const memoryListbox = screen.getByRole('listbox');
+        expect(within(memoryListbox).queryByRole('option', { name: /\/(compact|fork|ultrateam)\b/ })).toBeNull();
+
+        const toldBefore = flujo.ai.told.length;
+        await typeInField(messageField(), '/compact');
+        await act(async () => {
+          fireEvent.keyDown(messageField(), { key: 'Enter' });
+        });
+        await waitUntil(
+          () => screen.queryByText(/looks after its own memory/) !== null,
+          { waitingFor: '/compact in memory-agent chat to explain why' },
+        );
+        expect(flujo.ai.told.length).toBe(toldBefore);
+      } finally {
+        chatPage.unmount();
       }
     },
   },
