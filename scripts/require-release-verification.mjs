@@ -5,6 +5,7 @@ import { attemptFailures, attemptJobs, onlyLackedMachine, readGitHub, watchRunTo
 import { runReleaseCommand } from './npm-release.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
+import { forgiveWhatFullCheckPassed, readFullCheck } from './release-readiness.mjs';
 import { assertVerificationAttempt, assertVerificationJobs } from './verification-contract.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
@@ -241,6 +242,7 @@ async function main() {
   const runEndpoint = (id) => `repos/${REPOSITORY}/actions/runs/${id}`;
   const firstTryNeverRan = async (run) => (await read(['api', `${runEndpoint(run.databaseId)}/attempts/1/jobs?per_page=1`],
     `reading jobs of verification run ${run.databaseId}`))?.total_count === 0;
+  const readFailure = forgiveWhatFullCheckPassed(readAttemptFailure, () => readFullCheck({ run: exec, sha: revision }));
   const runId = await requireSuccessfulVerification({
     revision, workflowId: workflow.id, workflowPaused: workflow.state === 'disabled_manually',
     // Only the gate that may rerun (npm verify-main) waits this long for GitHub to create the push run;
@@ -299,12 +301,12 @@ async function main() {
       if (current.run_attempt !== run.run_attempt) throw new Error('Verification was rerun while reading job evidence.');
       return { run, jobs };
     },
-    readFailure: (id, attempt) => readAttemptFailure({ run: readLogs, repository: REPOSITORY, runId: id, attempt }),
+    readFailure: (id, attempt) => readFailure({ run: readLogs, repository: REPOSITORY, runId: id, attempt }),
     watchRun: (id) => watchUntilDoneOrRed({
       runId: id, deadline, waitMinutes,
       readRun: () => read(['api', runEndpoint(id)], `reading verification run ${id}`),
       readJobs: (attempt) => attemptJobs({ run: exec, repository: REPOSITORY, runId: id, attempt }),
-      readFailure: (attempt, jobs) => readAttemptFailure({ run: readLogs, repository: REPOSITORY, runId: id, attempt, jobs }),
+      readFailure: (attempt, jobs) => readFailure({ run: readLogs, repository: REPOSITORY, runId: id, attempt, jobs }),
     }),
   });
   console.log(`Verified ${revision}: https://github.com/${REPOSITORY}/actions/runs/${runId}`);

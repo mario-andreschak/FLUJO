@@ -18,6 +18,11 @@ about 150 times in 27 hours, and two release runs started 20 seconds apart.
 - Before it builds anything, the release refuses when main's check is already
   red for a real reason, and while it builds, it stops as soon as a job of the
   release commit's check fails for a real reason. The error names the tests.
+- A full check that passed the same tests outvotes a red test in main's check:
+  a version is cut when it passed for the same or main's newest commit, and the
+  release run repeats the failed jobs once when it passed with the same code. On
+  Dec 31, 2026 two tests met a slow machine, each in one of two checks of the
+  same code, and 3.52.4 stood still for seven hours.
 - While a release run is going, the supervisor does nothing: the run's own
   wake-up job starts it when the run ends.
 
@@ -25,6 +30,8 @@ Enforced by:
 - `classifyJob` in `scripts/release-failure.mjs`
 - `rerunCanHelp` in `scripts/release-failure.mjs`
 - `scripts/release-failure.test.mjs`
+- `forgiveWhatFullCheckPassed` in `scripts/release-readiness.mjs`
+- `scripts/release-readiness.test.mjs`
 - `scripts/release-preflight.test.mjs`
 - `scripts/release-supervisor.test.mjs`
 - `scripts/npm-release.test.mjs`

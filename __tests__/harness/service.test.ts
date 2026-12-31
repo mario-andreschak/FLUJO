@@ -58,7 +58,7 @@ import {
 import { driveHarnessRun, resumeHarnessRuns, stopHarnessDriver } from '@/backend/services/harness/driver';
 import { activateHarnessVersion, getHarnessProfile } from '@/backend/services/harness/profiles';
 import { deleteHarnessOwner } from '@/backend/services/harness/worker';
-import { loadHarnessRun, openHarnessRunIds, saveHarnessRun } from '@/backend/services/harness/runStore';
+import { findHarnessRunRow, loadHarnessRun, openHarnessRunIds, saveHarnessRun } from '@/backend/services/harness/runStore';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
@@ -280,6 +280,26 @@ describe('waits, stops and restarts', () => {
     await continueHarnessRun(run.id);
     await driveHarnessRun(run.id);
     expect(await getHarnessRun(run.id)).toMatchObject({ status: 'completed' });
+  });
+
+  it.each<[string, Partial<HarnessRun>, string[]]>([
+    ['waits for a person', { paused: 'real-tools' }, ['harness-run-list']],
+    ['is over', { status: 'cancelled' }, ['harness-run-list', 'harness-evidence']],
+  ])('says in the list that a test %s, also when FLUJO ended before that stood in the list', async (_, now, notWritten) => {
+    const { id } = await startHarnessRun({ id: randomUUID(), input: input() });
+    await stopHarnessDriver(id);
+    const db = path.join(dataDir, 'workspaces', 'default-workspace', 'db');
+    const before = path.join(dataDir, 'before');
+    await fs.cp(db, before, { recursive: true });
+    await saveHarnessRun(Object.assign((await loadHarnessRun(id))!, now));
+    for (const folder of notWritten) await fs.cp(path.join(before, folder), path.join(db, folder), { recursive: true });
+    expect(await findHarnessRunRow(id)).not.toMatchObject(now);
+
+    await resumeHarnessRuns();
+    await driveHarnessRun(id);
+    expect(await findHarnessRunRow(id)).toMatchObject(now);
+    expect(await getHarnessRun(id)).toMatchObject(now);
+    expect(await openHarnessRunIds()).toEqual(now.paused ? [id] : []);
   });
 
   it('pauses at once, keeps its answers and goes on when asked', async () => {

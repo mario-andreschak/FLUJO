@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Box, Button, Paper, Typography, MobileStepper } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import IconButton from '@mui/material/IconButton';
@@ -9,6 +9,8 @@ import { useTour } from '@/frontend/contexts/TourContext';
 import { TOUR_STEPS, TourStep } from '@/frontend/components/Tour/tourSteps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
+import { closeOnEscape } from '@/frontend/utils/closeOnEscape';
+import { goOnWriting } from '@/frontend/utils/messageField';
 import { followLayout, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
 import Spotlight from './Spotlight';
 
@@ -93,6 +95,19 @@ export default function TourOverlay() {
   const showSpotlight = pathname === step?.path && rect !== null;
   const { cardRef, cardStyle } = useCardPlacement(step?.target, showSpotlight ? rect : null, step?.placement);
 
+  const titleId = useId();
+  const bodyId = useId();
+  const nextButton = useRef<HTMLButtonElement>(null);
+  const place = step && `${step.id} ${pathname}`;
+  useEffect(() => { if (place) nextButton.current?.focus({ preventScroll: true }); }, [place]);
+  useEffect(() => {
+    if (!isActive) return undefined;
+    return () => {
+      if (document.activeElement !== document.body || goOnWriting()) return;
+      document.getElementById('main-content')?.focus({ preventScroll: true });
+    };
+  }, [isActive]);
+
   if (!isActive || !step) {
     return null;
   }
@@ -103,7 +118,12 @@ export default function TourOverlay() {
   return (
     <Spotlight rect={showSpotlight ? rect : null}>
       <Paper
+        key={step.id}
         ref={cardRef}
+        role="dialog"
+        aria-labelledby={titleId}
+        aria-describedby={bodyId}
+        onKeyDown={closeOnEscape(endTour)}
         elevation={8}
         style={cardStyle}
         sx={{
@@ -125,15 +145,17 @@ export default function TourOverlay() {
           <CloseIcon fontSize="small" />
         </IconButton>
 
-        <Typography variant="h6" gutterBottom sx={{ pr: 3 }}>
+        <Typography id={titleId} variant="h6" gutterBottom sx={{ pr: 3 }}>
           {t(step.title)}
         </Typography>
 
-        {t(step.body).split('\n\n').map((para, i) => (
-          <Typography key={i} variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-            {para}
-          </Typography>
-        ))}
+        <Box id={bodyId}>
+          {t(step.body).split('\n\n').map((para, i) => (
+            <Typography key={i} variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              {para}
+            </Typography>
+          ))}
+        </Box>
 
         <MobileStepper
           variant="dots"
@@ -142,7 +164,7 @@ export default function TourOverlay() {
           activeStep={stepIndex}
           sx={{ background: 'transparent', px: 0, mt: 1 }}
           nextButton={
-            <Button size="small" variant="contained" onClick={next}>
+            <Button ref={nextButton} size="small" variant="contained" onClick={next}>
               {isLast ? t('common.finish') : t('common.next')}
             </Button>
           }
