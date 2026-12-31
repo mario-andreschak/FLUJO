@@ -194,9 +194,12 @@ export async function proveCommit({ run, write, sha, repository = RELEASE_REPOSI
   return full.state === 'green' ? { state: 'proven', message: `The release commit ${short(sha)} is proven by ${provenText(full)}.` } : withoutFullCheck(github, full, { sha, continuing });
 }
 
+/** The full check holds every part of main's check. Once it passed for the same or the newest commit, a red check only met something that passes by or is repaired. */
+const isOutvoted = (main, full, head) => main.state === 'red' && full.state === 'green' && [main.run.head_sha, head].includes(full.run.head_sha);
+
 /**
  * Decides whether a release may be cut from main now:
- * - proven: main's check and a full check passed;
+ * - proven: main's check and a full check passed, or a full check outvotes main's red check;
  * - waiting: the proof is being made, or a full check of main's newest commit is going and will tell more than the last one;
  * - red: something really failed, and the message names it.
  */
@@ -210,10 +213,12 @@ export async function proveMain({ run, write, repository = RELEASE_REPOSITORY, c
     const head = await github.head();
     first ??= head;
     const main = await mainCheckVerdict(github, head);
-    if (main.state === 'red' && !main.going) return { state: 'red', message: redText('Main\'s check', main) };
     const full = await fullCheckVerdict(github, head);
+    const outvoted = isOutvoted(main, full, head);
+    if (main.state === 'red' && !main.going && !outvoted) return { state: 'red', message: redText('Main\'s check', main) };
     if (full.state !== 'green') return withoutFullCheck(github, full, { sha: head, continuing });
     if (!continuing && full.going?.head_sha === head) return { state: 'waiting', message: `A full check of main's newest commit is going: ${full.going.html_url}. Its result decides, so nothing is released yet.` };
+    if (outvoted) return { state: 'proven', message: `Main is proven at ${short(head)} by ${provenText(full)}. ${failedText('Main\'s own check', main)} The full check holds the same tests and passed them.` };
     const headGoing = main.headRun && isActive(main.headRun);
     if (main.state === 'green' && (main.run.head_sha === head || !headGoing || head !== first || now() >= stopAt)) {
       return { state: 'proven', message: `Main is proven at ${short(head)}: its check passed at ${short(main.run.head_sha)} (${main.run.html_url}), and ${provenText(full)}.` };
