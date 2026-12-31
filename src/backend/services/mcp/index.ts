@@ -68,8 +68,7 @@ import { afterClosing, isClosing } from '@/backend/closing';
 import {
   acquireLease,
   closeAfterRunningCalls,
-  hasRunningCalls,
-  noteClientRestarted,
+  endsDuringCalls,
   pinServer,
   staysWhileInUse,
   unpinServer,
@@ -735,9 +734,7 @@ export class MCPService {
         const close = (patience?: SafeCloseOptions) => safelyCloseClient(replaced, config.name, config, patience);
         try {
           if (!closeAfterRunningCalls(replaced, config.name, config, close)) {
-            const interrupted = hasRunningCalls(replaced);
-            if (interrupted) noteClientRestarted(replaced);
-            const closed = await close(interrupted ? { gracePeriodMs: 0, killEscalationMs: 2000 } : undefined);
+            const closed = await close(endsDuringCalls(replaced));
             if (closed.isolation?.cleanupOutcome === 'unknown') throw new McpIsolationError('ISOLATION_UNAVAILABLE');
           }
         } catch (closeError) {
@@ -1257,9 +1254,7 @@ export class MCPService {
         try {
           const close = (patience?: SafeCloseOptions) => safelyCloseClient(closingClient, serverName, config, patience);
           if (options.afterRunningCalls && !teardownFailure && closeAfterRunningCalls(closingClient, serverName, config, close)) return;
-          const interrupted = hasRunningCalls(closingClient);
-          if (interrupted && !isClosing() && !config?.disabled) noteClientRestarted(closingClient);
-          const observation = await close(interrupted ? { gracePeriodMs: 0, killEscalationMs: 2000 } : undefined);
+          const observation = await close(endsDuringCalls(closingClient));
           if (teardownFailure) throw teardownFailure;
           return observation;
         }
@@ -1415,11 +1410,7 @@ export class MCPService {
       const config = await this.getServerConfig(serverName);
       const close = (patience?: SafeCloseOptions) => safelyCloseClient(existing, serverName, config || undefined, patience);
       try {
-        if (!expectedClient || !closeAfterRunningCalls(existing, serverName, config, close)) {
-          const interrupted = hasRunningCalls(existing);
-          if (interrupted) noteClientRestarted(existing);
-          await close(interrupted ? { gracePeriodMs: 0, killEscalationMs: 2000 } : undefined);
-        }
+        if (!expectedClient || !closeAfterRunningCalls(existing, serverName, config, close)) await close(endsDuringCalls(existing));
       } catch (closeError) {
           if (closeError instanceof McpRuntimeAuthorityRetirementError || closeError instanceof BundledFlujoWorkloadError) throw closeError;
         log.debug(
@@ -1769,10 +1760,7 @@ export class MCPService {
           }
         }
       }
-      if (!result.success && isClosing()) {
-        lease?.release();
-        return afterClosing();
-      }
+      if (!result.success && isClosing()) return afterClosing();
       log.info(`callTool: Called tool ${toolName} on ${serverName}`);
       return result;
     } catch (error) {

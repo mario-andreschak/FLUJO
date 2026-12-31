@@ -23,7 +23,11 @@ export function lineBrokeMessage(serverName: string): string {
     + 'already have done its work, so the outcome is unknown. Check the result before calling it again.';
 }
 
-export function serverRestartedMessage(serverName: string): string {
-  return `"${serverName}" was restarted while this tool call ran, so the call was interrupted before it finished. `
-    + 'You can try the call again.';
+export function endedDuringCallMessage(serverName: string): string {
+  return `"${serverName}" was stopped or restarted while this tool call ran. The tool may already have done `
+    + 'some of its work, so check the result before calling it again.';
+}
+
+export function endedBeforeCallMessage(serverName: string): string {
+  return `"${serverName}" was stopped or restarted before this tool call began. You can call it again.`;
 }

@@ -41,6 +41,7 @@ import {
   type McpRuntimeRecord,
   type McpRuntimeState,
 } from './lifecycleCoordinator';
+import type { SafeCloseOptions } from './connection';
 import { newestName } from './connectionNames';
 import { forgetRetiringServer, keepRetiringServer, retiringServerConfig } from './retiringServers';
 import { bundledWorkloadEndsWithin } from './trustedHost';
@@ -116,7 +117,7 @@ declare global {
   var __flujo_mcp_pool_counters: PoolCounters | undefined;
   var __flujo_mcp_pool_counters_by_workspace: Map<string, PoolCounters> | undefined;
   var __flujo_mcp_running_calls: Map<Client, RunningCalls> | undefined;
-  var __flujo_mcp_restarted_clients: WeakSet<Client> | undefined;
+  var __flujo_mcp_clients_ended_during_calls: WeakSet<Client> | undefined;
 }
 
 export const RETIREMENT_CHECK_MS = 1_000;
@@ -190,9 +191,17 @@ function runningCalls(): Map<Client, RunningCalls> {
   return global.__flujo_mcp_running_calls ??= new Map<Client, RunningCalls>();
 }
 
-export const hasRunningCalls = (client: Client): boolean => (runningCalls().get(client)?.calls ?? 0) > 0;
-export const noteClientRestarted = (client: Client): void => { (global.__flujo_mcp_restarted_clients ??= new WeakSet()).add(client); };
-export const wasClientRestarted = (client: Client): boolean => global.__flujo_mcp_restarted_clients?.has(client) === true;
+/** An app in the middle of a call hardly ends by itself. It gets a moment to finish what it writes. */
+const PATIENCE_DURING_CALLS: SafeCloseOptions = { gracePeriodMs: 2_000, killEscalationMs: 2_000 };
+
+/** For whoever closes `client` now although calls may run on it: they are told that FLUJO ended their app, and it ends soon. */
+export function endsDuringCalls(client: Client): SafeCloseOptions | undefined {
+  if (!runningCalls().get(client)?.calls) return undefined;
+  (global.__flujo_mcp_clients_ended_during_calls ??= new WeakSet()).add(client);
+  return PATIENCE_DURING_CALLS;
+}
+
+export const wasEndedDuringCalls = (client: Client): boolean => global.__flujo_mcp_clients_ended_during_calls?.has(client) === true;
 
 function callEnded(client: Client): void {
   const running = runningCalls().get(client);
