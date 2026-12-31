@@ -5,4 +5,4 @@ it ("Type 'undefined' is not assignable to type 'Request | NextRequest'"), and t
 type of `withWorkspaceRoute` refuses it already in `npm run typecheck`. A test hands a request over too.
 
 Enforced by:
-- `src/app/api/_workspace.ts`
+- the type of `withWorkspaceRoute` in `src/app/api/_workspace.ts`, checked by `npm run typecheck`
