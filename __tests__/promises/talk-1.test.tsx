@@ -409,6 +409,50 @@ const PROMISE_ROWS: PromiseRow[] = [
       }
     },
   },
+  {
+    promise: 'First N characters go with the message, and an earlier saved limit keeps counting',
+    run: async () => {
+      const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      await saveItem(StorageKey.SPEECH_SETTINGS, { chatAttachments: { maxTextCharacters: 1200 } });
+      const tag = `text-limit-${chats}`;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'seed',
+        text: `open ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [], level: 'never' },
+      });
+      await flujo.rest();
+
+      const page = await mountPage({ chatId: chat });
+      try {
+        await waitUntil(() => talkMessage(`open ${tag}`) !== undefined, { waitingFor: 'opened chat' });
+        const longText = `HEAD_${tag} ${'x'.repeat(2500)} TAIL_ONLY_${tag}`;
+        const file = new File([longText], 'notes.txt', { type: 'text/plain' });
+        await act(async () => {
+          page.store.addDraftFiles(chat, [file]);
+        });
+        await waitUntil(
+          () => {
+            const list = screen.queryByRole('list', { name: 'Files' });
+            return list !== null && within(list).queryByText(/the first 1,200 characters go with the message, the AI looks up the rest itself/) !== null;
+          },
+          { waitingFor: 'shortened text note on file chip' },
+        );
+
+        await typeInField(messageField(), `Check notes ${tag}`);
+        await act(async () => {
+          fireEvent.keyDown(messageField(), { key: 'Enter' });
+        });
+        await waitUntil(
+          () => lastAiHeard(`Check notes ${tag}`).includes(`HEAD_${tag}`),
+          { waitingFor: 'AI to receive first 1,200 characters' },
+        );
+        expect(lastAiHeard(`Check notes ${tag}`)).not.toContain(`TAIL_ONLY_${tag}`);
+      } finally {
+        page.unmount();
+      }
+    },
+  },
 ];
 
 describe('promises of talk-1', () => {
