@@ -17,6 +17,7 @@ import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
 import type { FileReference, SendMessage } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
+import { chooseOption } from '../helpers/chooseOption';
 import { RealChatServer } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
@@ -1725,6 +1726,90 @@ const rows: EverydayRow[] = [
       desk = await desk.reload('?area=history');
       await wait(() => screen.queryByRole('heading', { level: 1, name: 'Vera Steward' }) !== null, 'History tab loaded');
       desk.unmount();
+    },
+  },
+  {
+    what: 'writes a template with an app, makes an agent from it, changes it in two windows, goes back to the first version, copies it with what it learned, deletes, and brings back',
+    state: 'an app, and a first AI in the list that cannot use apps',
+    run: async () => {
+      const appName = nextId('reader-app');
+      await connectApp(appName, 'a page');
+      const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+      const { rolesService } = require('@/frontend/services/roles') as typeof import('@/frontend/services/roles');
+      const wordsOnly = await connectSecondAi(nextId('words-only'));
+      await modelService.changeModel(wordsOnly.id, { supportsTools: false, before: 'played' });
+      const press = async (name: string | RegExp, role = 'button') => {
+        const target = await screen.findByRole(role, { name });
+        await act(async () => { fireEvent.click(target); });
+      };
+      const type = async (label: string, value: string, role = 'textbox') => {
+        const field = await screen.findByRole(role, { name: label });
+        await act(async () => { fireEvent.change(field, { target: { value } }); });
+      };
+      const openTemplate = async (name: string) => {
+        await type('Search templates', name.toUpperCase(), 'searchbox');
+        await press(new RegExp(`^${name}`));
+        await screen.findByRole('button', { name: 'Create an agent' });
+      };
+
+      let page = await mountAgentsPage('/flows?new=template');
+      await press('New template');
+      await type('Name', 'Reader');
+      await type('What it does and how it works', 'You read books aloud.');
+      await screen.findByRole('combobox', { name: /^Apps it should have/ });
+      await chooseOption(/^Apps it should have/, appName);
+      await act(async () => { fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' }); });
+      await press('Create');
+      await screen.findByText(`Uses these apps: ${appName}`);
+      await press('Create an agent');
+      await wait(() => new URLSearchParams(window.location.search).has('flow'), 'the page of the new agent');
+      const agentId = new URLSearchParams(window.location.search).get('flow')!;
+      const agent = (await flowSvc().loadFlows({ refresh: true })).find(({ id }) => id === agentId)!;
+      const [step, connected] = ['process', 'mcp'].map(kind => agent.nodes.find(({ type }) => type === kind)?.data.properties);
+      expect(step).toMatchObject({ promptTemplate: 'You read books aloud.', boundModel: 'played' });
+      expect(connected).toMatchObject({ boundServer: appName, enabledTools: ['echo'] });
+
+      page = await page.reload('/flows?new=template');
+      await openTemplate('Reader');
+      await press('More for Reader');
+      await press('Edit', 'menuitem');
+      const template = (await rolesService.list()).roles.find(({ name }) => name === 'Reader')!;
+      await rolesService.update(template.id, { name: 'Book reader', expectedCurrentVersionId: template.currentVersionId });
+      await type('What it does and how it works', 'You read books aloud and answer questions.');
+      await press('Save');
+      await screen.findByRole('button', { name: 'More for Book reader' });
+      expect((await rolesService.list()).roles.find(({ id }) => id === template.id)).toMatchObject({
+        name: 'Book reader', prompt: 'You read books aloud and answer questions.', suggestedApps: [{ mcpServerName: appName }],
+      });
+
+      await restartFlujo();
+      page = await mountAgentsPage(`/flows?new=template&template=${template.id}`);
+      await press('Versions');
+      await screen.findByText('Version 3');
+      const uses = screen.getAllByRole('button', { name: 'Use this version' });
+      await act(async () => { fireEvent.click(uses.at(-1)!); });
+      await screen.findByText('Version 4');
+      expect((await rolesService.list()).roles.find(({ id }) => id === template.id)).toMatchObject({ name: 'Reader', prompt: 'You read books aloud.' });
+
+      const { addBehaviorToRole } = flujo.part<typeof import('@/backend/services/enduringAgents/roleAdmin')>('backend/services/enduringAgents/roleAdmin');
+      const { buildPrimaryRoleBehaviorSlot } =
+        flujo.part<typeof import('@/backend/services/enduringAgents/roleBehaviorDefaults')>('backend/services/enduringAgents/roleBehaviorDefaults');
+      await addBehaviorToRole(template.id, {
+        id: 'rolever_learned', migrationNotes: 'learned',
+        behavior: { ...buildPrimaryRoleBehaviorSlot(template.id, 'Reader'), key: 'voices', name: 'Speaks with several voices' },
+      });
+      await press('More for Reader');
+      await press('Duplicate', 'menuitem');
+      await screen.findByRole('button', { name: 'More for Reader copy' });
+      await press('Abilities');
+      expect(screen.getByText('Speaks with several voices')).toBeVisible();
+      await press('More for Reader copy');
+      await press('Delete', 'menuitem');
+      await press('Undo');
+      await wait(async () => (await rolesService.list()).roles.some(({ name }) => name === 'Reader copy'), 'the copy to be back');
+      expect(await screen.findByRole('button', { name: /^Reader copy/ })).toBeVisible();
+      page.unmount();
+      await modelService.deleteModel(wordsOnly.id);
     },
   },
 ];

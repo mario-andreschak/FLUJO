@@ -17,7 +17,7 @@ const log = createLogger('app/api/model/model-adapter');
  * Sanitize a model object before sending it to the frontend
  * This ensures sensitive data like API keys are never sent to the client
  */
-function sanitizeModelForFrontend(model: Model): Model {
+export function sanitizeModelForFrontend(model: Model): Model {
   // Create a copy to avoid modifying the original
   const sanitizedModel = { ...model };
 
