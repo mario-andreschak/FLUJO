@@ -576,10 +576,11 @@ describe('the day and the map', () => {
     await automate('Every Five Minutes', { trigger: { type: 'schedule', cron: '*/5 * * * *' } });
     await automate('Waits For A Call', { trigger: { type: 'webhook', token: randomUUID() } });
     await open(`${theList}?view=day`);
-    for (const name of ['Today', 'Many times a day', 'Start when something happens']) expect(await screen.findByRole('heading', { name })).toBeInTheDocument();
+    for (const name of ['Today', 'Start when something happens']) expect(await screen.findByRole('heading', { name })).toBeInTheDocument();
     await says(/Ran Today.*Now,/);
+    // Late in the evening only few starts are left today, so the whole next day shows what starts often.
     await press('Next day');
-    expect(await screen.findByRole('heading', { name: 'Starts on this day' })).toBeInTheDocument();
+    for (const name of ['Starts on this day', 'Many times a day']) expect(await screen.findByRole('heading', { name })).toBeInTheDocument();
     expect(window.location.search).toContain('day=');
     await press('Today');
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
