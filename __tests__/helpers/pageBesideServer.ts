@@ -3,7 +3,7 @@
  * restart of FLUJO loads everything anew, and FLUJO reaches its AI although there is a window.
  */
 import { createElement, type ComponentType, type PropsWithChildren } from 'react';
-import { act, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { letTheBrowserMeasure } from './browserParts';
 import { FetchXmlHttpRequest } from './uploadRequest';
 import { waitUntil, wordsOfPage } from './waitFor';
@@ -41,11 +41,11 @@ jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: P
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
 /** Opens the page at this address, by its file below `src/app/`, in the whole frame of the app. */
-export async function openPage(file: string, address: string) {
+export function openPage(file: string, address: string): void {
   window.history.replaceState(null, '', address);
   const { default: AppWrapper } = jest.requireActual<typeof import('@/frontend/components/AppWrapper')>('@/frontend/components/AppWrapper');
   const { default: Page } = jest.requireActual<{ default: ComponentType }>(`@/app/${file}`);
-  await act(async () => { render(createElement(AppWrapper, null, createElement(Page))); });
+  render(createElement(AppWrapper, null, createElement(Page)));
 }
 
 export const pageSays = (words: string) =>
@@ -57,8 +57,13 @@ export async function press(name: string | RegExp, part: HTMLElement = document.
   fireEvent.click(within(part).getByRole('button', { name }));
 }
 
-/** A browser nobody has used yet. */
+/**
+ * A browser nobody has used yet. The page lives in it as it does for a person: with `act` around every press, React can
+ * leave a part that loads at that moment waiting for good.
+ */
 export function newBrowser(): void {
+  configure({ eventWrapper: press => press() });
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
   letTheBrowserMeasure();
   globalThis.IntersectionObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof IntersectionObserver;
   Element.prototype.scrollTo = () => undefined;

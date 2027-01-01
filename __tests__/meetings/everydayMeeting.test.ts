@@ -126,7 +126,7 @@ describe('the first meeting of a person', () => {
     await press('Let some talk among themselves');
     await fill('What they talk about', 'Who bakes?');
     const group = within(await screen.findByRole('group', { name: 'Who is in the group' }));
-    for (const name of ['Agent', 'Agent (2)']) fireEvent.click(group.getByText(name));
+    for (const name of ['Agent', 'Agent (2)']) fireEvent.click(await group.findByText(name));
     await press('Let them talk');
     await flujo.ai.goOn('No yes of all.', 'We stay with Tuesday.');
     for (const words of ['The baker costs too much.', 'My aunt bakes.']) await allSay('You talk among yourselves now', words);

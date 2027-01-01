@@ -29,7 +29,7 @@ afterEach(async () => {
 
 describe('an agent for somebody else', () => {
   it('goes along as a file, works in the other FLUJO, and is taken back with everything it brought', async () => {
-    await openPage('flows/page', '/flows?flow=agent&mode=edit&tab=share');
+    openPage('flows/page', '/flows?flow=agent&mode=edit&tab=share');
     await press('Export or publish…');
     const share = await screen.findByRole('dialog', { name: 'Share as a package' });
     await press('Next', share);
@@ -45,7 +45,7 @@ describe('an agent for somebody else', () => {
     newBrowser();
     const noDirectory = await fetch('/api/registry/settings', { method: 'POST', body: JSON.stringify({ baseUrl: flujo.address }) });
     expect(noDirectory.ok).toBe(true);
-    await openPage('flows/page', '/flows');
+    openPage('flows/page', '/flows');
     await press('New agent');
     const choose = await screen.findByLabelText('From a file', { selector: 'input' });
     await act(async () => { fireEvent.change(choose, { target: { files: [file] } }); });
@@ -55,7 +55,7 @@ describe('an agent for somebody else', () => {
     const brought = agents.find(({ id }) => id !== 'agent')!.id;
 
     cleanup();
-    await openPage('(chats)/layout', `/?flow=${brought}`);
+    openPage('(chats)/layout', `/?flow=${brought}`);
     fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'Water the roses' } });
     await press('Send');
     await pageSays('Done.');
@@ -65,7 +65,7 @@ describe('an agent for somebody else', () => {
 
     cleanup();
     await flujo.restart();
-    await openPage('flows/page', '/flows?new=package');
+    openPage('flows/page', '/flows?new=package');
     await pageSays('Already installed');
     await press('More for Agent');
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
@@ -78,13 +78,13 @@ describe('an agent for somebody else', () => {
 
     cleanup();
     await flujo.restart();
-    await openPage('flows/page', '/flows?new=package');
+    openPage('flows/page', '/flows?new=package');
     await press('Recently deleted');
     const trash = await screen.findByRole('dialog', { name: /Recently deleted/ });
     await press('Restore', trash);
     await pageSays('Nothing was deleted recently.');
     cleanup();
-    await openPage('flows/page', '/flows?new=package');
+    openPage('flows/page', '/flows?new=package');
     await pageSays('1 agent · version 1.0.0');
   });
 });
