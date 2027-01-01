@@ -3150,6 +3150,7 @@ export class MeetingEngine {
       round = {
         id: roundId,
         number: roundNumber,
+        talked: (meeting.activeRound?.talked ?? meeting.roundNumber) + (phase === 'discussion' ? 1 : 0),
         phase,
         status: 'running',
         snapshotSeq: await latestMeetingSequence(meeting.id),
