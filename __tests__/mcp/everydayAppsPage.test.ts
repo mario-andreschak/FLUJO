@@ -237,8 +237,8 @@ const ROWS: readonly Row[] = [
     await waitUntil(() => copied.mock.calls.length === 2, { waitingFor: 'both copies' });
     expect(copied.mock.calls[0][0]).toContain('/mcp-proxy/rights');
     expect(JSON.parse(copied.mock.calls[1][0])).toMatchObject({ mcpServers: { rights: { url: copied.mock.calls[0][0] } } });
-    await waitUntil(async () => (await getAppConfig('rights'))?.sampling?.maxCallsPerMinute === 15, { waitingFor: 'the last choice to be saved' });
-    expect(await getAppConfig('rights')).toMatchObject({ exposeAsMcpServer: true, sampling: { enabled: true, modelId: 'played' } });
+    await waitUntil(async () => (await getAppConfig('rights'))?.exposeAsMcpServer === true, { waitingFor: 'the last choice to be saved' });
+    expect(await getAppConfig('rights')).toMatchObject({ sampling: { enabled: true, modelId: 'played', maxCallsPerMinute: 15 } });
     page.unmount();
   }],
   ['the menu of an app restarts, stars and copies, and keeps what another window changes', async () => {
