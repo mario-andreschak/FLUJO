@@ -54,6 +54,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readTraceLines } from './turn-trace-lines.mjs';
 import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 // ---------------------------------------------------------------- arguments
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -490,7 +491,7 @@ try {
   if (root && !keep) {
     // Remove the links first so cleanup can never reach the linked build or dependencies.
     for (const name of LINKED) await fs.rmdir(path.join(runtimeApp, name)).catch(() => undefined);
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(error => say(`Cleanup left ${root}: ${error.message}`));
+    await removeFolder(root).catch(error => say(`Cleanup left ${root}: ${error.message}`));
   } else if (root) say(`Kept ${root}`);
 }
 

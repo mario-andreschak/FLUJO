@@ -26,7 +26,7 @@
 // The Claude entry is renamed claude-haiku-5-5 here: this check never runs another Claude model.
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,6 +34,7 @@ import { OWNER_WRITE, call, newSealSecret, pause, startInstance, stopInstance, w
 import { gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { seedCredentials } from './harness-eval/run.mjs';
 import { readRuntimeModelTurns } from './persona-goal-acceptance/model-turn-archive.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -461,7 +462,7 @@ async function installPublished(version) {
     encoding: 'utf8', shell: process.platform === 'win32', timeout: 20 * 60_000, windowsHide: true,
   });
   if (installed.status !== 0) {
-    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    await removeFolder(folder);
     throw new Error(`could not install flujo-ai@${version}: ${(installed.stderr || installed.stdout || '').slice(-400)}`);
   }
   return { folder, root: path.join(folder, 'node_modules', 'flujo-ai') };
@@ -498,7 +499,7 @@ async function olderMachineSaysSo(a, sealSecret, instances) {
         await stopInstance(c).catch((error) => console.log(`! could not fully stop c: ${error.message}`));
         instances.splice(instances.indexOf(c), 1);
       }
-      await rm(install.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      await removeFolder(install.folder);
     }
   }
 }
@@ -642,7 +643,7 @@ async function main() {
     if (instances[1]) codexLogin = await keepNewestCodexLogin(instances[1]).catch((error) => ({ problem: error.message }));
     await Promise.all(instances.map((instance) => stopInstance(instance).catch((error) => console.log(`! could not fully stop ${instance.name}: ${error.message}`))));
     await new Promise((resolve) => { relay.server.close(resolve); relay.server.closeAllConnections?.(); });
-    for (const folder of [filesDirA, filesDirB]) await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    for (const folder of [filesDirA, filesDirB]) await removeFolder(folder);
   }
   const failed = results.filter((result) => !result.ok);
   await writeFile(path.join(proofDir, 'results.json'), `${JSON.stringify({ mode, at: new Date().toISOString(), codexLogin: { before: codexBefore, ...codexLogin }, results }, null, 2)}\n`);

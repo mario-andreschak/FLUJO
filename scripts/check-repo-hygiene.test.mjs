@@ -77,6 +77,7 @@ test('a script test that keeps its temp folder is flagged', () => {
   const found = findKeptTestFolders([
     { path: 'scripts/kept.test.mjs', text: make },
     { path: 'scripts/removed.test.mjs', text: `${make}\nafter(() => rmSync(folder, { recursive: true }));` },
+    { path: 'scripts/removed-with-patience.test.mjs', text: `${make}\nafter(() => removeFolder(folder));` },
     { path: 'scripts/tool.mjs', text: make },
   ]);
   assert.deepEqual(found.map(({ file }) => file), ['scripts/kept.test.mjs']);

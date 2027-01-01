@@ -3,6 +3,12 @@ import nextVitals from 'eslint-config-next/core-web-vitals';
 import nextTypescript from 'eslint-config-next/typescript';
 import flujo from './tooling/eslint-plugin-flujo/index.mjs';
 
+// docs/corrections/file-retries-use-shared-helper.md
+const NO_RETRY_AT_EVERY_LEVEL = {
+  selector: "CallExpression:not([callee.name='rmSync'], [callee.property.name='rmSync']) > ObjectExpression:has(> Property[key.name='recursive']) > Property[key.name='maxRetries']",
+  message: 'maxRetries tries again at every level of a folder: one program that still works deep inside keeps this going for hours. Use removeFolder from bin/remove-folder.mjs.',
+};
+
 export default defineConfig([
   // Unused eslint-disable comments are an error, not a warning (issue #457):
   // stale directives silently hide the day a rule starts mattering again, and
@@ -450,8 +456,12 @@ export default defineConfig([
       'no-restricted-syntax': ['error', {
         selector: "CallExpression[callee.property.name='waitForFunction'] > :function[async=true]",
         message: 'waitForFunction goes on at once with an async function, because a promise counts as true. Ask again and again with page.evaluate: waitUntilTrue in scripts/flujo-drive.mjs, or expect.poll in a Playwright test.',
-      }],
+      }, NO_RETRY_AT_EVERY_LEVEL],
     },
+  },
+  {
+    files: ['{bin,desktop,e2e}/**/*.{js,cjs,mjs,ts}'],
+    rules: { 'no-restricted-syntax': ['error', NO_RETRY_AT_EVERY_LEVEL] },
   },
   {
     // TypeScript finds a name nobody defined or imported in src and the tests; nothing else does in plain scripts.
