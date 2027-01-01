@@ -53,7 +53,9 @@ export async function found<Part>(find: () => Part | null | undefined, what: str
 }
 export const roleOf = (role: string, name: string | RegExp, within_: HTMLElement = document.body) => found(
   () => within(within_).queryAllByRole<HTMLInputElement>(role, { name })[0], `the ${role} "${name}"`);
-export const press = async (name: string | RegExp) => { fireEvent.click(await roleOf('button', name)); };
+export const press = async (name: string | RegExp) => {
+  fireEvent.click(await found(() => screen.queryAllByRole<HTMLButtonElement>('button', { name }).find(button => !button.disabled), `the button "${name}"`));
+};
 export const words = (text: string | RegExp) => found(() => screen.queryAllByText(text)[0], `"${text}"`);
 export const gone = (text: string | RegExp) => waitUntil(() => screen.queryAllByText(text).length === 0, { waitingFor: `"${text}" to be gone` });
 export const fieldOf = (name: string | RegExp) => found(() => screen.queryAllByLabelText<HTMLInputElement>(name)[0], `the field "${name}"`);
