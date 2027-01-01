@@ -28,7 +28,7 @@ export const pagePlannedExecutions = () =>
 
 export const pageFlowService = () => (require('@/frontend/services/flow') as typeof import('@/frontend/services/flow')).flowService;
 
-export const pageMcpService = () => (require('@/frontend/services/mcp') as typeof import('@/frontend/services/mcp')).mcpService;
+const pageMcpService = () => (require('@/frontend/services/mcp') as typeof import('@/frontend/services/mcp')).mcpService;
 
 export async function ensureSchedulerStarted(workspace?: string): Promise<void> {
   global.__flujo_shutdown_hooks_registered = true;
