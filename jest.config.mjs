@@ -18,7 +18,8 @@ const createJestConfig = nextJest({ dir: "./" });
 
 // Shared across both projects: the "@/" alias.
 const moduleNameMapper = {
-  '^@flujo-ai/avatar-sdk/native-voice$': '<rootDir>/node_modules/@flujo-ai/avatar-sdk/dist/native-voice.js',
+  '^@flujo-ai/avatar-sdk/(native-voice|world)$': '<rootDir>/node_modules/@flujo-ai/avatar-sdk/dist/$1.js',
+  '^@flujo-ai/avatar-sdk/eyes$': '<rootDir>/node_modules/@flujo-ai/avatar-sdk/dist/index.js',
   // A page loads the words of its language. Tests have all languages at once. SWC has made "@/" relative before.
   "^\\.{1,2}/(.*/)?loadedWords$": "<rootDir>/__tests__/helpers/allWords.ts",
   "^@/(.*)$": "<rootDir>/src/$1",

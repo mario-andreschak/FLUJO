@@ -3,6 +3,7 @@
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
 import '../../jest.setup.jsdom';
+import '../helpers/pageBesideServer';
 import React from 'react';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -16,44 +17,6 @@ import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(180_000);
-
-jest.mock('react', () => {
-  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts();
-  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
-});
-jest.mock('react-dom', () => (
-  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??= jest.requireActual('react-dom')
-));
-jest.mock('react-dom/client', () => (
-  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDomClient ??= jest.requireActual('react-dom/client')
-));
-jest.mock('react/jsx-runtime', () => (
-  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??= jest.requireActual('react/jsx-runtime')
-));
-jest.mock('undici', () => {
-  const actual = jest.requireActual('undici');
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
-  return {
-    ...actual,
-    fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
-      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
-      const { dispatcher: _dispatcher, ...rest } = init;
-      return ng.fetch(input, rest);
-    },
-  };
-});
-jest.mock('openai', () => {
-  const actual = jest.requireActual('openai');
-  class ServerOpenAIInJsdom extends actual.default {
-    constructor(opts: Record<string, unknown> = {}) {
-      super({ dangerouslyAllowBrowser: true, ...opts });
-    }
-  }
-  return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
-});
-jest.mock('next/navigation', () => jest.requireActual('../frontend/components/chatList/navigation'));
-jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
-jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
 let flujo: RealChatServer;
 let restoreMedia: (() => void) | undefined;
