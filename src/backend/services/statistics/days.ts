@@ -40,7 +40,7 @@ import {
 import { METRICS, tallyReader } from './numbers';
 import { inBackground } from './pace';
 import { RangeTotals, type TotalsHead } from './rangeTotals';
-import { isFiltered } from './selection';
+import { isFiltered, writtenAs } from './selection';
 
 const log = createLogger('backend/services/statistics/days');
 const pack = promisify(gzip);
@@ -207,8 +207,7 @@ const idOf = (line: string): string => JSON.parse(/^\{"id":("(?:[^"\\]|\\.)*")/.
 
 /** A run can only match when each filter finds one of its values in it, so the other lines need no parsing. */
 function mayMatch({ filters, runs }: Wanted): (line: string) => boolean {
-  const wanted = filters
-    && Object.values(filters).map((values: readonly string[]) => values.map(value => JSON.stringify(value)));
+  const wanted = filters && Object.values(filters).map((values: readonly string[]) => values.flatMap(writtenAs));
   return line => Boolean(wanted?.every(values => values.some(value => line.includes(value))) || runs?.has(idOf(line)));
 }
 
