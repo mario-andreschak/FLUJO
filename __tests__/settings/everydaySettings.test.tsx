@@ -2,8 +2,7 @@
  * @jest-environment ./jest.environment.jsdom.cjs
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
-import '../../jest.setup.jsdom';
-import '../helpers/pageBesideRealServer';
+import '../helpers/pageBesideServer';
 import React from 'react';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import { letTheBrowserMeasure } from '../helpers/browserParts';

@@ -25,10 +25,10 @@ jest.mock('react-dom', () => mockKept('react-dom'));
 jest.mock('react-dom/client', () => mockKept('react-dom/client'));
 jest.mock('react/jsx-runtime', () => mockKept('react/jsx-runtime'));
 jest.mock('undici', () => {
-  const node = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
+  const { nodeItself } = jest.requireActual<typeof import('./nodeParts')>('./nodeParts');
   return {
     ...jest.requireActual('undici'),
-    fetch: (input: RequestInfo | URL, { dispatcher: _dispatcher, ...init }: RequestInit & { dispatcher?: unknown } = {}) => node.fetch(input, init),
+    fetch: (input: RequestInfo | URL, { dispatcher: _dispatcher, ...init }: RequestInit & { dispatcher?: unknown } = {}) => nodeItself().fetch(input, init),
   };
 });
 jest.mock('openai', () => {
