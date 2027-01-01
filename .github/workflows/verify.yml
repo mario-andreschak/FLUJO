@@ -39,7 +39,7 @@ jobs:
     name: Production build (${{ matrix.os }})
     # Keep required check labels stable while holding Linux on the qualified OS.
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -205,6 +205,7 @@ jobs:
     name: Release safety (${{ matrix.os }})
     # Keep required check labels stable while holding Linux on the qualified OS.
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -418,7 +419,7 @@ jobs:
   test-part:
     name: test part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -527,7 +528,7 @@ jobs:
   container-smoke:
     name: Container image smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

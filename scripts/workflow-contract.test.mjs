@@ -13,16 +13,19 @@ import {
 
 const directory = new URL('../.github/workflows/', import.meta.url);
 const smokeStep = files => files['verify.yml'].jobs['mcp-artifact-smoke'].steps.find(step => step.run?.includes('npm run smoke:mcp-artifacts'));
-const readWorkflows = () => Object.fromEntries(readdirSync(directory).filter((file) => /\.ya?ml$/.test(file) && file !== 'verify.yml')
-  .map((file) => [file === 'verify-full.yml' ? 'verify.yml' : file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
+const mainFiles = () => Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
+  .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
+const readWorkflows = () => {
+  const { 'verify-full.yml': full, ...files } = mainFiles();
+  return { ...files, 'verify.yml': full };
+};
 
 test('repository workflows retain mandatory verification and immutable direct action dependencies', () => {
   assertFullWorkflowContract(readWorkflows());
 });
 
 test('the main bridge runs genuine required jobs and the broad workflow remains manual', () => {
-  const files = Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
-    .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
+  const files = mainFiles();
   assertWorkflowContract(files);
   assert.equal(files['verify.yml'].jobs['production-build'].strategy.matrix.os.length, 1);
   assert.equal(files['verify-full.yml'].jobs['production-build'].strategy.matrix.os.length, 2);
@@ -31,8 +34,6 @@ test('the main bridge runs genuine required jobs and the broad workflow remains 
 });
 
 test('main checks every supported Node at the same time, right after each was verified', () => {
-  const mainFiles = () => Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
-    .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
   const build = files => files['verify.yml'].jobs['production-build'];
   const smoke = files => build(files).steps.find(step => step.run?.includes('smoke:mcp-artifacts:each-node'));
   for (const [change, why] of [
@@ -988,6 +989,20 @@ for (const [label, change, expected = /run the whole suite on Node 22\.23\.4 too
     assertTestsOnNode22Job(files['verify.yml']);
     change(files);
     assert.throws(() => assertFullWorkflowContract(files), expected);
+  });
+}
+
+for (const [label, change] of [
+  ['a check without a time limit', job => { delete job['timeout-minutes']; }],
+  ['a check that may stand still for three hours', job => { job['timeout-minutes'] = 180; }],
+]) {
+  test(`both checks refuse ${label}`, () => {
+    for (const file of ['verify.yml', 'verify-full.yml']) {
+      const files = mainFiles();
+      assertWorkflowContract(files);
+      change(files[file].jobs['release-safety']);
+      assert.throws(() => assertWorkflowContract(files), /The check release-safety needs timeout-minutes of at most 45/);
+    }
   });
 }
 

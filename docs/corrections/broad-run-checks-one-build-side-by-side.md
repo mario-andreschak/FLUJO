@@ -19,12 +19,16 @@ Windows, starts it and lets it answer one chat. It is the only other place that 
 
 The kept build stays for a week, so a failed job can run again days later.
 
+Every check has a time limit of at most 45 minutes, more than twice what the longest one has ever taken. On January 1, 2027
+a check on Windows stood still for more than an hour, and would have held up the whole run for three.
+
 Enforced by:
 - `sharedBuildAt` in `scripts/workflow-contract.mjs`
 - `assertProductionQualificationJobs` in `scripts/workflow-contract.mjs`
 - `assertBuildOnNode22Job` in `scripts/workflow-contract.mjs`
 - `assertBrowserChecksJob` in `scripts/workflow-contract.mjs`
 - `assertContainerSmoke` in `scripts/workflow-contract.mjs`
+- `assertChecksEnd` in `scripts/workflow-contract.mjs`
 - `scripts/workflow-contract.test.mjs`
 - `scripts/required-check-workflow.test.mjs`
 - `scripts/verification-contract.test.mjs`

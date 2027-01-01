@@ -939,7 +939,22 @@ export function assertReleaseSweepRunsByDefault(workflow) {
   if (!/--total-timeout \d+/.test(text)) fail('must pass --total-timeout to run.mjs, so the sweep writes its report before the job time runs out.');
 }
 
+/** More than twice as long as the longest check has ever taken. */
+const LONGEST_CHECK_MINUTES = 45;
+/** Runs only when a person asks for it, and nothing waits for it. */
+const isOnRequest = (job) => job.if?.includes('inputs.persona_memory_profile');
+
+/** A check that stands still is ended soon, not after GitHub's six hours: every release waits for the slowest one. */
+export function assertChecksEnd(workflow) {
+  for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
+    if (!(job['timeout-minutes'] <= LONGEST_CHECK_MINUTES) && !isOnRequest(job)) {
+      throw new Error(`The check ${id} needs timeout-minutes of at most ${LONGEST_CHECK_MINUTES}. One that takes longer belongs in parts that run side by side.`);
+    }
+  }
+}
+
 export function assertFullWorkflowContract(workflows, { mainIntegration = false } = {}) {
+  assertChecksEnd(workflows['verify.yml']);
   assertInstallerProvenance(workflows['installer.yml']);
   assertSignedInWinGetSetup(workflows);
   assertReleaseSweepReportsOnly(workflows['release-sweep.yml']);

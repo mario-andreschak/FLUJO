@@ -33,7 +33,7 @@ jobs:
     name: Production build (${{ matrix.os }})
     # Keep required check labels stable while holding Linux on the qualified OS.
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -138,7 +138,7 @@ jobs:
   build-on-node-22:
     name: Build on Node 22 (${{ matrix.os }})
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -169,7 +169,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -228,7 +228,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -278,7 +278,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -318,7 +318,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -393,7 +393,7 @@ jobs:
     name: Installed Windows build acceptance (windows-latest)
     needs: production-build
     runs-on: windows-latest
-    timeout-minutes: 150
+    timeout-minutes: 45
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
@@ -464,7 +464,7 @@ jobs:
   image-acceptance:
     name: Docker image acceptance
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -512,6 +512,7 @@ jobs:
     name: Release safety (${{ matrix.os }})
     # Keep required check labels stable while holding Linux on the qualified OS.
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -659,7 +660,7 @@ jobs:
   codeql:
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -751,7 +752,7 @@ jobs:
   test-part:
     name: test part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -861,7 +862,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -928,7 +929,7 @@ jobs:
   container-smoke:
     name: Container image smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -974,7 +975,7 @@ jobs:
     name: Tests about programs and files on Windows, part ${{ matrix.part }} of 4
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1014,7 +1015,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1161,7 +1162,7 @@ jobs:
   desktop-systems:
     name: Desktop systems (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1224,7 +1225,7 @@ jobs:
   contributor-guide:
     name: Contributor guide (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1265,7 +1266,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 105
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1365,7 +1366,7 @@ jobs:
         screen: [desktop, 360px]
         part: [texts, controls, pages]
     runs-on: ubuntu-24.04
-    timeout-minutes: 105
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1420,7 +1421,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 105
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1483,7 +1484,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1530,7 +1531,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
