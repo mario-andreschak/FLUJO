@@ -53,7 +53,7 @@ const unpack = promisify(gunzip);
  * `RUN_FILTERS`, `CALL_FILTERS` or `Cell` needs it too: columns made before
  * know nothing of it.
  */
-export const FORMAT = 2;
+export const FORMAT = 3;
 
 interface MadeFrom {
   format: number;

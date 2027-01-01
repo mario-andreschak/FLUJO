@@ -242,3 +242,37 @@ describe('everyday work that begins in Help', () => {
     expect(report.value).not.toContain('secret');
   });
 });
+
+describe('everyday looks at Usage', () => {
+  const rowsOf = async (name: string) => within(await found(() => screen.queryByRole('table', { name }), `the table "${name}"`))
+    .getAllByRole('rowheader').map(({ textContent }) => textContent);
+
+  it('counts all chats with an AI alone as one row, which leads to their numbers and back', async () => {
+    for (const chat of ['first', 'second']) {
+      const answerer = { kind: 'ai', id: 'played', name: 'played' } as const;
+      await flujo.api().sendMessage(chat, { clientId: chat, text: 'Ask the AI itself', when: 'now', setup: { ...realSetup, answerer } });
+    }
+    await send('with-an-agent');
+    await flujo.rest();
+    await openApp('/');
+    await follow('Usage');
+    fireEvent.click(await found(() => screen.queryByRole('tab', { name: 'By agent' }), 'the tab of the agents'));
+    await linkOf('Agent');
+    const names = await rowsOf('By agent');
+    expect(names.filter(name => /Without an agent|Quick Chat|first|second/.test(name!))).toEqual(['Without an agent']);
+
+    await follow('Without an agent');
+    await wordsOf('Agent: Without an agent');
+    await press('Single runs');
+    const runs = await found(() => screen.queryAllByText('Without an agent · Done').length, 'the single runs');
+    expect(runs).toBeGreaterThanOrEqual(2);
+    await wordsOf(`${runs} of ${runs}`);
+    expect(screen.queryByText(/^Agent ·/)).toBeNull();
+
+    await press('Close');
+    await isGone(() => screen.queryByRole('dialog'), 'the list');
+    window.history.back();
+    await found(() => screen.queryByRole('tab', { name: 'By agent', selected: true }), 'the table that was left');
+    expect(await rowsOf('By agent')).toEqual(names);
+  });
+});

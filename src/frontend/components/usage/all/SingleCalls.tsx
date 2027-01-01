@@ -8,6 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { statisticsService, type StatisticsDashboardFilters } from '@/frontend/services/statistics';
 import type { StatisticsDetailKind, StatisticsDetailResponse, StatisticsDetailRow } from '@/shared/types/statistics';
 import { ReadingBar } from '../Reading';
+import { useOwnWords } from '../useRowNames';
 import { useUsageWords } from '../useUsageWords';
 
 export interface SingleCallsProps {
@@ -20,8 +21,9 @@ export interface SingleCallsProps {
 function useSingleCallWords() {
   const { t, formatDayAndTime } = useI18n();
   const words = useUsageWords();
+  const agents = useOwnWords().flows ?? {};
   const titleOf = (row: StatisticsDetailRow): string => {
-    if (row.kind === 'run') return `${row.flowName ?? row.flowId ?? row.runId} · ${t(`usage.status.${row.status}`)}`;
+    if (row.kind === 'run') return `${row.flowName ?? agents[row.flowId ?? ''] ?? row.flowId ?? row.runId} · ${t(`usage.status.${row.status}`)}`;
     if (row.kind === 'tool') return `${row.toolName ?? row.toolId} · ${t(`usage.status.${row.outcome}`)}`;
     return `${row.subflowName ?? row.subflowId} · ${t(`usage.status.${row.outcome}`)}`;
   };

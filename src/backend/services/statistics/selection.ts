@@ -1,4 +1,6 @@
-import type { StatisticsDimension, StatisticsFilters } from '@/shared/types/statistics';
+import { STATISTICS_WITHOUT_AGENT, type StatisticsDimension, type StatisticsFilters } from '@/shared/types/statistics';
+import { isHelperFlowId } from '@/utils/shared/helperFlowId';
+import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import type { Cell, RunPart } from './dayRecords';
 
 type FilterKey = keyof StatisticsFilters;
@@ -8,12 +10,16 @@ export type CallField = Exclude<keyof Cell, 'kind' | 'slot' | 'n' | 's'>;
 export type Call = Pick<Cell, 'kind' | CallField>;
 export type Place = [StatisticsDimension, string];
 
+/** A chat with an AI alone and a helper for one task each run an agent nobody saved: together they are one row. */
+const agentOf = ({ head: { flow } }: RunPart): string | undefined =>
+  isQuickChatFlowId(flow) || isHelperFlowId(flow) ? STATISTICS_WITHOUT_AGENT : flow;
+
 /** What a run itself is filtered by. */
 export const RUN_FILTERS = {
   personaIds: run => run.head.persona?.personaId,
   activityIds: run => run.head.persona?.activityId,
   behaviorRevisionIds: run => run.head.persona?.behaviorRevisionId,
-  flowIds: run => run.head.flow,
+  flowIds: agentOf,
   plannedExecutionIds: run => run.head.plannedExecution,
   sources: run => run.head.source,
   revisionIds: run => run.head.revision,
