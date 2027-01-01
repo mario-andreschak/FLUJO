@@ -140,6 +140,23 @@ const ROWS: readonly Row[] = [
     expect(await within(sheet).findByText(/FLUJO found no apps in letter\.txt and empty\.json\./)).toBeVisible();
     await waitUntil(async () => (await savedNames()).includes('from-file'), { waitingFor: 'the app of the file that can be read' });
   }],
+  ['what is typed into the technical details stays until it is saved or taken back', async () => {
+    await addApp({ name: 'typed', args: ['one'] });
+    await addApp({ name: 'other' });
+    let page = await mountAppsPage('/mcp?server=typed');
+    await click('Technical details');
+    fireEvent.change(await screen.findByRole('textbox', { name: /^Arguments/ }), { target: { value: 'one\ntwo words' } });
+    await openApp('other');
+    await openApp('typed');
+    expect(await screen.findByRole('textbox', { name: /^Arguments/ })).toHaveValue('one\ntwo words');
+    await click('Save and restart');
+    await waitUntil(async () => JSON.stringify(await getAppConfig('typed')).includes('["one","two words"]'), { waitingFor: 'the arguments to be saved' });
+    page = await page.reload();
+    await click('Technical details');
+    expect(await screen.findByRole('textbox', { name: /^Arguments/ })).toHaveValue('one\ntwo words');
+    expect(screen.queryByRole('button', { name: 'Save and restart' })).toBeNull();
+    page.unmount();
+  }],
   ['deleting a used app says so in its chats, and "Recently deleted" brings it back to its agent', async () => {
     await addApp({ name: 'shared', env: { REGION: 'eu' } });
     await addApp({ name: 'switched-off' });

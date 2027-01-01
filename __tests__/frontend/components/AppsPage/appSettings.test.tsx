@@ -2,7 +2,7 @@ import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ThemeProvider } from '@mui/material/styles';
 import AppSettings from '@/frontend/components/mcp/page/AppSettings';
-import { useAppValueDrafts } from '@/frontend/components/mcp/page/useAppValueDrafts';
+import { useAppDrafts } from '@/frontend/components/mcp/page/useAppDrafts';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { app } from './app';
@@ -22,9 +22,8 @@ const typeKey = () => fireEvent.change(screen.getByLabelText('MAIL_KEY'), { targ
 
 it('lets the window close without a question once the app with unsaved values is gone', () => {
   const mayClose = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
-  const { result } = renderHook(useAppValueDrafts);
-  result.current.set('mail:env', []);
-  result.current.set('mail:headers', []);
+  const { result } = renderHook(useAppDrafts);
+  result.current.set('mail', { env: [], headers: [] });
   expect(mayClose()).toBe(false);
   result.current.forget('mail');
   expect(mayClose()).toBe(true);
