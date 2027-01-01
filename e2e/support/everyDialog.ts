@@ -65,7 +65,9 @@ export function settledIn(page: Page, patienceMs = 2_000): () => Promise<void> {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) asked.clear();
     asked.set(request, Date.now());
   });
-  for (const end of ['requestfinished', 'requestfailed'] as const) page.on(end, request => { asked.delete(request); });
+  const hasEnded = (request: Request) => { asked.delete(request); };
+  page.on('requestfinished', hasEnded);
+  page.on('requestfailed', hasEnded);
   const isWaiting = () => {
     for (const [request, since] of asked) if (Date.now() - since > patienceMs) staysOpen.add(pathOf(request));
     return [...asked.keys()].some(request => !staysOpen.has(pathOf(request)));
