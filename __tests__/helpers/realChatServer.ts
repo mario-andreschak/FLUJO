@@ -245,13 +245,16 @@ class Way {
 type Act = (...what: unknown[]) => unknown;
 const FILE_ACTS = ['appendFile', 'chmod', 'close', 'datasync', 'read', 'readFile', 'readv', 'stat', 'sync', 'truncate', 'utimes', 'write', 'writeFile', 'writev'];
 
-/** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
+/**
+ * A new FLUJO removes the locks of an ended process by itself, also one that was just being given back. Here both are the
+ * same process, so it would wait for them.
+ */
 export async function removeLocks(dataFolder: string): Promise<void> {
   const workspaces = path.join(dataFolder, 'workspaces');
   for (const workspace of await fs.readdir(workspaces)) {
     const db = path.join(workspaces, workspace, 'db');
     const names = await fs.readdir(db, { recursive: true }).catch(() => []);
-    await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(path.join(db, name), { force: true })));
+    await Promise.all(names.filter(name => /\.lock(\.|$)/.test(name)).map(name => fs.rm(path.join(db, name), { force: true })));
   }
 }
 
