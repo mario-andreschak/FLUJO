@@ -15,6 +15,7 @@ import type { Model } from '@/shared/types/model';
 import AiField from '../AiField';
 import { Toggle } from '../steps/forms/parts';
 import type { NewPage } from '../useAgentsAddress';
+import { aiOfNewAgent } from './newAgent';
 import type { AgentWish, useBuildAgent } from './useBuildAgent';
 
 const OTHER_WAYS = [
@@ -39,7 +40,7 @@ export default function DescribeAgent({ wish, onWish, building, models, onConnec
   const empty = useDoing();
   const picker = useRef<HTMLInputElement>(null);
   const text = wish.text ?? '';
-  const model = models?.find(({ id }) => id === wish.modelId) ?? models?.[0];
+  const model = models?.find(({ id }) => id === wish.modelId) ?? aiOfNewAgent(models ?? []);
   const { isBusy, steps, failed } = building;
 
   return (
