@@ -30,7 +30,7 @@ function useOffers(machineId: string) {
   const [read, setRead] = useState<{ entry?: FleetDirectoryEntry; problem?: FleetProblem } | null>(null);
   useEffect(() => {
     let isCurrent = true;
-    void fleetRequest<{ machines?: FleetDirectoryEntry[] }>(FLEET_API.directory, { timeoutMs: READ_TIMEOUT_MS }, translate.current).then((result) => {
+    void fleetRequest<{ machines?: FleetDirectoryEntry[] }>(FLEET_API.directoryOf(machineId), { timeoutMs: READ_TIMEOUT_MS }, translate.current).then((result) => {
       if (!isCurrent) return;
       if (!result.ok) {
         setRead({ problem: result.problem });

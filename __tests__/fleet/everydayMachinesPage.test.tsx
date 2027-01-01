@@ -219,13 +219,17 @@ it('connects by an invitation, gives the machine its name, and says since when i
   await words(/^Not reachable from .* to /);
 });
 
-it('uses an AI, an agent and an app of another machine here', async () => {
+it('uses an AI, an agent and an app of another machine here, and asks no other machine for it', async () => {
+  await connect(laptop, 'Laptop');
   await connect(other, 'Studio PC');
+  asked = [];
   await press('Use here…');
   for (const [name, here] of [['Big one', 'Big one · Studio PC'], ['Writer', 'Writer · Studio PC'], ['Files', 'Files · Studio PC']]) {
     await press(`Use ${name} here`);
     await words(`Used here as “${here}”`);
   }
+  expect(asked.some(call => call.startsWith(THERE) && call.includes('/api/fleet/offers'))).toBe(true);
+  expect(asked.filter(call => call.includes('/api/fleet/offers') && !call.startsWith(THERE))).toEqual([]);
 
   await press('Stop using Writer');
   await roleOf('button', 'Use Writer here');
