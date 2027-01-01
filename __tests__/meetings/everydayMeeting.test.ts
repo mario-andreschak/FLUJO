@@ -68,6 +68,14 @@ describe('the first meeting of a person', () => {
     await press('Send');
     await allSay('And for a very small shop?', 'Little Pot.');
     await pageSays('Little Pot.');
+    await press(/^Who should answer/);
+    await press(/^Agent/, await screen.findByRole('dialog', { name: 'Who should answer' }));
+    await fill('Message', 'What speaks against it?');
+    await press('Send');
+    await allSay('What speaks against it?', 'The neighbor sells pots.', 1);
+    await pageSays('The neighbor sells pots.');
+    expect(flujo.ai.thinkersAbout('')).toBe(0);
+    expect(screen.getByRole('button', { name: /^Who should answer/ }).textContent).toContain('Everybody');
     await press('One more round');
     await allSay('And for a very small shop?', 'Tiny Pot.');
     await pageSays('Tiny Pot.');
