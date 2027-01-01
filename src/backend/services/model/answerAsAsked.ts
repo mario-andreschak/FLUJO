@@ -16,7 +16,10 @@ export interface AskedOfTheAi {
 
 type Attempt = Pick<CompletionInput, 'model' | 'outputSchema'>;
 
-const refusedEfforts = new Set<string>();
+const ASKED_AGAIN_AFTER_MS = 60 * 60_000;
+
+/** Until when an AI is not asked for an effort it refused. */
+const refusedUntil = new Map<string, number>();
 
 const isStopped = (error: unknown): boolean => error instanceof Error && error.name === 'AbortError';
 
@@ -32,14 +35,14 @@ export async function answerAsAsked<Answer>(
 ): Promise<Answer> {
   const overrides = typeof effort === 'string' ? overridesForEffort(model, effort) : undefined;
   const effortKey = JSON.stringify([model.provider, model.baseUrl, model.name, overrides]);
-  const asWanted = refusedEfforts.has(effortKey) ? model : applyModelOverrides(model, overrides);
+  const asWanted = Date.now() < (refusedUntil.get(effortKey) ?? 0) ? model : applyModelOverrides(model, overrides);
 
   const attempt = async ([next, ...simpler]: Attempt[]): Promise<Answer> => {
     const isEffortLeftOut = effort !== undefined && next.model === model;
     if (isEffortLeftOut) onEffortLeftOut?.();
     try {
       const answer = await ask(next);
-      if (isEffortLeftOut && asWanted !== model) refusedEfforts.add(effortKey);
+      if (isEffortLeftOut && asWanted !== model) refusedUntil.set(effortKey, Date.now() + ASKED_AGAIN_AFTER_MS);
       return answer;
     } catch (error) {
       if (simpler.length === 0 || !mayAskAgain() || isStopped(error) || cannotAnswerNow(error)) throw error;
