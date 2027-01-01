@@ -29,7 +29,7 @@ export default function AiField({ models, onPick, onConnect, ...field }: AiField
   return (
     <PickField
       {...field}
-      placeholder={t(models ? 'agentEdit.model.choose' : 'common.loading')}
+      placeholder={t('agentEdit.model.choose')}
       options={models?.map(model => ({ id: model.id, name: nameOfModel(model), problem: problemOf(model) })).toSorted((a, b) => compareNames(a.name, b.name))}
       onPick={id => { const picked = models?.find(model => model.id === id); if (picked) onPick(picked); }}
       action={onConnect && { label: t('agentEdit.model.another'), onSelect: onConnect }}
