@@ -690,7 +690,7 @@ export interface SendMessage {
   timeZone?: string;
   /** In a meeting: the one who is to answer. Without it everybody hears it and may answer. */
   to?: { id: string; name: string };
-  /** The chat only tries an agent, so the next new chat does not begin like it. */
+  /** The chat only tries an agent or asks FLUJO's helper, so the next new chat does not begin like it. */
   isTrial?: true;
 }
 

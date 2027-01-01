@@ -16,6 +16,7 @@ import {
   aggregateStatistics,
   statisticsRanking,
 } from '@/backend/services/statistics/aggregation';
+import { FORMAT } from '@/backend/services/statistics/days';
 import { statisticsDetails } from '@/backend/services/statistics/details';
 import { startOfDay } from '@/backend/services/statistics/timeZones';
 import type { StatisticsAggregateRequest, StatisticsDetailRow, StatisticsFilters, StatisticsRankingRow } from '@/shared/types/statistics';
@@ -262,7 +263,7 @@ describe('usage numbers for any range of days', () => {
           if (what === 'are missing') await fs.rm(target);
           else if (what === 'are damaged') await fs.writeFile(target, 'not what it was');
           else if (kind !== 'runs') {
-            await fs.writeFile(target, (await fs.readFile(target, 'latin1')).replace('"format":2', '"format":0'), 'latin1');
+            await fs.writeFile(target, (await fs.readFile(target, 'latin1')).replace(`"format":${FORMAT}`, '"format":0'), 'latin1');
           }
         }
       }
@@ -330,7 +331,7 @@ describe('usage numbers for any range of days', () => {
         const wrong = {
           'are missing': undefined,
           'are damaged': right.subarray(0, 700),
-          'come from another version': Buffer.from(right.toString('latin1').replace('"format":2', '"format":0'), 'latin1'),
+          'come from another version': Buffer.from(right.toString('latin1').replace(`"format":${FORMAT}`, '"format":0'), 'latin1'),
         }[what];
         await fs.rm(target);
         if (wrong) await fs.writeFile(target, wrong);

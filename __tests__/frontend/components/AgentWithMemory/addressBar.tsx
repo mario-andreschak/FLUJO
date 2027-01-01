@@ -19,16 +19,22 @@ for (const name of ['pushState', 'replaceState'] as const) {
   };
 }
 
+type LinkProps = React.AnchorHTMLAttributes<HTMLAnchorElement> & {
+  href: string; prefetch?: boolean; replace?: boolean; onNavigate?: (event: React.MouseEvent) => void;
+};
+
 /** For jest.mock('next/link'). */
 export const linkModule = {
   __esModule: true,
-  default: ({ href, onClick, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
+  default: ({ href, onClick, prefetch: _prefetch, replace: _replace, onNavigate, ...props }: LinkProps) => (
     <a
       {...props}
       href={href}
       onClick={(event) => {
         onClick?.(event);
+        if (event.defaultPrevented || props.target) return;
         event.preventDefault();
+        onNavigate?.(event);
         window.history.pushState(null, '', href);
       }}
     />
