@@ -60,7 +60,7 @@ import { A2A_MODEL_PROVIDER } from '@/shared/a2aModels';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
-import { currentDataDir, makeMachine, removeMachines } from './fleetMachines';
+import { keepAgentsApart, makeMachine, removeMachines } from './fleetMachines';
 
 jest.mock('@/backend/services/fleet/programCheck', () => ({
   missingPrograms: jest.fn(async (config: { command?: string }) => config.command === 'uvx' ? ['the program "uvx"'] : []),
@@ -70,11 +70,7 @@ const EVERYTHING: FleetScope[] = ['read', 'chat', 'models', 'tools', 'operate', 
 let desk: TestMachine;
 let laptop: TestMachine;
 
-/** Agents are cached once per process, so each machine gets a cache of its own. */
-const agentCaches = new Map<string, Flow[] | null>();
-Object.defineProperty(flowService, 'flowsCache', {
-  get: () => agentCaches.get(currentDataDir()) ?? null, set: value => { agentCaches.set(currentDataDir(), value); },
-});
+const agentCaches = keepAgentsApart();
 
 const on = <T>(machine: TestMachine, work: () => Promise<T>): Promise<T> => machine.run(work);
 
