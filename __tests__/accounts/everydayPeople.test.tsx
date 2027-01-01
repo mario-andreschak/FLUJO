@@ -3,6 +3,8 @@
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
 import '../helpers/pageBesideServer';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -53,6 +55,12 @@ async function signInAsSomebodyNew(name: string): Promise<{ owner: Send; id: str
   const { user } = await (await owner('POST', '/api/accounts/users', { name, displayName: name, password: PASSWORD })).json();
   await send('POST', '/api/accounts/session', { name, password: PASSWORD });
   return { owner, id: user.id };
+}
+/** The person of this browser is in a team with a workspace of its own. */
+async function joinTeam(owner: Send, userId: string, team: string, workspace: string): Promise<void> {
+  const { team: { id: teamId } } = await (await owner('POST', '/api/accounts/teams', { name: team })).json();
+  await owner('POST', '/api/workspaces', { name: workspace, teamId });
+  await owner('PATCH', '/api/accounts/teams', { teamId, member: { userId, role: 'member' } });
 }
 const isGone = (find: () => unknown, what: string) => waitUntil(() => !find(), { waitingFor: `${what} to go` });
 
@@ -191,5 +199,120 @@ describe('everyday work where people sign in', () => {
     await owner('PATCH', '/api/accounts/teams', { teamId: team.id, member: { userId: id, role: 'member' } });
     await isGone(() => screen.queryByText(/You can look here/), 'the sentence');
     await waitUntil(() => screen.getAllByRole('switch').some(control => !control.hasAttribute('disabled')), { waitingFor: 'a switch to work' });
+  });
+
+  it('a member finds every part of the settings, and one sentence where only others may change something', async () => {
+    const { owner, id } = await signInAsSomebodyNew('emil');
+    await joinTeam(owner, id, 'Kitchen', 'kitchen');
+    for (const [part, sentence] of [
+      ['updates', 'Only an admin may see and change this.'],
+      ['folderAccess', 'Only the owner or an admin of this workspace may change this.'],
+      ['network', 'Only an admin may see and change this.'],
+      ['backup', 'Only the owner or an admin of this workspace may see and change this.'],
+      ['agentCapacity', 'Only an admin may see and change this.'],
+    ]) {
+      await openApp(`/settings?section=${part}&workspace=kitchen`);
+      await wordsOf(sentence);
+      await isGone(() => document.querySelector('main [aria-busy="true"], main [role="progressbar"]'), `the waiting in "${part}"`);
+      expect([part, screen.queryAllByRole('alert').map(({ textContent }) => textContent)]).toEqual([part, []]);
+    }
+  });
+
+  it('a person signs out a lost computer, and a program only works as long as its token counts', async () => {
+    await signInAsSomebodyNew('finn');
+    const lost = await browserOf('finn');
+    const isIn = async (who: Send) => (await (await who('GET', '/api/accounts/session')).json()).user !== null;
+    await openApp(`${PEOPLE}&workspace=finn`);
+    await press('Sign out on A device without a name');
+    await waitUntil(async () => !(await isIn(lost)), { waitingFor: 'the lost computer to be signed out' });
+    expect(await isIn(send)).toBe(true);
+
+    await press('Your API tokens');
+    await fill('Token label', 'my script');
+    await press('Create token');
+    await wordsOf('Copy this token now. It is not shown again.');
+    const { value: token } = await fieldOf('New token');
+    const models = async () => (await ask('/v1/models?workspace=finn', { headers: { Authorization: `Bearer ${token}` } })).status;
+    expect(await models()).toBe(200);
+    await press('Revoke my script');
+    await waitUntil(async () => await models() === 401, { waitingFor: 'the token to count no more' });
+  });
+
+  it('somebody hears who deleted their workspace and brings it back', async () => {
+    const { owner } = await signInAsSomebodyNew('gerda');
+    await openApp('/?workspace=gerda');
+    await found(() => screen.queryByRole('textbox', { name: 'Message' }), 'the message box');
+    expect((await owner('DELETE', '/api/workspaces', { name: 'gerda' })).status).toBe(200);
+    await wordsOf(/gerda.*deleted/i);
+    await press('Bring it back');
+    await isGone(() => screen.queryByRole('dialog'), 'the page over the workspace');
+    expect((await send('GET', '/api/flow?workspace=gerda')).status).toBe(200);
+  });
+
+  it('when the list of people is gone every page says so, and goes on with what was typed once it is back', async () => {
+    await signInAsSomebodyNew('hanna');
+    const list = path.join(process.env.FLUJO_DATA_DIR!, 'accounts');
+    await openApp('/?workspace=hanna');
+    fireEvent.input(await found(() => screen.queryByRole('textbox', { name: 'Message' }), 'the message box'), { target: { value: 'Still here' } });
+    await fs.rename(list, `${list}-away`);
+    await wordsOf('The list of people of this FLUJO is missing');
+    expect((await send('GET', '/api/flow?workspace=hanna')).status).toBe(503);
+    await fs.rename(`${list}-away`, list);
+    await isGone(() => screen.queryByText('The list of people of this FLUJO is missing'), 'the page about the list');
+    expect(await found(() => screen.queryByRole('textbox', { name: 'Message' }), 'the message box')).toHaveValue('Still here');
+  });
+
+  it('keys with a password wait for it after a restart, for whoever may open them, and the chats can be read meanwhile', async () => {
+    const { owner, id } = await signInAsSomebodyNew('ines');
+    await joinTeam(owner, id, 'Office', 'office');
+    await send('POST', '/api/accounts/session', { name: 'owner', password: PASSWORD });
+    await openApp('/settings?section=encryption&workspace=office');
+    await fill('New password', 'the keys of the office');
+    await fill('Confirm password', 'the keys of the offices');
+    await press('Protect with this password');
+    await wordsOf('Passwords do not match.');
+    await fill('Confirm password', 'the keys of the office');
+    await press('Protect with this password');
+    await wordsOf('Your keys are protected now.');
+
+    await flujo.restart();
+    await send('POST', '/api/accounts/session', { name: 'ines', password: PASSWORD });
+    await openApp('/models?workspace=office');
+    await wordsOf('The keys of office are locked');
+    await wordsOf(/^owner can unlock them\./);
+    await press('Read the chats meanwhile');
+    await wordsOf(/^The keys of office are locked\./);
+    await found(() => screen.queryByRole('textbox', { name: 'Message' }), 'the message box');
+    await press('Unlock');
+    await fill('Password of office', 'the keys of the house');
+    await press('Unlock');
+    await wordsOf('That is not the password of office.');
+    await (await browserOf('owner'))('POST', '/api/encryption/secure?workspace=office', { action: 'authenticate', password: 'the keys of the office' });
+    await isGone(() => screen.queryByText('The keys of office are locked'), 'the lock');
+  });
+
+  it('a member reads who may use the computer, and is no longer refused once an admin lets everybody use an app', async () => {
+    const { owner, id } = await signInAsSomebodyNew('jan');
+    await joinTeam(owner, id, 'Workshop', 'workshop');
+    await openApp('/mcp?workspace=workshop');
+    await press('Add an app');
+    fireEvent.change(await fieldOf(/^What do you need/), { target: { value: 'npx -y some-app' } });
+    await press(/^Add the app this command starts/);
+    await wordsOf(/This app runs as a program on the computer of FLUJO\..*Nothing was saved\./);
+
+    await openApp('/mcp?workspace=workshop&app=bash');
+    await wordsOf(/^This app reaches every file on the computer it runs on\./);
+    const use = () => send('POST', '/api/mcp/servers/bash/tools/bash?workspace=workshop', { args: { command: 'echo here' } }).then(answer => answer.text());
+    expect(await use()).toContain('reaches every file');
+
+    await send('POST', '/api/accounts/session', { name: 'owner', password: PASSWORD });
+    await openApp('/mcp?workspace=workshop');
+    await wordsOf(/^jan wanted to use “Commands” here\./);
+    await press('Let everybody here use it');
+    await isGone(() => screen.queryByText(/^jan wanted to use/), 'the question');
+    await send('POST', '/api/accounts/session', { name: 'jan', password: PASSWORD });
+    expect(await use()).not.toContain('reaches every file');
+    await openApp('/mcp?workspace=workshop&app=bash');
+    await wordsOf('Everybody here can use it');
   });
 });
