@@ -117,6 +117,15 @@ describe('everyday work in Settings', () => {
     expect(await fieldOf('Helpers working at once')).toHaveValue('7');
     expect(await settingOf('Pause automations then')).toBeChecked();
     expect(await fieldOf('Tell me when a month costs more than')).toHaveValue('1000');
+
+    await typeInto('Tell me when a month costs more than', '1.234,50');
+    await isSaved(await fieldOf('Tell me when a month costs more than'));
+    await typeInto('Helpers working at once', '');
+    await isSaved(await fieldOf('Helpers working at once'));
+    await openSettings('running');
+    await shows(async () => (await fieldOf('Tell me when a month costs more than')).value === '1234.5', 'the new amount');
+    await press('Set the numbers yourself');
+    expect(await fieldOf('Helpers working at once')).toHaveValue('');
   });
 
   it('lets a second chat wait for its place when only one agent may work at once', async () => {
