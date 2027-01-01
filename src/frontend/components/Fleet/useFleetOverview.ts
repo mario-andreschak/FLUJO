@@ -34,6 +34,8 @@ export interface FleetOverviewState {
 }
 
 const KEEP_EVENTS = 200;
+/** Asked for what came after this, the live stream brings everything that happened. */
+const BEFORE_EVERYTHING = 'start';
 const REFRESH_AFTER_MS = 600;
 /** What the picture shows of this machine, and what the others said. */
 const SHOWN: readonly ChangeTopic[] = ['agents', 'chats', 'connections', 'fleet', 'meetings', 'models', 'personas', 'servers', 'teams'];
@@ -101,7 +103,9 @@ export function useFleetOverview(): FleetOverviewState {
     const url = fresh ? `${FLEET_API.overview}?refresh=1` : FLEET_API.overview;
     const run: Promise<boolean> = fleetRequest<FleetOverview>(url, { timeoutMs: OVERVIEW_TIMEOUT_MS }, translate.current).then((result) => {
       if (result.ok && isOverview(result.data)) {
-        setOverview(withDefaults(result.data));
+        const read = withDefaults(result.data);
+        setOverview(read);
+        lastEventId.current ??= read.events.at(-1)?.id ?? BEFORE_EVERYTHING;
         setProblem(null);
         setRefreshedAt(Date.now());
         setRetryDelay((pause) => (pause === null ? null : 0));

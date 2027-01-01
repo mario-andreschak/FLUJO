@@ -192,6 +192,19 @@ async function connect(machine: TestMachine, name: string): Promise<void> {
   await roleOf('button', /^Meetings/);
 }
 
+it('opens the machine that took the invitation while nobody looked at the page', async () => {
+  await open();
+  await press('Add a machine');
+  await press(/^Invite another computer/);
+  await words('Waiting for the other computer…');
+  const { value: invite } = await fieldOf('Invite link');
+  look(false);
+  await at<FleetLinkResult>(other, '/api/fleet/links', { invite });
+  look(true);
+  await words('Working there');
+  expect(window.location.search).toBe(`?machine=${(await links())[0].machineId}`);
+});
+
 it('connects by an invitation, gives the machine its name, and says since when it is away', async () => {
   await connect(other, 'Studio PC');
   await waitUntil(async () => (await at<FleetOverview>(other, '/api/fleet')).thisMachine.name === 'Studio PC',
