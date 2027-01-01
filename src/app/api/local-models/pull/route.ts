@@ -2,6 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { createNdjsonStreamResponse } from '@/backend/utils/ndjsonStream';
 import { formatPullProgress } from '@/backend/services/ollama';
+import { connectLocalAi } from '@/backend/services/ollama/connect';
 import { loadLocalAi, stopLoading } from '@/backend/services/ollama/loading';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -20,7 +21,7 @@ async function modelOf(request: NextRequest): Promise<string | Response> {
 /**
  * POST /api/local-models/pull { model } loads an AI in Ollama and streams how far it is as NDJSON
  * {@link import('@/shared/types/streaming').CommandStreamEvent}s. The loading goes on when the reader leaves, and asking
- * again joins it. It touches no secrets, so it needs no unlocked FLUJO.
+ * again joins it. The AI is connected at the end. Loading touches no secrets, so it needs no unlocked FLUJO.
  */
 async function POST_handler(request: NextRequest) {
   const model = await modelOf(request);
@@ -29,7 +30,7 @@ async function POST_handler(request: NextRequest) {
   return createNdjsonStreamResponse(async (emit, signal) => {
     emit({ type: 'status', phase: 'running', message: `Pulling ${model}…` });
     try {
-      await loadLocalAi(model, ({ loadedBytes, totalBytes }, line) => {
+      await loadLocalAi(model, connectLocalAi, ({ loadedBytes, totalBytes }, line) => {
         emit(line.error ? { type: 'stderr', data: line.error } : { type: 'stdout', data: formatPullProgress(line) });
         if (totalBytes) emit({ type: 'progress', loadedBytes, totalBytes });
       }, signal);

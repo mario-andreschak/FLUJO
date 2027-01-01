@@ -11,6 +11,7 @@
 import '../../jest.setup.jsdom';
 import React from 'react';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
@@ -2275,6 +2276,76 @@ const rows: FurtherRow[] = [
         expect(names()[2]).toContain('Reader (copy)');
         view.unmount();
       } finally {
+        await cleanupWorkspace(ws);
+      }
+    },
+  },
+  {
+    what: 'loads an AI of this computer from an Ollama at another address, closes the window before it is there, and finds it connected',
+    state: 'an empty workspace, and an Ollama that takes its time to load',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('local-ai'));
+      const tags: string[] = [];
+      let finishLoading = () => {};
+      const loaded = new Promise<void>(resolve => { finishLoading = resolve; });
+      const ollama = createServer((req, res) => void (async () => {
+        let text = '';
+        for await (const chunk of req) text += chunk;
+        const { model } = JSON.parse(text || '{}') as { model?: string };
+        const answers: Partial<Record<string, () => unknown>> = {
+          '/api/tags': () => ({ models: tags.map(name => ({ name })) }),
+          '/api/show': () => ({ model_info: { 'made-up.context_length': 262_144 } }),
+          '/api/create': () => { tags.push(model!); return { status: 'success' }; },
+          '/api/pull': () => { tags.push(model!); return { status: 'success' }; },
+        };
+        if (req.url === '/api/pull') {
+          const saying = setInterval(() => res.write(`${JSON.stringify({ digest: 'a', total: 100e9, completed: 40e9 })}\n`), 100);
+          await loaded;
+          clearInterval(saying);
+        }
+        const answer = answers[req.url ?? ''];
+        res.statusCode = answer ? 200 : 404;
+        res.end(`${JSON.stringify(answer?.() ?? {})}\n`);
+      })());
+      await new Promise<void>(resolve => ollama.listen(0, '127.0.0.1', resolve));
+      const address = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`;
+      const memory = jest.spyOn(os, 'totalmem').mockReturnValue(16e9);
+      try {
+        resetBrowserWorkspace(ws, `/models?workspace=${encodeURIComponent(ws)}`);
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+        const AiModelsPage =
+          (require('@/frontend/components/models/page/AiModelsPage') as typeof import('@/frontend/components/models/page/AiModelsPage')).default;
+        const view = await mountShell(h(AiModelsPage));
+        await press('Add an AI');
+        await press(/^An AI that runs here/);
+        await press('Ollama runs on another computer');
+        await typeInto('FLUJO_OLLAMA_URL', address);
+        await act(async () => { fireEvent.blur(screen.getByRole('dialog').querySelector('input[name="FLUJO_OLLAMA_URL"]')!); });
+        const [offer] = await screen.findAllByRole('button', { name: /: Load$/ });
+        await act(async () => { fireEvent.click(offer); });
+        await screen.findByText(/^40 of 100 GB loaded/);
+        view.unmount();
+        expect(await modelService.readModels()).toEqual([]);
+
+        finishLoading();
+        await wait(async () => (await modelService.readModels()).length > 0, 'the loaded AI to be connected by itself');
+        const again = await mountShell(h(AiModelsPage));
+        await wait(() => document.querySelector('[data-model-id]') !== null, 'the AI in the list');
+        expect(await modelService.readModels()).toEqual([expect.objectContaining({
+          name: `${tags[0]}-flujo`, displayName: tags[0], baseUrl: `${address}/v1`, contextWindow: 200_000, supportsTools: true,
+        })]);
+        await press('Add an AI');
+        await press(/^An AI that runs here/);
+        await press(`${tags[0]}: Use`);
+        await noSheet();
+        expect(await modelService.readModels()).toHaveLength(1);
+        again.unmount();
+      } finally {
+        finishLoading();
+        memory.mockRestore();
+        delete process.env.FLUJO_OLLAMA_URL;
+        ollama.closeAllConnections();
+        await new Promise(resolve => ollama.close(resolve));
         await cleanupWorkspace(ws);
       }
     },
