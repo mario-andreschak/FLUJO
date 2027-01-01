@@ -1,10 +1,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import Help from '@/frontend/components/Help';
+import { answerOf } from '../../helpers/browserParts';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter, usePathname: () => '/docs' }));
-const mockCreate = jest.fn();
-jest.mock('@/frontend/services/chat', () => ({ chatService: { createConversation: (...sent: unknown[]) => mockCreate(...sent) } }));
 const mockModels = jest.fn();
 jest.mock('@/frontend/services/model', () => ({ modelService: { tryLoadModels: () => mockModels() } }));
 jest.mock('@/frontend/components/BugReport/BugReportButton', () => ({ __esModule: true, default: () => <button>Report a problem</button> }));
@@ -15,16 +14,18 @@ const mockTour = {
 jest.mock('@/frontend/contexts/TourContext', () => ({ useTour: () => mockTour }));
 
 const originalFetch = global.fetch;
-const answers = jest.fn();
+const sent = jest.fn();
 const itsAgent = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
-  mockCreate.mockResolvedValue({});
   mockModels.mockResolvedValue([{ id: 'one', name: 'One', supportsTools: true }]);
-  answers.mockResolvedValue({ ok: true });
+  sent.mockReturnValue(answerOf({}));
   itsAgent.mockReturnValue({ isDeleted: false });
-  global.fetch = ((address: string, sent?: RequestInit) => address === '/api/flow/built-in'
-    ? Promise.resolve({ ok: true, status: 200, headers: new Headers(), json: async () => itsAgent(sent?.method) }) : answers(address, sent)) as never;
+  global.fetch = (async (address: string, { method, body }: RequestInit = {}) => {
+    if (address === '/api/flow/built-in') return answerOf(itsAgent(method));
+    if (address === '/v1/chat/new-chat') return answerOf({ answerer: { kind: 'agent', id: 'default-agent-flujo', name: 'FLUJO' }, level: 'matters' });
+    return sent(address, JSON.parse(body as string));
+  }) as never;
   window.location.hash = '';
 });
 afterAll(() => { global.fetch = originalFetch; });
@@ -39,28 +40,28 @@ it('starts a chat with the helper of FLUJO and opens it', async () => {
   render(<Help />);
   expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
   await ask(' How do I add an app? ');
-  const [chat] = mockCreate.mock.calls[0];
-  expect(chat).toMatchObject({ title: 'How do I add an app?', flowId: 'default-agent-flujo' });
-  const [address, sent] = answers.mock.calls[0];
-  expect(address).toBe('/v1/chat/completions');
-  expect(JSON.parse(sent.body)).toMatchObject({
-    messages: [{ role: 'user', content: 'How do I add an app?' }], metadata: { conversationId: chat.id, appendMessages: 'true' },
+  expect(sent.mock.calls[0][1]).toMatchObject({
+    text: 'How do I add an app?', setup: { answerer: { kind: 'agent', id: 'default-agent-flujo' }, level: 'matters' }, isTrial: true,
   });
-  expect(mockRouter.push).toHaveBeenCalledWith(`/chat?conversation=${chat.id}`);
+  const [, chat] = /conversations\/([^/]+)\/messages/.exec(sent.mock.calls[0][0])!;
+  expect(mockRouter.push).toHaveBeenCalledWith(`/chat?conversation=${chat}`);
 });
 
 it('offers to bring its agent back when that is deleted, and asks it then', async () => {
   itsAgent.mockImplementation((method) => ({ isDeleted: method !== 'POST' }));
   render(<Help />);
   expect(await screen.findByText(/The agent FLUJO.*is deleted/)).toBeInTheDocument();
-  mockCreate.mockImplementation(async () => { expect(itsAgent).toHaveBeenLastCalledWith('POST'); });
+  sent.mockImplementation(() => {
+    expect(itsAgent).toHaveBeenLastCalledWith('POST');
+    return answerOf({});
+  });
   await ask('How do I add an app?');
   expect(mockRouter.push).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(/The agent FLUJO.*is deleted/)).not.toBeInTheDocument();
 });
 
 it('keeps the question when it did not get through', async () => {
-  answers.mockResolvedValueOnce({ ok: false, status: 503 });
+  sent.mockReturnValueOnce(answerOf({ error: 'FLUJO starts' }, 503));
   render(<Help />);
   await ask('How do I add an app?');
   expect(screen.getByRole('alert')).toHaveTextContent('It is still here');
@@ -68,7 +69,7 @@ it('keeps the question when it did not get through', async () => {
   expect(screen.getByRole('button', { name: 'Ask' })).toBeEnabled();
   expect(mockRouter.push).not.toHaveBeenCalled();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ask' })); });
-  expect(mockCreate).toHaveBeenCalledTimes(1);
+  expect(sent.mock.calls[1]).toEqual(sent.mock.calls[0]);
   expect(mockRouter.push).toHaveBeenCalledTimes(1);
 });
 
