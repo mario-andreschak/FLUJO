@@ -15,8 +15,11 @@ const COUNTED: readonly ChangeTopic[] = ['usage'];
 
 const USUALLY: MonthSpending = { month: '', usd: 0, isForYou: true };
 
-/** "5", "5.50" and "5,50"; nothing for no amount. */
-const amountOf = (text: string): number | null => (text.trim() ? Number(text.trim().replace(',', '.')) : null);
+/** What separates the thousands in "1,000", "1.000" and "1 000". */
+const SEPARATORS = /\s|(?<!^0)[.,](?=\d{3}(?!\d))/g;
+
+/** "5", "5.50", "5,50" and "1,000"; nothing for no amount. */
+const amountOf = (text: string): number | null => (text.trim() ? Number(text.trim().replace(SEPARATORS, '').replace(',', '.')) : null);
 
 /** After how much money in a month FLUJO tells the person, and whether automations rest from then on. */
 export default function MonthAmountSettings() {

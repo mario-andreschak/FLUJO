@@ -10,6 +10,14 @@ beforeEach(() => {
   answerRequests();
 });
 
+it('has the microphone unless it was turned off in Settings', async () => {
+  const { unmount } = await openBox({ server: openedChat(), chat: 'a' });
+  expect(screen.getByRole('button', { name: 'Speak instead of typing' })).toBeInTheDocument();
+  unmount();
+  await openBox({ server: openedChat(), chat: 'a', speech: { enabled: false } });
+  expect(screen.queryByRole('button', { name: 'Speak instead of typing' })).toBeNull();
+});
+
 describe('sending', () => {
   it('sends with Enter, empties the box and keeps the cursor in it', async () => {
     const { server } = await openBox({ server: openedChat(), chat: 'a' });

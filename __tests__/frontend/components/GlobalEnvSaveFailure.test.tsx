@@ -34,7 +34,7 @@ describe('global variable saves that the server refuses (#1509)', () => {
     await waitFor(() => expect(storage).not.toBeNull());
 
     await act(async () => {
-      await expect(storage!.setGlobalEnvVars({ A: { value: '1', metadata: { isSecret: false } } })).rejects.toThrow('App is locked');
+      await expect(storage!.setGlobalEnvVars({ A: { value: '1', metadata: { isSecret: false } } }, { seen: {} })).rejects.toThrow('App is locked');
     });
   });
 });
@@ -73,12 +73,12 @@ describe('global variable saves that succeed (#1509)', () => {
     await waitFor(() => expect(Object.keys(storage?.globalEnvVars ?? {})).toHaveLength(2));
 
     await act(async () => {
-      await storage!.setGlobalEnvVars({ NEW_NAME: { value: 'masked:********', metadata: { isSecret: true } } }, { renames: { NEW_NAME: 'OLD_NAME' } });
+      await storage!.setGlobalEnvVars({ NEW_NAME: { value: 'masked:********', metadata: { isSecret: true } } }, { renames: { NEW_NAME: 'OLD_NAME' }, seen: storage!.globalEnvVars });
     });
     expect(Object.keys(storage!.globalEnvVars).sort()).toEqual(['KEEP_SECRET', 'NEW_NAME', 'OLD_NAME']);
 
     await act(async () => {
-      await storage!.setGlobalEnvVars({}, { removed: ['OLD_NAME'] });
+      await storage!.setGlobalEnvVars({}, { removed: ['OLD_NAME'], seen: storage!.globalEnvVars });
     });
     expect(Object.keys(storage!.globalEnvVars).sort()).toEqual(['KEEP_SECRET', 'NEW_NAME']);
     expect(asked).toEqual([{ NEW_NAME: null }, { OLD_NAME: 'o1' }]);
