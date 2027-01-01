@@ -9,6 +9,7 @@ import path from 'node:path';
 import { after, before, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const onWindows = process.platform === 'win32';
 const bin = pathToFileURL(path.join(import.meta.dirname, '..', 'bin', '/')).href;
@@ -84,7 +85,7 @@ after(async () => {
   for (const launcher of launchers) launcher.kill('SIGKILL');
   await fs.writeFile(path.join(sandbox, 'test-is-over'), '');
   await delay(1_000);
-  await fs.rm(sandbox, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeFolder(sandbox);
 });
 
 it('a killed server leaves only what stands apart from it, and another FLUJO works on', async () => {

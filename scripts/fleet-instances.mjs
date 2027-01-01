@@ -2,12 +2,13 @@
 // call it, and stop it again with its temporary data folder. Used by fleet-two-machines.mjs and fleet-ui-real.mjs.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, open, rm } from 'node:fs/promises';
+import { mkdtemp, open } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, instanceEnv, waitForExit } from './flujo-drive.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const OWNER_WRITE = { 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
@@ -53,7 +54,7 @@ export async function startInstance(name, { mode, proofDir, sealSecret, extraEnv
   try {
     await prepare?.(dataDir);
   } catch (error) {
-    await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    await removeFolder(dataDir);
     throw error;
   }
   const distDir = mode === 'dev' ? `.next-fleet-check-${name}-${port}` : undefined;
@@ -91,8 +92,8 @@ export async function endInstance(instance, signal = 'SIGKILL') {
 /** Stops a FLUJO started by `startInstance` and removes its data folder (and its dev build folder). */
 export async function stopInstance(instance) {
   await endInstance(instance, 'SIGTERM');
-  await rm(instance.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-  if (instance.distDir) await rm(path.join(ROOT, instance.distDir), { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  await removeFolder(instance.dataDir);
+  if (instance.distDir) await removeFolder(path.join(ROOT, instance.distDir));
 }
 
 /** Waits until the instance answers its fleet card (the route compiles on first use in dev mode). */

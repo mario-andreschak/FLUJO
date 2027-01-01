@@ -28,6 +28,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { makeAcceptanceFolder } from './acceptance-folder.mjs';
 import { validateCandidate } from './npm-release.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 import { cleanupSmokeSandbox, observeSmokeChild, stopSmokeChild, withSmokeCleanup, withTimeout } from './mcp-smoke-cleanup.mjs';
 import { approveSmokeServer, createSmokeOperator } from './smoke-bundled-operator.mjs';
 import { assertNoRefusal, findServerConfig, qualifyUnderLocks } from './smoke-file-locks.mjs';
@@ -568,7 +569,7 @@ async function smokePackedArtifacts(candidateDirectory) {
     stop: async () => {
       if (appObservation) await stopSmokeChild(appObservation, 'installed flujo CLI');
     },
-    remove: fs.rm,
+    remove: removeFolder,
     sandbox,
   }), async () => { if (operator) await operator.restore(); }))).catch((error) => {
     const logs = appLogs.join('');

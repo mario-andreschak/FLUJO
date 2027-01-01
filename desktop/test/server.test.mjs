@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { START_AGAIN, TRY_AGAIN } from '../../bin/versions.mjs';
 import { ASKS_FOR_A_START, FlujoServer, answers, endTree } from '../src/server.mjs';
+import { removeFolder } from '../../bin/remove-folder.mjs';
 
 const launcher = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'launcher.mjs');
 const QUICK = { pollMs: 20, watchMs: 30, watchMisses: 2, restartWaitsMs: [10, 10, 10], stopMs: 500 };
@@ -22,7 +23,7 @@ async function playing(t, play, { timing, startWithComputer, end, ...extra } = {
   const server = new FlujoServer({ node: process.execPath, launcher, environment, logFile, startWithComputer, end, timing: { ...QUICK, ...timing } });
   const seen = [];
   server.on('state', (state) => seen.push(state));
-  t.after(async () => { await server.stop(); await rm(directory, { recursive: true, force: true, maxRetries: 10 }); });
+  t.after(async () => { await server.stop(); await removeFolder(directory); });
   const reach = async (name, count = 1) => {
     while (seen.filter((state) => state.name === name).length < count) await new Promise((resolve) => server.once('state', resolve));
     return seen.filter((state) => state.name === name)[count - 1];

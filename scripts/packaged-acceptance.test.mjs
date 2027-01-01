@@ -23,6 +23,7 @@ import {
 } from './packaged-acceptance/targets.mjs';
 import { syntheticState } from './maintainer-synthetic-state.mjs';
 import { UNCOUNTED_CONTAINER } from './uncounted-instance.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = path.join(root, 'scripts', 'fixtures', 'packaged-acceptance-app.mjs');
@@ -30,7 +31,7 @@ const abs = (...parts) => path.resolve(os.tmpdir(), ...parts);
 
 async function sandbox(t) {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'flujo-packaged-acceptance-test-')));
-  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => removeFolder(directory));
   for (const name of ['data', 'logs', 'app']) await mkdir(path.join(directory, name));
   return directory;
 }

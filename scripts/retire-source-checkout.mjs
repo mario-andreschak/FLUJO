@@ -20,6 +20,7 @@ import { execFile } from 'node:child_process';
 import { lstat, readFile, readdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 export const PLAN_FILE = '.flujo-retire-source.json';
 const OFFICIAL_ORIGIN = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)mario-andreschak\/flujo(?:\.git)?\/?$/i;
@@ -121,7 +122,7 @@ async function removeEach(folder, relatives, failures) {
       try {
         if (await exists(target)) {
           // rm unlinks junctions and symbolic links instead of following them.
-          await rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+          await removeFolder(target);
           removed += 1;
         }
       } catch (error) {

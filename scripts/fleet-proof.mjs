@@ -1,8 +1,9 @@
 // What the real Fleet checks (fleet-routes-check, fleet-two-machines, fleet-cloud-real) share for their output: one
 // printed line per piece of text from a FLUJO, and a private proof folder that does not pile up.
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 /**
  * Text from a FLUJO as one printed line. Line breaks and other control characters show as \n, \r, \u001b and so on,
@@ -40,7 +41,7 @@ export async function settleProofFolder(folder, passed) {
   if (!folder.made) return `Proof kept in ${folder.dir}`;
   if (!passed) return `Proof kept in ${folder.dir} (some checks failed; remove the folder when done with it)`;
   try {
-    await rm(folder.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    await removeFolder(folder.dir);
     return `Every check passed, so the proof folder ${folder.dir} was removed (--proof-dir <folder> keeps it)`;
   } catch (error) {
     return `Could not remove the proof folder ${folder.dir}: ${oneLine(error instanceof Error ? error.message : error)}`;

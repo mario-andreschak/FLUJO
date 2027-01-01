@@ -43,6 +43,7 @@ import {
   F7_SERVER_NAME, GOAL_CHAT_OPENER, f7FlowId, f7FlowName, f7Flows, f7Result, loadF7Cases,
   observeConversation, scoreF7, startF7Mcp, startF7Oracle,
 } from './f7.mjs';
+import { removeFolder } from '../../bin/remove-folder.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -300,7 +301,7 @@ async function round(options) {
     if (launched && !options.keep) await drive(['stop'], log).catch((error) => log(`Could not stop FLUJO: ${error.message}`));
     await mcp.close();
     await oracle?.close();
-    if (!options.keep) await fs.rm(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => undefined);
+    if (!options.keep) await removeFolder(data).catch(() => undefined);
   }
 }
 
