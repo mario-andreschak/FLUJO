@@ -413,7 +413,8 @@ jobs:
       - name: Check that conversation saves always heal (TLA+ model)
         run: npm run check:formal -- --unless-released
 
-  # The main suite, split over four machines; the job "test" below joins the results (scripts/test-parts.cjs).
+  # The main suite on the Node that FLUJO ships, split over four machines; the job "test" below joins the results
+  # (scripts/test-parts.cjs).
   test-part:
     name: test part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
@@ -428,10 +429,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '22.23.4'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm ci --include=dev
       # Workspace creation and migration exercise the shipped package payloads.
       # A clean checkout has no compiled dist until this explicit prerequisite.
@@ -580,10 +581,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '22.23.4'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm ci --include=dev
       - name: Build the standalone MCP packages
         run: npm run build:mcp

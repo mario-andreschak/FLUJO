@@ -1,3 +1,4 @@
+import { BROWSER_PARTS } from '../e2e/browserParts.mjs';
 import { assertClosedPullRequestsEndTheirChecks, assertRequiredCheckWorkflow } from './required-check-workflow.mjs';
 import { FULL_JOB_IDS, FULL_CHECK_NAMES as REQUIRED_CHECK_NAMES, GATED_JOB_IDS, REQUIRED_CHECK_NAMES as MAIN_CHECK_NAMES, TEST_STAGES_IN_PARTS } from './verification-contract.mjs';
 import { CI_NODE_PROFILES } from './verify-ci-node.mjs';
@@ -27,6 +28,8 @@ const PRODUCTION_BUILD_PATHS = Object.freeze(['.next/', '!.next/cache/', 'mcp-se
 const DAYS_TO_RUN_FAILED_JOBS_AGAIN = 7;
 const CLOSED_CHECKS_WORKFLOW = 'end-closed-pull-request-checks.yml';
 const QUALIFICATION_IF = '${{ !cancelled() }}';
+/** The suites run on the Node that FLUJO ships: a standstill that came only there was found by hand. */
+const SHIPPED_NODE_JOB_IDS = Object.freeze([...Object.values(TEST_STAGES_IN_PARTS).map(({ job }) => job), 'windows-programs-and-files']);
 const isQualificationJob = (file, id, job) => file === 'verify.yml' && PRODUCTION_QUALIFICATION_JOB_IDS.includes(id) && job?.if === QUALIFICATION_IF;
 const SMOKE_COMMAND = 'set -euo pipefail\nnpm run smoke:mcp-artifacts\n';
 const WINDOWS_MCP_CHECKS = Object.freeze(['node --test mcp-servers/browser/scripts/install-browser.test.mjs', 'npm run test:mcp-process-boundary',
@@ -38,7 +41,7 @@ const SMOKE_EACH_NODE_COMMAND = `set -euo pipefail\n${SMOKE_EACH_NODE}\n`;
 const ANTIGRAVITY_CONSUMER = 'node --test scripts/antigravity-cli-consumer.test.mjs';
 
 /** Jobs only the manual broad qualification runs; its verification gate needs them too. */
-const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'desktop-systems', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'chat-burst-load', 'build-on-node-22']);
+const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'desktop-systems', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'chat-burst-load', 'build-on-node-22', 'tests-on-node-22']);
 
 const LINUX_BUILD = { on: 'ubuntu-24.04', artifact: PRODUCTION_BUILD_ARTIFACT.replace('${{ matrix.os }}', 'ubuntu-latest') };
 const BUILD_OF_EACH_SYSTEM = { on: VERIFICATION_MATRIX_RUNNER, artifact: PRODUCTION_BUILD_ARTIFACT };
@@ -67,8 +70,7 @@ const optional = (step) => step['continue-on-error'] || ![undefined, AFTER_A_RED
 const JOURNEY_DESKTOP = 'npm run journey:first-use';
 const JOURNEY_PHONE = 'npm run journey:first-use -- --viewport 390x844';
 const BIG_APP = 'npx playwright test --config=playwright.features-first-use.config.mjs';
-const BROWSER_CHECKS = 'npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }} --shard=${{ matrix.part }}/2';
-const BROWSER_PARTS = Object.freeze([1, 2]);
+const BROWSER_CHECKS = 'npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }}';
 /** The screens of playwright.features.config.mjs. */
 export const BROWSER_SCREENS = ['desktop', '360px'];
 const FRONT_DOOR = 'npm run journey:front-door';
@@ -152,8 +154,8 @@ export function assertFeatureStepsJob(workflow) {
 }
 
 /**
- * Every browser check in e2e/features, on the same build, two jobs for each screen: one after the other they were the
- * longest part of the full check.
+ * Every browser check in e2e/features, on the same build, one job for each screen and part (e2e/browserParts.mjs). One after
+ * the other, and later in two halves by the number of tests, they were the longest part of the full check.
  */
 export function assertBrowserChecksJob(workflow) {
   const job = workflow?.jobs?.['browser-checks'];
@@ -163,13 +165,13 @@ export function assertBrowserChecksJob(workflow) {
   const [browser, checks] = ['timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium', BROWSER_CHECKS].map(at);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
-  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS, part: BROWSER_PARTS } })
+  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS, part: Object.keys(BROWSER_PARTS) } })
       || browser < 0 || browser > build || steps[build].id !== 'build' || checks <= build
-      || steps[checks].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}'
+      || steps[checks].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}' || steps[checks].env.FEATURE_BROWSER_PART !== '${{ matrix.part }}'
       || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
       || evidence?.if !== 'always()' || evidence.with['if-no-files-found'] !== 'error'
       || !['test-results/features/', 'feature-browser-artifacts/'].every(folder => kept.includes(folder))) {
-    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) in parts ${BROWSER_PARTS.join(' and ')} `
+    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) in the parts ${Object.keys(BROWSER_PARTS).join(', ')} `
       + `${TAKES_THE_BUILD}, unfiltered and with nothing optional, and keep their screenshots and reports even when they fail.`);
   }
 }
@@ -363,6 +365,30 @@ export function assertBuildOnNode22Job(workflow) {
   }
 }
 
+const isUpload = step => step.uses?.startsWith('actions/upload-artifact@');
+
+/**
+ * The suites run on the Node that FLUJO ships. People bring an older one too, so the full check runs the same suites, step
+ * for step, on the oldest Node that package.json promises: on each machine a part of the main ones, then one of the
+ * process-boundary ones, which take two minutes and may have no neighbor.
+ */
+export function assertTestsOnNode22Job(workflow) {
+  const { job: partId, parts } = TEST_STAGES_IN_PARTS.test;
+  const part = workflow?.jobs?.[partId];
+  const job = workflow?.jobs?.['tests-on-node-22'];
+  const isolated = partSteps('test-isolated', parts);
+  const sameSteps = JSON.stringify([
+    ...(part?.steps ?? []).filter(step => !isUpload(step)),
+    { name: 'Run this part of the process-boundary suites', 'continue-on-error': true, run: isolated.run },
+    { name: 'Verify the results of this part of them', run: isolated.judge },
+  ]).replaceAll(CI_NODE_PROFILES.current24, CI_NODE_PROFILES.current22);
+  if (!job || job.name !== `Tests on Node 22 (part \${{ matrix.part }} of ${parts})` || job.if !== '${{ !cancelled() }}' || job['continue-on-error'] || job.env !== undefined
+      || JSON.stringify(job.strategy) !== JSON.stringify(part?.strategy) || JSON.stringify(job.steps) !== sameSteps) {
+    throw new Error(`The broad qualification must run the whole suite on Node ${CI_NODE_PROFILES.current22} too: job tests-on-node-22 has the steps of ${partId} `
+      + `with that Node, without the upload, then \`${isolated.run}\` and \`${isolated.judge}\`, and nothing optional. ${partId} itself runs on the Node that FLUJO ships.`);
+  }
+}
+
 function assertVerificationRunners(workflow) {
   for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
     // Their runners are checked by assertDesktopSystemsJob, assertLinuxKeyringJob,
@@ -399,7 +425,7 @@ export function assertNodeRuntimeWorkflowContract(workflows, { mainIntegration =
       const productionBuild = mainIntegration ? [CI_NODE_PROFILES.current24, ...profiles.slice(1)] : [CI_NODE_PROFILES.current24];
       const expected = file === 'verify.yml' && id === 'production-build' ? productionBuild
         : qualification ? QUALIFICATION_RUNTIMES[id]
-          : setups.map(() => file === 'publish-npm.yml' ? CI_NODE_PROFILES.current24 : CI_NODE_PROFILES.current22);
+          : setups.map(() => file === 'publish-npm.yml' || (file === 'verify.yml' && SHIPPED_NODE_JOB_IDS.includes(id)) ? CI_NODE_PROFILES.current24 : CI_NODE_PROFILES.current22);
       if (JSON.stringify(versions) !== JSON.stringify(expected)) throw new Error(`${file}/${id} has a missing or unpinned CI runtime profile.`);
       if (versions.includes(MATRIX_NODE) && JSON.stringify(job.strategy?.matrix?.node) !== JSON.stringify(profiles.slice(1))) {
         throw new Error(`${file}/${id} must check on exactly the supported Node profiles: matrix.node ${JSON.stringify(profiles.slice(1))}.`);
@@ -1073,6 +1099,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
     assertScriptedPilotJob(workflow);
     assertChatBurstLoadJob(workflow);
     assertBuildOnNode22Job(workflow);
+    assertTestsOnNode22Job(workflow);
     assertProductionQualificationJobs(workflow);
   }
   const gate = workflow.jobs.verification;

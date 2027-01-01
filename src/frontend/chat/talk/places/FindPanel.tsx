@@ -90,7 +90,7 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
         <InputBase
           inputRef={field}
           className={styles.findField}
-          placeholder={t('chat.find.title')}
+          placeholder={t('ui.list.search')}
           value={words}
           inputProps={{ 'aria-label': t('chat.find.title'), type: 'search', enterKeyHint: 'search' }}
           onChange={event => {

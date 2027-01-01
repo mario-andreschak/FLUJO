@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import YAML from 'yaml';
+import { BROWSER_PARTS, filesOfPart } from '../e2e/browserParts.mjs';
 import {
-  assertBuildOnNode22Job, assertChatBurstLoadJob, assertContainerSmoke, assertContributorGuideJob, assertFullWorkflowContract, CHAT_BURST_RUNS, assertReleaseSweepReportsOnly, assertReleaseSweepRunsByDefault, assertWorkflowContract, CONTAINER_SMOKE_COMMAND, PACKAGED_ACCEPTANCE_TESTS, RELEASE_CONTAINER_SMOKE_COMMAND,
+  assertBuildOnNode22Job, assertTestsOnNode22Job, assertChatBurstLoadJob, assertContainerSmoke, assertContributorGuideJob, assertFullWorkflowContract, CHAT_BURST_RUNS, assertReleaseSweepReportsOnly, assertReleaseSweepRunsByDefault, assertWorkflowContract, CONTAINER_SMOKE_COMMAND, PACKAGED_ACCEPTANCE_TESTS, RELEASE_CONTAINER_SMOKE_COMMAND,
   assertProductionQualificationJobs, PRODUCTION_BUILD_ARTIFACT, PRODUCTION_QUALIFICATION_JOB_IDS, BROWSER_SCREENS,
 } from './workflow-contract.mjs';
 
@@ -595,7 +596,8 @@ for (const [label, change, expected] of [
     journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('playwright.features-first-use.config.mjs'));
   }, /128-tool app/],
   ['no browser checks', files => { delete files['verify.yml'].jobs['browser-checks']; }, /every browser check/],
-  ['half of the browser checks', files => { browserJob(files).strategy.matrix.part = [1]; }, /every browser check/],
+  ['browser checks without one of their parts', files => { browserJob(files).strategy.matrix.part.pop(); }, /every browser check/],
+  ['browser checks that run the same part three times', files => { browserStep(files).env.FEATURE_BROWSER_PART = 'texts'; }, /every browser check/],
   ['browser checks without the check itself', files => {
     browserJob(files).steps = browserJob(files).steps.filter(step => !step.run?.includes('playwright.features.config.mjs'));
   }, /every browser check/],
@@ -732,7 +734,7 @@ test('the browser checks run on every screen their configuration knows', () => {
 test('the main pull-request bridge does not need the broad-only jobs, and the broad gate waits for them', () => {
   const files = Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
     .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
-  const broadOnly = ['mcp-artifact-smoke', 'npm-package-acceptance', 'operator-runbook', 'antigravity-consumer', 'desktop-systems', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'chat-burst-load', 'build-on-node-22'];
+  const broadOnly = ['mcp-artifact-smoke', 'npm-package-acceptance', 'operator-runbook', 'antigravity-consumer', 'desktop-systems', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'chat-burst-load', 'build-on-node-22', 'tests-on-node-22'];
   for (const id of broadOnly) assert.equal(files['verify.yml'].jobs[id], undefined, id);
   assert.deepEqual(files['verify-full.yml'].jobs.verification.needs.slice(-broadOnly.length), broadOnly);
 });
@@ -954,6 +956,55 @@ for (const [label, change, expected = /build FLUJO on Node 22\.23\.4 on Linux an
     assert.throws(() => assertFullWorkflowContract(files), expected);
   });
 }
+
+const suitesOnNode22 = files => files['verify.yml'].jobs['tests-on-node-22'];
+const onNode = (files, id, version) => {
+  const job = files['verify.yml'].jobs[id];
+  job.steps = JSON.parse(JSON.stringify(job.steps).replaceAll(/22\.23\.4|24\.24\.0/g, version));
+};
+for (const [label, change, expected = /run the whole suite on Node 22\.23\.4 too/] of [
+  ['no suites on Node 22', files => { delete files['verify.yml'].jobs['tests-on-node-22']; }],
+  ['only some parts on Node 22', files => { suitesOnNode22(files).strategy.matrix.part.pop(); }],
+  ['suites on Node 22 that nobody judges', files => { suitesOnNode22(files).steps.pop(); }],
+  ['suites on Node 22 without the isolation image', files => {
+    suitesOnNode22(files).steps = suitesOnNode22(files).steps.filter(step => step.name !== 'Prepare real Linux MCP isolation image');
+  }],
+  ['skipped suites on Node 22', files => { suitesOnNode22(files).if = "github.event_name == 'push'"; }],
+  ['suites on Node 22 that may fail', files => { suitesOnNode22(files)['continue-on-error'] = true; }],
+  ['no process-boundary suites on Node 22', files => {
+    suitesOnNode22(files).steps = suitesOnNode22(files).steps.filter(step => !step.run?.includes('isolated'));
+  }],
+  ['suites on Node 22 that run on Node 24', files => { onNode(files, 'tests-on-node-22', '24.24.0'); }, /missing or unpinned CI runtime profile/],
+  ['suites that run on Node 22 only', files => { onNode(files, 'test-part', '22.23.4'); }, /missing or unpinned CI runtime profile/],
+  ['process-boundary suites that run on Node 22 only', files => { onNode(files, 'test-isolated-part', '22.23.4'); }, /missing or unpinned CI runtime profile/],
+  ['suites on Windows that run on a Node nobody gets with FLUJO', files => { onNode(files, 'windows-programs-and-files', '22.23.4'); }, /missing or unpinned CI runtime profile/],
+  ['a verification gate that ignores the suites on Node 22', files => {
+    const gate = files['verify.yml'].jobs.verification;
+    gate.needs = gate.needs.filter(id => id !== 'tests-on-node-22');
+  }, /evaluate every prerequisite/],
+]) {
+  test(`broad qualification refuses ${label}`, () => {
+    const files = readWorkflows();
+    assertTestsOnNode22Job(files['verify.yml']);
+    change(files);
+    assert.throws(() => assertFullWorkflowContract(files), expected);
+  });
+}
+
+test('each browser check belongs to exactly one part, also a new one, and a part that does not exist is refused', () => {
+  const files = ['every-text-fits.spec.ts', 'every-control.spec.ts', 'agents.spec.mjs', 'a-new-page.spec.ts'];
+  const isNamed = (file, names) => [names].flat().some(name => path.matchesGlob(`e2e/features/${file}`, name));
+  const taken = Object.fromEntries(Object.keys(BROWSER_PARTS).map(part => {
+    const { testMatch, testIgnore } = filesOfPart(part);
+    return [part, files.filter(file => testMatch ? isNamed(file, testMatch) : !isNamed(file, testIgnore))];
+  }));
+  assert.deepEqual(taken, { texts: ['every-text-fits.spec.ts'], controls: ['every-control.spec.ts'], pages: ['agents.spec.mjs', 'a-new-page.spec.ts'] });
+  for (const name of [BROWSER_PARTS.texts, BROWSER_PARTS.controls]) {
+    assert.equal(readdirSync(new URL('../e2e/features/', import.meta.url)).filter(file => isNamed(file, name)).length, 1, name);
+  }
+  assert.deepEqual(filesOfPart(undefined), {});
+  assert.throws(() => filesOfPart('text'), /no part "text", only texts, controls, pages/);
+});
 
 test('the Node 22 that the full check builds on is one that package.json promises', () => {
   const { engines } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
