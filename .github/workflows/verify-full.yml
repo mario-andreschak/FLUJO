@@ -1057,6 +1057,7 @@ jobs:
         shell: bash
         env:
           CIMD_ACCEPTANCE_RUN_DIR: ${{ runner.temp }}/apps-end-to-end
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/apps-end-to-end"
           ${{ matrix.run }}

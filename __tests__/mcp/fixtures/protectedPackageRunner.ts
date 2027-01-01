@@ -57,9 +57,11 @@ export function materializeProtectedPackageRunner(serverName: string, sourceCode
     name: 'owned-probe-dependency', version: '1.0.0', main: 'index.cjs' }));
   fs.writeFileSync(path.join(dependency, 'index.cjs'), "module.exports = 'reviewed-dependency';\n");
   fs.writeFileSync(path.join(packageRoot, 'server.cjs'), sourceCode, { mode: 0o700 });
-  // Source-bound regular files, rather than links or an unreviewed shim generator.
+  // Source-bound regular files, rather than links or an unreviewed shim generator. The one for Windows finds its folder the
+  // way npm's own start files do: cmd.exe names the working folder instead when a program is started by its name in quotes.
   fs.writeFileSync(path.join(bins, 'owned-probe'), `#!/bin/sh\nbasedir=\${0%/*}\nexec "${process.execPath}" "$basedir/../owned-probe/server.cjs" "$@"\n`, { mode: 0o700 });
-  fs.writeFileSync(path.join(bins, 'owned-probe.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0\\..\\owned-probe\\server.cjs" %*\r\n`);
+  fs.writeFileSync(path.join(bins, 'owned-probe.cmd'), ['@echo off', 'goto start', ':find_dp0', 'set dp0=%~dp0', 'exit /b', ':start', 'setlocal',
+    'call :find_dp0', `"${process.execPath}" "%dp0%\\..\\owned-probe\\server.cjs" %*`, ''].join('\r\n'));
   const shell = path.join(sourceRoot, process.platform === 'win32' ? 'cmd.exe' : 'sh');
   fs.copyFileSync(process.platform === 'win32' ? process.env.ComSpec! : fs.realpathSync('/bin/sh'), shell);
   fs.chmodSync(shell, 0o700);
