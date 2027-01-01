@@ -41,7 +41,7 @@ export default function HelperForm({ step }: { step: FlowNode }) {
           label={t('agentEdit.helper.which')}
           options={helpersToPick(agents, agent.id, t, chosen?.id)}
           value={chosen?.id}
-          placeholder={t('agentEdit.helper.choose')}
+          placeholder={t('agentPage.setup.pick')}
           error={agents && !chosen && values.subflowId ? t('agentEdit.helper.gone') : undefined}
           onPick={choose}
         />

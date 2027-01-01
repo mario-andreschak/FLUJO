@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Box, Button, Paper, Typography, MobileStepper } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import IconButton from '@mui/material/IconButton';
@@ -97,9 +97,9 @@ export default function TourOverlay() {
 
   const titleId = useId();
   const bodyId = useId();
-  const nextButton = useRef<HTMLButtonElement>(null);
   const place = step && `${step.id} ${pathname}`;
-  useEffect(() => { if (place) nextButton.current?.focus({ preventScroll: true }); }, [place]);
+  /** Takes the cursor at every step and page, and when a panel opens: the card is then drawn anew inside of it. */
+  const takeCursor = useCallback((button: HTMLButtonElement | null) => { if (place) button?.focus({ preventScroll: true }); }, [place]);
   useEffect(() => {
     if (!isActive) return undefined;
     return () => {
@@ -164,7 +164,7 @@ export default function TourOverlay() {
           activeStep={stepIndex}
           sx={{ background: 'transparent', px: 0, mt: 1 }}
           nextButton={
-            <Button ref={nextButton} size="small" variant="contained" onClick={next}>
+            <Button ref={takeCursor} size="small" variant="contained" onClick={next}>
               {isLast ? t('common.finish') : t('common.next')}
             </Button>
           }

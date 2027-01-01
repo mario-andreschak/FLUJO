@@ -18,12 +18,11 @@
 import { OWN_LINES } from '@/utils/shared/ownLines';
 
 export const CONVERSATION_SEARCH_WORKER_SOURCE = String.raw`'use strict';
-const { parentPort, workerData } = require('node:worker_threads');
+const { parentPort, resourceLimits, workerData } = require('node:worker_threads');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setImmediate: nextTurn, setTimeout: sleep } = require('node:timers/promises');
-const { getHeapStatistics } = require('node:v8');
 const { constants } = require('node:buffer');
 
 const { home, folders, database } = workerData;
@@ -178,7 +177,7 @@ async function* chunksOf(handle, from = 0, to = fs.fstatSync(handle).size) {
  * left takes all of FLUJO with it, and a message is in memory several times: as bytes, as text, as JSON and as words.
  */
 function collector() {
-  const most = Math.min(getHeapStatistics().heap_size_limit / 8, constants.MAX_STRING_LENGTH);
+  const most = Math.min(resourceLimits.maxOldGenerationSizeMb * 1024 * 1024 / 8, constants.MAX_STRING_LENGTH);
   let pieces = [], size = 0;
   return {
     add(bytes) {
