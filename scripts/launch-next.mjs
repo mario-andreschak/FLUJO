@@ -155,8 +155,9 @@ export function forwardNextShutdown(child, instance, registered, { startedAt = D
     instance.cleanup();
     await stopping.ended();
     const askedBy = stopping.askedBy();
-    const isTriedAgain = code !== START_AGAIN && !stopping.wasAsked() && await noteFailure?.().catch(() => false);
-    if (askedBy || (code !== START_AGAIN && !isTriedAgain)) endAs({ code, signal: askedBy ?? signal }, parent);
+    const startsAgain = code === START_AGAIN || stopping.stoodStill();
+    const isTriedAgain = !startsAgain && !stopping.wasAsked() && await noteFailure?.().catch(() => false);
+    if (askedBy || (!startsAgain && !isTriedAgain)) endAs({ code, signal: askedBy ?? signal }, parent);
     else endAs(startAgain ? await startAgain() : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null }, parent);
   });
 }
@@ -164,7 +165,7 @@ export function forwardNextShutdown(child, instance, registered, { startedAt = D
 /** On Windows Node has `execve` too, but it only throws there. */
 export const CAN_BEGIN_ANEW = process.platform !== 'win32' && typeof process.execve === 'function';
 
-/** Nothing stays in a container that could start FLUJO again, so its launcher becomes a new one, or asks for a new start where it cannot. */
+/** Without a keeper, as in a container, nothing stays that could start FLUJO again, so its launcher becomes a new one, or asks for a new start where it cannot. */
 const beginAnew = (givenEnvironment) => CAN_BEGIN_ANEW
   ? process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], givenEnvironment)
   : { code: START_AGAIN, signal: null };
@@ -270,7 +271,7 @@ async function launchNext(passthroughArgs) {
     console.error('[FLUJO] Could not register private local instance discovery.');
   });
   forwardNextShutdown(child, instance, registered, {
-    startedAt, run: launched?.[OWN_MARK], dataRoot, noteFailure: whatWorks.noteFailure, startAgain: keeper?.keep ?? (process.env.FLUJO_CONTAINER ? () => beginAnew(givenEnvironment) : undefined),
+    startedAt, run: launched?.[OWN_MARK], dataRoot, noteFailure: whatWorks.noteFailure, startAgain: keeper?.keep ?? (isKept() ? undefined : () => beginAnew(givenEnvironment)),
   });
 
   if (opensPage) child.once('exit', openPageWhenReady(port));

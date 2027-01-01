@@ -69,6 +69,7 @@ When you close FLUJO, or it crashes, its agents go on where they were at the nex
 Only a step that may already have happened asks you first.
 When FLUJO ends three times within an hour while a chat works on the same step, that chat does not go on by itself and
 says so. **Try again** lets it go on.
+When FLUJO itself does not react any more for three minutes, it is ended and starts again by itself.
 
 ## When something goes wrong
 

@@ -277,8 +277,9 @@ child.on('exit', async (code, signal) => {
   stopOpening();
   await stopping.ended();
   const askedBy = stopping.askedBy();
-  const isTriedAgain = code !== START_AGAIN && !stopping.wasAsked() && await whatWorks.noteFailure().catch(() => false);
-  if (askedBy || (code !== START_AGAIN && !isTriedAgain)) await endAs({ code, signal: askedBy ?? signal });
+  const startsAgain = code === START_AGAIN || (stopping.stoodStill() && !desktop);
+  const isTriedAgain = !startsAgain && !stopping.stoodStill() && !stopping.wasAsked() && await whatWorks.noteFailure().catch(() => false);
+  if (askedBy || (!startsAgain && !isTriedAgain)) await endAs({ code, signal: askedBy ?? signal });
   else await endAs(startAgain ? await startAgain(false) : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null });
 });
 

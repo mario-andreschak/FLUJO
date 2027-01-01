@@ -4,6 +4,7 @@ import process from 'node:process';
 import { endProgramsOf } from './end-programs.mjs';
 import { endWindowsListings, groupOf, OWN_MARK, ProcessTree } from './process-tree.mjs';
 import { removeNote } from './running-notes.mjs';
+import { watchServer } from './server-watch.mjs';
 import { languageOfComputer, terminalText } from './terminal-texts.mjs';
 import { START_AGAIN } from './versions.mjs';
 
@@ -54,6 +55,7 @@ async function endLeft(run, dataRoot) {
  * the computer shutting down, does not wait.
  * A server that was not asked or does not end with 0 could not end its programs, so they are ended here. That is also one
  * whose window was closed, before or after Ctrl+C: Windows gives it no time for that.
+ * One that stands still is killed, so its tools notice that and its programs end in the same way. `stoodStill` tells whoever can start it again.
  *
  * @param {import('node:child_process').ChildProcess} child
  * @param {{
@@ -75,10 +77,23 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
   /** @type {Promise<void> | undefined} */
   let ending;
   let wasAsked = false;
+  let stoodStill = false;
+  const hasEnded = () => child.exitCode !== null || child.signalCode !== null;
+  const startsAgain = () => child.exitCode === START_AGAIN || (stoodStill && !wasAsked && hasEnded());
+  const endWatch = watchServer(child, () => {
+    if (toldAt !== undefined) {
+      stop();
+      return;
+    }
+    stoodStill = true;
+    console.error(terminalText('stoodStill'));
+    child.kill('SIGKILL');
+  });
   child.once('exit', (code) => {
+    endWatch();
     tree?.rootHasEnded();
     clearTimeout(patience);
-    if (code === START_AGAIN) {
+    if (startsAgain()) {
       door?.close();
       askers.forEach((asker) => asker.destroy());
     }
@@ -87,11 +102,12 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
 
   function stop() {
     // The FLUJO that started again in its place is told by whoever started it, and says so itself.
-    if (child.exitCode === START_AGAIN) return;
+    if (startsAgain()) return;
     if (!wasAsked) console.log(terminalText('closing'));
     wasAsked = true;
+    endWatch();
     onStop();
-    if (child.exitCode !== null || child.signalCode !== null) return;
+    if (hasEnded()) return;
     // Windows ends a process at once when it is sent a signal, so there its server is always asked with a message.
     if (child.connected && parent.platform === 'win32') child.send({ type: 'flujo:stop' }, () => {});
     else child.kill('SIGTERM');
@@ -153,6 +169,7 @@ export function stopServerWithLauncher(child, { startedAt, run, dataRoot, hearsM
     /** The signal that ended the launcher, if one did. */
     askedBy: () => askedBy,
     wasAsked: () => wasAsked,
+    stoodStill: () => stoodStill && !wasAsked,
     /** Settles once nothing is left of a server that had to be ended by force or ended by itself, nor of the look at what it started. */
     ended: async () => {
       await ending;
