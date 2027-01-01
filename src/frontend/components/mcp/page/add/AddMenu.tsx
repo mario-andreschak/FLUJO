@@ -8,12 +8,14 @@ import TuneRounded from '@mui/icons-material/TuneRounded';
 import UploadFileRounded from '@mui/icons-material/UploadFileRounded';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
+import { NotLoaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
 import { ChoiceRow, CutText, Field, Found, LongList, QuietButton, Said } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 import { mcpService } from '@/frontend/services/mcp';
+import { request } from '@/frontend/utils/request';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { getMcpFormat } from '@/utils/mcp/mcpFormats';
 import { readPastedSource, type PastedSource } from '@/utils/mcp/pastedSource';
@@ -24,10 +26,8 @@ import { bestFor, inWords } from './recommended';
 import { useMarket } from './useMarket';
 
 async function readyMade(): Promise<AppOffer[]> {
-  const response = await fetch('/api/mcp-registry/spotlight');
-  if (!response.ok) throw new Error(String(response.status));
-  const { cache } = await response.json() as { cache?: SpotlightCache | null };
-  return (cache?.entries ?? []).flatMap(({ result, env }) => result ? [offerFromMarket(result, env)] : []);
+  const { cache } = await request<{ cache: SpotlightCache }>('/api/mcp-registry/spotlight');
+  return cache.entries.flatMap(({ result, env }) => result ? [offerFromMarket(result, env)] : []);
 }
 
 export type Pasted = Exclude<PastedSource, { kind: 'search' }>;
@@ -130,8 +130,11 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself, onC
         <ChoiceRow icon={<UploadFileRounded fontSize="small" />} name={t('apps.add.chooseFile')} about={t('apps.add.chooseFile.about')} onChoose={onChooseFile} />
         <ChoiceRow icon={<TuneRounded fontSize="small" />} name={t('apps.add.myself')} about={t('apps.add.myself.about')} onChoose={onMyself} />
       </Stack>
-      {pasted.kind === 'search' && readyMatches.length > 0 && (
+      {pasted.kind === 'search' && (readyMatches.length > 0 || (!words && !ready.value)) && (
         <Section title={t('apps.add.ready')}>
+          {!ready.value && (ready.failure
+            ? <NotLoaded from={ready}>{t('apps.add.marketFailed')}</NotLoaded>
+            : <Typography color="textSecondary" sx={{ px: 1 }}>{t('apps.add.searching')}</Typography>)}
           <LongList main items={readyMatches} itemKey={({ id }) => id}>{offer => <OfferRow offer={offer} onOpen={() => onOffer(offer)} />}</LongList>
         </Section>
       )}

@@ -15,6 +15,17 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
 
+/** What the market answers, or why it does not. */
+const market: { answer: unknown; asked: number } = { answer: new Error('getaddrinfo ENOTFOUND'), asked: 0 };
+jest.mock('@/backend/utils/registryClient', () => ({
+  ...jest.requireActual<typeof import('@/backend/utils/registryClient')>('@/backend/utils/registryClient'),
+  registryGetJson: async () => {
+    market.asked++;
+    if (market.answer instanceof Error) throw market.answer;
+    return market.answer;
+  },
+}));
+
 withRealAppsPage();
 
 /** Answers once the file it is started with is gone, and has one tool, which tells the version beside it. */
@@ -156,6 +167,20 @@ const ROWS: readonly Row[] = [
     expect(await screen.findByRole('textbox', { name: /^Arguments/ })).toHaveValue('one\ntwo words');
     expect(screen.queryByRole('button', { name: 'Save and restart' })).toBeNull();
     page.unmount();
+  }],
+  ['the ready-made apps come by themselves once the market answers', async () => {
+    await flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend').saveItem(StorageKey.SPOTLIGHT_SERVERS, null);
+    await mountAppsPage('/mcp?add=menu');
+    const ready = await screen.findByRole('region', { name: 'Ready-made' });
+    await within(ready).findByText(/The market does not answer right now\./);
+    const maker = { name: 'com.zapier/mcp', title: 'Zapier', description: 'Mail', version: '1.0.0', remotes: [{ type: 'streamable-http', url: 'https://mail.example/mcp' }] };
+    market.answer = { servers: [{ server: maker, _meta: {} }] };
+    await within(ready).findAllByText('Mail and calendar');
+    expect(within(ready).queryByText(/does not answer/)).toBeNull();
+    const asked = market.asked;
+    await (await mountAppsPage('/mcp?add=menu')).reload();
+    await screen.findAllByText('Mail and calendar');
+    expect(market.asked).toBe(asked);
   }],
   ['deleting a used app says so in its chats, and "Recently deleted" brings it back to its agent', async () => {
     await addApp({ name: 'shared', env: { REGION: 'eu' } });
