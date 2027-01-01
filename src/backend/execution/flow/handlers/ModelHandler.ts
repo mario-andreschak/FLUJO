@@ -45,7 +45,7 @@ import {
   EMPTY_STOP_RETRY_TEMPERATURE, EMPTY_STOP_SYNTHETIC_USER_MESSAGE, EMPTY_STOP_TEMPERATURE_RETRY,
   createDiscardedUsageLedger, isEmptyStoppedCompletionError, planEmptyLengthRecovery, type EmptyLengthRecovery,
 } from './emptyCompletionRecovery';
-import { isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
+import { isOwnerCredentialBoundModel, modelHasStructuredOutput, normalizeMaxTokens, validateOwnerCredentialBinding, type Model } from '@/shared/types/model';
 import { normalizeModelTemperature, requestTemperature, resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { OpenAiUsageLike } from '@/backend/services/model/adapters/openaiUsage';
@@ -170,9 +170,6 @@ export class ModelHandler {
     } & Pick<GenerateCompletionOptions, 'outputSchema' | 'answerTokens' | 'modelOverrides' | 'shouldAbort' | 'onModelRouted' | 'durableContext' | 'runId'>,
   ): Promise<Result<ModelCallResult>> {
     const { model } = admission;
-    const supportsSchema = model.adapter === 'codex-cli'
-      || ((!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')
-        && !!model.supportedParameters?.includes('structured_outputs'));
     const callMessages = [wireMessage('system', input.system), wireMessage('user', input.user)];
     letRequestGoFirst(model);
     return ModelHandler.generateCompletion(model.id, '', callMessages, undefined, {
@@ -180,7 +177,7 @@ export class ModelHandler {
       answerTokens: input.answerTokens,
       temperatureOverride: 0,
       modelOverrides: input.modelOverrides,
-      ...(supportsSchema && input.outputSchema ? { outputSchema: input.outputSchema } : {}),
+      ...(input.outputSchema && modelHasStructuredOutput(model) ? { outputSchema: input.outputSchema } : {}),
       shouldAbort: input.shouldAbort,
       onModelRouted: input.onModelRouted,
       runId: input.runId,

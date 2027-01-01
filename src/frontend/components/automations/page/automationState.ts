@@ -136,7 +136,7 @@ export function automationState(entry: PlannedExecutionListEntry, now: number, w
   if (asking && isSwitchedOn(execution, now) && !isPaused) return {
     state: 'needs-you',
     text: t('automations.state.needsYou'),
-    detail: joined(t('automations.state.asksFirst'), waiting),
+    detail: joined(t(asking.pausedInDebugger ? 'automations.state.inDebugger' : 'automations.state.asksFirst'), waiting),
     ...next,
     ...(asking.conversationId ? { fix: { label: t('automations.run.openChat'), href: magicLinkPath({ kind: 'conversation', id: asking.conversationId }) } } : {}),
   };

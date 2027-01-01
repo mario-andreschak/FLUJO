@@ -176,7 +176,7 @@ describe('a chat that is opened by its link', () => {
   });
 });
 
-describe('a recording that is not finished when the first message makes the chat', () => {
+describe('speaking instead of typing', () => {
   beforeEach(() => {
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => undefined }] }) },
@@ -197,10 +197,24 @@ describe('a recording that is not finished when the first message makes the chat
     } as unknown as typeof MediaRecorder;
   });
 
-  it('comes into the box of this chat', async () => {
-    const { store, send } = await openNewChat();
+  const speak = async () => {
     await user.click(screen.getByRole('button', { name: 'Speak instead of typing' }));
-    const finish = await screen.findByRole('button', { name: 'Finish recording' });
+    return screen.findByRole('button', { name: 'Finish recording' });
+  };
+
+  it('writes what was said into the box', async () => {
+    const asked: Parameters<typeof answerRequests>[0] = [];
+    answerRequests(asked, { '/api/transcription': { text: 'Water the beans' } });
+    await openNewChat();
+    await user.click(await speak());
+    await waitFor(() => expect(messageField()).toHaveValue('Water the beans'));
+    expect(asked).toContainEqual({ path: '/api/transcription', body: { file: expect.any(File), language: navigator.language } });
+  });
+
+  it('a recording that is not finished when the first message makes the chat comes into the box of this chat', async () => {
+    answerRequests([], { '/api/transcription': { status: 400, code: 'missing-model', error: 'A transcription model is required' } });
+    const { store, send } = await openNewChat();
+    const finish = await speak();
     await send('Hello');
     await user.click(finish);
     expect(await screen.findByText(/^Your recording is added as a file/)).toBeInTheDocument();

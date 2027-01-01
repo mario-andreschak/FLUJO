@@ -12,7 +12,10 @@ export function speakerOf(
   if (agentMessage?.kind === 'asked') return t('chat.messages.youAsked', { names: formatList(agentMessage.asked ?? []) });
   if (agentMessage) {
     const sender = agentMessage.senderName ?? t('chat.messages.agent');
-    return t(agentMessage.kind === 'completion' ? 'chat.messages.agentCompletion' : 'chat.messages.agentMessage', { sender });
+    const { kind, toFamily, mentioned } = agentMessage;
+    if (kind === 'completion') return t('chat.messages.agentCompletion', { sender });
+    if (toFamily) return t(mentioned ? 'chat.messages.agentMessageToAllWithMention' : 'chat.messages.agentMessageToAll', { sender });
+    return t(mentioned ? 'chat.messages.agentMessageWithMention' : 'chat.messages.agentMessage', { sender });
   }
   if (triggerEvent) {
     return t('chat.messages.triggerEvent', { server: triggerEvent.executionName ?? triggerEvent.serverName });

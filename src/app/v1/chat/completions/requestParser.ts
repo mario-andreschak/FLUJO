@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import OpenAI from 'openai';
 import { ChatCompletionMetadata } from '@/shared/types'; // Import the new shared type
+import type { AnswerFormat } from '@/shared/requestSettings';
 import type { RequestedApproval } from '@/shared/types/approval';
 import type { McpAppModelContextMap } from '@/shared/types/chat';
 import type { McpSkillSelection } from '@/shared/types/mcp';
@@ -122,7 +123,9 @@ export interface ChatCompletionRequest {
   // manages its own MCP tools and ignores this field.
   tools?: Array<OpenAI.ChatCompletionFunctionTool>;
   tool_choice?: OpenAI.ChatCompletionToolChoiceOption;
-  response_format?: OpenAI.ResponseFormatText | OpenAI.ResponseFormatJSONObject | OpenAI.ResponseFormatJSONSchema;
+  response_format?: AnswerFormat;
+  /** How much the AI should think; whatever the program sent. */
+  reasoning_effort?: unknown;
   // Custom extension for conversation state management (DEPRECATED - use metadata)
   conversation_id?: string;
   // Use the strict metadata type

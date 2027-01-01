@@ -22,14 +22,11 @@ export type GuidedConnectionKind =
   | 'claude-subscription'
   | 'codex-subscription'
   | 'antigravity-cli'
-  | 'gemini-native'
-  | 'ollama';
+  | 'gemini-native';
 
 interface GuidedModelInput {
   kind: GuidedConnectionKind;
   apiKey?: string;
-  ollamaModel?: string;
-  ollamaUrl?: string;
   azureEndpoint?: string;
   azureDeployment?: string;
   azureApiVersion?: string;
@@ -62,7 +59,7 @@ const openRouter = { provider: 'openrouter', adapter: 'openai-responses', baseUr
 const requesty = { provider: 'requesty', adapter: 'openai-responses', baseUrl: 'https://router.requesty.ai/v1' } as const;
 
 /** The first AI of a connection answers from then on: the one for everyday work. */
-const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, ModelTemplate[]> = {
+const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'azure'>, ModelTemplate[]> = {
   anthropic: through({ provider: 'anthropic', adapter: 'anthropic' }, [
     {
       name: 'claude-sonnet-5-6',
@@ -274,17 +271,6 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
           supportsTools: true,
         },
       ]
-    : input.kind === 'ollama'
-    ? [
-        {
-          name: input.ollamaModel?.trim() || 'llama3.2:3b',
-          displayName: input.ollamaModel?.trim() || 'Llama 3.2',
-          provider: 'ollama',
-          adapter: 'openai',
-          baseUrl: `${(input.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '')}/v1`,
-          supportsTools: true,
-        },
-      ]
     : input.kind === 'codex-subscription'
       ? (input.codexModels ?? []).map(model => ({
           name: model.id, displayName: model.name, description: model.description,
@@ -302,7 +288,7 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
     name: template.name,
     displayName: template.displayName,
     description: template.goodFor ? pageWords(`models.goodFor.${template.goodFor}`) : template.description ?? '',
-    ApiKey: input.kind === 'ollama' ? 'ollama' : apiKey,
+    ApiKey: apiKey,
     baseUrl: template.baseUrl || '',
     provider: template.provider,
     adapter: template.adapter,
