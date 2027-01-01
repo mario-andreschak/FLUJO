@@ -38,7 +38,7 @@ export function useRest(
       message: tp('automations.page.isOff', on.length, { name: on[0].execution.name }),
       still: stillWorks(on),
       off: theirs,
-      undo: () => void change(theirs, { enabled: true }),
+      undo: () => on.forEach(({ execution: { id, pausedUntil = null } }) => void change([id], { enabled: true, pausedUntil })),
     });
     await change(theirs, { enabled: false });
   };

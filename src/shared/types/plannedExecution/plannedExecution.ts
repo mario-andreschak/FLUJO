@@ -333,6 +333,8 @@ export interface RunNow {
   hasChat?: true;
   /** It waits for the answer of a person. Until then it is not over, and the next start has its turn after it. */
   asks?: true;
+  /** It stands in the debugger until a person lets it go on there. */
+  pausedInDebugger?: true;
   /** What its chat says that it waits for. */
   waits?: Pick<ChatRun, 'retryAt' | 'there' | 'waitsFor' | 'app' | 'automation' | 'agent'>;
 }
