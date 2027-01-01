@@ -507,11 +507,11 @@ export class RealChatServer {
     setEnvironment({ FLUJO_BASE_URL: server.address });
     const { fetch } = globalThis;
     globalThis.fetch = ((input: RequestInfo | URL, options?: RequestInit) => {
-      const ask = () => fetch(typeof input === 'string' ? new URL(input, server.address) : input, options);
+      const ask = () => fetch(typeof input === 'string' ? server.whereIs(input) : input, options);
       return Life.ofThisWork()?.hear(ask) ?? ask();
     }) as typeof fetch;
     globalThis.EventSource = class extends EventSource {
-      constructor(url: string) { super(new URL(url, server.address)); }
+      constructor(url: string) { super(server.whereIs(url)); }
     } as unknown as typeof globalThis.EventSource;
     Reflect.deleteProperty(globalThis, 'BroadcastChannel');
     await server.boot(async () => {
@@ -525,6 +525,12 @@ export class RealChatServer {
       await migrateShippedMcpServers();
     });
     return server;
+  }
+
+  /** What a page asks of the place it was opened from goes to this FLUJO. */
+  private whereIs(address: string): URL {
+    const from = `${globalThis.location?.origin}/`;
+    return new URL(address.startsWith(from) ? address.slice(from.length - 1) : address, this.address);
   }
 
   inDb(...parts: string[]): string {

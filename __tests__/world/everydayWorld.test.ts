@@ -3,27 +3,21 @@
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
 import '../../jest.setup.jsdom';
-import { openPage } from '../helpers/pageBesideServer';
-import { cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { newBrowser, openPage, pageSays, press } from '../helpers/pageBesideServer';
+import { cleanup, configure, fireEvent, screen, within } from '@testing-library/react';
 import { personasService } from '@/frontend/services/personas';
 import { rolesService } from '@/frontend/services/roles';
-import { letTheBrowserMeasure } from '../helpers/browserParts';
 import { RealChatServer } from '../helpers/realChatServer';
-import { waitUntil, wordsOfPage } from '../helpers/waitFor';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(180_000);
 configure({ asyncUtilTimeout: 60_000 });
 
 let flujo: RealChatServer;
-const openWorld = () => openPage('app/world/page');
+const openWorld = () => openPage('world/page', '/world');
 const reload = async () => {
   cleanup();
   await openWorld();
-};
-const pageSays = (words: string) => waitUntil(() => wordsOfPage().includes(words), { waitingFor: `the page to say ${words}` });
-const press = async (name: string | RegExp, part: HTMLElement = document.body) => {
-  await waitFor(() => expect(within(part).getByRole('button', { name })).toBeEnabled());
-  fireEvent.click(within(part).getByRole('button', { name }));
 };
 const message = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Talk to me or write here…' });
 const write = async (text: string) => {
@@ -37,10 +31,7 @@ const ask = async (address: string, method = 'GET', body?: unknown) => {
 };
 
 beforeEach(async () => {
-  letTheBrowserMeasure();
-  global.IntersectionObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof IntersectionObserver;
-  Element.prototype.scrollTo = () => undefined;
-  window.localStorage.clear();
+  newBrowser();
   flujo = await RealChatServer.start();
 });
 
