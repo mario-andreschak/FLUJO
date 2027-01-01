@@ -1,4 +1,5 @@
 import type { MCPStdioConfig } from '@/shared/types/mcp';
+import { isObject, jsonIn } from '@/utils/mcp/jsonInGuide';
 import { processPathLikeArgument } from '@/utils/mcp/processPathLikeArgument';
 import { mcpValueRecord } from '@/utils/mcp/values';
 
@@ -14,27 +15,10 @@ export interface ReadmeConfig {
 type Start = Pick<MCPStdioConfig, 'command'> & { args: string[]; env: Exclude<MCPStdioConfig['env'], undefined> };
 type JsonObject = Record<string, unknown>;
 
-const isObject = (value: unknown): value is JsonObject => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-
 /** Every block of the README in which `label` matches what stands behind the opening marks. */
 const blocksOf = (readme: string, label: RegExp): string[] =>
   Array.from(readme.matchAll(/^[ \t]*```[ \t]*([\w-]*)[^\n]*\n([\s\S]*?)^[ \t]*```/gm))
     .filter(([, name]) => label.test(name)).map(([, , text]) => text.trim());
-
-const COMMENT = /("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
-const LAST_COMMA = /("(?:\\.|[^"\\])*")|,(?=\s*(?:[}\]]|$))/g;
-
-/** Guides often show a part of the file, without the braces around it, and with remarks in it. */
-function jsonIn(block: string): JsonObject | undefined {
-  const text = block.replace(COMMENT, '$1').replace(LAST_COMMA, '$1');
-  for (const candidate of [text, `{${text}}`]) {
-    try {
-      const parsed: unknown = JSON.parse(candidate);
-      if (isObject(parsed)) return parsed;
-    } catch { continue; }
-  }
-  return undefined;
-}
 
 function envOf(env: unknown): Start['env'] {
   const values: JsonObject = {};

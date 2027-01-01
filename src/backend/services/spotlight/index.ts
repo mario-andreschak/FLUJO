@@ -3,9 +3,9 @@
  * (src/shared/config/spotlightServers.ts) against the official MCP Registry
  * and caches the results in storage.
  *
- * Refreshes happen at FLUJO startup (fire-and-forget from backend init) and on
- * demand via POST /api/mcp-registry/spotlight — never when the Spotlight tab
- * opens; the tab only reads the cache.
+ * Refreshes happen at FLUJO startup (fire-and-forget from backend init), on
+ * demand via POST /api/mcp-registry/spotlight, and when somebody wants the list
+ * while none of it was ever read, such as after a first start without internet.
  */
 import { SPOTLIGHT_SERVERS, normalizeSpotlightSource } from '@/shared/config/spotlightServers';
 import { StorageKey } from '@/shared/types/storage';
@@ -70,6 +70,17 @@ function applySourceOverrides(cache: SpotlightCache): SpotlightCache {
 export async function loadSpotlightCache(): Promise<SpotlightCache | null> {
   const cache = await loadItem<SpotlightCache | null>(StorageKey.SPOTLIGHT_SERVERS, null);
   return cache ? applySourceOverrides(cache) : null;
+}
+
+const hasAny = ({ entries }: SpotlightCache) => entries.some(({ result }) => result);
+
+/** The list as it was last read, or read now when there is none yet. Rejects when the registry does not answer. */
+export async function readSpotlightServers(): Promise<SpotlightCache> {
+  const kept = await loadSpotlightCache();
+  if (kept && hasAny(kept)) return kept;
+  const read = await refreshSpotlightServers();
+  if (!hasAny(read)) throw new Error(read.entries.find(({ error }) => error)?.error);
+  return read;
 }
 
 /**

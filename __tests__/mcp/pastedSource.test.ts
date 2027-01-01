@@ -42,7 +42,9 @@ describe('readPastedSource', () => {
 
   it.each([
     ['```json\n{"mcpServers":{}}\n```', '{"mcpServers":{}}'],
-    ['"mcpServers": {"a": {}},', '{"mcpServers": {"a": {}}}'],
+    ['"mcpServers": {"a": {}},', '{"mcpServers":{"a":{}}}'],
+    ['"notes": {"command": "npx"}', '{"notes":{"command":"npx"}}'],
+    ['{\n  // your key\n  "notes": {"url": "https://notes.example/mcp"}, /* more */\n}', '{"notes":{"url":"https://notes.example/mcp"}}'],
   ])('takes the part of a guide that shows a config: %s', (text, config) => {
     expect(readPastedSource(text)).toEqual({ kind: 'config', text: config });
   });
