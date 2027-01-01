@@ -1390,6 +1390,7 @@ createInterface({ input: process.stdin }).on('line', line => {
         const tokenField = await screen.findByLabelText('REPORT_TOKEN');
         fireEvent.change(tokenField, { target: { value: 'tok-live-77' } });
         fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+        await waitUntil(() => !screen.queryByRole('button', { name: 'Save' }), { waitingFor: 'the key to be saved' });
 
         // 3. App is now healthy -> unfold abilities and run make_report right on AppsPage!
         fireEvent.click(await screen.findByRole('button', { name: 'What it can do, one by one' }));
