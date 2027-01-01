@@ -51,6 +51,7 @@ import { evalFlows, FLOW_IDS, flowIdFor, SERVER_NAME, serverTools, subagentFlows
 import { compareSummaries, comparisonProblems, modelRow, outsideError, passRate } from './stats.mjs';
 import { startOracleModel, startStubMcp, STUB_KEY } from './stubs.mjs';
 import { validateSummary } from './validate-summary.mjs';
+import { removeFolder } from '../../bin/remove-folder.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -472,7 +473,7 @@ async function round(options) {
     if (flujo && !options.keep) await drive(['stop'], log).catch((error) => log(`Could not stop FLUJO: ${error.message}`));
     await mcp.close();
     await oracle?.close();
-    if (!options.keep) await fs.rm(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }).catch(() => undefined);
+    if (!options.keep) await removeFolder(data).catch(() => undefined);
   }
 }
 

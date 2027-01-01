@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { removeFolder } from '../../bin/remove-folder.mjs';
 
 let environment;
 
@@ -26,7 +27,7 @@ test.afterAll(async () => {
     await environment.verifyServerSelection();
   } finally {
     await environment.close();
-    await fs.rm(environment.dataDir, { recursive: true, maxRetries: 5 });
+    await removeFolder(environment.dataDir);
   }
 });
 

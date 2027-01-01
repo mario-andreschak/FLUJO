@@ -106,7 +106,7 @@ const TEST_SCRIPT = /\.test\.[cm]?js$/;
  */
 export function findKeptTestFolders(sources) {
   return sources
-    .filter(({ path: file, text }) => TEST_SCRIPT.test(file) && /\bmkdtemp(?:Sync)?\([^\n]*tmpdir\(\)/.test(text) && !/\brm(?:Sync)?\(/.test(text))
+    .filter(({ path: file, text }) => TEST_SCRIPT.test(file) && /\bmkdtemp(?:Sync)?\([^\n]*tmpdir\(\)/.test(text) && !/\b(?:rm(?:Sync)?|removeFolder)\(/.test(text))
     .map(({ path: file }) => ({ file, problem: 'a test that never removes the folder it makes in the temp folder. Remove it in t.after().' }));
 }
 

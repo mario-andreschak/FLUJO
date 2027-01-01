@@ -11,13 +11,14 @@
 //   node scripts/fleet-routes-check.mjs [--mode start|dev] [--cloudflared <path>] [--proof-dir <folder>]
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, instanceEnv, waitForExit } from './flujo-drive.mjs';
 import { oneLine, proofFolder, settleProofFolder } from './fleet-proof.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OWNER_WRITE = { 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
@@ -178,8 +179,8 @@ async function stopInstance(instance) {
   if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(instance.pid), '/T', '/F'], { stdio: 'ignore' });
   else try { process.kill(-instance.pid, 'SIGTERM'); } catch { /* already gone */ }
   await waitForExit(instance.pid);
-  await rm(instance.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-  if (instance.distDir) await rm(path.join(ROOT, instance.distDir), { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  await removeFolder(instance.dataDir);
+  if (instance.distDir) await removeFolder(path.join(ROOT, instance.distDir));
 }
 
 async function waitReady(instance) {

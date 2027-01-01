@@ -7,7 +7,7 @@
 //   node scripts/smoke.mjs --source             the source folder, with stage/ as its contents
 // --evidence <folder> keeps the screenshot, the result and the logs.
 import { execFileSync, spawn } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import os from 'node:os';
@@ -15,6 +15,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { removeFolder } from '../../bin/remove-folder.mjs';
 
 const desktop = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({ options: { app: { type: 'string' }, source: { type: 'boolean' }, evidence: { type: 'string' } } });
@@ -148,5 +149,5 @@ if (evidence) {
   await cp(logs, path.join(evidence, 'logs'), { recursive: true }).catch(() => {});
 }
 await delay(failure ? 3_000 : 0);
-await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch((error) => console.error(`Left behind: ${root} (${error.code})`));
+await removeFolder(root).catch((error) => console.error(`Left behind: ${root} (${error.code})`));
 process.exit(failure ? 1 : 0);

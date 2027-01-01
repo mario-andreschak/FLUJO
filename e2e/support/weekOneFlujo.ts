@@ -3,6 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { OWNER_ACTION_HEADERS } from '../../src/frontend/utils/ownerAction';
+import { removeFolder } from '../../bin/remove-folder.mjs';
 
 type BrowserEnv = Awaited<
   ReturnType<typeof import('../../scripts/feature-surface-acceptance/browser-environment.mjs')['createFeatureBrowserEnvironment']>
@@ -478,7 +479,7 @@ export async function createWeekOneFlujo(
           await env.close();
         } finally {
           await runningStub.close().catch(() => undefined);
-          await rm(env.dataDir, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
+          await removeFolder(env.dataDir).catch(() => undefined);
         }
       },
     };
