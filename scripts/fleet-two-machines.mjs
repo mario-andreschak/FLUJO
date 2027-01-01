@@ -20,7 +20,7 @@
 // --mode start needs a production build of this checkout first (node scripts/run-next-build.mjs). --b-root runs B from
 // another FLUJO folder, for example of an earlier version, which then needs its own build.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,6 +30,7 @@ import {
 import { oneLine, proofFolder, settleProofFolder } from './fleet-proof.mjs';
 import { STUB_MODEL_ID, startStubModel } from './first-journey/stub-model.mjs';
 import { ANSWER, PARTS, QUESTION, TEAM, planTeamCompletion } from './team-journey/team-brain.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -263,7 +264,7 @@ async function startHelpers() {
       gate.closeAllConnections();
       await new Promise((resolve) => { gate.close(resolve); });
       await stub.close();
-      await rm(toolsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+      await removeFolder(toolsDir);
     },
   };
 }

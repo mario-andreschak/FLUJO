@@ -7,16 +7,17 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import JSZip from 'jszip';
-import { listPrograms, windowsPrograms } from '../bin/process-tree.mjs';
+import { endWindowsTree, listPrograms, windowsPrograms } from '../bin/process-tree.mjs';
 import { terminalText } from '../bin/terminal-texts.mjs';
 import { makeAcceptanceFolder } from './acceptance-folder.mjs';
 import { createRequester, delay, hostEnvironment, hostLaunch, prepareHostSandbox, unusedPort, waitFor, waitForPortClosed } from './packaged-acceptance/targets.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({ options: {
@@ -31,6 +32,8 @@ const onWindows = process.platform === 'win32';
 const GONE_AFTER_MS = 6_000;
 const NOTHING_LEFT_AFTER_MS = 10_000;
 const READY_MS = 240_000;
+/** How long Windows PowerShell may take for one question. It is asked a second time when it says nothing. */
+const POWERSHELL_MS = 60_000;
 const KEY = 'ending-acceptance-stand-in-key';
 const ANSWER = 'The answer of the stand-in AI.';
 
@@ -45,7 +48,10 @@ const SURROUNDINGS = {
   PATH: (onWindows ? [path.join(process.env.SystemRoot, 'System32'), process.env.SystemRoot] : ['/usr/bin', '/bin']).join(path.delimiter),
 };
 
-const programsByPid = async () => new Map((await (onWindows ? windowsPrograms() : listPrograms())).map((program) => [program.pid, program]));
+const askTwice = async (ask) => { try { return await ask(); } catch (error) { if (!error.killed) throw error; return ask(); } };
+
+const programsByPid = async () => new Map((await (onWindows ? askTwice(() => windowsPrograms({ timeoutMs: POWERSHELL_MS })) : listPrograms()))
+  .map((program) => [program.pid, program]));
 
 /** The command of the chat, and what it starts. Both end by themselves when the check is over. */
 const HOLD = `
@@ -153,11 +159,11 @@ if ($action -eq 'close') {
 if (-not $sent) { throw "Windows refused $action with $why." }
 `;
 
-const powershell = (script, options) => promisify(execFile)(
+const powershell = (script, options) => askTwice(() => promisify(execFile)(
   path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
   ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-  { windowsHide: true, ...options },
-);
+  { windowsHide: true, timeout: POWERSHELL_MS, ...options },
+));
 const inWindow = (pid, action) => powershell(inConsole(pid, action));
 
 /** Starts a program as a person does: in a window of its own on Windows, in a process group of its own elsewhere. */
@@ -186,7 +192,7 @@ function deepFolder(folder) {
 class Flujo {
   constructor(folder, name, ai, placeOfData = (sandbox) => path.join(sandbox, 'data')) {
     const sandbox = path.join(folder, name);
-    Object.assign(this, { sandbox, dataDir: placeOfData(sandbox), name, ai, turn: 0, chats: 0 });
+    Object.assign(this, { sandbox, dataDir: placeOfData(sandbox), name, ai, turn: 0, chats: 0, open: [] });
   }
 
   async prepare() {
@@ -246,6 +252,7 @@ class Flujo {
       ...post({ model: `flow-${AGENT.name}`, messages: [{ role: 'user', content: `Run: ${this.command}` }], stream: true, metadata: { flujo: 'true', conversationId: this.chat } }),
       timeoutMs: 60 * 60_000,
     });
+    this.open.push(chat);
     void chat.response.then(async (response) => { for await (const chunk of response.body) void chunk; }).catch(() => {});
     await waitFor(async () => Boolean(this.programs.second = await readPid(second)), { deadlineMs: READY_MS, message: `The command of the chat did not start. ${JSON.stringify(this.ai.of(this.command))}` });
     this.programs.command = await readPid(command);
@@ -281,6 +288,17 @@ class Flujo {
     form.set('selections', selections);
     await this.ask('/api/restore', { method: 'POST', body: form, timeoutMs: READY_MS });
     assert.ok(JSON.stringify((await this.ask('/v1/chat/conversations/everyday')).messages).includes(ANSWER), 'The chat is not back.');
+  }
+
+  /** At the end of the check. Says whether Ctrl+C was enough. */
+  async close() {
+    for (const chat of this.open) chat.abort();
+    if (this.roots) await writeFile(path.join(this.roots, 'check-is-over'), '');
+    if (!this.programs) return true;
+    if (this.running().includes('server')) await CTRL_C(this);
+    if (await waitForPortClosed(this.port, 30_000)) return true;
+    for (const name of this.running()) await (onWindows ? endWindowsTree(this.programs[name]) : process.kill(this.programs[name], 'SIGKILL'));
+    return false;
   }
 
   running(programs = this.programs) {
@@ -340,8 +358,8 @@ async function main() {
         const before = { chat: flujo.chat, label: flujo.label, command: flujo.command, asked: ai.of(flujo.command).length, programs: { ...flujo.programs }, listed: flujo.listed, log: flujo.log };
         // What is saved by itself every few seconds is on the disk before an end that leaves no time.
         if (!saves) await delay(3_000);
-        const began = Date.now();
         await end(flujo);
+        const began = Date.now();
         while (flujo.running().length && Date.now() - began < withinMs) await delay(100);
         const left = await flujo.left();
         const seconds = ((Date.now() - began) / 1_000).toFixed(1);
@@ -374,13 +392,15 @@ async function main() {
     console.log(await readFile(path.join(flujo.sandbox, 'logs', '1.log'), 'utf8'));
   } finally {
     for (const one of flujos) {
-      if (one.roots) await writeFile(path.join(one.roots, 'check-is-over'), '');
-      if (one.programs && one.running().includes('server')) await CTRL_C(one);
-      if (one.port) await waitForPortClosed(one.port, 30_000);
+      console.log(`--- Closing ${one.name} ---`);
+      if (!await one.close()) failures.push(`${one.name} at the end`);
     }
     ai.close();
     if (values.keep) console.log(`Kept: ${folder}`);
-    else await rm(folder, { recursive: true, force: true, maxRetries: 60, retryDelay: 500 });
+    else {
+      console.log(`--- Removing ${folder} ---`);
+      await removeFolder(folder).catch((error) => console.log(`It stays: ${error.message}`));
+    }
   }
   if (failures.length) throw new Error(`Failed: ${failures.join(', ')}`);
 }

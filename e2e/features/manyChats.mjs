@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
 import { CONVERSATION_SUMMARY_VERSION } from '../../src/shared/types/conversationSummary';
+import { removeFolder } from '../../bin/remove-folder.mjs';
 
 export const CHATS = 10_000;
 export const MINUTE = 60_000;
@@ -49,7 +50,7 @@ export async function openWithManyChats() {
     ...environment,
     async close() {
       await environment.close();
-      await fs.rm(environment.dataDir, { recursive: true, maxRetries: 5 });
+      await removeFolder(environment.dataDir);
     },
   };
 }

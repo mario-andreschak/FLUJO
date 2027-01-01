@@ -9,6 +9,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compareVersions, readChoice, versionToStart, writeChoice } from '../bin/versions.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const KEEPER = pathToFileURL(fileURLToPath(new URL('../bin/keeper.mjs', import.meta.url))).href;
 
@@ -85,7 +86,7 @@ afterEach(async () => {
     void ask('/end');
     await once(keeper, 'exit');
   }
-  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await removeFolder(root);
 });
 
 test('versions are compared by their numbers, and a trial version comes before its release', () => {
