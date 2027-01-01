@@ -1,4 +1,4 @@
-/** The whole app, with its column and its pages, in the window of a test. Import it after `pageBesideRealServer`. */
+/** The whole app, with its column and its pages, in the window of a test. Import it after `pageBesideServer`. */
 import React from 'react';
 import { usePathname } from 'next/navigation';
 import { act, cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
@@ -8,8 +8,6 @@ import { stubMatchMedia } from './scrollStub';
 import { waitUntil } from './waitFor';
 
 jest.mock('next/link', () => jest.requireActual('../frontend/components/AgentWithMemory/addressBar').linkModule);
-jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
-jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 /** `realChatServer` has started FLUJO already, without its handlers for the end of the process. */
 jest.mock('@/app/api/init/route', () => ({ GET: async () => Response.json({ success: true }) }));
 

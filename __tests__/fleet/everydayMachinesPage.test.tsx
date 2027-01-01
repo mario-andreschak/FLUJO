@@ -3,8 +3,7 @@
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
 /** The page Machines against a real FLUJO that is linked with another real FLUJO. Only the AI is played. */
-import '../../jest.setup.jsdom';
-import '../helpers/pageBesideRealServer';
+import '../helpers/pageBesideServer';
 import 'fake-indexeddb/auto';
 import React from 'react';
 import { act, cleanup, configure, fireEvent, render, screen } from '@testing-library/react';

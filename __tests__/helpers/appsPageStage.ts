@@ -1,5 +1,5 @@
 import './nodeFiles';
-import './pageBesideRealServer';
+import './pageBesideServer';
 import { createElement as h, type ReactNode } from 'react';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -7,9 +7,6 @@ import { act, cleanup, configure, render } from '@testing-library/react';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from './realChatServer';
 import { stubMatchMedia } from './scrollStub';
-
-jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
-jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
 /** The FLUJO of this file, and a folder for what its rows write. */
 export let flujo: RealChatServer;

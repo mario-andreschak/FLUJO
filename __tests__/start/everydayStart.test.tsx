@@ -2,8 +2,7 @@
  * @jest-environment ./jest.environment.jsdom.cjs
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
-import '../../jest.setup.jsdom';
-import '../helpers/pageBesideRealServer';
+import '../helpers/pageBesideServer';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
