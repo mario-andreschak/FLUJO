@@ -49,6 +49,11 @@ export interface WaitOptions {
   waitingFor?: string;
 }
 
+/** Once a test has ended its page is empty, so a long wait reads it now and then: an open dialog first. */
+const PAGE_READ_MS = 10_000;
+const wordsOfPage = () => typeof document === 'undefined' ? '' : [...document.querySelectorAll('[role="dialog"]'), document.body]
+  .map(part => (part.textContent ?? '').replace(/\s+/g, ' ').trim()).join(' | ').slice(0, 1_500);
+
 /**
  * Resolve once `reached()` returns true. It checks once per event-loop turn at
  * first, then every few milliseconds, so work in other processes or threads
@@ -63,16 +68,20 @@ export async function waitUntil(
   assertRealTimers();
   const test = finishedTests;
   const { currentTestName: name } = expect.getState();
-  let waitedMs = 0;
+  let waitedMs = 0, page = '', readAgainMs = PAGE_READ_MS;
   for (let turn = 0, asked = now(); !(await reached()); turn++, waitedMs += Math.min(now() - asked, COUNTED_MS), asked = now()) {
     const checkMs = now() - asked;
     if (finishedTests !== test) {
-      const ended = `Gave up waiting for ${waitingFor}: the test has ended${name ? ` (${name})` : ''}`;
+      const ended = `Gave up waiting for ${waitingFor}: the test has ended${name ? ` (${name})` : ''}${page && `. The page said: ${page}`}`;
       process.stderr.write(`${ended}\n`);
       throw new Error(ended);
     }
     if (timeoutMs !== undefined && waitedMs > timeoutMs) {
       throw new Error(`Gave up waiting for ${waitingFor} after ${timeoutMs} ms`);
+    }
+    if (waitedMs >= readAgainMs) {
+      page = wordsOfPage();
+      readAgainMs = waitedMs + PAGE_READ_MS;
     }
     if (turn < QUICK_TURNS && checkMs < POLL_MS) await nextTurn();
     else await new Promise<void>(resolve => {
