@@ -111,6 +111,23 @@ const ask = (chat: string, text: string, agent: string) => flujo.api().sendMessa
 
 type Row = readonly [promise: string, run: () => Promise<void>];
 const ROWS: readonly Row[] = [
+  ['Enter twice adds an app once, and an app that takes long to start can be deleted meanwhile', async () => {
+    const slow = await slowProgram();
+    await mountAppsPage('/mcp?add=menu');
+    const field = await screen.findByRole('textbox', { name: FIELD });
+    fireEvent.change(field, { target: { value: slow.command } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await says('notes', 'Starting');
+    expect(await savedNames()).toEqual(expect.arrayContaining(['notes']));
+    expect((await savedNames()).filter(name => name.startsWith('notes'))).toEqual(['notes']);
+
+    await choose('More for notes', 'Delete');
+    await waitUntil(async () => !(await savedNames()).includes('notes'), { waitingFor: 'the app to be deleted' });
+    await click('Undo');
+    await slow.go();
+    await says('notes', 'Works');
+  }],
   ['deleting a used app says so in its chats, and "Recently deleted" brings it back to its agent', async () => {
     await addApp({ name: 'shared', env: { REGION: 'eu' } });
     await addApp({ name: 'switched-off' });

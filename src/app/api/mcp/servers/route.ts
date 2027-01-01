@@ -74,7 +74,7 @@ async function POST_handler(request: NextRequest) {
     if (unnamed) return unnamed;
 
     // POST always adds: a server whose name is in use is added beside the other one (use PUT to update).
-    const result = await mcpService.updateServerConfig(config.name, withoutSignIn(config), { addBeside: true });
+    const result = await mcpService.updateServerConfig(config.name, withoutSignIn(config), { addBeside: true, startsMeanwhile: true });
     if ('error' in result) {
       log.warn(`Error creating config for ${config.name}:`, result.error);
       const status = result.statusCode && [403, 500].includes(result.statusCode) ? result.statusCode : 400;

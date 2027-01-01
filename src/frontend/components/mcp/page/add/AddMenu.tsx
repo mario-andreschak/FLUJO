@@ -89,7 +89,7 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself, onC
   const offers = market.results.map(result => inWords(offerFromMarket(result), t)).filter(({ id }) => !isReady.has(id));
 
   const use = () => {
-    if (pasted.kind === 'search') return;
+    if (pasted.kind === 'search' || adding.isBusy) return;
     if (pasted.kind === 'github') { onGithub(pasted.repositoryUrl); return; }
     void adding.run(async () => {
       const { apps, skipped, isIncomplete } = await appsIn(pasted);
