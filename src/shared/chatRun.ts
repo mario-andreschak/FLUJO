@@ -39,7 +39,7 @@ function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | unde
 }
 
 function withStep(run: ChatRun | undefined, event: ExecutionEvent, id: string, facts: Partial<StepLine>): ChatRun {
-  const { steps, ...rest }: ChatRun = run ?? { id: `run-${event.seq}`, startedAt: event.timestamp, steps: [] };
+  const { steps, ...rest }: ChatRun = run ?? { id: runIdOf(event), startedAt: event.timestamp, steps: [] };
   return {
     ...rest,
     steps: steps.some(step => step.id === id)
@@ -81,6 +81,8 @@ export const isHeldBeforeItBegan = (run: ChatRun | undefined): boolean => run?.i
 export const waitsForItsTurn = (run: ChatRun | undefined): boolean =>
   run?.waitsFor === 'automation' || run?.waitsFor === 'place' || run?.waitsFor === 'memory' || run?.waitsFor === 'busy';
 
+export const runIdOf = ({ seq }: Pick<ExecutionEvent, 'seq'>): string => `run-${seq}`;
+
 /** What a chat is working on after this event. The page and the server both know it from here. */
 export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
   const run = goesOn(before, event);
@@ -98,7 +100,7 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     }
     case 'run:begins': return beginningAgain(event.id, run?.startedAt ?? event.timestamp);
     case 'run:start': return {
-      id: `run-${event.seq}`, startedAt: event.timestamp, steps: [], ...(event.answeredBy ? { answeredBy: event.answeredBy } : {}),
+      id: runIdOf(event), startedAt: event.timestamp, steps: [], ...(event.answeredBy ? { answeredBy: event.answeredBy } : {}),
     };
     case 'node:enter': return run && { ...run, at: { step: event.node.nodeId } };
     case 'model:start': return run && event.node && event.model ? {
