@@ -5,7 +5,7 @@
 import '../helpers/pageBesideServer';
 import { fireEvent, screen } from '@testing-library/react';
 import {
-  browserOf, fieldOf, fill, isGone, joinTeam, NEW_PASSWORD, PASSWORD, PEOPLE, pick, pressAndLoad, send, type Send,
+  askWithToken, browserOf, fieldOf, fill, isGone, joinTeam, NEW_PASSWORD, PASSWORD, PEOPLE, pick, pressAndLoad, send, type Send,
   session, signIn, signInAsSomebodyNew, signInOnceItCounts, signOut, startWherePeopleSignIn,
   turnSignInOff, turnSignInOn,
 } from '../helpers/peopleWhoSignIn';
@@ -135,7 +135,7 @@ describe('everyday work where people sign in', () => {
     await press('Create token');
     await wordsOf('Copy this token now. It is not shown again.');
     const { value: token } = await fieldOf('New token');
-    const models = async () => (await ask('/v1/models?workspace=finn', { headers: { Authorization: `Bearer ${token}` } })).status;
+    const models = async () => (await askWithToken(token, '/v1/models?workspace=finn')).status;
     expect(await models()).toBe(200);
     await press('Revoke my script');
     await waitUntil(async () => await models() === 401, { waitingFor: 'the token to count no more' });

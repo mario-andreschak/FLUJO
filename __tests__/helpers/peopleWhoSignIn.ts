@@ -19,6 +19,8 @@ export async function browserOf(name: string): Promise<Send> {
   const Cookie = (await ask('/api/accounts/session', { method: 'POST', body: JSON.stringify({ name, password: PASSWORD }) })).headers.get('set-cookie')!.split(';')[0];
   return (method, address, body) => ask(address, { method, headers: { Cookie, 'Content-Type': 'application/json' }, ...(body !== undefined && { body: JSON.stringify(body) }) });
 }
+/** What a program asks with the API token of a person. */
+export const askWithToken = (token: string, address: string) => ask(address, { headers: { Authorization: `Bearer ${token}` } });
 /** Sign-in is on, and the browser of this test belongs to somebody who was just added. The owner has the other one. */
 export async function signInAsSomebodyNew(name: string): Promise<{ owner: Send; id: string }> {
   await send('POST', '/api/accounts/mode', { enabled: true, name: 'owner', password: PASSWORD });
