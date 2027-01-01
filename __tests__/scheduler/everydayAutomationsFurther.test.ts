@@ -1585,9 +1585,10 @@ const rows: EverydayAutomationFurtherRow[] = [
 
         // Clear search and switch list grouping views across all 1,203 automations
         await typeValue(searchBox, '');
-        const viewSelect = screen.getByRole('combobox', { name: /Show/i });
-        await act(async () => { fireEvent.mouseDown(viewSelect); });
-        await clickEl(await untilFound(() => screen.queryByRole('option', { name: 'By what starts them' }), 'By what starts them option'));
+        await clickEl(screen.getByRole('button', { name: 'Sort and group' }));
+        const grouping = within(await untilFound(() => screen.queryByRole('radiogroup', { name: 'Group by' }), 'Group by'));
+        await clickEl(grouping.getByRole('radio', { name: 'What starts them' }));
+        await act(async () => { fireEvent.keyDown(screen.getByRole('radiogroup', { name: 'Group by' }), { key: 'Escape' }); });
         await until(
           () => document.querySelectorAll('[data-automation-id]').length > 0,
           '1,203 automations grouped by trigger type',

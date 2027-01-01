@@ -1,5 +1,5 @@
 import omit from 'lodash/omit';
-import { changesOf, copyOf, draftOf, inputOf, missingIn, missingInStart, newStart, patchOf, START_TYPES, suggestedName } from '@/frontend/components/automations/form/automationDraft';
+import { changesOf, copyOf, draftOf, inputOf, isOver, missingIn, missingInStart, newStart, patchOf, START_TYPES, suggestedName } from '@/frontend/components/automations/form/automationDraft';
 import { cronOf, rhythmOf } from '@/utils/shared/cron';
 import { automation } from './automations';
 
@@ -21,6 +21,16 @@ it('waits in line by default and starts nothing else', () => {
 it('keeps every rule of an automation, also in the words of older versions', () => {
   expect(draftOf(automation('a', { startRestriction: 'singleton', overlapStrategy: 'parallel' }))).toMatchObject({ startRestriction: 'unrestricted', overlapStrategy: 'queue' });
   expect(draftOf(automation('a', { startRestriction: 'exclusive', overlapStrategy: 'skip', emergency: true }))).toMatchObject({ startRestriction: 'exclusive', overlapStrategy: 'skip', emergency: true });
+});
+
+it('knows that a single date is over, unless it was saved like that', () => {
+  const at = (cron: string) => automation('a', { trigger: { type: 'schedule', cron, timezone: 'UTC' } });
+  const now = new Date('2027-01-04T12:00:00Z');
+  expect(isOver(draftOf(at('2027-01-04T11:59:00')), now)).toBe(true);
+  expect(isOver(draftOf(at('2027-01-04T12:01:00')), now)).toBe(false);
+  expect(isOver(draftOf(at('0 9 * * *')), now)).toBe(false);
+  expect(isOver(draftOf(at('2027-01-04T11:59:00')), now, at('2027-01-04T11:59:00'))).toBe(false);
+  expect(isOver(draftOf(at('2027-01-04T11:59:00')), now, at('2027-01-01T09:00:00'))).toBe(true);
 });
 
 it('gives a copy its own secret address', () => {

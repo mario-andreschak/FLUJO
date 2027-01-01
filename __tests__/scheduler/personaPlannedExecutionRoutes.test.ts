@@ -137,6 +137,11 @@ describe('planned execution Persona trust boundary', () => {
     expect(createMock).not.toHaveBeenCalled();
   });
 
+  it('takes a field out that is null, but keeps "no folder" and "no condition"', async () => {
+    await updateExecution(request('/api/planned-executions/execution_1', { folder: null, workFolder: null, aiGate: null, houseRule: null }), context);
+    expect(updateMock).toHaveBeenCalledWith('execution_1', { folder: undefined, workFolder: null, aiGate: null, houseRule: undefined });
+  });
+
   it('preserves remote Flow-only creation compatibility', async () => {
     assertLocalRequestMock.mockReturnValue(new Response('forbidden', { status: 403 }));
     const body = { flowId: 'flow_legacy' };

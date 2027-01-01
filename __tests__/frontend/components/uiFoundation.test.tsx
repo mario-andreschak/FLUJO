@@ -172,6 +172,24 @@ describe('ListAndDetails', () => {
     expect(row).toHaveFocus();
   });
 
+  it('gets wider and narrower with the keys, and keeps that on this device until the edge is clicked twice', () => {
+    renderUi(<Example openAtFirst />);
+    const edge = screen.getByRole('separator', { name: 'Width of the details', hidden: true });
+    const details = edge.closest<HTMLElement>('[data-pane="details"]')!;
+    const sizes = (width: number) => () => ({ width }) as DOMRect;
+    details.getBoundingClientRect = sizes(400);
+    details.parentElement!.getBoundingClientRect = sizes(1_000);
+    const kept = () => window.localStorage.getItem('flujo-ui:details:width');
+    fireEvent.keyDown(edge, { key: 'ArrowLeft' });
+    expect(kept()).toBe('424');
+    fireEvent.keyDown(edge, { key: 'End' });
+    expect(kept()).toBe('760');
+    fireEvent.keyDown(edge, { key: 'Home' });
+    expect(kept()).toBe('300');
+    fireEvent.doubleClick(edge);
+    expect(kept()).toBe('null');
+  });
+
   describe('in a list that is longer than the window', () => {
     /** The second row stands 3,000 px below the top of the list. */
     function openPage(openAtFirst = false) {

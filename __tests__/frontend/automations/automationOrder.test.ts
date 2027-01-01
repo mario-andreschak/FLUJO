@@ -24,6 +24,11 @@ it('orders by name, last run and age without headings', () => {
   expect(inOne('newest')[0]).toBe('b');
 });
 
+it('counts the run that goes on now as the last one', () => {
+  const now = entry('now', {}, { lastRun: run('4', { firedAt: minutesAgo(90) }), now: [{ runId: '5', since: minutesAgo(1) }] });
+  expect(shownIn({ ...lens, nameOf: lens.idOf }, [...entries, now], { sort: 'used', group: 'none' })[0][1]).toBe('now');
+});
+
 it('groups by state with what needs a look first, and by what starts them', () => {
   expect(shown({ group: 'state' })).toEqual([['Need a look', 'd'], ['Working', 'c'], ['Switched on', 'a9', 'a10', 'b'], ['Switched off', 'Z']]);
   expect(shown({ group: 'start' }).map(([title]) => title)).toEqual(['At a set time', 'Other programs']);
