@@ -6,6 +6,7 @@ import '../helpers/pageBesideServer';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { getStoredWorkspacePreference } from '@/frontend/utils/workspaceSelection';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 import { buttonOf, found, keepSignIns, openApp, openBrowser, press, wordsOf } from '../helpers/wholeApp';
@@ -314,5 +315,39 @@ describe('everyday work where people sign in', () => {
     expect(await use()).not.toContain('reaches every file');
     await openApp('/mcp?workspace=workshop&app=bash');
     await wordsOf('Everybody here can use it');
+  });
+
+  it('somebody without a workspace is told who can help, and FLUJO opens by itself once they have one', async () => {
+    const { owner, id } = await signInAsSomebodyNew('kai');
+    await owner('DELETE', '/api/workspaces', { name: 'kai' });
+    await send('DELETE', '/api/accounts/news', { workspace: 'kai' });
+    await openApp('/');
+    await wordsOf('There is no workspace you can open at the moment.');
+    await buttonOf('Sign in as someone else');
+    await joinTeam(owner, id, 'Garage', 'garage');
+    await waitUntil(() => getStoredWorkspacePreference() === 'garage', { waitingFor: 'FLUJO to open the new workspace' });
+    await openApp('/');
+    await found(() => screen.queryByRole('textbox', { name: 'Message' }), 'the message box');
+
+    await owner('PATCH', '/api/accounts/users', { id, disabled: true });
+    await wordsOf('Your sign-in has ended.');
+    await signIn('kai', PASSWORD);
+    expect((await session()).user).toBeNull();
+  });
+
+  it('a new first person made at this computer comes in and finds everything again', async () => {
+    await signInAsSomebodyNew('lena');
+    const list = path.join(process.env.FLUJO_DATA_DIR!, 'accounts');
+    await fs.rename(list, `${list}-away`);
+    await openApp('/');
+    await wordsOf('The list of people of this FLUJO is missing');
+    await fill('Your sign-in name', 'owner');
+    await fill('Password', PASSWORD);
+    await fill('Repeat password', PASSWORD);
+    await press('Make this person');
+    await found(() => screen.queryByRole('textbox', { name: 'Message' }), 'the message box');
+    const { workspaces } = await (await send('GET', '/api/workspaces')).json();
+    expect(workspaces.map(({ name }: { name: string }) => name)).toEqual(expect.arrayContaining(['default-workspace', 'lena']));
+    await fs.rm(`${list}-away`, { recursive: true });
   });
 });
