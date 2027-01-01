@@ -84,13 +84,24 @@ export function replaceLinkedNames(text: string, change: (name: string, words: s
 /** What a meeting on another machine asks an AI here begins with the rules of the meeting; its name is in there. */
 const meetingAsked = /^<meeting_context\b[^>]*>\s[\s\S]*?\n(Meeting: .+)/;
 
+function withoutTextMarks(text: string): string {
+  return text
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/```[\w-]*(?=\s|$)|```/g, ' ')
+    .replace(/!?\[([^\][\\]+)\]\(([^()\s]+)\)/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/\*([^*\s][^*\n]*?[^*\s]|[^*\s])\*/g, '$1')
+    .replace(/__([^_\n]+)__/g, '$1');
+}
+
 /**
  * Build a clean, human-readable conversation title from the first user message.
  * Returns {@link DEFAULT_CONVERSATION_TITLE} when the input is empty/whitespace.
  */
 export function buildConversationTitle(firstUserMessage: string | null | undefined): string {
   const message = firstUserMessage ?? '';
-  const normalized = replaceLinkedNames(meetingAsked.exec(message)?.[1] ?? message, name => `@${name}`).replace(/\s+/g, ' ').trim();
+  const normalized = withoutTextMarks(replaceLinkedNames(meetingAsked.exec(message)?.[1] ?? message, name => `@${name}`)).replace(/\s+/g, ' ').trim();
   if (!normalized) return DEFAULT_CONVERSATION_TITLE;
 
   let candidate = normalized;
@@ -129,7 +140,8 @@ export function chatToName(firstMessage: string, answer: string): string {
   return `${inTag('first_message', firstMessage)}\n\n${inTag('chat_answer', answer)}`;
 }
 
-const WRAPPED = /^["'`*_“”„«»‘’「」《》]+(.*?)["'`*_“”„«»‘’「」《》]+$/;
+const WRAPPED_QUOTES = /^["'“”„«»‘’「」《》]+([^"'“”„«»‘’「」《》]*)["'“”„«»‘’「」《》]+$/;
+const WRAPPED_BRACKETS = /^\[([^\][]*)\]$/;
 
 const WRITTEN_THINKING = /^[^]*<\/think(?:ing)?>/i;
 
@@ -137,6 +149,7 @@ const WRITTEN_THINKING = /^[^]*<\/think(?:ing)?>/i;
 export function chatNameFrom(reply: string): string | undefined {
   const line = reply.replace(WRITTEN_THINKING, '').trim();
   if (line.includes('\n')) return undefined;
-  const name = line.replace(/[.。]$/, '').replace(WRAPPED, '$1').replace(/\s+/g, ' ').trim();
+  const withoutDot = line.replace(/[.。]$/, '');
+  const name = withoutTextMarks(withoutDot).replace(WRAPPED_QUOTES, '$1').replace(WRAPPED_BRACKETS, '$1').replace(/\s+/g, ' ').trim();
   return isDefaultConversationTitle(name) || buildConversationTitle(name) !== name || name.search(NAMING_TAG) >= 0 ? undefined : name;
 }
