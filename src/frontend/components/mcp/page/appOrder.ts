@@ -1,50 +1,43 @@
-import { compareNames } from '@/utils/shared/compareNames';
-import { folderOf, isInTrouble, nameOfApp, runsHere, type AppConfig, type AppState } from './appFacts';
+import type { Lens } from '@/frontend/components/shared/list/lens';
+import type { Translator } from '@/frontend/i18n/core';
+import { folderOf, isInTrouble, machineOfApp, nameOfApp, runsHere, type AppConfig, type AppState } from './appFacts';
 
-/** One choice for what the list shows and how it is grouped. */
-export const APP_VIEWS = ['folders', 'name', 'state', 'place'] as const;
-export type AppView = typeof APP_VIEWS[number];
+const STATES = ['trouble', 'on', 'off'] as const;
+const PLACES = ['here', 'machine', 'elsewhere'] as const;
 
-export interface AppSection {
-  /** Missing for the ones above all headings. */
-  title?: string;
-  apps: AppConfig[];
-}
-
-const APP_STATE_GROUPS = ['trouble', 'on', 'off'] as const;
-export type AppStateGroup = typeof APP_STATE_GROUPS[number];
-
-const groupOf = (state: AppState | undefined): AppStateGroup =>
+const stateGroupOf = (state: AppState | undefined): typeof STATES[number] =>
   isInTrouble(state) ? 'trouble' : state?.kind === 'off' ? 'off' : 'on';
 
-const byName = (a: AppConfig, b: AppConfig) => compareNames(nameOfApp(a), nameOfApp(b));
-const starredFirst = (a: AppConfig, b: AppConfig) => Number(b.favorite === true) - Number(a.favorite === true) || byName(a, b);
+const placeGroupOf = (app: AppConfig): typeof PLACES[number] => runsHere(app) ? 'here' : machineOfApp(app) ? 'machine' : 'elsewhere';
 
-export function sectionsOf(apps: readonly AppConfig[], view: AppView, { stateOf, stateTitle, placeTitle }: {
+/** How the list of apps can be searched, filtered, sorted and put together. */
+export function appLens(t: Translator, { textsOf, stateOf, agentsOf }: {
+  textsOf: (app: AppConfig) => readonly (string | undefined)[];
   stateOf: (app: AppConfig) => AppState | undefined;
-  stateTitle: (group: AppStateGroup) => string;
-  placeTitle: (isHere: boolean) => string;
-}): AppSection[] {
-  const sections = (() => {
-    switch (view) {
-      case 'name': return [{ apps: [...apps].sort(byName) }];
-      case 'state': return APP_STATE_GROUPS.map(group => ({
-        title: stateTitle(group),
-        apps: apps.filter(app => groupOf(stateOf(app)) === group).sort(byName),
-      }));
-      case 'place': return [true, false].map(isHere => ({
-        title: placeTitle(isHere),
-        apps: apps.filter(app => runsHere(app) === isHere).sort(byName),
-      }));
-      case 'folders': {
-        const sorted = [...apps].sort(starredFirst);
-        const folders = [...new Set(sorted.map(folderOf).filter(Boolean))].sort(compareNames);
-        return [
-          { apps: sorted.filter(app => !folderOf(app)) },
-          ...folders.map(folder => ({ title: folder, apps: sorted.filter(app => folderOf(app) === folder) })),
-        ];
-      }
-    }
-  })();
-  return sections.filter(section => section.apps.length > 0);
+  /** How many agents and automations use it. Missing until that is known. */
+  agentsOf: (app: AppConfig) => number | undefined;
+}): Lens<AppConfig> {
+  const stateIn = (app: AppConfig) => ({ key: stateGroupOf(stateOf(app)), label: t(`apps.group.${stateGroupOf(stateOf(app))}`) });
+  const placeIn = (app: AppConfig) => ({ key: placeGroupOf(app), label: t(`apps.view.${placeGroupOf(app)}`) });
+  const useIn = (app: AppConfig) => {
+    const count = agentsOf(app);
+    return count === undefined ? [] : [{ key: count ? 'used' : 'unused', label: t(count ? 'apps.filter.used' : 'apps.filter.unused') }];
+  };
+  return {
+    idOf: ({ name }) => name,
+    nameOf: nameOfApp,
+    textsOf: app => [app.name, ...textsOf(app)],
+    folderOf,
+    isStarred: ({ favorite }) => favorite === true,
+    facets: [
+      { key: 'state', label: t('ui.list.filter.state'), valuesOf: app => [stateIn(app)], order: STATES, quick: ['trouble', 'off'] },
+      { key: 'place', label: t('apps.filter.place'), valuesOf: app => [placeIn(app)], order: PLACES },
+      { key: 'use', label: t('apps.filter.use'), valuesOf: useIn, order: ['used', 'unused'] },
+    ],
+    sorts: [{ key: 'used', label: t('apps.sort.used'), compare: (a, b) => (agentsOf(b) ?? 0) - (agentsOf(a) ?? 0) }],
+    groups: [
+      { key: 'state', label: t('ui.list.filter.state'), of: stateIn, order: STATES },
+      { key: 'place', label: t('apps.filter.place'), of: placeIn, order: PLACES },
+    ],
+  };
 }

@@ -15,7 +15,7 @@ import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
 import { useIsReached } from '@/frontend/hooks/useIsReached';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { useLatest } from '@/frontend/hooks/useLatest';
-import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
+import { useListLook } from '@/frontend/components/shared/list/useListView';
 import { lazyEssential } from '@/frontend/lazy';
 import type { FleetMachineView } from '@/shared/types/fleet';
 import { saidBy } from '../problemWords';
@@ -25,16 +25,15 @@ import AccountsSheet from '../sheets/AccountsSheet';
 import AddSheet from '../sheets/AddSheet';
 import FactoryConnection from '../teams/FactoryConnection';
 import { factoryTreeSummary, useFactoryTree } from '../teams/useFactoryTree';
-import { isBuilding } from '../creations';
 import { isReadableOnPhone } from '../map/usePlaces';
 import { useFleetAction } from '../useFleetAction';
 import MachineList from './MachineList';
-import { keyOf, openedOf, sectionsOf, type Entry, type ShownPart } from './machineOrder';
+import { ENDED_TEAMS, keyOf, openedOf, type Entry } from './machineOrder';
 import { didNotWork, machineState, type Shown } from './machineWords';
 import Notices from './Notices';
 import OpenedDetails from './OpenedDetails';
 import type { PageParts } from './pageParts';
-import SeveralBar, { SeveralFailed } from './SeveralBar';
+import SeveralFailed from './SeveralFailed';
 import { doingOf, failedOf } from './useMachineActions';
 import { useMachinesAddress } from './useMachinesAddress';
 import { madeFrom, useMachines } from './useMachines';
@@ -64,8 +63,7 @@ export default function MachinesPage() {
   const actions = useFleetAction();
   const unlessUndone = useUnlessUndone(refresh);
   const [said, setSaid] = useState('');
-  const [search, setSearch] = useState('');
-  const [show, setShow] = useWorkspaceUiPreference<ShownPart>('flujo-ui:machines:show', 'all');
+  const look = useListLook('machines', { groupedBy: 'kind', closed: [`kind:${ENDED_TEAMS}`] });
   const [isFactoryOpen, setIsFactoryOpen] = useState(false);
   const outside = useOutsideAgents(setSaid);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
@@ -78,7 +76,7 @@ export default function MachinesPage() {
   const known = [...(overview?.swarms ?? []), ...(factoryTree.snapshot && thisId ? [factoryTreeSummary(factoryTree.snapshot, thisId)] : [])];
   const hasFactory = known.some(({ kind }) => kind === 'factory-fleet');
   const isUnknownTeam = opened?.kind === 'team' && !opened.on && !known.some(({ swarmId }) => swarmId === opened.id);
-  const older = useOlderTeams(thisId, show === 'teams' || search !== '' || isUnknownTeam, known);
+  const older = useOlderTeams(thisId, !look.closed.includes(`kind:${ENDED_TEAMS}`) || look.picked.kind?.includes('team') || look.search !== '' || isUnknownTeam, known);
 
   const became = opened?.kind === 'machine' ? madeFrom(opened.id, building.info?.creations) : undefined;
   const becomes = useLatest(address.becomes);
@@ -152,39 +150,26 @@ export default function MachinesPage() {
   const isAlone = entries.length === 1;
 
   const add = <MainButton onClick={() => address.add('choose')}>{t('machines.page.add')}</MainButton>;
-  const listsMachines = !isMap && !several.chosen && (show === 'all' || show === 'machines');
   const more: MoreMenuItem[] = [
-    ...(listsMachines && overview.machines.length > 1 ? [{ key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => several.choose([]) }] : []),
     { key: 'accounts', label: t('fleet.accounts.title'), onSelect: address.openAccounts },
     { key: 'agent', label: t('fleet.outside.connect'), onSelect: () => address.add('agent') },
     ...(hasFactory ? [{ key: 'factory', label: t('ultrateam.fleet.connection'), onSelect: () => setIsFactoryOpen(true) }] : []),
     { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true) },
   ];
-  const sections = sectionsOf(everything, several.chosen ? 'machines' : show, search, words, openKey);
-  const choosable = sections.flatMap((section) => section.entries)
-    .flatMap((entry) => (entry.kind === 'machine' && !entry.machine.isThis && !isBuilding(entry.machine) ? [entry] : []));
   const list = isMap ? (
     <MachinesMap thisMachine={thisMachine} machines={everything.machines} teams={everything.teams} openKey={openKey} hrefOf={address.hrefOfOpened} onOpen={open} stateOf={stateOf} subscribe={subscribe} />
   ) : (
     <>
       <MachineList
-        sections={several.chosen ? [{ key: 'machines', entries: choosable }] : sections}
-        thisMachine={thisMachine}
-        thisNote={changesHere > 0 ? tp('machines.changesHere', changesHere) : undefined}
-        nameOf={nameOf}
-        waitingOn={waitingOn}
-        stateOf={stateOf}
+        entries={entries}
+        look={look}
+        page={page}
+        several={several}
         openKey={openKey}
-        hrefOf={address.hrefOfOpened}
-        onSelect={several.chosen ? ({ id }) => several.toggle(id) : open}
-        chosen={several.chosen}
-        search={search}
-        onSearch={setSearch}
-        show={several.chosen ? 'machines' : show}
-        onShow={(part) => { several.end(); setShow(part); }}
+        isBusy={machine => doing(machine) !== undefined}
+        thisNote={changesHere > 0 ? tp('machines.changesHere', changesHere) : undefined}
         more={more}
       />
-      {several.chosen && <SeveralBar several={several} page={page} listed={choosable.map(({ machine }) => machine)} isBusy={(machine) => doing(machine) !== undefined} thisVersion={thisMachine.flujoVersion} />}
       {isAlone && <EmptyState title={t('machines.page.alone')} action={add} />}
     </>
   );
@@ -227,7 +212,7 @@ export default function MachinesPage() {
             label={title}
             tabs={VIEWS.map((key) => ({ key, label: t(`machines.page.tab.${key}`) }))}
             selected={isMap ? 'map' : 'list'}
-            onSelect={(key) => { several.end(); address.showMap(key === 'map'); }}
+            onSelect={(key) => address.showMap(key === 'map')}
             action={(
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
                 {status}

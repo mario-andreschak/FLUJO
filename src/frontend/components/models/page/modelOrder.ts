@@ -1,80 +1,63 @@
+import type { Lens } from '@/frontend/components/shared/list/lens';
+import type { Move } from '@/frontend/components/shared/list/moves';
+import type { Translator } from '@/frontend/i18n/core';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
-import { compareNames } from '@/utils/shared/compareNames';
-
-/** One choice for what the list shows and how it is grouped. */
-export const MODEL_VIEWS = ['order', 'name', 'connection', 'size'] as const;
-export type ModelView = typeof MODEL_VIEWS[number];
-
-export interface ModelSection {
-  /** Missing for the ones above all headings. */
-  title?: string;
-  models: Model[];
-}
+import { isBroken, type ModelState } from './modelState';
 
 export const nameOfModel = (model: Pick<Model, 'name' | 'displayName'>): string => model.displayName || model.name;
 
 export const folderOf = (model: Model): string => model.folder?.trim() ?? '';
 
-function grouped(models: readonly Model[], titleOf: (model: Model) => string): ModelSection[] {
-  const groups = new Map<string, Model[]>();
-  for (const model of models) {
-    const title = titleOf(model);
-    const group = groups.get(title);
-    if (group) group.push(model);
-    else groups.set(title, [model]);
-  }
-  return [...groups].map(([title, items]) => ({ title, models: items }));
+const STATES = ['problem', 'usedUp', 'away', 'unsaved', 'ready'] as const;
+type StateGroup = typeof STATES[number];
+
+function stateGroupOf(state: ModelState | undefined): StateGroup {
+  if (isBroken(state) || state?.kind === 'noMachine' || state?.kind === 'noTools') return 'problem';
+  return state?.kind === 'usedUp' || state?.kind === 'away' || state?.kind === 'unsaved' ? state.kind : 'ready';
 }
 
-/** The first one stands on top. Then come the starred ones, the others, and the folders. */
-export function inOrder([first, ...others]: readonly Model[]): ModelSection[] {
-  if (!first) return [];
-  const starredFirst = [...others.filter(({ favorite }) => favorite), ...others.filter(({ favorite }) => !favorite)];
-  const folders = grouped(starredFirst.filter(folderOf), folderOf)
-    .sort((a, b) => compareNames(a.title!, b.title!));
-  return [{ models: [first, ...starredFirst.filter(model => !folderOf(model))] }, ...folders];
+/** How the list of AIs can be searched, filtered, sorted and put together. */
+export function modelLens(t: Translator, { nameOf, lineOf, sizeOf, stateOf }: {
+  /** Tells it apart from others with the same name. */
+  nameOf: (model: Model) => string;
+  /** Whose plan or key it uses, or where it runs. */
+  lineOf: (model: Model) => string;
+  sizeOf: (model: Model) => string;
+  stateOf: (model: Model) => ModelState | undefined;
+}): Lens<Model> {
+  const connectionIn = (model: Model) => ({ key: lineOf(model), label: lineOf(model) });
+  const sizeIn = (model: Model) => ({ key: String(model.contextWindow ?? ''), label: sizeOf(model) });
+  const stateIn = (model: Model) => ({ key: stateGroupOf(stateOf(model)), label: t(`aiModels.filter.${stateGroupOf(stateOf(model))}`) });
+  const bySize = (a: Model, b: Model) => (b.contextWindow ?? 0) - (a.contextWindow ?? 0);
+  return {
+    idOf: ({ id }) => id,
+    nameOf,
+    textsOf: model => [nameOfModel(model), model.name, lineOf(model)],
+    folderOf,
+    isStarred: ({ favorite }) => favorite === true,
+    facets: [
+      { key: 'state', label: t('ui.list.filter.state'), valuesOf: model => [stateIn(model)], order: STATES, quick: ['problem', 'usedUp', 'unsaved'] },
+      { key: 'connection', label: t('aiModels.filter.connection'), valuesOf: model => [connectionIn(model)] },
+      { key: 'size', label: t('aiModels.filter.size'), valuesOf: model => [sizeIn(model)] },
+    ],
+    sorts: [{ key: 'size', label: t('aiModels.filter.size'), compare: bySize }],
+    groups: [
+      { key: 'connection', label: t('aiModels.filter.connection'), of: connectionIn },
+      { key: 'state', label: t('ui.list.filter.state'), of: stateIn, order: STATES },
+    ],
+  };
 }
 
-export function sectionsOf(
-  models: readonly Model[],
-  view: ModelView,
-  { connectionOf, sizeOf }: { connectionOf: (model: Model) => string; sizeOf: (model: Model) => string },
-): ModelSection[] {
-  const byName = (a: Model, b: Model) => compareNames(nameOfModel(a), nameOfModel(b));
-  switch (view) {
-    case 'order': return inOrder(models);
-    case 'name': return models.length ? [{ models: [...models].sort(byName) }] : [];
-    case 'connection': return grouped([...models].sort(byName), connectionOf)
-      .sort((a, b) => compareNames(a.title!, b.title!));
-    case 'size': return grouped(
-      [...models].sort((a, b) => (b.contextWindow ?? 0) - (a.contextWindow ?? 0) || byName(a, b)),
-      sizeOf,
-    );
-  }
-}
-
-/** The one a step up or down goes past. A step never leaves the starred ones or the folder without a word. */
-export function neighbourOf(sections: readonly ModelSection[], model: Model, direction: -1 | 1): Model | undefined {
-  const items = sections.find(({ models }) => models.some(({ id }) => id === model.id))?.models ?? [];
-  return items[items.findIndex(({ id }) => id === model.id) + direction];
-}
-
-/**
- * What changes when `moved` is put next to `target`: its place, and whether it is starred and in which
- * folder, because the list shows those together. Being on top is a place of its own and changes neither.
- */
-export function placedNextTo(models: readonly Model[], moved: Model, target: Model, side: 'above' | 'below'): ModelChanges {
-  const others = models.filter(({ id }) => id !== moved.id);
-  const isFirst = target.id === models[0]?.id;
-  if (isFirst && side === 'above') return { before: target.id };
-  if (isFirst) {
-    const next = inOrder(others)[0].models[1];
-    if (next) return placedNextTo(models, moved, next, 'above');
-  }
-  const at = others.findIndex(({ id }) => id === target.id);
-  const before = side === 'above' ? target.id : others[at + 1]?.id ?? null;
-  return isFirst
-    ? { before, favorite: null, folder: null }
-    : { before, favorite: target.favorite ?? null, folder: folderOf(target) || null };
+/** What a move changes, one AI after the other. The saved order itself says which one answers new chats. */
+export function changesOfMove(models: readonly Model[], { ids, folder, near }: Move): { id: string; changes: ModelChanges }[] {
+  const others = models.filter(({ id }) => !ids.includes(id));
+  const at = near ? others.findIndex(({ id }) => id === near.id) : -1;
+  const before = near && at >= 0 ? { before: near.side === 'above' ? near.id : others[at + 1]?.id ?? null } : {};
+  return ids.flatMap(id => {
+    const model = models.find(one => one.id === id);
+    const filed = model && folder !== undefined && folderOf(model) !== folder ? { folder: folder || null } : {};
+    const changes = { ...before, ...filed };
+    return model && Object.keys(changes).length ? [{ id, changes }] : [];
+  });
 }

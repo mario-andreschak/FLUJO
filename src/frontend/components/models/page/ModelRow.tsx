@@ -1,6 +1,5 @@
 'use client';
 
-import { useState, type DragEvent, type KeyboardEvent } from 'react';
 import { Box } from '@mui/material';
 import AltRouteRounded from '@mui/icons-material/AltRouteRounded';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
@@ -15,8 +14,6 @@ import ModelStateText from './ModelStateText';
 import { isBroken, type ModelState } from './modelState';
 
 const ICONS = { order: AltRouteRounded, agent: ComputerRounded, machine: ComputerRounded, here: ComputerRounded, ownServer: ComputerRounded, cloud: AutoAwesomeOutlined, plan: AutoAwesomeOutlined, key: AutoAwesomeOutlined };
-
-export type Side = 'above' | 'below';
 
 export interface ModelRowProps {
   model: Model;
@@ -34,61 +31,17 @@ export interface ModelRowProps {
   isChosen?: boolean;
   onSelect: () => void;
   onRepair: () => void;
-  /** Set while the list stands in the person's own order. */
-  moving?: {
-    onDrag: () => void;
-    onDrop: (side: Side) => void;
-    onStep: (direction: -1 | 1) => void;
-  };
 }
 
-const sideAt = (event: DragEvent<HTMLElement>): Side => {
-  const { top, height } = event.currentTarget.getBoundingClientRect();
-  return event.clientY < top + height / 2 ? 'above' : 'below';
-};
-
 /** One AI: its name, whose plan or key it uses, and what is left or wrong. */
-export default function ModelRow({ model, name, answersNewChats, connection, state, hideConnectionLine, href, isOpen, isChosen, onSelect, onRepair, moving }: ModelRowProps) {
+export default function ModelRow({ model, name, answersNewChats, connection, state, hideConnectionLine, href, isOpen, isChosen, onSelect, onRepair }: ModelRowProps) {
   const { t } = useI18n();
-  const [dropSide, setDropSide] = useState<Side>();
   const Icon = ICONS[connection.kind];
   const isChoosing = isChosen !== undefined;
   const toRepair = !isChoosing && isBroken(state) ? state : undefined;
 
   return (
-    <Box
-      data-model-id={model.id}
-      draggable={moving !== undefined}
-      onDragStart={event => {
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('text/plain', name);
-        moving?.onDrag();
-      }}
-      onDragOver={event => {
-        if (!moving) return;
-        event.preventDefault();
-        setDropSide(sideAt(event));
-      }}
-      onDragLeave={() => setDropSide(undefined)}
-      onDragEnd={() => setDropSide(undefined)}
-      onDrop={event => {
-        if (!moving) return;
-        event.preventDefault();
-        setDropSide(undefined);
-        moving.onDrop(sideAt(event));
-      }}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (!moving || !event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
-        event.preventDefault();
-        moving.onStep(event.key === 'ArrowUp' ? -1 : 1);
-      }}
-      sx={{
-        position: 'relative',
-        ...(dropSide ? {
-          '&::after': { content: '""', position: 'absolute', left: 8, right: 8, height: 2, bgcolor: 'primary.main', [dropSide === 'above' ? 'top' : 'bottom']: -1 },
-        } : {}),
-      }}
-    >
+    <Box data-model-id={model.id}>
       <ItemRow
         roomy
         href={isChoosing ? undefined : href}

@@ -116,7 +116,7 @@ export default function AgentsPage() {
       if (!answer.success) throw new Error(answer.error);
     };
     await Promise.all(items.map(item => setLabels(item, change)));
-    if (items.length > 1) {
+    if (items.length > 1 || change.folder !== undefined) {
       offerUndo({ message: tp('agents.changedSeveral', items.length) }, () => Promise.all(items.map(item => setLabels(
         item,
         change.folder === undefined ? { favorite: item.isStarred } : { folder: item.folder || null },

@@ -1,22 +1,28 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Typography } from '@mui/material';
+import { Alert, Box, Stack } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
+import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
+import GroupedList from '@/frontend/components/shared/list/GroupedList';
+import ItemMenu from '@/frontend/components/shared/list/ItemMenu';
+import type { Move } from '@/frontend/components/shared/list/moves';
+import { useChoosing } from '@/frontend/components/shared/list/useChoosing';
+import { useListOrder } from '@/frontend/components/shared/list/useListOrder';
+import { useListLook, useListView } from '@/frontend/components/shared/list/useListView';
 import Spinner from '@/frontend/components/shared/Spinner';
 import WaitingValues from '@/frontend/components/shared/values/WaitingValues';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import {
-  ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageLayout, QuietButton, Said, Sheet, UndoToast,
+  EmptyState, ListAndDetails, MainButton, PageLayout, QuietButton, Said, Sheet, UndoToast, type MoreMenuItem,
 } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
 import { useFileDrop } from '@/frontend/hooks/useFileDrop';
-import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
 import { rowAfter } from '@/frontend/utils/rowAfter';
 import { shippedAppOf } from '@/frontend/utils/shippedApps';
@@ -31,13 +37,11 @@ import AddFailed, { NEEDS_HOST_ACCESS } from './add/AddFailed';
 import { appsIn } from './add/AddMenu';
 import AppDetails from './AppDetails';
 import { addressOf, appNamed, folderOf, machineOfApp, nameOfApp, runsHere, stateOf, type AppConfig } from './appFacts';
-import AppList from './AppList';
-import AppMenu from './AppMenu';
+import AppRow from './AppRow';
 import AskedApps from './AskedApps';
-import { APP_VIEWS, sectionsOf, type AppView } from './appOrder';
+import { appLens } from './appOrder';
 import type { AppChanges } from './appsStore';
 import ComputerPermissions from './ComputerPermissions';
-import ForChosen from './ForChosen';
 import SaveNotices from './SaveNotices';
 import { useAddingApps } from './useAddingApps';
 import { useAppAddress } from './useAppAddress';
@@ -76,10 +80,8 @@ export default function AppsPage() {
     setAddedName(name);
   };
   const adding = useAddingApps({ load, onAdded: showAdded });
-  const [search, setSearch] = useState('');
-  const [savedView, setView] = useUiPreference<AppView>('flujo-ui:apps:view', 'folders');
-  const view = APP_VIEWS.includes(savedView) ? savedView : 'folders';
-  const [chosen, setChosen] = useState<ReadonlySet<string>>();
+  const look = useListLook('apps');
+  const order = useListOrder('apps');
   const { bundle, addBundles, forgetBundle } = useWaitingBundles();
   const [failed, setFailed] = useState<{ text: string; reason: string }>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
@@ -91,20 +93,20 @@ export default function AppsPage() {
     const state = stateOf(app, statuses[app.name], starting.has(app.name));
     return state && { ...state, awayText: awayText(machineOfApp(app)) };
   }, [statuses, starting, awayText]);
-  const sections = useMemo(() => {
-    const words = search.trim().toLowerCase();
-    const textsOf = (app: AppConfig) => {
+  const lens = useMemo(() => appLens(t, {
+    textsOf: app => {
       const shipped = shippedAppOf(app);
-      return [nameOfApp(app), app.name, folderOf(app), addressOf(app) ?? '', shipped ? t(`apps.shipped.${shipped}.about`) : ''];
-    };
-    const shown = words ? apps.filter(app => textsOf(app).some(text => text.toLowerCase().includes(words))) : apps;
-    return sectionsOf(shown, view, {
-      stateOf: stateOfApp,
-      stateTitle: group => t(`apps.group.${group}`),
-      placeTitle: isHere => t(isHere ? 'apps.view.here' : 'apps.view.elsewhere'),
-    });
-  }, [apps, search, view, stateOfApp, t]);
-  const shown = useMemo(() => sections.flatMap(section => section.apps), [sections]);
+      return [addressOf(app), shipped ? t(`apps.shipped.${shipped}.about`) : undefined];
+    },
+    stateOf: stateOfApp,
+    agentsOf: ({ name }) => usage && (usage[name]?.length ?? 0),
+  }), [t, stateOfApp, usage]);
+  const { rankOf: savedRankOf } = order;
+  // A new name keeps the place the app had under its old one.
+  const ranks = useMemo(() => new Map(apps.map(({ name, formerNames = [] }) => [name, Math.min(...[name, ...formerNames.map(former => former.name)].map(savedRankOf))])), [apps, savedRankOf]);
+  const rankOf = useCallback((name: string) => ranks.get(name) ?? Infinity, [ranks]);
+  const view = useListView({ look, items: apps, lens, rankOf });
+  const { shown } = view;
   const folders = useMemo(() => collectFolders([...apps], folderOf), [apps]);
 
   const wanted = appNamed(address.openName, apps, newNames);
@@ -162,18 +164,25 @@ export default function AppsPage() {
     names.forEach(name => store.change(name, { disabled: !isOn }));
     void store.flush();
   };
-  const choose = (next: ReadonlySet<string> | undefined) => {
-    setChosen(next);
-    setFocusName((shown.find(app => app === opened) ?? shown[0])?.name);
+  const choosing = useChoosing({ shown: shown.map(({ name }) => name), openId: opened?.name, onOpen: address.openApp });
+  const chosenApps = apps.filter(({ name }) => choosing.chosen?.has(name));
+  const menuOf = (chosen: readonly AppConfig[]): MoreMenuItem[] => {
+    const names = chosen.map(({ name }) => name);
+    const [app, ...others] = chosen;
+    const areAllStarred = chosen.every(({ favorite }) => favorite);
+    return [
+      ...(chosen.some(({ disabled }) => disabled) ? [{ key: 'on', label: t('apps.do.on'), onSelect: () => switchAll(names, true) }] : []),
+      ...(chosen.some(({ disabled }) => !disabled) ? [{ key: 'off', label: t('apps.do.off'), onSelect: () => switchAll(names, false) }] : []),
+      ...(!app || others.length || app.disabled || stateOfApp(app)?.kind === 'installing' || !mayStart(app) ? [] : [{ key: 'restart', label: t('apps.do.restart'), onSelect: () => void restart(app.name) }]),
+      { key: 'star', label: t(areAllStarred ? 'ui.list.unstar' : 'ui.list.star'), onSelect: () => names.forEach(name => change(name, { favorite: !areAllStarred })) },
+      { key: 'delete', label: t('ui.list.delete'), onSelect: () => remove(names) },
+    ];
   };
-  const select = ({ name }: AppConfig) => {
-    if (!chosen) { address.openApp(name); return; }
-    const next = new Set(chosen);
-    if (!next.delete(name)) next.add(name);
-    setChosen(next);
+  const move = (wanted: Move) => {
+    if (wanted.near) order.move(view.ownIds(), wanted);
+    const { folder } = wanted;
+    if (folder !== undefined) apps.filter(app => wanted.ids.includes(app.name) && folderOf(app) !== folder).forEach(({ name }) => change(name, { folder }));
   };
-  const chosenApps = apps.filter(({ name }) => chosen?.has(name));
-  const chosenNames = chosenApps.map(({ name }) => name);
   const exportApps = (id: McpFormatId) => {
     const format = getMcpFormat(id);
     const list = chosenApps.length ? chosenApps : apps;
@@ -184,7 +193,7 @@ export default function AppsPage() {
   const lineOfApp = (app: AppConfig) => lineOf(statuses[app.name], usedBy(app));
   const missingName = wanted ? undefined : address.openName;
   const isMissing = missingName !== undefined && isLoaded && !leaving.has(missingName);
-  const failure = failed ?? deletion.failed;
+  const failure = failed ?? deletion.failed ?? (order.notSaved === undefined ? undefined : { text: t('apps.notSaved'), reason: reasonOf(order.notSaved) });
   const addButton = <MainButton data-tour="add-mcp-server" onClick={() => address.add()}>{t('apps.add')}</MainButton>;
 
   return (
@@ -199,7 +208,7 @@ export default function AppsPage() {
               <div><QuietButton onClick={() => setIsTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton></div>
             </Alert>
           )}
-          <AddFailed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); }}>{failure?.text}</AddFailed>
+          <AddFailed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); order.forgetNotSaved(); }}>{failure?.text}</AddFailed>
           <AskedApps apps={apps} statuses={statuses} onAnswer={(name, answer) => void answerForPeople(name, answer)} />
           <SaveNotices apps={apps} problems={problems} onTryAgain={() => void store.saveRefusedAgain()} onForget={store.forgetRefused} />
         </Box>
@@ -211,53 +220,34 @@ export default function AppsPage() {
             suggested={opened !== undefined}
             onBack={address.close}
             list={(
-              <>
-                <ListTools
-                  search={search}
-                  found={shown.length}
-                  onSearch={setSearch}
-                  view={view}
-                  views={APP_VIEWS.map(key => ({ key, label: t(`apps.view.${key}`) }))}
-                  onView={setView}
-                  more={[
-                    { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => choose(new Set()) },
-                    { key: 'import', label: t('apps.import'), onSelect: () => picker.current?.click() },
-                    ...MCP_FORMATS.map(({ id, label }) => ({ key: id, label: t('apps.export', { program: label }), onSelect: () => exportApps(id), onlyLooks: true })),
-                    { key: 'computer', label: t('apps.computer'), onSelect: () => setIsComputerOpen(true), onlyLooks: true },
-                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
-                  ]}
-                />
-                {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('apps.nothingFound')}</Typography>}
-                <AppList
-                  key={view}
-                  sections={sections}
-                  openName={isMissing ? undefined : opened?.name}
-                  focusName={focusName}
-                  onFocused={onFocused}
-                  chosen={chosen}
-                  stateOf={stateOfApp}
-                  isOpenToAll={({ name }) => statuses[name]?.people?.isOpen === true}
-                  lineOf={lineOfApp}
-                  hrefOf={({ name }) => address.hrefOfApp(name)}
-                  onSelect={select}
-                  onInstall={({ name }) => void install(name, 'install')}
-                />
-                {chosen && (
-                  <ChosenBar
-                    count={chosenApps.length}
-                    onAll={shown.every(({ name }) => chosen.has(name)) ? undefined : () => setChosen(new Set([...chosen, ...shown.map(({ name }) => name)]))}
-                    onDone={() => choose(undefined)}
-                  >
-                    <ForChosen
-                      apps={chosenApps}
-                      folders={folders}
-                      onSwitch={isOn => switchAll(chosenNames, isOn)}
-                      onChange={changes => chosenNames.forEach(name => change(name, changes))}
-                      onDelete={() => { remove(chosenNames); setChosen(undefined); }}
-                    />
-                  </ChosenBar>
+              <GroupedList
+                view={view}
+                choosing={choosing}
+                openId={isMissing ? undefined : opened?.name}
+                focusId={focusName}
+                onFocused={onFocused}
+                folders={folders}
+                onMove={move}
+                menuOf={menuOf}
+                more={[
+                  { key: 'import', label: t('apps.import'), onSelect: () => picker.current?.click() },
+                  ...MCP_FORMATS.map(({ id, label }) => ({ key: id, label: t('apps.export', { program: label }), onSelect: () => exportApps(id), onlyLooks: true })),
+                  { key: 'computer', label: t('apps.computer'), onSelect: () => setIsComputerOpen(true), onlyLooks: true },
+                  { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
+                ]}
+              >
+                {(app, row) => (
+                  <AppRow
+                    app={app}
+                    line={lineOfApp(app)}
+                    state={stateOfApp(app)}
+                    isOpenToAll={statuses[app.name]?.people?.isOpen === true}
+                    href={address.hrefOfApp(app.name)}
+                    onInstall={() => void install(app.name, 'install')}
+                    {...row}
+                  />
                 )}
-              </>
+              </GroupedList>
             )}
             details={isMissing ? <GoneHere key={missingName} kind="app" id={missingName} onBack={load} /> : opened && (
               <AppDetails
@@ -269,16 +259,17 @@ export default function AppsPage() {
                 usedBy={usedBy(opened)}
                 tool={wanted && address.tool}
                 menu={(
-                  <AppMenu
-                    app={opened}
-                    folders={folders}
-                    actions={{
-                      restart: opened.disabled || stateOfApp(opened)?.kind === 'installing' || !mayStart(opened) ? undefined : () => void restart(opened.name),
-                      star: () => change(opened.name, { favorite: !opened.favorite }),
-                      setFolder: folder => change(opened.name, { folder: folder ?? '' }),
-                      remove: () => remove([opened.name]),
-                    }}
-                  />
+                  <Stack direction="row" sx={{ flexShrink: 0 }}>
+                    <CopyToTeamButton kind="mcp-server" itemId={opened.name} itemName={nameOfApp(opened)} />
+                    <ItemMenu
+                      name={nameOfApp(opened)}
+                      items={menuOf([opened])}
+                      folder={folderOf(opened)}
+                      folders={folders}
+                      onFolder={folder => change(opened.name, { folder })}
+                      link={{ kind: 'mcp-server', id: opened.name }}
+                    />
+                  </Stack>
                 )}
                 onTool={tool => address.openTool(opened.name, tool)}
                 onSwitch={isOn => switchAll([opened.name], isOn)}

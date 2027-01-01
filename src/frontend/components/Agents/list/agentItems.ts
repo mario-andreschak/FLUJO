@@ -3,7 +3,8 @@ import type { AgentRow } from '@/shared/types/agents';
 import type { PersonaCreationDraft } from '@/shared/types/enduringAgent';
 import type { GoneThing } from '@/shared/types/gone';
 import { groupItems } from '@/utils/shared/cardGrouping';
-import { compareNames } from '@/utils/shared/compareNames';
+import type { Lens } from '@/frontend/components/shared/list/lens';
+import type { Translator } from '@/frontend/i18n/core';
 
 /** One line of the list: an agent, one with memory, or one somebody began to make. */
 export interface AgentItem {
@@ -21,16 +22,6 @@ export interface AgentItem {
   usedAt?: number;
   createdAt?: number;
   state?: 'working' | 'needs-you' | 'paused';
-}
-
-/** One choice for what the list shows and how it is grouped. */
-export const AGENT_VIEWS = ['all', 'used', 'newest', 'ai', 'memory'] as const;
-export type AgentView = typeof AGENT_VIEWS[number];
-
-export interface AgentSection {
-  /** Missing for the ones above all headings. */
-  title?: string;
-  items: AgentItem[];
 }
 
 const STATES = { working: 'working', 'waiting-for-you': 'needs-you', 'needs-attention': 'needs-you', paused: 'paused', 'up-next': undefined } as const;
@@ -90,33 +81,40 @@ export function agentItems({ agents, withMemory: enduring, unfinished, nameOfAi 
 
 export const folderOf = ({ folder }: AgentItem): string => folder;
 
+const AGENT_STATES = ['needs-you', 'working', 'paused', 'rests'] as const;
+const AGENT_KINDS = ['agent', 'memory', 'unfinished'] as const;
 
-/** Starred ones first, then the others, then the folders. */
-function inFolders(items: AgentItem[]): AgentSection[] {
-  const starredFirst = [...items.filter(({ isStarred }) => isStarred), ...items.filter(({ isStarred }) => !isStarred)];
-  const loose = starredFirst.filter(({ folder }) => !folder);
-  const folders = groupItems(starredFirst.filter(folderOf), ({ folder }) => ({ key: folder, label: folder }))
-    .map(({ label, items: inside }) => ({ title: label, items: inside }))
-    .sort((a, b) => compareNames(a.title, b.title));
-  return [...(loose.length ? [{ items: loose }] : []), ...folders];
-}
-
-export function sectionsOf(items: readonly AgentItem[], view: AgentView, noAi: string): AgentSection[] {
-  const sorted = [...items].sort((a, b) => compareNames(a.name, b.name));
-  const alone = (some: AgentItem[]) => (some.length ? [{ items: some }] : []);
-  switch (view) {
-    case 'all': return inFolders(sorted);
-    case 'used': return alone(sorted.sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0)));
-    case 'newest': return alone(sorted.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)));
-    case 'memory': return alone(sorted.filter(({ kind }) => kind !== 'agent'));
-    case 'ai': return groupItems(sorted, ({ ais }) => ({ key: ais[0] ?? '', label: ais[0] ?? noAi }))
-      .sort((a, b) => Number(!a.key) - Number(!b.key) || compareNames(a.label, b.label))
-      .map(({ label, items: inside }) => ({ title: label, items: inside }));
-  }
-}
-
-export function findItems(items: readonly AgentItem[], search: string): readonly AgentItem[] {
-  const wanted = search.trim().toLowerCase();
-  if (!wanted) return items;
-  return items.filter(({ name, about, folder, ais }) => [name, about, folder, ...ais].some(text => text.toLowerCase().includes(wanted)));
+/** How the list of agents can be searched, filtered, sorted and put together. */
+export function agentLens(t: Translator): Lens<AgentItem> {
+  const aisOf = ({ ais }: AgentItem) => ais.length ? ais.map(name => ({ key: name, label: name })) : [{ key: '', label: t('agents.noAi') }];
+  const hasProblem = ({ kind, needsAi, missingApps }: AgentItem) => kind !== 'unfinished' && (needsAi || missingApps.length > 0);
+  return {
+    idOf: ({ id }) => id,
+    nameOf: ({ name }) => name || t('agents.noName'),
+    textsOf: ({ about, ais }) => [about, ...ais],
+    folderOf,
+    isStarred: ({ isStarred }) => isStarred,
+    facets: [
+      {
+        key: 'state',
+        label: t('ui.list.filter.state'),
+        valuesOf: item => [
+          ...(hasProblem(item) ? [{ key: 'problem', label: t('agents.filter.problem') }] : []),
+          { key: item.state ?? 'rests', label: t(item.state ? `agents.state.${item.state}` : 'agents.filter.rests') },
+        ],
+        order: ['problem', ...AGENT_STATES],
+        quick: ['problem', 'needs-you', 'working'],
+      },
+      { key: 'kind', label: t('ui.list.filter.kind'), valuesOf: ({ kind }) => [{ key: kind, label: t(`agents.filter.${kind}`) }], order: AGENT_KINDS },
+      { key: 'ai', label: t('agents.filter.ai'), valuesOf: aisOf },
+    ],
+    sorts: [
+      { key: 'used', label: t('ui.list.sort.used'), compare: (a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0) },
+      { key: 'newest', label: t('ui.list.sort.newest'), compare: (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) },
+    ],
+    groups: [
+      { key: 'ai', label: t('agents.filter.ai'), of: item => aisOf(item)[0] },
+      { key: 'kind', label: t('ui.list.filter.kind'), of: ({ kind }) => ({ key: kind, label: t(`agents.filter.${kind}`) }), order: AGENT_KINDS },
+    ],
+  };
 }

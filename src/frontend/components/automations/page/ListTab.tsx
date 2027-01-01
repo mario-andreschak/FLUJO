@@ -1,20 +1,25 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Typography } from '@mui/material';
-import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
+import { Failed } from '@/frontend/chat/setup/Failed';
+import GroupedList from '@/frontend/components/shared/list/GroupedList';
+import ItemMenu from '@/frontend/components/shared/list/ItemMenu';
+import type { Move } from '@/frontend/components/shared/list/moves';
+import { useChoosing } from '@/frontend/components/shared/list/useChoosing';
+import { useListOrder } from '@/frontend/components/shared/list/useListOrder';
+import { useListLook, useListView } from '@/frontend/components/shared/list/useListView';
 import { GoneHere } from '@/frontend/components/trash/Gone';
-import { ChosenBar, ListAndDetails, ListTools, QuietButton } from '@/frontend/components/ui';
+import { ListAndDetails, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
-import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { whenText } from '@/frontend/utils/automationText';
+import { reasonOf } from '@/frontend/utils/request';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import AutomationDetails from './AutomationDetails';
-import AutomationList from './AutomationList';
-import AutomationMenu from './AutomationMenu';
-import { folderOf, LIST_VIEWS, sectionsOf, type ListView } from './automationOrder';
+import { automationLens, folderOf } from './automationOrder';
+import AutomationRow from './AutomationRow';
+import { automationState } from './automationState';
 import type { Pause } from './NextStart';
 import type { useAutomationAddress } from './useAutomationAddress';
 import type { PageNames } from './useAutomationNames';
@@ -36,61 +41,51 @@ export interface ListTabProps {
   onRestored: () => unknown;
 }
 
-/** What can be done with all chosen ones. */
-function ForChosen({ folders, onChange, onDelete }: { folders: string[]; onChange: (change: OneChange) => void; onDelete: () => void }) {
-  const { t } = useI18n();
-  const [folderAt, setFolderAt] = useState<HTMLElement | null>(null);
-  return (
-    <>
-      <QuietButton changes onClick={() => onChange({ enabled: true })}>{t('automations.page.switchOn')}</QuietButton>
-      <QuietButton changes onClick={() => onChange({ enabled: false })}>{t('automations.page.switchOff')}</QuietButton>
-      <QuietButton changes onClick={() => onChange({ favorite: true })}>{t('ui.list.star')}</QuietButton>
-      <QuietButton changes onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
-      <QuietButton changes onClick={onDelete}>{t('ui.list.delete')}</QuietButton>
-      <FolderAssignMenu
-        anchorEl={folderAt}
-        open={folderAt !== null}
-        folders={folders}
-        onClose={() => setFolderAt(null)}
-        onAssign={folder => onChange({ folder: folder ?? '' })}
-      />
-    </>
-  );
-}
-
 export default function ListTab({ entries, at, names, address, onChange, onChangeSeveral, onDelete, onClearStarts, onPause, onRecentlyDeleted, onRan, onRestored }: ListTabProps) {
   const i18n = useI18n();
   const { t } = i18n;
-  const [search, setSearch] = useState('');
-  const [savedView, setView] = useWorkspaceUiPreference<ListView>('flujo-ui:automations:view', 'all');
-  const view = LIST_VIEWS.includes(savedView) ? savedView : 'all';
-  const [chosen, setChosen] = useState<ReadonlySet<string>>();
-
-  const sections = useMemo(() => {
-    const wanted = search.trim().toLowerCase();
-    const shown = wanted ? entries.filter(({ execution }) =>
-      [execution.name, whenText(execution.trigger, i18n, names), names.runs(execution) ?? '', execution.prompt].some(text => text.toLowerCase().includes(wanted))) : entries;
-    return sectionsOf(shown, view, {
-      stateName: state => i18n.t(`automations.page.group.${state}`),
-      startName: type => i18n.t(`automations.page.start.${type}`),
-    });
-  }, [entries, search, view, i18n, names]);
+  const look = useListLook('automations');
+  const order = useListOrder('automations');
+  const lens = useMemo(() => automationLens(t, {
+    whenOf: ({ execution }) => whenText(execution.trigger, i18n, names),
+    whomOf: ({ execution }) => names.runs(execution),
+  }), [t, i18n, names]);
+  const view = useListView({ look, items: entries, lens, rankOf: order.rankOf });
   const folders = useMemo(() => collectFolders([...entries], folderOf), [entries]);
 
   const wanted = entries.find(({ execution }) => execution.id === address.openId);
   /** Beside the list until the person chooses one. It stays the same one, wherever the next answer puts it in the list. */
   const [suggestedId, setSuggestedId] = useState<string>();
-  const suggested = entries.find(({ execution }) => execution.id === suggestedId) ?? sections[0]?.entries[0];
+  const suggested = entries.find(({ execution }) => execution.id === suggestedId) ?? view.shown[0];
   if (suggested?.execution.id !== suggestedId) setSuggestedId(suggested?.execution.id);
-  useResetOnChange(`${view}:${search}`, () => setSuggestedId(undefined));
+  useResetOnChange(`${view.sort.key}:${view.group.key}:${JSON.stringify(look.picked)}:${look.search}`, () => setSuggestedId(undefined));
   const open = wanted ?? suggested;
   const goneId = wanted ? undefined : address.openId;
   const openId = goneId ? undefined : open?.execution.id;
-  const select = (id: string) => {
-    if (!chosen) return address.open(id);
-    const next = new Set(chosen);
-    if (!next.delete(id)) next.add(id);
-    setChosen(next);
+  const choosing = useChoosing({ shown: view.shown.map(lens.idOf), openId, onOpen: address.open });
+  const menuOf = (chosen: readonly PlannedExecutionListEntry[]): MoreMenuItem[] => {
+    const ids = chosen.map(lens.idOf);
+    const [one, ...others] = ids;
+    const isOne = one !== undefined && others.length === 0;
+    const areAllStarred = chosen.every(({ execution }) => execution.favorite);
+    const change = (changes: OneChange) => isOne ? onChange(ids, changes) : onChangeSeveral(ids, changes);
+    return [
+      ...(isOne ? [{ key: 'settings', label: t('ui.list.allSettings'), onSelect: () => address.edit(one) }] : []),
+      ...(chosen.some(({ execution }) => !execution.enabled) ? [{ key: 'on', label: t('automations.page.switchOn'), onSelect: () => change({ enabled: true }) }] : []),
+      ...(chosen.some(({ execution }) => execution.enabled) ? [{ key: 'off', label: t('automations.page.switchOff'), onSelect: () => change({ enabled: false }) }] : []),
+      { key: 'star', label: t(areAllStarred ? 'ui.list.unstar' : 'ui.list.star'), onSelect: () => change({ favorite: !areAllStarred }) },
+      ...(isOne ? [
+        { key: 'duplicate', label: t('ui.list.duplicate'), onSelect: () => address.add(one) },
+        { key: 'map', label: t('automations.page.showOnMap'), onSelect: () => address.showOnMap(one), onlyLooks: true },
+      ] : []),
+      { key: 'delete', label: t('ui.list.delete'), onSelect: () => onDelete(ids) },
+    ];
+  };
+  const move = (wanted: Move) => {
+    if (wanted.near) order.move(view.ownIds(), wanted);
+    const { folder } = wanted;
+    const changed = folder === undefined ? [] : entries.filter(entry => wanted.ids.includes(lens.idOf(entry)) && folderOf(entry) !== folder).map(lens.idOf);
+    if (folder !== undefined && changed.length) onChangeSeveral(changed, { folder });
   };
 
   return (
@@ -100,42 +95,27 @@ export default function ListTab({ entries, at, names, address, onChange, onChang
       onBack={address.closeDetails}
       list={(
         <>
-          <ListTools
-            search={search}
-            found={sections.reduce((count, section) => count + section.entries.length, 0)}
-            onSearch={setSearch}
+          <Failed reason={order.notSaved === undefined ? undefined : reasonOf(order.notSaved)} onClose={order.forgetNotSaved}>{t('automations.page.notMoved')}</Failed>
+          <GroupedList
             view={view}
-            views={LIST_VIEWS.map(key => ({ key, label: t(`automations.page.view.${key}`) }))}
-            onView={setView}
-            more={[
-              { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
-              { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: onRecentlyDeleted, onlyLooks: true },
-            ]}
-          />
-          {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('ui.list.nothingFound')}</Typography>}
-          <AutomationList
-            key={view}
-            sections={sections}
-            at={at}
-            names={names}
+            choosing={choosing}
             openId={openId}
-            chosen={chosen}
-            hrefOf={address.hrefOfAutomation}
-            onSelect={select}
-          />
-          {chosen && (
-            <ChosenBar
-              count={chosen.size}
-              onAll={() => setChosen(new Set(sections.flatMap(section => section.entries.map(({ execution }) => execution.id))))}
-              onDone={() => setChosen(undefined)}
-            >
-              <ForChosen
-                folders={folders}
-                onChange={change => onChangeSeveral([...chosen], change)}
-                onDelete={() => { onDelete([...chosen]); setChosen(undefined); }}
+            folders={folders}
+            onMove={move}
+            menuOf={menuOf}
+            more={[{ key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: onRecentlyDeleted, onlyLooks: true }]}
+          >
+            {(entry, row) => (
+              <AutomationRow
+                execution={entry.execution}
+                sentence={[whenText(entry.execution.trigger, i18n, names), names.runs(entry.execution)].filter(Boolean).join(' · ')}
+                shown={automationState(entry, at, i18n, names)}
+                missing={entry.missing}
+                href={address.hrefOfAutomation(entry.execution.id)}
+                {...row}
               />
-            </ChosenBar>
-          )}
+            )}
+          </GroupedList>
         </>
       )}
       details={goneId ? <GoneHere key={goneId} kind="automation" id={goneId} onBack={onRestored} /> : open && openId && (
@@ -145,13 +125,13 @@ export default function ListTab({ entries, at, names, address, onChange, onChang
           at={at}
           names={names}
           menu={(
-            <AutomationMenu
-              execution={open.execution}
+            <ItemMenu
+              name={open.execution.name}
+              items={menuOf([open])}
+              folder={folderOf(open)}
               folders={folders}
-              onChange={changes => onChange([openId], changes)}
-              onDuplicate={() => address.add(openId)}
-              onShowOnMap={() => address.showOnMap(openId)}
-              onDelete={() => onDelete([openId])}
+              onFolder={folder => onChange([openId], { folder })}
+              link={{ kind: 'automation', id: openId }}
             />
           )}
           onEdit={() => address.edit(openId)}

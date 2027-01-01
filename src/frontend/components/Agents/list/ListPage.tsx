@@ -1,25 +1,31 @@
 'use client';
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Box, Stack, Typography } from '@mui/material';
-import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
+import { Box, Stack } from '@mui/material';
+import { Failed } from '@/frontend/chat/setup/Failed';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
+import GroupedList from '@/frontend/components/shared/list/GroupedList';
+import ItemMenu from '@/frontend/components/shared/list/ItemMenu';
+import type { Move } from '@/frontend/components/shared/list/moves';
+import { useChoosing } from '@/frontend/components/shared/list/useChoosing';
+import { useListOrder } from '@/frontend/components/shared/list/useListOrder';
+import { useListLook, useListView } from '@/frontend/components/shared/list/useListView';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
-import { ChosenBar, DetailsHead, EmptyState, ListAndDetails, ListTools, MainButton, PageLayout, QuietButton, SecondButton } from '@/frontend/components/ui';
+import { DetailsHead, EmptyState, ListAndDetails, MainButton, PageLayout, QuietButton, SecondButton, type MoreMenuItem } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead, { MayBeOld } from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
-import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { reasonOf } from '@/frontend/utils/request';
 import type { Model } from '@/shared/types/model';
 import { collectFolders } from '@/utils/shared/cardGrouping';
-import type { AgentsNavigation } from '../useAgentsAddress';
+import { agentPageAddress, type AgentsNavigation } from '../useAgentsAddress';
 import type { useAgents, useAgentsWithMemory } from '../useAgentsData';
 import AgentDetails from './AgentDetails';
-import { AGENT_VIEWS, agentItems, findItems, folderOf, sectionsOf, type AgentItem, type AgentView } from './agentItems';
-import AgentList from './AgentList';
-import AgentMenu from './AgentMenu';
+import { agentItems, agentLens, folderOf, type AgentItem } from './agentItems';
+import ListRow from './ListRow';
 import MemoryDetails from './MemoryDetails';
 import { useAskFlujoAgents } from './useAskFlujoAgents';
 
@@ -41,36 +47,9 @@ export interface ListPageProps {
   actions: ForSeveral & { chat: (id: string) => void; duplicate: (id: string) => void };
 }
 
+const NOTHING: readonly AgentItem[] = [];
+const ONLY_MEMORY = { kind: ['memory', 'unfinished'] };
 const KINDS_IN_TRASH = ['flow', 'persona', 'persona-draft'];
-
-function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; folders: string[]; actions: ForSeveral; onDone: () => void }) {
-  const { t } = useI18n();
-  const [folderAt, setFolderAt] = useState<HTMLElement | null>(null);
-  const agents = items.filter(({ kind }) => kind === 'agent');
-  const labeled = items.filter(({ kind }) => kind !== 'unfinished');
-  const ids = agents.map(({ id }) => id);
-  const areAllStarred = labeled.length > 0 && labeled.every(({ isStarred }) => isStarred);
-  return (
-    <>
-      {ids.length > 0 && <QuietButton changes onClick={() => actions.changeAi(ids)}>{t('agents.changeAi')}</QuietButton>}
-      {labeled.length > 0 && (
-        <>
-          <QuietButton changes onClick={() => actions.label(labeled, { favorite: !areAllStarred })}>{t(areAllStarred ? 'ui.list.unstar' : 'ui.list.star')}</QuietButton>
-          <QuietButton changes onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
-        </>
-      )}
-      {ids.length > 0 && <QuietButton changes onClick={() => actions.share(ids)}>{t('agents.shareTogether')}</QuietButton>}
-      <QuietButton changes onClick={() => { actions.remove(items); onDone(); }}>{t('ui.list.delete')}</QuietButton>
-      <FolderAssignMenu
-        anchorEl={folderAt}
-        open={folderAt !== null}
-        folders={folders}
-        onClose={() => setFolderAt(null)}
-        onAssign={folder => actions.label(labeled, { folder: folder ?? null })}
-      />
-    </>
-  );
-}
 
 /** Somebody who comes back from the page of an agent finds the list where it was. */
 function useKeepsItsPlace() {
@@ -87,10 +66,12 @@ function useKeepsItsPlace() {
 export default function ListPage({ navigation, list, memory, models, leaving, actions }: ListPageProps) {
   const { t } = useI18n();
   useKeepsItsPlace();
-  const [search, setSearch] = useState('');
-  const [savedView, saveView] = useWorkspaceUiPreference<AgentView>('flujo-ui:agents:view', 'all');
-  const view = navigation.isOnlyMemory ? 'memory' : AGENT_VIEWS.includes(savedView) ? savedView : 'all';
-  const [chosen, setChosen] = useState<ReadonlySet<string>>();
+  const look = useListLook('agents', {
+    picked: navigation.isOnlyMemory ? ONLY_MEMORY : undefined,
+    onPick: () => { if (navigation.isOnlyMemory) navigation.change({ isOnlyMemory: false }); },
+  });
+  useResetOnChange(navigation.isOnlyMemory, isOnly => { if (isOnly) look.setPicked(ONLY_MEMORY); });
+  const order = useListOrder('agents');
   const [isTrashOpen, setTrashOpen] = useState(false);
   const [nobodyChose, setNobodyChose] = useState<string>();
 
@@ -106,34 +87,47 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
       nameOfAi: id => names.get(id) ?? '…',
     }).filter(({ id }) => !leaving.has(id));
   }, [agents, memory.found, memory.failure, models, leaving]);
-  const isDrawn = useDrawnTogether(items !== undefined, models !== undefined);
-  const sections = useMemo(() => sectionsOf(findItems(items ?? [], search), view, t('agents.noAi')), [items, search, view, t]);
+  const isDrawn = useDrawnTogether(items !== undefined, models !== undefined && order.isRead);
+  const lens = useMemo(() => agentLens(t), [t]);
+  const view = useListView({ look, items: items ?? NOTHING, lens, rankOf: order.rankOf });
   const folders = useMemo(() => collectFolders(items ?? [], folderOf), [items]);
 
   const isPartOf = agents?.find(({ id }) => id === navigation.agent)?.personaId;
   const wanted = items?.find(({ id }) => id === (isPartOf ?? navigation.agent));
-  const inView = sections.flatMap(section => section.items);
+  const inView = view.shown;
   // The details stay with the agent they began with, also when another one was used in the meantime and stands first now.
   const first = inView.find(({ id }) => id === nobodyChose) ?? inView[0];
   if (first?.id !== nobodyChose) setNobodyChose(first?.id);
   const open = wanted ?? first;
   const openRow = open && agents?.find(({ id }) => id === open.id);
-  useAskFlujoAgents({ agents, search, open: wanted && openRow });
+  useAskFlujoAgents({ agents, search: look.search, open: wanted && openRow });
 
   const goOn = (id: string) => navigation.open({ creating: 'memory', unfinished: id });
-  const select = (id: string) => {
-    if (!chosen) return navigation.show(id);
-    const next = new Set(chosen);
-    if (!next.delete(id)) next.add(id);
-    setChosen(next);
+  const choosing = useChoosing({ shown: inView.map(({ id }) => id), openId: open?.id, onOpen: navigation.show });
+  const menuOf = (chosen: readonly AgentItem[]): MoreMenuItem[] => {
+    const ids = chosen.filter(({ kind }) => kind === 'agent').map(({ id }) => id);
+    const labeled = chosen.filter(({ kind }) => kind !== 'unfinished');
+    const areAllStarred = labeled.every(({ isStarred }) => isStarred);
+    const isOneAgent = chosen.length === 1 && ids.length === 1;
+    return [
+      ...(isOneAgent ? [{ key: 'chat', label: t('agents.chat'), onSelect: () => actions.chat(ids[0]), onlyLooks: true }, { key: 'settings', label: t('ui.list.allSettings'), href: agentPageAddress(ids[0]) }] : []),
+      ...(ids.length ? [{ key: 'ai', label: t('agents.changeAi'), onSelect: () => actions.changeAi(ids) }] : []),
+      ...(labeled.length ? [{ key: 'star', label: t(areAllStarred ? 'ui.list.unstar' : 'ui.list.star'), onSelect: () => actions.label(labeled, { favorite: !areAllStarred }) }] : []),
+      ...(isOneAgent ? [{ key: 'duplicate', label: t('ui.list.duplicate'), onSelect: () => actions.duplicate(ids[0]) }, { key: 'share', label: t('agents.share'), href: agentPageAddress(ids[0], { tab: 'share' }) }] : []),
+      ...(!isOneAgent && ids.length ? [{ key: 'share', label: t('agents.shareTogether'), onSelect: () => actions.share(ids) }] : []),
+      { key: 'delete', label: t('ui.list.delete'), onSelect: () => actions.remove([...chosen]) },
+    ];
   };
-  const chooseView = (next: AgentView) => {
-    if (navigation.isOnlyMemory) navigation.change({ isOnlyMemory: false });
-    saveView(next);
+  const setFolder = (moved: readonly AgentItem[], folder: string) => {
+    const changed = moved.filter(item => item.folder !== folder);
+    if (changed.length) actions.label(changed, { folder: folder || null });
+  };
+  const move = (wanted: Move) => {
+    if (wanted.near) order.move(view.ownIds(), wanted);
+    if (wanted.folder !== undefined) setFolder(items?.filter(({ id }) => wanted.ids.includes(id)) ?? [], wanted.folder);
   };
   const add = <MainButton data-tour="new-agent" onClick={() => navigation.open({ creating: 'agent' })}>{t('agents.new')}</MainButton>;
   const more = [
-    { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
     { key: 'install', label: t('agents.readyMade'), onSelect: () => navigation.open({ creating: 'package' }) },
     { key: 'templates', label: t('agents.templates'), onSelect: () => navigation.open({ creating: 'template' }), onlyLooks: true },
     { key: 'tests', label: t('harness.history'), href: '/harness' },
@@ -167,15 +161,13 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
         onEdit={() => navigation.open({ agent: open.id, isPage: true })}
         onAppBack={list.readAgain}
         menu={(
-          <AgentMenu
-            item={open}
+          <ItemMenu
+            name={open.name}
+            items={menuOf([open])}
+            folder={open.folder}
             folders={folders}
-            actions={{
-              star: () => actions.label([open], { favorite: !open.isStarred }),
-              setFolder: folder => actions.label([open], { folder: folder ?? null }),
-              duplicate: () => actions.duplicate(open.id),
-              remove: () => actions.remove([open]),
-            }}
+            onFolder={folder => setFolder([open], folder)}
+            link={{ kind: 'flow', id: open.id }}
           />
         )}
       />
@@ -200,16 +192,18 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
         suggested={open !== undefined}
         onBack={() => navigation.close()}
         list={(
-          <>
-            <ListTools search={search} found={inView.length} onSearch={setSearch} view={view} views={AGENT_VIEWS.map(key => ({ key, label: t(`agents.view.${key}`) }))} onView={chooseView} more={more} />
-            {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t(search ? 'ui.list.nothingFound' : 'agents.noneWithMemory')}</Typography>}
-            <AgentList key={view} sections={sections} at={at} openId={goneId ? undefined : open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
-            {chosen && (
-              <ChosenBar count={chosen.size} onAll={inView.every(({ id }) => chosen.has(id)) ? undefined : () => setChosen(new Set([...chosen, ...inView.map(({ id }) => id)]))} onDone={() => setChosen(undefined)}>
-                <ForChosen items={items.filter(({ id }) => chosen.has(id))} folders={folders} actions={actions} onDone={() => setChosen(undefined)} />
-              </ChosenBar>
-            )}
-          </>
+          <GroupedList
+            view={view}
+            choosing={choosing}
+            openId={goneId ? undefined : open?.id}
+            folders={folders}
+            onMove={move}
+            canMove={({ kind }) => kind !== 'unfinished'}
+            menuOf={menuOf}
+            more={more}
+          >
+            {(item, row) => <ListRow item={item} at={at} href={navigation.hrefOf({ agent: item.id })} onGoOn={() => goOn(item.id)} {...row} />}
+          </GroupedList>
         )}
         details={details()}
       />
@@ -220,6 +214,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
     <PageLayout title={t('agents.title')} action={items?.length !== 0 && add}>
       <Box sx={{ '& > .MuiAlert-root': { mb: 2 } }}>
         {items && Boolean(list.failure) && <MayBeOld failure={list.failure} onTryAgain={list.readAgain} />}
+        <Failed reason={order.notSaved === undefined ? undefined : reasonOf(order.notSaved)} onClose={order.forgetNotSaved}>{t('agents.notChanged')}</Failed>
         {items && Boolean(memory.failure) && <MayBeOld failure={memory.failure} onTryAgain={memory.readAgain}>{t('agents.memoryNotRead')}</MayBeOld>}
         {content()}
       </Box>

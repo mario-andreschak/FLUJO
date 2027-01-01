@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Typography } from '@mui/material';
+import { Alert, Box, Stack, Typography } from '@mui/material';
 import WaitingValues from '@/frontend/components/shared/values/WaitingValues';
 import { v4 as uuid } from 'uuid';
 import { newChatWithAi } from '@/frontend/utils/chatAddresses';
@@ -11,9 +11,15 @@ import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
+import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
+import GroupedList from '@/frontend/components/shared/list/GroupedList';
+import ItemMenu from '@/frontend/components/shared/list/ItemMenu';
+import type { Move } from '@/frontend/components/shared/list/moves';
+import { useChoosing } from '@/frontend/components/shared/list/useChoosing';
+import { useListLook, useListView } from '@/frontend/components/shared/list/useListView';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
-import { EmptyState, ListAndDetails, ListTools, MainButton, PageLayout, QuietButton, Said, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import { EmptyState, ListAndDetails, MainButton, PageLayout, QuietButton, Said, UndoToast, type MoreMenuItem, type UndoToastItem } from '@/frontend/components/ui';
 import { GoneHere } from '@/frontend/components/trash/Gone';
 import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -31,18 +37,16 @@ import { answersNewChats, canAnswerChats } from '@/shared/types/model/newChats';
 import type { KeyAnswer } from '@/shared/types/model/keyCheck';
 import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import { collectFolders } from '@/utils/shared/cardGrouping';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { modelUsage } from '@/utils/shared/whereUsed';
 import AddModelSheet, { isSignInOf } from './AddModelSheet';
 import { changesOf } from './connectionDraft';
-import ChosenModels from './ChosenModels';
 import MakeAgentDialog from './MakeAgentDialog';
 import ModelDetails, { type Repairing } from './ModelDetails';
 import { connectionLine } from './modelFacts';
 import { connectionOf } from '@/shared/types/model/connection';
-import ModelList from './ModelList';
-import ModelMenu, { type ModelActions } from './ModelMenu';
-import MoveSheet from './MoveSheet';
-import { MODEL_VIEWS, folderOf, nameOfModel, neighbourOf, placedNextTo, sectionsOf, type ModelView } from './modelOrder';
+import ModelRow from './ModelRow';
+import { changesOfMove, folderOf, modelLens, nameOfModel } from './modelOrder';
 import { isBroken, useModelStates, type ModelState, type TestOutcome } from './modelState';
 import { useAskFlujoModels } from './useAskFlujoModels';
 import { useModelAddress } from './useModelAddress';
@@ -87,16 +91,14 @@ export default function AiModelsPage() {
   const { ai: answerer, readAgain: readAnswererAgain } = useNewChatAi(models, flows.value ?? NO_AGENTS);
   const [undos, setUndos] = useState<UndoToastItem[]>([]);
   const [failed, setFailed] = useState<string>();
-  const [search, setSearch] = useState('');
-  const [savedView, setView] = useUiPreference<ModelView>('flujo-ui:models:view', 'order');
-  const view = MODEL_VIEWS.includes(savedView) ? savedView : 'order';
+  const look = useListLook('models');
   const [isTechnicalOpen, setIsTechnicalOpen] = useUiPreference('flujo-ui:advanced:model-form', false);
   const [repairing, setRepairing] = useState<Repairing>();
   const savedStateOf = useModelStates(known, found.value ?? NO_SIGN_INS, tested);
-  const stateOf = (model: Model): ModelState | undefined => {
+  const stateOf = useCallback((model: Model): ModelState | undefined => {
     const state = savedStateOf(model);
     return drafts[model.id] && !isBroken(state) ? { kind: 'unsaved' } : state;
-  };
+  }, [savedStateOf, drafts]);
   const [keyAnswers, setKeyAnswers] = useState<Record<string, KeyAnswer | 'asking'>>({});
   const checkKey = async (id: string) => {
     setKeyAnswers(answers => ({ ...answers, [id]: 'asking' }));
@@ -108,10 +110,8 @@ export default function AiModelsPage() {
     if (!problem && hasTypedKey(changes)) void checkKey(id);
     return problem?.message;
   };
-  const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [aiOfAgent, setAiOfAgent] = useState<Model>();
-  const [movingId, setMovingId] = useState<string>();
   const [addedId, setAddedId] = useState<string>();
 
   // FLUJO adds a found sign-in by itself while it has no AI at all, so look again once the search is over.
@@ -121,15 +121,16 @@ export default function AiModelsPage() {
   }, [hasNone, found.value, load]);
 
   const allRunHere = models.length > 0 && models.every(model => connectionOf(model, models).kind === 'here');
-  const sections = useMemo(() => {
-    const wanted = search.trim().toLowerCase();
-    const shown = wanted ? models.filter(model => [nameOfModel(model), model.name, connectionLine(connectionOf(model, models), { t })]
-      .some(text => text.toLowerCase().includes(wanted))) : models;
-    return sectionsOf(shown, view, {
-      connectionOf: model => connectionLine(connectionOf(model, models), { t }),
-      sizeOf: ({ contextWindow }) => contextWindow ? t('aiModels.size', { count: formatNumber(contextWindow, { notation: 'compact' }) }) : t('aiModels.sizeUnknown'),
-    });
-  }, [models, search, view, t, formatNumber]);
+  const names = useMemo(() => distinctModelNames(models), [models]);
+  const lens = useMemo(() => modelLens(t, {
+    nameOf: model => names.get(model.id) ?? nameOfModel(model),
+    lineOf: model => connectionLine(connectionOf(model, models), { t }),
+    sizeOf: ({ contextWindow }) => contextWindow ? t('aiModels.size', { count: formatNumber(contextWindow, { notation: 'compact' }) }) : t('aiModels.sizeUnknown'),
+    stateOf,
+  }), [t, names, models, formatNumber, stateOf]);
+  const ranks = useMemo(() => new Map(models.map(({ id }, at) => [id, at])), [models]);
+  const rankOf = useCallback((id: string) => ranks.get(id) ?? Infinity, [ranks]);
+  const view = useListView({ look, items: models, lens, rankOf, firstId: models[0]?.id });
   const usage = useMemo(
     () => flows.value && modelUsage(flows.value, models, withMemory.value, automations.value),
     [flows.value, models, withMemory.value, automations.value],
@@ -139,7 +140,7 @@ export default function AiModelsPage() {
   const wanted = models.find(({ id }) => id === address.openId);
   // What is open beside the list stays open while a new name or place moves its row. Once it is gone, the next one opens.
   const [last, setLast] = useState<{ id?: string; nextId?: string }>({});
-  const rows = useMemo(() => sections.flatMap(({ models: items }) => items), [sections]);
+  const rows = view.shown;
   const open = wanted ?? models.find(({ id }) => id === last.id) ?? models.find(({ id }) => id === last.nextId) ?? rows[0];
   const nextId = rowAfter(rows, row => row === open)?.id;
   if (open?.id !== last.id || nextId !== last.nextId) setLast({ id: open?.id, nextId });
@@ -158,12 +159,18 @@ export default function AiModelsPage() {
       },
     }]);
   }, [change, models, t]);
-  useAskFlujoModels({ models, search, open: wanted, onChange: changeForPerson });
+  useAskFlujoModels({ models, search: look.search, open: wanted, onChange: changeForPerson });
 
   const fromLink = useMemo((): Repairing | undefined => (
     address.leadsToKey && address.openId !== undefined ? { id: address.openId, what: 'key' } : undefined
   ), [address.leadsToKey, address.openId]);
   const wantsRepair = repairing ?? fromLink;
+
+  const choosing = useChoosing({
+    shown: rows.map(({ id }) => id),
+    openId: open?.id,
+    onOpen: id => { setFailed(undefined); setRepairing(undefined); address.openModel(id); },
+  });
 
   const test = useModelTest(open ?? null, {
     isUnsaved: open !== undefined && drafts[open.id] !== undefined,
@@ -184,10 +191,13 @@ export default function AiModelsPage() {
     setRepairing({ id: model.id, what: state.kind === 'noKey' || state.kind === 'keyRefused' ? 'key' : state.kind === 'noAddress' ? 'address' : 'settings' });
     if (address.openId !== model.id) address.openModel(model.id);
   };
-  const move = async (model: Model, changes: ModelChanges) => {
+  const move = async (wanted: Move) => {
     const first = answersNewChats(models);
-    change(model.id, changes);
-    if ((changes.before === models[0]?.id || changes.before === first?.id) && canAnswerChats(model, models)) {
+    const moves = changesOfMove(models, wanted);
+    moves.forEach(({ id, changes }) => change(id, changes));
+    const [lead] = moves;
+    const leader = models.find(({ id }) => id === lead?.id);
+    if (lead?.changes.before && (lead.changes.before === models[0]?.id || lead.changes.before === first?.id) && leader && canAnswerChats(leader, models)) {
       await forgetLastAnswerer().catch(error => setFailed(reasonOf(error)));
     }
     await save();
@@ -210,38 +220,25 @@ export default function AiModelsPage() {
     if (address.openId && ids.includes(address.openId)) address.leave();
     void deletion.remove(models.filter(({ id }) => ids.includes(id))).then(flows.readAgain);
   };
-  const actionsOf = (model: Model): ModelActions => {
-    const step = (direction: -1 | 1) => {
-      const target = view === 'order' ? neighbourOf(sections, model, direction) : undefined;
-      return target && (() => void move(model, placedNextTo(models, model, target, direction < 0 ? 'above' : 'below')));
-    };
-    return {
-      useForNewChats: model.id === answerer?.id || !canAnswerChats(model, models) ? undefined : () => void move(model, { before: models[0].id }),
-      moveUp: step(-1),
-      moveDown: step(1),
-      moveTo: view === 'order' && models.length > 1 ? () => setMovingId(model.id) : undefined,
-      test: model.fallbackPolicy ? undefined : test.openTest,
-      chatHref: settings?.modelAccess?.quickChat === false || !canAnswerChats(model, models)
-        ? undefined : newChatWithAi(model.id),
-      makeAgent: () => setAiOfAgent(model),
-      duplicate: model.fallbackPolicy ? undefined : () => void duplicate(model),
-      star: () => change(model.id, { favorite: model.favorite ? null : true }),
-      setFolder: folder => change(model.id, { folder: folder ?? null }),
-      remove: () => remove([model.id]),
-    };
+  const menuOf = (chosen: readonly Model[]): MoreMenuItem[] => {
+    const ids = chosen.map(({ id }) => id);
+    const [model, ...others] = chosen;
+    const areAllStarred = chosen.every(({ favorite }) => favorite);
+    const own = (): MoreMenuItem[] => [
+      ...(model.id === answerer?.id || !canAnswerChats(model, models) ? [] : [{ key: 'new-chats', label: t('aiModels.do.newChats'), onSelect: () => void move({ ids, near: { id: models[0].id, side: 'above' } }) }]),
+      ...(model.fallbackPolicy || model.id !== open?.id ? [] : [{ key: 'test', label: t('aiModels.do.test'), onSelect: test.openTest }]),
+      ...(settings?.modelAccess?.quickChat === false || !canAnswerChats(model, models) ? [] : [{ key: 'chat', label: t('aiModels.do.chat'), href: newChatWithAi(model.id) }]),
+      { key: 'agent', label: t('aiModels.do.agent'), onSelect: () => setAiOfAgent(model) },
+      ...(model.fallbackPolicy ? [] : [{ key: 'duplicate', label: t('ui.list.duplicate'), onSelect: () => void duplicate(model) }]),
+    ];
+    return [
+      ...(model && others.length === 0 ? own() : []),
+      { key: 'star', label: t(areAllStarred ? 'ui.list.unstar' : 'ui.list.star'), onSelect: () => ids.forEach(id => change(id, { favorite: areAllStarred ? null : true })) },
+      { key: 'delete', label: t('ui.list.delete'), onSelect: () => remove(ids) },
+    ];
   };
-  const select = (model: Model) => {
-    setFailed(undefined);
-    if (!chosen) { setRepairing(undefined); address.openModel(model.id); return; }
-    const next = new Set(chosen);
-    if (!next.delete(model.id)) next.add(model.id);
-    setChosen(next);
-  };
-  const changeChosen = (changes: ModelChanges) => chosen?.forEach(id => change(id, changes));
-  const chosenModels = models.filter(({ id }) => chosen?.has(id));
   const openState = open && stateOf(open);
   const missingId = wanted ? undefined : address.openId;
-  const moving = models.find(({ id }) => id === movingId);
   const isMissing = missingId !== undefined && !leaving.has(missingId);
   const added = models.find(({ id }) => id === addedId);
 
@@ -272,51 +269,35 @@ export default function AiModelsPage() {
             suggested={open !== undefined}
             onBack={address.close}
             list={(
-              <>
-                <ListTools
-                  search={search}
-                  found={rows.length}
-                  onSearch={setSearch}
-                  view={view}
-                  views={MODEL_VIEWS.map(key => ({ key, label: t(`aiModels.view.${key}`) }))}
-                  onView={setView}
-                  more={[
-                    { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
-                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
-                  ]}
-                />
-                {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t('aiModels.nothingFound')}</Typography>}
-                {allRunHere && sections.length > 0 && <Typography data-models-common-fact color="textSecondary" sx={{ px: 2, py: 1 }}>{t('aiModels.line.here')}</Typography>}
-                <ModelList
-                  key={view}
-                  sections={sections}
-                  models={models}
-                  openId={isMissing ? undefined : open?.id}
-                  answererId={answerer?.id}
-                  focusId={focusId}
-                  onFocused={onFocused}
-                  chosen={chosen}
-                  stateOf={stateOf}
-                  hideConnectionLine={allRunHere}
-                  hrefOf={({ id }) => address.hrefOfModel(id)}
-                  canMove={view === 'order' && !search.trim()}
-                  onSelect={select}
-                  onRepair={repair}
-                  onMove={(model, changes) => void move(model, changes)}
-                />
-                {chosen && (
-                  <ChosenModels
-                    count={chosen.size}
-                    folders={folders}
-                    areStarred={chosenModels.every(({ favorite }) => favorite)}
-                    onAll={rows.every(({ id }) => chosen.has(id)) ? undefined : () => setChosen(new Set([...chosen, ...rows.map(({ id }) => id)]))}
-                    onStar={() => changeChosen({ favorite: chosenModels.every(({ favorite }) => favorite) ? null : true })}
-                    onFolder={folder => changeChosen({ folder: folder ?? null })}
-                    onDelete={() => { remove([...chosen]); setChosen(undefined); }}
-                    onDone={() => setChosen(undefined)}
-                  />
-                )}
-              </>
+              <GroupedList
+                view={view}
+                choosing={choosing}
+                openId={isMissing ? undefined : open?.id}
+                focusId={focusId}
+                onFocused={onFocused}
+                folders={folders}
+                onMove={wanted => void move(wanted)}
+                menuOf={menuOf}
+                more={[{ key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true }]}
+                above={allRunHere && <Typography data-models-common-fact color="textSecondary" sx={{ px: 2, py: 1 }}>{t('aiModels.line.here')}</Typography>}
+              >
+                {(model, row) => {
+                  const state = stateOf(model);
+                  return (
+                    <ModelRow
+                      model={model}
+                      name={lens.nameOf(model)}
+                      answersNewChats={model.id === answerer?.id}
+                      connection={connectionOf(model, models)}
+                      state={state}
+                      hideConnectionLine={allRunHere}
+                      href={address.hrefOfModel(model.id)}
+                      onRepair={() => { if (state) repair(model, state); }}
+                      {...row}
+                    />
+                  );
+                }}
+              </GroupedList>
             )}
             details={isMissing ? <GoneHere key={missingId} kind="ai" id={missingId} onBack={load} /> : open && (
               <ModelDetails
@@ -326,7 +307,19 @@ export default function AiModelsPage() {
                 state={openState}
                 problem={problems[open.id]}
                 usedBy={usage && (usage[open.id] ?? [])}
-                menu={<ModelMenu model={open} folders={folders} actions={actionsOf(open)} />}
+                menu={(
+                  <Stack direction="row" sx={{ flexShrink: 0 }}>
+                    <CopyToTeamButton kind="model" itemId={open.id} itemName={nameOfModel(open)} />
+                    <ItemMenu
+                      name={nameOfModel(open)}
+                      items={menuOf([open])}
+                      folder={folderOf(open)}
+                      folders={folders}
+                      onFolder={folder => change(open.id, { folder: folder || null })}
+                      link={{ kind: 'model', id: open.id }}
+                    />
+                  </Stack>
+                )}
                 isTechnicalOpen={isTechnicalOpen}
                 onTechnical={isOpen => { setRepairing(undefined); if (fromLink) address.openModel(open.id); setIsTechnicalOpen(isOpen); }}
                 repairing={wanted && wantsRepair?.id === wanted.id ? wantsRepair : undefined}
@@ -354,18 +347,6 @@ export default function AiModelsPage() {
       />
       <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); forgetGone(); }} onRestored={load} />
       {aiOfAgent && <MakeAgentDialog model={aiOfAgent} onClose={() => setAiOfAgent(undefined)} />}
-      {moving && (
-        <MoveSheet
-          model={moving}
-          models={models}
-          onMove={target => {
-            setMovingId(undefined);
-            changeForPerson(moving, placedNextTo(models, moving, target, 'below'));
-            void save().then(() => { void flows.readAgain(); void readAnswererAgain(); });
-          }}
-          onClose={() => setMovingId(undefined)}
-        />
-      )}
       <Said>{added && t('aiModels.isConnected', { name: nameOfModel(added) })}</Said>
       {test.dialog}
       {deletion.question}
