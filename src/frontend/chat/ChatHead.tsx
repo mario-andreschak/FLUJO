@@ -4,7 +4,7 @@ import { useId, useRef, useState } from 'react';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
-import { IconButton } from '@mui/material';
+import { IconButton, Tooltip } from '@mui/material';
 import { CutText, MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useFocusNext } from '@/frontend/hooks/useFocusNext';
@@ -107,12 +107,14 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
         <span className={styles.where}><CutText variant="inherit">{t('chat.list.by', { name: author.name })}</CutText></span>
       )}
       {folder && (
-        <span className={styles.where} title={folder.path}>
-          <FolderOpenRounded aria-hidden />
-          <span>{folder.name}</span>
-          {folder.branch && <AccountTreeOutlined aria-hidden />}
-          {folder.branch && <span>{folder.branch}</span>}
-        </span>
+        <Tooltip title={folder.branch ? `${folder.path} · ${folder.branch}` : folder.path} placement="bottom-start">
+          <span className={styles.where}>
+            <FolderOpenRounded aria-hidden />
+            <span>{folder.name}</span>
+            {folder.branch && <AccountTreeOutlined aria-hidden />}
+            {folder.branch && <span>{folder.branch}</span>}
+          </span>
+        </Tooltip>
       )}
       <span className={styles.space} />
       <DetailsButton />

@@ -33,7 +33,7 @@ jobs:
     name: Production build (${{ matrix.os }})
     # Keep required check labels stable while holding Linux on the qualified OS.
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -138,7 +138,7 @@ jobs:
   build-on-node-22:
     name: Build on Node 22 (${{ matrix.os }})
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -169,7 +169,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -228,7 +228,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -278,7 +278,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -318,7 +318,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -393,7 +393,7 @@ jobs:
     name: Installed Windows build acceptance (windows-latest)
     needs: production-build
     runs-on: windows-latest
-    timeout-minutes: 150
+    timeout-minutes: 45
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
@@ -464,7 +464,7 @@ jobs:
   image-acceptance:
     name: Docker image acceptance
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -512,6 +512,7 @@ jobs:
     name: Release safety (${{ matrix.os }})
     # Keep required check labels stable while holding Linux on the qualified OS.
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -659,7 +660,7 @@ jobs:
   codeql:
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
@@ -746,11 +747,12 @@ jobs:
       - name: Check that conversation saves always heal (TLA+ model)
         run: npm run check:formal
 
-  # The main suite, split over four machines; the job "test" below joins the results (scripts/test-parts.cjs).
+  # The main suite on the Node that FLUJO ships, split over four machines; the job "test" below joins the results
+  # (scripts/test-parts.cjs).
   test-part:
     name: test part ${{ matrix.part }} of 4
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -761,10 +763,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '22.23.4'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm ci --include=dev
       # Workspace creation and migration exercise the shipped package payloads.
       # A clean checkout has no compiled dist until this explicit prerequisite.
@@ -853,13 +855,81 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+  # package.json promises Node 22 too, and people bring their own Node, so the same suites also run on the oldest one that
+  # FLUJO starts on. They wait for the build only to leave it a free machine: everything else of this check waits for that.
+  tests-on-node-22:
+    name: Tests on Node 22 (part ${{ matrix.part }} of 4)
+    needs: production-build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - run: npm ci --include=dev
+      # Workspace creation and migration exercise the shipped package payloads.
+      # A clean checkout has no compiled dist until this explicit prerequisite.
+      - name: Build the standalone MCP packages
+        run: npm run build:mcp
+      - name: Prepare real Linux MCP isolation image
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          docker_path="$(command -v docker)"
+          daemon='unix:///var/run/docker.sock'
+          test "$("$docker_path" --host "$daemon" info --format '{{.OSType}}/{{.CgroupVersion}}')" = 'linux/2'
+          # Both registries must provide the same pinned upstream manifest.
+          digest='sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392'
+          image_ref=''
+          for registry in node:22.23.4-bookworm-slim public.ecr.aws/docker/library/node:22.23.4-bookworm-slim; do
+            for attempt in 1 2; do
+              if "$docker_path" --host "$daemon" pull "$registry@$digest"; then
+                image_ref="$registry@$digest"
+                break 2
+              fi
+              sleep "$attempt"
+            done
+          done
+          test -n "$image_ref"
+          image="$("$docker_path" --host "$daemon" image inspect "$image_ref" --format '{{.Id}}')"
+          [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "FLUJO_TEST_ISOLATION_DOCKER=$docker_path" "FLUJO_TEST_ISOLATION_DAEMON=$daemon" "FLUJO_TEST_ISOLATION_IMAGE=$image" >> "$GITHUB_ENV"
+      # Jest's own exit code is deliberately not the gate: the baseline script
+      # below is, because it distinguishes "a quarantined flake failed" from
+      # "a suite stopped executing". It still records the raw results.
+      - name: Run this part of the suite
+        id: jest
+        continue-on-error: true
+        env:
+          FLUJO_RUN_ISOLATION_SOURCE_PROBE: '1'
+        run: npm run test:ci -- --shard=${{ matrix.part }}/4
+      - name: Verify the results of this part
+        run: npm run verify:test-baseline -- --stage=ci --part=${{ matrix.part }}/4 --results=jest-results.json
+      - name: Run this part of the process-boundary suites
+        continue-on-error: true
+        run: npm run test:isolated -- --shard=${{ matrix.part }}/4
+      - name: Verify the results of this part of them
+        run: npm run verify:test-baseline -- --stage=isolated --part=${{ matrix.part }}/4 --results=jest-results-isolated.json
+
   # The shipped image, built from this checkout, starts on 1 CPU and 2 GB, passes its health
   # check and answers a first chat and the voice check against local stand-ins (#1408).
   # Its own job, so the image builds while the test suite runs instead of before it.
   container-smoke:
     name: Container image smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -905,7 +975,7 @@ jobs:
     name: Tests about programs and files on Windows, part ${{ matrix.part }} of 4
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -916,10 +986,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '22.23.4'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm ci --include=dev
       - name: Build the standalone MCP packages
         run: npm run build:mcp
@@ -945,7 +1015,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1006,10 +1076,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '22.23.4'
+          node-version: '24.24.0'
           cache: npm
       - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+        run: node scripts/verify-ci-node.mjs 24.24.0 --record
       - run: npm ci --include=dev
       - name: Build the standalone MCP packages
         run: npm run build:mcp
@@ -1092,7 +1162,7 @@ jobs:
   desktop-systems:
     name: Desktop systems (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1155,7 +1225,7 @@ jobs:
   contributor-guide:
     name: Contributor guide (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1196,7 +1266,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 105
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1287,16 +1357,16 @@ jobs:
 
   # Every browser check in e2e/features on that build, each screen beside the other: they are the most clicks of the whole run.
   browser-checks:
-    name: Browser checks (${{ matrix.screen }}, part ${{ matrix.part }} of 2)
+    name: Browser checks (${{ matrix.screen }}, ${{ matrix.part }})
     needs: production-build
     if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         screen: [desktop, 360px]
-        part: [1, 2]
+        part: [texts, controls, pages]
     runs-on: ubuntu-24.04
-    timeout-minutes: 105
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1331,7 +1401,8 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}
-        run: npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }} --shard=${{ matrix.part }}/2
+          FEATURE_BROWSER_PART: ${{ matrix.part }}
+        run: npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }}
       - name: Keep the screenshots and reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1350,7 +1421,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 105
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1413,7 +1484,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1460,7 +1531,7 @@ jobs:
     needs: production-build
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -1500,7 +1571,7 @@ jobs:
   verification:
     name: verification
     if: always()
-    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part, mcp-artifact-smoke, npm-package-acceptance, operator-runbook, antigravity-consumer, desktop-systems, installed-windows-acceptance, image-acceptance, system-key-store-linux, contributor-guide, first-use-journey, feature-steps, browser-checks, scripted-pilot, chat-burst-load, build-on-node-22]
+    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part, mcp-artifact-smoke, npm-package-acceptance, operator-runbook, antigravity-consumer, desktop-systems, installed-windows-acceptance, image-acceptance, system-key-store-linux, contributor-guide, first-use-journey, feature-steps, browser-checks, scripted-pilot, chat-burst-load, build-on-node-22, tests-on-node-22]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -336,6 +336,8 @@ export class SignInAiStandIns {
   summariesCount = 0;
   thinks = false;
   nextAction: TurnAction | undefined;
+  /** What the services do not take: a refusal for such a turn. */
+  rules: ((turn: ObservedTurn) => TurnAction | undefined) | undefined;
   readonly held: HeldTurn[] = [];
   private controlServer!: Server;
   private responsesServer!: Server;
@@ -565,6 +567,8 @@ export class SignInAiStandIns {
       return { text: 'Done.' };
     }
     this.turns.push(turn);
+    const refusal = this.rules?.(turn);
+    if (refusal) return refusal;
     if (this.nextAction) {
       const act = this.nextAction;
       this.nextAction = undefined;
