@@ -10,7 +10,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import pauses from 'node:timers/promises';
 import workerThreads, { type Worker } from 'node:worker_threads';
-import { EventSource } from 'eventsource';
+import { EventSource, type EventSourceInit } from 'eventsource';
 import { createChatPageApi } from '@/frontend/chat/api';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
@@ -245,13 +245,16 @@ class Way {
 type Act = (...what: unknown[]) => unknown;
 const FILE_ACTS = ['appendFile', 'chmod', 'close', 'datasync', 'read', 'readFile', 'readv', 'stat', 'sync', 'truncate', 'utimes', 'write', 'writeFile', 'writev'];
 
-/** A new FLUJO removes the locks of an ended process by itself. Here both are the same process, so it would wait for them. */
+/**
+ * A new FLUJO removes the locks of an ended process by itself, also one that was just being given back. Here both are the
+ * same process, so it would wait for them.
+ */
 export async function removeLocks(dataFolder: string): Promise<void> {
   const workspaces = path.join(dataFolder, 'workspaces');
   for (const workspace of await fs.readdir(workspaces)) {
     const db = path.join(workspaces, workspace, 'db');
     const names = await fs.readdir(db, { recursive: true }).catch(() => []);
-    await Promise.all(names.filter(name => name.endsWith('.lock')).map(name => fs.rm(path.join(db, name), { force: true })));
+    await Promise.all(names.filter(name => /\.lock(\.|$)/.test(name)).map(name => fs.rm(path.join(db, name), { force: true })));
   }
 }
 
@@ -507,11 +510,11 @@ export class RealChatServer {
     setEnvironment({ FLUJO_BASE_URL: server.address });
     const { fetch } = globalThis;
     globalThis.fetch = ((input: RequestInfo | URL, options?: RequestInit) => {
-      const ask = () => fetch(typeof input === 'string' ? new URL(input, server.address) : input, options);
+      const ask = () => fetch(input instanceof Request ? input : server.urlOf(input), options);
       return Life.ofThisWork()?.hear(ask) ?? ask();
     }) as typeof fetch;
     globalThis.EventSource = class extends EventSource {
-      constructor(url: string) { super(new URL(url, server.address)); }
+      constructor(url: string, options?: EventSourceInit) { super(server.urlOf(url), options); }
     } as unknown as typeof globalThis.EventSource;
     Reflect.deleteProperty(globalThis, 'BroadcastChannel');
     await server.boot(async () => {
@@ -525,6 +528,12 @@ export class RealChatServer {
       await migrateShippedMcpServers();
     });
     return server;
+  }
+
+  /** A page asks at its own address, and this FLUJO answers there. */
+  private urlOf(asked: string | URL): URL {
+    const url = new URL(asked, this.address);
+    return url.origin === globalThis.location?.origin ? new URL(`${url.pathname}${url.search}`, this.address) : url;
   }
 
   inDb(...parts: string[]): string {
