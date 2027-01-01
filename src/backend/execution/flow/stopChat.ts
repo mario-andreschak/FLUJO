@@ -13,6 +13,7 @@ import { FlowExecutor } from './FlowExecutor';
 import { loadConversationState } from './loadConversationState';
 import { openPersonaWork } from './openPersonaWork';
 import { isAnsweredByPersona } from './personaConversationOwnership';
+import { hasRunHere } from './runsHere';
 import { clearSteeringInbox } from './steeringInbox';
 import { endStandingPersonaRun, holdGoalOnStop, isUnderWay, stopConversationRun, STOPPING_HOLDS_ANSWER_MS } from './stopConversationRun';
 import { clearPendingApprovals } from './toolApprovalRegistry';
@@ -49,6 +50,15 @@ async function cancelOpenPersonaWorkOfChat(conversationId: string, personaId?: s
     }),
   ));
   return true;
+}
+
+/** FLUJO was restarted in this meeting, and nothing of it works yet that could hear a Stop. So the meeting itself ends, and its chat hears from it. */
+async function stopRestartedMeeting(meetingId: string): Promise<void> {
+  const { meetingEngine } = await import('@/backend/execution/meeting');
+  const { bringToRoom } = await import('@/backend/execution/meeting/room/meetingRoom');
+  await holdMessages(meetingId);
+  await meetingEngine.cancel(meetingId);
+  await bringToRoom(meetingId);
 }
 
 /** Stop as the person means it: the work of this chat ends, whoever answers in it, and what waits to be sent waits on. */
@@ -142,6 +152,10 @@ export async function stopChat(conversationId: string, requestId: string): Promi
     } };
   }
 
+  if (sharedState.meetingRoom && sharedState.status === 'running' && !hasRunHere(conversationId)) {
+    await stopRestartedMeeting(conversationId);
+    return processed;
+  }
   if (await stopConversationRun(conversationId, sharedState, requestId) === 'save_failed') {
     return { status: 500, body: { error: 'Failed to save cancellation state' } };
   }
