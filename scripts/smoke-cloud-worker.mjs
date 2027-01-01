@@ -17,6 +17,7 @@ import { readSavedChat } from './saved-chat.mjs';
 import { createPrivateSmokeProfile } from './smoke-cloud-worker-profile.mjs';
 import { createSmokeOperator, approveSmokeServer } from './smoke-bundled-operator.mjs';
 import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const application = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const snapshotVersion = process.argv.includes('--snapshot-v1') ? 1 : 2;
@@ -314,7 +315,7 @@ try {
     if (child) throw new Error('Refusing root cleanup while the owned worker remains open.');
     const expectedPrefix = path.join(os.tmpdir(), 'flujo-cloud-worker-smoke-');
     if (!path.resolve(root).startsWith(path.resolve(expectedPrefix))) throw new Error('Refusing unsafe smoke cleanup path.');
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 300 });
+    await removeFolder(root);
   });
   if (cleanupErrors.length) throw new AggregateError(cleanupErrors, 'Worker smoke cleanup failed.');
 }
