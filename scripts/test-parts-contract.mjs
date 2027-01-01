@@ -6,8 +6,8 @@ const JOIN_IF = '${{ !cancelled() }}';
 const usesAction = (step, action) => step.uses?.startsWith(`actions/${action}@`);
 
 /** The exact steps of one stage, so a workflow and this check cannot drift apart. */
-export function partSteps(id) {
-  const { job, parts, stage, results } = TEST_STAGES_IN_PARTS[id];
+export function partSteps(id, parts = TEST_STAGES_IN_PARTS[id].parts) {
+  const { job, stage, results } = TEST_STAGES_IN_PARTS[id];
   const artifact = `jest-results-${stage}`;
   return {
     run: `npm run test:${stage} -- --shard=${PART}/${parts}`,

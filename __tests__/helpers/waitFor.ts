@@ -49,10 +49,11 @@ export interface WaitOptions {
   waitingFor?: string;
 }
 
-/** Once a test has ended its page is empty, so a long wait reads it now and then: an open dialog first. */
+/** Once a test has ended its page is empty, so a long wait reads it now and then: an open dialog first. A test of the server has no page, or a stand-in without words. */
 const PAGE_READ_MS = 10_000;
-const wordsOfPage = () => typeof document === 'undefined' ? '' : [...document.querySelectorAll('[role="dialog"]'), document.body]
-  .map(part => (part.textContent ?? '').replace(/\s+/g, ' ').trim()).join(' | ').slice(0, 1_500);
+export const wordsOfPage = () => 'querySelectorAll' in (globalThis.document ?? {})
+  ? [...document.querySelectorAll('[role="dialog"]'), document.body].map(part => (part.textContent ?? '').replace(/\s+/g, ' ').trim()).join(' | ').slice(0, 1_500)
+  : '';
 
 /**
  * Resolve once `reached()` returns true. It checks once per event-loop turn at
