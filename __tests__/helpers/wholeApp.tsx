@@ -86,7 +86,7 @@ export function keepSignIns(): () => void {
   };
   const browser = jest.spyOn(globalThis, 'fetch').mockImplementation(askSignedIn);
   globalThis.EventSource = class extends Stream {
-    constructor(url: string) { super(url, { fetch: askSignedIn } as EventSourceInit); }
+    constructor(url: string | URL) { super(url, { fetch: askSignedIn } as EventSourceInit); }
   };
   return () => {
     browser.mockRestore();

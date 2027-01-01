@@ -348,6 +348,6 @@ describe('everyday work where people sign in', () => {
     await found(() => screen.queryByRole('textbox', { name: 'Message' }), 'the message box');
     const { workspaces } = await (await send('GET', '/api/workspaces')).json();
     expect(workspaces.map(({ name }: { name: string }) => name)).toEqual(expect.arrayContaining(['default-workspace', 'lena']));
-    await fs.rm(`${list}-away`, { recursive: true });
+    await fs.rm(`${list}-away`, { recursive: true, maxRetries: 10, retryDelay: 100 });
   });
 });
