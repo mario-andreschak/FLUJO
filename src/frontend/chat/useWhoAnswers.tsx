@@ -5,6 +5,7 @@ import { Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { useReading } from '@/frontend/hooks/useReading';
+import { behind } from './box/useFolderOfBox';
 import { isSomebody, type Answerer } from './setup/answerers';
 import type { ConnectPlace } from './setup/ConnectSheet';
 import { ConnectSheet } from './setup/lazily';
@@ -24,9 +25,6 @@ export interface BoxHandle {
 }
 
 export type Asks = 'before sending' | 'before writing';
-
-/** What was typed behind words that are sent now. Words that were changed stay whole. */
-const behind = (words: string, typed: string) => typed.startsWith(words) ? typed.slice(words.length).trimStart() : typed;
 
 export interface WhoAnswers {
   /** There is nobody who can answer. */

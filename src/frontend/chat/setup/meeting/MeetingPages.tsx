@@ -53,11 +53,12 @@ const ways: Partial<Record<SetupPlace, readonly Page['name'][]>> = {
 };
 
 /** Everything about a meeting: who takes part, where they work and how it goes. What changes counts from the next round. */
-export function MeetingPages({ setup, change, isWorking, problem, at, beginning }: SetupInHand & {
+export function MeetingPages({ at, beginning, ...inHand }: SetupInHand & {
   at: SetupPlace;
   /** Missing once the meeting began. */
   beginning?: Beginning;
 }) {
+  const { setup, change, isWorking, problem } = inHand;
   const { t } = useI18n();
   const around = useContext(Situation);
   const titleOf = useConnectionTitle();
@@ -132,7 +133,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
           onConnected={answerer => { add(answerer); pages.back(pages.pages.length - 1 - pages.pages.findIndex(({ name }) => name === 'add')); }}
         />
       );
-      case 'folder': return <FolderChooser folder={folder} onChange={next => void change({ folder: next })} />;
+      case 'folder': return <FolderChooser folder={folder} inHand={inHand} onChange={next => void change({ folder: next })} />;
       case 'member': {
         const member = members.find(({ id }) => id === page.id);
         return member && (
