@@ -2921,7 +2921,7 @@ export class MeetingEngine {
 
     let finalized: MeetingRecord | undefined;
     while (!finalized) {
-      if (!onlyOne) meeting = await this.talkInGroups(meeting, segmentStartSeq, handle);
+      if (!onlyOne && !acceptedMotion) meeting = await this.talkInGroups(meeting, segmentStartSeq, handle);
       await answerThePerson();
       if (isStopped()) return this.endCancelledRun(meeting.id, handle);
       finalized = await this.finalize(meeting, handle, { segmentStartSeq, terminationReason, acceptedMotion, onlyOne });
@@ -2949,7 +2949,7 @@ export class MeetingEngine {
         throw new Error('A Persona reservation lease was lost during the meeting.');
       }
       if ((await this.notReachedBy(latest, segmentStartSeq, handle)).length) return undefined;
-      if (!onlyOne && groupWanted(await readMeetingEvents(latest.id, { fromSeq: segmentStartSeq + 1 }))) return undefined;
+      if (!onlyOne && !acceptedMotion && groupWanted(await readMeetingEvents(latest.id, { fromSeq: segmentStartSeq + 1 }))) return undefined;
       latest.status = 'completed';
       latest.phase = 'completed';
       latest.completedAt = Date.now();
