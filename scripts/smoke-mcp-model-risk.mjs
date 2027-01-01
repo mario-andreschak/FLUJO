@@ -56,11 +56,12 @@ try {
   const modelUrl = `http://127.0.0.1:${provider.address().port}/v1`;
   const port = await unusedPort(), sandboxPort = await unusedPort(), base = `http://127.0.0.1:${port}`;
   const environment = {};
-  for (const key of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT']) if (process.env[key] !== undefined) environment[key] = process.env[key];
+  for (const key of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'GITHUB_TOKEN']) if (process.env[key] !== undefined) environment[key] = process.env[key];
   for (const name of ['data', 'home', 'temp']) await fs.mkdir(path.join(root, name));
   const ready = new Promise((resolve, reject) => {
     child = fork(path.join(application, 'scripts/persona-browser-acceptance/next-process.cjs'), [String(port)], {
       cwd: application, execPath: process.execPath, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      execArgv: ['--import', new URL('ask-github-signed-in.mjs', import.meta.url).href],
       env: { ...environment, ...operator.env, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1',
         HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), TEMP: path.join(root, 'temp'), TMP: path.join(root, 'temp'),
         FLUJO_APP_ROOT: application, FLUJO_DATA_DIR: path.join(root, 'data'), FLUJO_EXPOSURE_MODE: 'localhost',
@@ -91,7 +92,7 @@ try {
   assert.equal(providerRequests, 0);
   const response = await post(body); assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store');
   const review = (await response.json()).review;
-  assert.equal(review.status, 'assessed'); assert.equal(review.assessment.score, 43); assert.equal(providerRequests, 1);
+  assert.equal(review.status, 'assessed', `FLUJO answered: ${JSON.stringify(review)}`); assert.equal(review.assessment.score, 43); assert.equal(providerRequests, 1);
   assert.equal(review.model.id, body.modelId); assert.ok(review.source.fileCount > 0); assert.ok(review.source.bytes <= 48 * 1024);
   assert.equal('files' in review.source, false); assert.ok(review.source.limitations.includes('sampleOnly'));
 
