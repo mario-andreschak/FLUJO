@@ -140,9 +140,11 @@ it('can be gone on with by keyboard and screen reader while a panel is open over
   const { rerender } = render(page(false));
   fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
   await screen.findByText('Your AI models are always here');
+  await wait(() => document.activeElement === screen.getByRole('button', { name: 'Next' }));
   rerender(page(true));
+  await act(async () => {});
   const button = screen.getByRole('button', { name: 'Next' });
-  act(() => button.focus());
+  expect(screen.getByRole('dialog', { name: 'Column' })).toContainElement(button);
   expect(button).toHaveFocus();
   next();
   await wait(() => window.location.pathname === '/models');
