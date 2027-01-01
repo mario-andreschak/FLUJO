@@ -141,6 +141,30 @@ describe('everyday work in the World', () => {
     await screen.findByRole('heading', { name: 'What shall we do today?' });
   });
 
+  it('works with the AI that is chosen for the World alone, also one that works in an order', async () => {
+    const [played] = await flujo.part<typeof import('@/backend/services/model')>('backend/services/model').modelService.loadModels();
+    await ask('/api/model', 'POST', { ...played, id: 'second', name: 'second', ApiKey: 'played' });
+    await ask('/api/model', 'POST', { id: 'order', name: 'policy/order', displayName: 'First this, then that', ApiKey: '',
+      fallbackPolicy: { modelIds: ['played', 'second'], triggers: ['timeout'] } });
+    await openWorld();
+    await press('Options');
+    await press(/^played/);
+    const connect = await screen.findByRole('dialog', { name: 'Connect your AI' });
+    await press(/First this, then that/, connect);
+    await press('Connect and verify', connect);
+    await waitUntil(() => !screen.queryByRole('dialog'), { waitingFor: 'the connection to be tested' });
+    await press('Options');
+    await screen.findByRole('button', { name: /^First this, then that/ });
+    await press(/Orbit/);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'de' } });
+    await screen.findByRole('heading', { name: 'Was machen wir heute?' });
+    await reload();
+    await screen.findByRole('heading', { name: 'Was machen wir heute?' });
+    await press('Optionen');
+    await screen.findByRole('button', { name: /^First this, then that/ });
+    expect(screen.getByRole('button', { name: /Orbit/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('shows a result it made in the archive, also a long one, and opens the chat it comes from', async () => {
     await openWorld();
     await screen.findByRole('heading', { name: 'What shall we do today?' });
