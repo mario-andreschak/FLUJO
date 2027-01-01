@@ -397,7 +397,7 @@ test('with the keyboard alone: past the column to the page, and into the menu an
   await expect(page).toHaveURL(/\/docs$/);
   await expect(menu).toHaveCount(0);
 
-  const link = page.getByRole('main').getByRole('link').first();
+  const link = page.getByRole('main').getByRole('link', { name: 'Show me how' });
   const isSeen = () => link.evaluate(element => {
     const { left, top, width } = element.getBoundingClientRect();
     return element.contains(document.elementFromPoint(left + width / 2, top + 1));
