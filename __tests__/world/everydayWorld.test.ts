@@ -103,6 +103,11 @@ describe('everyday work in the World', () => {
     await openWorld();
     await press('Explore my world');
     await press(/^Agent Workshop/);
+    await press(/^View all/);
+    expect((await screen.findByTitle('Open in FLUJO')).getAttribute('src')).toMatch(/^\/flows/);
+    await reload();
+    await press('Explore my world');
+    await press(/^Agent Workshop/);
     await press(/^Talk · Agent/);
     await screen.findByRole('heading', { name: 'Agent' });
     flujo.ai.thinks = true;
