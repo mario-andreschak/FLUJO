@@ -7,6 +7,7 @@ import type { FlowNode } from '@/shared/types/flow';
 import { useAgentEditor } from '../editor';
 import { instructionsOf, ownWaysOf, withInstructions } from '../instructions';
 import { stepName } from '../stepWords';
+import InputAndOutput from './InputAndOutput';
 import InstructionsField from './InstructionsField';
 import ModelField from './ModelField';
 import { StepApps, StepFiles, StepHelpers } from './StepApps';
@@ -38,6 +39,7 @@ export default function AiStepForm({ step }: { step: FlowNode }) {
       <StepApps step={step} />
       <StepHelpers step={step} />
       <StepFiles step={step} />
+      <InputAndOutput step={step} />
     </Stack>
   );
 }

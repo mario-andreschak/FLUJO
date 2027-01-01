@@ -448,6 +448,26 @@ describe('the page of an agent', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('shows everything about a step in a window, where a way to another step leads on', async () => {
+    const helped = addHelper(report(), 'write', { id: 'other', name: 'Looks things up', description: '' });
+    const { flujo } = renderAgents({ agents: [helped, report('other', 'Looks things up')], address: page });
+    click(await screen.findByRole('button', { name: 'All settings' }));
+    const window = await screen.findByRole('dialog', { name: /^Write/ });
+    expect(within(window).getByRole('group', { name: 'Thinking and limits' })).toBeInTheDocument();
+    click(within(window).getByRole('radio', { name: 'Last message' }));
+    click(within(window).getByRole('radio', { name: 'Only its answer' }));
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'write')).toMatchObject({ inputMode: 'latest-message', outputMode: 'latest-message' }));
+    click(within(window).getByRole('button', { name: 'Looks things up' }));
+    const next = await screen.findByRole('dialog', { name: /^Looks things up/ });
+    click(within(next).getByRole('radio', { name: 'Several jobs' }));
+    click(within(next).getByRole('radio', { name: 'One after the other' }));
+    expect(within(next).getByRole('group', { name: 'The jobs' })).toBeInTheDocument();
+    const helper = helped.nodes.find(node => node.data.type === 'subflow')!;
+    await waitFor(() => expect(valuesOf(flujo.agents[0], helper.id)).toMatchObject({ subflowId: 'other', spawnBriefs: [''], concurrencyLimit: 1 }));
+    click(within(next).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('tries exactly this agent, in a new chat each time', async () => {
     renderAgents({ agents: [report('other', 'Starred'), report()], address: `${page}&try=1` });
     const chat = await screen.findByTitle(/Weekly report/);

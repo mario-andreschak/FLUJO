@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Box, useMediaQuery, useTheme } from '@mui/material';
 import {
   ConnectionLineType, ConnectionMode, Panel, ReactFlow, ReactFlowProvider, useReactFlow, useReactFlowStoreApi,
@@ -26,6 +26,7 @@ import { HUMAN_ROUTES } from '@/utils/shared/humanStep';
 import { goesBothWays } from '@/utils/shared/stepWays';
 import AddStep from '../steps/AddStep';
 import { useAgentEditor } from '../steps/editor';
+import { useStepWindow } from '../steps/openWindow';
 import { stepText } from '../steps/stepSummary';
 import { useStepActions } from '../steps/useStepActions';
 import { setAfterAnswer } from '../steps/wayEdits';
@@ -90,6 +91,14 @@ function TheMap({ shown }: { shown?: string }) {
   const onNextFrame = useAnimationFrame();
   const [menu, setMenu] = useState<OpenMenu>();
   const unclear = useRef<LineOfPerson>(undefined);
+  const openWindow = useStepWindow();
+  const clicked = useRef<string>(undefined);
+  /** The first click opens the settings beside the map, which can move the step away from under the pointer. So the second click belongs to what the first one was on. */
+  const onClickOf = (id: string | undefined) => ({ detail }: MouseEvent) => {
+    if (detail === 2 && clicked.current && openWindow) openWindow(clicked.current);
+    else open(id);
+    clicked.current = id;
+  };
 
   const follow = (type: NodeType, origin: Origin, position: MapPoint) => {
     const { agent: next, step } = addConnected(agent, type, origin, position);
@@ -177,6 +186,7 @@ function TheMap({ shown }: { shown?: string }) {
     setMenu({ ...what, at: { x: event.clientX, y: event.clientY } });
   };
   const itemsOf = (current: OpenMenu | undefined): MoreMenuItem[] => {
+    const windowItem = (id: string) => openWindow ? [{ key: 'window', label: t('agentStep.allSettings'), onSelect: () => openWindow(id) }] : [];
     const pasteItem = hasCopiedSteps() ? [{ key: 'paste', label: t('agentEdit.paste'), onSelect: paste }] : [];
     if (!current) return [];
     if (current.kind === 'follow') {
@@ -197,6 +207,7 @@ function TheMap({ shown }: { shown?: string }) {
       const isBoth = edge !== undefined && goesBothWays(edge);
       const person = agent.nodes.find(({ id, data }) => id === edge?.target && data.type === 'human');
       return edge ? [
+        ...windowItem(edge.id),
         ...(person && !isBoth ? [{ key: 'no', label: t('agentBuild.map.backAfterNo'), onSelect: () => change(now => setAfterAnswer(now, person.id, 'rejected', { step: edge.source })) }] : []),
         ...(canGoBothWays(agent, edge) ? [{ key: 'both', label: t(isBoth ? 'agentEdit.way.oneWay' : 'agentEdit.way.bothWays'), onSelect: () => change(now => setBothWays(now, edge.id, !isBoth)) }] : []),
         { key: 'remove', label: t('agentEdit.remove'), onSelect: () => remove([], [edge.id]) },
@@ -204,7 +215,7 @@ function TheMap({ shown }: { shown?: string }) {
     }
     const step = agent.nodes.find(({ id }) => id === current.id);
     if (!step || step.data.type === 'start') return pasteItem;
-    return [{ key: 'copy-step', label: t('agentEdit.copy'), onSelect: () => { copySteps(agent, [step.id]); } }, ...pasteItem, ...actionsFor(step)];
+    return [...windowItem(step.id), { key: 'copy-step', label: t('agentEdit.copy'), onSelect: () => { copySteps(agent, [step.id]); } }, ...pasteItem, ...actionsFor(step)];
   };
 
   return (
@@ -240,9 +251,10 @@ function TheMap({ shown }: { shown?: string }) {
           onConnectEnd={onConnectEnd}
           onDelete={({ nodes, edges }) => remove(nodes.map(({ id }) => id), edges.map(({ id }) => id))}
           deleteKeyCode={isLookOnly ? null : ['Backspace', 'Delete']}
-          onNodeClick={(_event, node) => open(node.id)}
-          onEdgeClick={(_event, edge) => open(edge.id)}
-          onPaneClick={() => open(undefined)}
+          onNodeClick={(event, node) => onClickOf(node.id)(event)}
+          onEdgeClick={(event, edge) => onClickOf(edge.id)(event)}
+          onPaneClick={event => onClickOf(undefined)(event)}
+          zoomOnDoubleClick={false}
           onNodeContextMenu={(event, node) => openMenu(event, { kind: 'step', id: node.id })}
           onEdgeContextMenu={(event, edge) => openMenu(event, { kind: 'way', id: edge.id })}
           onPaneContextMenu={event => openMenu(event, { kind: 'map' })}

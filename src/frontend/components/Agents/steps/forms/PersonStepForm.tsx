@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { MenuItem, Stack } from '@mui/material';
-import { Field } from '@/frontend/components/ui';
+import { ChoiceCards, Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import {
@@ -47,11 +47,10 @@ export default function PersonStepForm({ step }: { step: FlowNode }) {
         minRows={3}
         onChange={prompt => set({ prompt })}
       />
-      <Choice<HumanStepMode>
+      <ChoiceCards<HumanStepMode>
         label={t('flows.human.modeLabel')}
-        help={t(`flows.human.modeHelp.${mode}`)}
         value={mode}
-        options={(['approval', 'input', 'edit'] as const).map(value => ({ value, label: t(`flows.human.mode.${value}`) }))}
+        options={(['approval', 'input', 'edit'] as const).map(value => ({ value, label: t(`flows.human.mode.${value}`), about: t(`flows.human.modeHelp.${value}`) }))}
         onChange={next => set({ mode: next, ...(next === 'input' ? { review: undefined, fields: person.fields ?? [] } : { fields: undefined }) })}
       />
       {mode === 'input' ? <PersonQuestions questions={person.fields ?? []} onChange={fields => set({ fields })} onRemove={removeQuestion} /> : (

@@ -11,7 +11,6 @@ import { TOOL_RESULT_CUSTOM_MAX_KB, TOOL_RESULT_CUSTOM_MIN_KB, normalizeStepTool
 import { useAgentEditor, useStep } from '../editor';
 import AbilityOptions from './AbilityOptions';
 import InstructionParts from './InstructionParts';
-import InstructionsField from './InstructionsField';
 import SavedAnswer from './SavedAnswer';
 import { Choice, Group, NumberValue, Toggle } from './parts';
 
@@ -27,59 +26,12 @@ export default function AiStepOptions({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   return (
     <Stack spacing={4}>
-      <InputAndOutput step={step} />
       <Thinking step={step} />
       <Tools step={step} />
       <InstructionParts step={step} />
       <SavedAnswer step={step} />
       <AbilityOptions step={step} title={t('agentEdit.abilities')} />
     </Stack>
-  );
-}
-
-function InputAndOutput({ step }: { step: FlowNode }) {
-  const { t } = useI18n();
-  const { values, set } = useStep(step);
-  const input = values.inputMode === 'latest-message' || values.inputMode === 'isolated' ? values.inputMode : 'full-history';
-  return (
-    <Group title={t('agentEdit.io')}>
-      <Choice
-        label={t('agentEdit.input')}
-        value={input}
-        options={[
-          { value: 'full-history', label: t('agentEdit.input.all') },
-          { value: 'latest-message', label: t('agentEdit.input.latest') },
-          { value: 'isolated', label: t('agentEdit.input.own') },
-        ]}
-        onChange={next => set({ inputMode: next === 'full-history' ? undefined : next })}
-      />
-      {input === 'isolated' && (
-        <>
-          <InstructionsField
-            step={step}
-            label={t('agentEdit.input.ownText')}
-            minRows={3}
-            value={typeof values.isolatedPrompt === 'string' ? values.isolatedPrompt : ''}
-            onChange={isolatedPrompt => set({ isolatedPrompt })}
-          />
-          <Toggle
-            label={t('agentEdit.input.callerMay')}
-            help={t('agentEdit.input.callerMay.help')}
-            checked={values.allowCallerPrompt !== false}
-            onChange={isOn => set({ allowCallerPrompt: isOn ? undefined : false })}
-          />
-        </>
-      )}
-      <Choice
-        label={t('agentEdit.output')}
-        value={values.outputMode === 'latest-message' ? 'latest-message' : 'full-conversation'}
-        options={[
-          { value: 'full-conversation', label: t('agentEdit.output.all') },
-          { value: 'latest-message', label: t('agentEdit.output.answer') },
-        ]}
-        onChange={next => set({ outputMode: next === 'full-conversation' ? undefined : next })}
-      />
-    </Group>
   );
 }
 

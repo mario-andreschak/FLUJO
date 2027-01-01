@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { MiniMap, useNodesInitialized, useNodesStore, useReactFlow, useViewportStore } from '@xyflow/react';
 import { useTheme } from '@mui/material/styles';
+import { isStepKind, useStepColors } from '@/frontend/components/Agents/steps/stepLook';
 import { readableView, seesOf, type Room } from '../utils/readableView';
 
 /** On a phone, or beside a try and the settings of a step. */
@@ -46,6 +47,7 @@ export default function ReadableView({ focus, room }: { focus?: string; room?: R
 /** Where one is, as long as a part of the agent is out of sight. */
 export function Overview() {
   const { palette } = useTheme();
+  const colors = useStepColors();
   const { getNodesBounds, getNodes } = useReactFlow();
   const viewport = useViewportStore(state => state);
   useNodesStore(({ nodes }) => nodes);
@@ -58,7 +60,7 @@ export function Overview() {
   return (
     <MiniMap
       pannable
-      nodeColor={palette.text.disabled}
+      nodeColor={({ type }) => isStepKind(type) ? colors[type] : palette.text.disabled}
       maskColor={palette.mode === 'dark' ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.6)'}
       style={viewport.width < NARROW ? { width: 96, height: 72 } : undefined}
     />

@@ -14,7 +14,7 @@ import { TOOL_CALL_TIMEOUT_INFINITE, type MCPToolParameterPresets } from '@/shar
 import { mayUseTool } from '@/shared/utils/enabledTools';
 import { appLabel, useAgentEditor, useStep } from '../editor';
 import { changeApp } from '../stepEdits';
-import { NumberValue } from './parts';
+import { NumberValue, Toggle } from './parts';
 import { useBringApp } from './StepApps';
 import ToolChoices from './ToolChoices';
 
@@ -77,6 +77,12 @@ export function AppOptions({ step }: { step: FlowNode }) {
         placeholder={t('agentEdit.app.timeout.none')}
         value={timeout}
         onChange={seconds => set({ toolTimeout: seconds })}
+      />
+      <Toggle
+        label={t('agentStep.app.files')}
+        help={t('agentStep.app.files.help')}
+        checked={!Array.isArray(values.enabledResources) || values.enabledResources.length > 0}
+        onChange={isOn => set({ enabledResources: isOn ? undefined : [] })}
       />
       <RootsManager roots={roots} onChange={next => set({ roots: next.length ? next : undefined })} />
       <ToolParameterPresetsEditor
