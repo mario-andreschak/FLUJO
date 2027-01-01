@@ -1729,7 +1729,7 @@ const rows: EverydayRow[] = [
     },
   },
   {
-    what: 'writes a template with an app, makes an agent from it, changes it in two windows, goes back to the first version, copies, deletes, and brings back',
+    what: 'writes a template with an app, makes an agent from it, changes it in two windows, goes back to the first version, copies it with what it learned, deletes, and brings back',
     state: 'an app, and a first AI in the list that cannot use apps',
     run: async () => {
       const appName = nextId('reader-app');
@@ -1791,8 +1791,18 @@ const rows: EverydayRow[] = [
       await screen.findByText('Version 4');
       expect((await rolesService.list()).roles.find(({ id }) => id === template.id)).toMatchObject({ name: 'Reader', prompt: 'You read books aloud.' });
 
+      const { addBehaviorToRole } = flujo.part<typeof import('@/backend/services/enduringAgents/roleAdmin')>('backend/services/enduringAgents/roleAdmin');
+      const { buildPrimaryRoleBehaviorSlot } =
+        flujo.part<typeof import('@/backend/services/enduringAgents/roleBehaviorDefaults')>('backend/services/enduringAgents/roleBehaviorDefaults');
+      await addBehaviorToRole(template.id, {
+        id: 'rolever_learned', migrationNotes: 'learned',
+        behavior: { ...buildPrimaryRoleBehaviorSlot(template.id, 'Reader'), key: 'voices', name: 'Speaks with several voices' },
+      });
       await press('More for Reader');
       await press('Duplicate', 'menuitem');
+      await screen.findByRole('button', { name: 'More for Reader copy' });
+      await press('Abilities');
+      expect(screen.getByText('Speaks with several voices')).toBeVisible();
       await press('More for Reader copy');
       await press('Delete', 'menuitem');
       await press('Undo');

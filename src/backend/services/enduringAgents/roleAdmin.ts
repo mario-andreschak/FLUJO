@@ -30,7 +30,7 @@ import {
 import { mergeChanges } from '@/shared/utils/mergeChanges';
 
 import { randomEnduringAgentId } from './ids';
-import { buildDefaultRoleBehaviorSlots } from './roleBehaviorDefaults';
+import { buildDefaultRoleBehaviorSlots, withDefaultRoleBehaviorSlots } from './roleBehaviorDefaults';
 import { withRoleDefinitionRuntimeLock } from './runtimeLock';
 import {
   createRoleVersion,
@@ -348,7 +348,7 @@ export async function duplicatePublicRole(
       roleDefinitionId: roleId,
       version: 1,
       name,
-      behaviorSlots: buildDefaultRoleBehaviorSlots(roleId, name),
+      behaviorSlots: withDefaultRoleBehaviorSlots(roleId, name, source.current.behaviorSlots),
       migrationNotes: `Duplicated from Role ${sourceRoleId}.`,
       createdAt: now,
     });
