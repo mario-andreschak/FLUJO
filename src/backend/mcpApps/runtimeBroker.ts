@@ -25,6 +25,7 @@ import {
 import { deriveVerifiedMcpAppOriginKey } from '@/backend/mcpApps/appOrigin';
 import { connectionName } from '@/backend/services/mcp/connectionNames';
 import { holdRuntime } from '@/backend/services/mcp/lifecycleCoordinator';
+import { settledSandboxPort } from '@/backend/mcpApps/sandboxPort';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
@@ -37,7 +38,6 @@ export const MCP_APP_RUNTIME_REGISTER_TOKEN_ENV = 'FLUJO_MCP_APP_RUNTIME_REGISTE
 export const MCP_APP_RUNTIME_PROOF_CHALLENGE_HEADER = 'x-flujo-runtime-challenge';
 export const MCP_APP_RUNTIME_PROOF_HEADER = 'x-flujo-runtime-proof';
 
-const DEFAULT_SANDBOX_PORT = 4201;
 const CAPABILITY_TTL_MS = 5 * 60_000;
 const PROOF_TIMEOUT_MS = 5_000;
 const MAX_REGISTRATION_BODY_BYTES = 32 * 1024;
@@ -143,14 +143,6 @@ function serverKey(workspace: string, serverName: string): string {
   return `${workspace}\u0000${connectionName(serverName, workspace)}`;
 }
 
-function registrationUrl(): string {
-  const configured = Number.parseInt(process.env.FLUJO_MCP_APP_SANDBOX_PORT ?? '', 10);
-  const port = Number.isInteger(configured) && configured > 0 && configured < 65_536
-    ? configured
-    : DEFAULT_SANDBOX_PORT;
-  return `http://127.0.0.1:${port}${MCP_APP_RUNTIME_REGISTER_PATH}`;
-}
-
 function purgeExpiredCapabilities(now = Date.now()): void {
   const runtimeState = state();
   for (const [hash, capability] of runtimeState.capabilities) {
@@ -178,10 +170,11 @@ function revokeWhere(predicate: (capability: RuntimeCapability) => boolean): voi
  * workspace/server. Callers should use this only for the managed connection,
  * never for the throwaway "Test connection" process.
  */
-export function issueMcpAppRuntimeBrokerEnvironment(
+export async function issueMcpAppRuntimeBrokerEnvironment(
   serverName: string,
-): RuntimeBrokerEnvironment {
+): Promise<RuntimeBrokerEnvironment> {
   const workspace = getCurrentWorkspace();
+  const port = await settledSandboxPort();
   purgeExpiredCapabilities();
   revokeMcpAppRuntimeBrokerForServer(serverName, workspace);
 
@@ -198,7 +191,7 @@ export function issueMcpAppRuntimeBrokerEnvironment(
   return {
     leaseId,
     env: {
-      [MCP_APP_RUNTIME_REGISTER_URL_ENV]: registrationUrl(),
+      [MCP_APP_RUNTIME_REGISTER_URL_ENV]: `http://127.0.0.1:${port}${MCP_APP_RUNTIME_REGISTER_PATH}`,
       [MCP_APP_RUNTIME_REGISTER_TOKEN_ENV]: token,
     },
   };

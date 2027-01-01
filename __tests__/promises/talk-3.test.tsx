@@ -5,6 +5,7 @@ import React from 'react';
 import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
@@ -120,6 +121,9 @@ createInterface({ input: process.stdin }).on('line', line => {
 
 const FLEET_MACHINE_ID = 'm_aaaaaaaaaaaaaaaaaaaaaaaaaa';
 const FLEET_MODEL_ID = `fleet:${FLEET_MACHINE_ID}:0123456789ab`;
+
+const USUAL_PORT_OF_VIEWS = 4201;
+const otherProgram = net.createServer(socket => socket.destroy());
 
 let flujo: RealChatServer;
 let restoreMedia: (() => void) | undefined;
@@ -253,6 +257,10 @@ beforeAll(async () => {
     configurable: true,
     value: { writeText: async (text: string) => { lastCopiedText = text; } },
   });
+  await new Promise((resolve) => {
+    otherProgram.once('error', resolve);
+    otherProgram.listen(USUAL_PORT_OF_VIEWS, '127.0.0.1', () => resolve(undefined));
+  });
   flujo = await RealChatServer.start();
   (globalThis as Record<string, unknown>).__flujo_shutdown_hooks_registered = true;
   const { ensureTestRole } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
@@ -331,6 +339,7 @@ afterAll(async () => {
   iframeObserver?.disconnect();
   cleanup();
   await flujo?.close();
+  await new Promise(resolve => { otherProgram.close(resolve); });
 });
 
 beforeEach(() => {
@@ -423,7 +432,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
     },
   ],
   [
-    'An app view opens inside the talk at its step or large in Details Apps',
+    'An app view opens inside the talk at its step or large in Details Apps, also while another program has its port',
     async () => {
       const chatId = uid('app-view');
       const { encodeToolName } = flujo.part<typeof import('@/shared/utils/toolNameForAi')>('shared/utils/toolNameForAi');
@@ -447,7 +456,8 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await act(async () => { fireEvent.click(openBtn); });
 
       const besideBtn = await untilFound(() => screen.queryByRole('button', { name: 'Beside the chat' }), 'Beside the chat');
-      await waitUntil(() => document.querySelector('[data-talk] iframe') !== null, { waitingFor: 'app view in the talk' });
+      const view = await untilFound(() => document.querySelector<HTMLIFrameElement>('[data-talk] iframe'), 'app view in the talk');
+      expect(new URL(view.src).port).not.toBe(String(USUAL_PORT_OF_VIEWS));
 
       await act(async () => { fireEvent.click(besideBtn); });
       await waitUntil(
