@@ -745,9 +745,6 @@ async function runInitialization(): Promise<void> {
     void import('@/backend/services/model/subscriptionAutoSetup')
       .then(({ addDetectedSubscriptionModels }) => addDetectedSubscriptionModels())
       .catch(error => log.warn('Could not look for AI subscriptions on this computer:', error));
-    void import('@/backend/services/model/goneModels')
-      .then(({ watchForGoneModels }) => watchForGoneModels())
-      .catch(error => log.warn('Could not look for AI models that are gone:', error));
   }
 
   await startSecretDependentServices();

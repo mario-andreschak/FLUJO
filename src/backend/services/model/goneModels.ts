@@ -1,6 +1,4 @@
 // AIs whose service says that it does not have their model any more. They stand under "Needs you" until they get another one.
-import { createHash } from 'node:crypto';
-import groupBy from 'lodash/groupBy';
 import isEqual from 'lodash/isEqual';
 import pick from 'lodash/pick';
 import { isModelGone } from '@/shared/noSuchAi';
@@ -14,12 +12,9 @@ import { propertyOf } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { loadItem, saveItem } from '@/utils/storage/backend';
-import { bindToCurrentWorkspace, getCurrentWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace } from '@/utils/workspace';
 
 const log = createLogger('backend/services/model/goneModels');
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const ANSWER_MS = 60_000;
 
 interface Offered { id: string; name: string }
 
@@ -34,8 +29,6 @@ interface GoneNote {
 
 interface ModelNotes {
   gone: Record<string, GoneNote>;
-  /** By the name of a model that ChatGPT does not list: the list at which it was asked and answered. */
-  asked: Record<string, string>;
 }
 
 export interface GoneModel extends Pick<GoneNote, 'since' | 'others'> {
@@ -48,7 +41,7 @@ export interface GoneModel extends Pick<GoneNote, 'since' | 'others'> {
 export interface ModelSwitch { before: ModelChanges; changed: ModelChanges }
 
 const line = new Map<string, Promise<unknown>>();
-const readNotes = async (): Promise<ModelNotes> => ({ gone: {}, asked: {}, ...await loadItem<Partial<ModelNotes>>(StorageKey.GONE_MODELS, {}) });
+const readNotes = async (): Promise<ModelNotes> => ({ gone: {}, ...await loadItem<Partial<ModelNotes>>(StorageKey.GONE_MODELS, {}) });
 const changeNotes = (change: (notes: ModelNotes) => ModelNotes): Promise<void> => oneAfterTheOther(line, getCurrentWorkspace(), async () => {
   const before = await readNotes();
   const after = change(before);
@@ -145,61 +138,4 @@ export async function putModelBack(id: string, { before, changed }: ModelSwitch)
   const { success, error } = await models.changeModel(id, before);
   if (!success) throw new Error(error);
   return true;
-}
-
-const isOnChatGptPlan = (model: Model): boolean =>
-  choosesItsModelHere(model) && resolveModelAdapter(model.provider, model.adapter) === 'codex-cli' && !model.ApiKey?.trim() && !model.baseUrl?.trim();
-
-/** Nothing but the answer of the service counts. The call itself notes it. */
-async function ask(model: Model): Promise<'works' | 'gone' | 'unknown'> {
-  const { getCompletionAdapter } = await import('./adapters');
-  try {
-    await getCompletionAdapter(model).createCompletion({
-      model, apiKey: '', messages: [{ role: 'user', content: 'Answer with OK.' }], temperature: 0, signal: AbortSignal.timeout(ANSWER_MS),
-    });
-    return 'works';
-  } catch (error) {
-    return saysItIsGone(model, error) ? 'gone' : 'unknown';
-  }
-}
-
-/**
- * Finds models that the ChatGPT plan does not have any more before an agent needs one. The list alone proves nothing:
- * some models answer without standing in it. So each one it lacks is asked once, and again when the list is another one.
- */
-export async function lookForGoneModels(): Promise<void> {
-  const models = (await (await service()).loadModels()).filter(isOnChatGptPlan);
-  if (!models.length) return;
-  const listed = await listedFor(models[0]);
-  if (!listed.length) return;
-  const names = new Set(listed.map(({ id }) => id));
-  const list = createHash('sha256').update(JSON.stringify([...names].toSorted())).digest('hex');
-  const { asked } = await readNotes();
-  for (const [name, same] of Object.entries(groupBy(models, model => model.name))) {
-    if (names.has(name) || asked[name] === list) continue;
-    const answer = await ask(same[0]);
-    if (answer === 'unknown') continue;
-    if (answer === 'gone') {
-      const note = { name, since: Date.now(), others: mostAlikeFirst(name, listed) };
-      await changeNotes(notes => ({
-        ...notes,
-        gone: { ...notes.gone, ...Object.fromEntries(same.map(model => [model.id, { ...note, service: serviceOf(model), since: notes.gone[model.id]?.since ?? note.since }])) },
-      }));
-    }
-    await changeNotes(notes => ({ ...notes, asked: { ...notes.asked, [name]: list } }));
-  }
-}
-
-const watched = ((globalThis as { __flujoGoneModelWatches?: Set<string> }).__flujoGoneModelWatches ??= new Set());
-
-/** Looks now and once a day. */
-export function watchForGoneModels(): void {
-  const workspace = getCurrentWorkspace();
-  if (watched.has(workspace)) return;
-  watched.add(workspace);
-  const look = bindToCurrentWorkspace(() => {
-    lookForGoneModels().catch(error => log.warn('Could not look for models that are gone. Tomorrow looks again.', error));
-  });
-  look();
-  setInterval(look, DAY_MS).unref();
 }

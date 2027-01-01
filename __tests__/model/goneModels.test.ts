@@ -10,7 +10,6 @@ import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { fetchCodexModels } from '@/backend/services/model/adapters/codexDiscovery';
 import { codexTurnFailure } from '@/backend/services/model/adapters/codexProtocol';
-import { lookForGoneModels } from '@/backend/services/model/goneModels';
 import { listOpenMatters } from '@/backend/services/pendingInputs/matterNews';
 import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
 import { isModelGone, isNoSuchAi } from '@/shared/noSuchAi';
@@ -22,10 +21,6 @@ import { useTemporaryDataDir } from '../accounts/helpers';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/backend/services/model/adapters/codexDiscovery', () => ({ fetchCodexModels: jest.fn() }));
-const ask = jest.fn();
-jest.mock('@/backend/services/model/adapters/codexAdapter', () => ({
-  CodexAdapter: class { createCompletion(input: unknown) { return ask(input); } },
-}));
 
 const LISTED = [
   { id: 'gpt-6-astra', name: 'GPT-6 Astra' },
@@ -45,7 +40,6 @@ beforeEach(async () => {
   data = await useTemporaryDataDir();
   await fs.mkdir(getWorkspaceDir('default-workspace'), { recursive: true });
   jest.mocked(fetchCodexModels).mockReset().mockResolvedValue(LISTED);
-  ask.mockReset().mockRejectedValue(GONE);
 });
 afterEach(() => data.restore());
 
@@ -118,32 +112,6 @@ it('goes by itself once the AI answers or has another model, and rests when the 
   await modelService.changeModel('terra', { name: 'gpt-5.6-terra' });
   expect(await answer({ action: 'let-rest' })).toMatchObject({ outcome: 'answered' });
   expect(await missing()).toEqual([]);
-});
-
-it('is found before an agent needs it: only what the plan does not list is asked, and only once', async () => {
-  await codex('terra', 'gpt-5.6-terra');
-  await codex('terra-2', 'gpt-5.6-terra');
-  await codex('luna', 'gpt-5.6-luna');
-  await codex('hidden', 'gpt-reserve');
-  await codex('paid', 'gpt-4', { ApiKey: 'sk-test' });
-  ask.mockImplementation(async ({ model }: { model: Model }) => { if (model.name === 'gpt-5.6-terra') throw GONE; return { completion: { choices: [] } }; });
-  await lookForGoneModels();
-  await lookForGoneModels();
-  expect(ask.mock.calls.map(([{ model }]) => model.name).toSorted()).toEqual(['gpt-5.6-terra', 'gpt-reserve']);
-  expect((await missing()).map(({ id }) => id).toSorted()).toEqual([TERRA, matterOfMissing({ kind: 'ai', id: 'terra-2' })]);
-});
-
-it('says nothing when the list cannot be read or the allowance is used up, and asks again later', async () => {
-  await codex('terra', 'gpt-5.6-terra');
-  jest.mocked(fetchCodexModels).mockRejectedValueOnce(new Error('no network')).mockResolvedValueOnce([]);
-  await lookForGoneModels();
-  await lookForGoneModels();
-  expect(ask).not.toHaveBeenCalled();
-  ask.mockRejectedValueOnce(Object.assign(new Error('Used up'), { code: 'usageLimitExceeded', status: 429 }));
-  await lookForGoneModels();
-  expect(await missing()).toEqual([]);
-  await lookForGoneModels();
-  expect(await missing()).toHaveLength(1);
 });
 
 it.each([
