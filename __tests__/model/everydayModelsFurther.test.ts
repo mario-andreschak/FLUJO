@@ -11,12 +11,16 @@
 import '../../jest.setup.jsdom';
 import React from 'react';
 import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
+import { accountsFixture, ids, NOW } from '../accounts/fixtures';
+import { chooseOption } from '../helpers/chooseOption';
 import { RealChatServer } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { SignInAiStandIns } from '../helpers/signInAiStandIns';
@@ -458,6 +462,35 @@ async function mountShell(children: React.ReactNode, options?: { container?: HTM
   });
   return view;
 }
+
+/** What a person clicks on the page that is open. */
+async function press(name: string | RegExp, role = 'button'): Promise<void> {
+  const target = () => [...document.querySelectorAll(role === 'button' ? 'button' : `[role="${role}"]`)].find(element => {
+    const shown = element.getAttribute('aria-label') ?? element.textContent ?? '';
+    return typeof name === 'string' ? shown === name : name.test(shown);
+  });
+  await wait(() => target() !== undefined, `the ${role} ${name}`);
+  await act(async () => { fireEvent.click(target()!); });
+}
+
+const sheet = () => document.querySelector('[role="dialog"]');
+
+/** What a person types into the field with this name, in the sheet when one is open. */
+async function typeInto(field: string, value: string): Promise<void> {
+  const input = () => (sheet() ?? document).querySelector(`input[name="${field}"]`);
+  await wait(() => input() !== null, `the field ${field}`);
+  await act(async () => { fireEvent.change(input()!, { target: { value } }); });
+}
+
+async function choose(name: string, option: string): Promise<void> {
+  await screen.findByRole('combobox', { name });
+  await chooseOption(name, option);
+}
+
+const opens = (name: string) => wait(() =>
+  [...document.querySelectorAll('section h2')].some(heading => heading.textContent === name), `the page of ${name}`);
+
+const noSheet = () => wait(() => sheet() === null, 'the sheet to close');
 
 beforeAll(async () => {
   restoreMedia = stubMatchMedia(query => query.includes('min-width'));
@@ -2174,6 +2207,242 @@ const rows: FurtherRow[] = [
       } finally {
         await cleanupWorkspace(wsScale);
         await cleanupWorkspace(wsDoomed);
+      }
+    },
+  },
+  {
+    what: 'adds two AIs by address and key, repairs one that does not answer, makes it the one for new chats, copies, deletes, and brings back',
+    state: 'an empty workspace, and a service that knows one model and not the other',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('every-click'));
+      try {
+        resetBrowserWorkspace(ws, `/models?workspace=${encodeURIComponent(ws)}`);
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+        const AiModelsPage =
+          (require('@/frontend/components/models/page/AiModelsPage') as typeof import('@/frontend/components/models/page/AiModelsPage')).default;
+        const view = await mountShell(h(AiModelsPage));
+        const saved = async (name: string) => (await modelService.readModels()).find(model => model.displayName === name);
+        const rowOf = (name: string) => within(
+          [...document.querySelectorAll<HTMLElement>('[data-model-id]')].find(row => row.textContent?.includes(name))!,
+        );
+        const says = (name: string, words: string) => wait(() => rowOf(name).queryByText(words) !== null, `the row of ${name} to say "${words}"`);
+        const names = () => [...document.querySelectorAll<HTMLElement>('[data-model-id]')].map(row => row.textContent);
+        const add = async (name: string) => {
+          await press('Add an AI');
+          await press(/^Another provider or address/);
+          await choose('Service', 'LiteLLM Chat Completions');
+          await typeInto('displayName', name);
+          await typeInto('baseUrl', keyProvider.baseUrl);
+          await typeInto('ApiKey', 'sk-live-good');
+          const model = sheet()!.querySelector<HTMLInputElement>('input[name="name"]')!;
+          await act(async () => { fireEvent.mouseDown(model); });
+          await press(/^custom-gpt/, 'option');
+          await press('Add');
+          await opens(name);
+          await noSheet();
+        };
+        const test = async (answer: string) => {
+          await press('Test it');
+          await screen.findByText(answer);
+          await press('Close');
+          await noSheet();
+        };
+        await add('Writer');
+        await add('Reader');
+        await press('Sign-in and technical details');
+        await test('The AI answered.');
+        await says('Reader', 'Works');
+
+        keyProvider.scriptedByModel.set('broken-gpt', Array.from({ length: 10 }, () => ({
+          status: 404, errorBody: { error: { message: 'There is no such model' } },
+        })));
+        await typeInto('name', 'broken-gpt');
+        await says('Reader', 'Not saved yet');
+        await press('Save');
+        await wait(async () => (await saved('Reader'))?.name === 'broken-gpt', 'the wrong model to be saved');
+        await test('The AI did not answer.');
+        await says('Reader', 'Does not answer');
+        await typeInto('name', 'custom-gpt');
+        await press('Save');
+        await wait(async () => (await saved('Reader'))?.name === 'custom-gpt', 'the right model to be saved');
+        await wait(() => rowOf('Reader').queryByText('Does not answer') === null, 'the row to forget what the old connection did');
+
+        await choose('When it cannot answer', 'Use Writer instead');
+        const writer = (await saved('Writer'))!;
+        await wait(async () => (await saved('Reader'))?.standInId === writer.id, 'the stand-in to be saved');
+        await press('More for Reader');
+        expect(screen.getByRole('menuitem', { name: 'Start a chat with it' })).toHaveAttribute('href', `/?ai=${(await saved('Reader'))!.id}`);
+        await press('Use for new chats', 'menuitem');
+        await says('Reader', 'Answers new chats');
+        await wait(async () => (await modelService.readModels())[0].displayName === 'Reader', 'Reader to stand first');
+        await press('More for Reader');
+        await press('Duplicate', 'menuitem');
+        await opens('Reader (copy)');
+        expect(window.location.search).toContain(`edit=${(await saved('Reader (copy)'))!.id}`);
+        await press(/^More for .*copy/i);
+        await press('Delete', 'menuitem');
+        await wait(() => names().length === 2, 'the copy to go');
+        await press('Undo');
+        await wait(() => names().length === 3, 'the copy to be back');
+        expect(names()[2]).toContain('Reader (copy)');
+        view.unmount();
+      } finally {
+        await cleanupWorkspace(ws);
+      }
+    },
+  },
+  {
+    what: 'loads an AI of this computer from an Ollama at another address, closes the window before it is there, and finds it connected',
+    state: 'an empty workspace, and an Ollama that takes its time to load',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('local-ai'));
+      const tags: string[] = [];
+      let finishLoading = () => {};
+      const loaded = new Promise<void>(resolve => { finishLoading = resolve; });
+      const ollama = createServer((req, res) => void (async () => {
+        let text = '';
+        for await (const chunk of req) text += chunk;
+        const { model } = JSON.parse(text || '{}') as { model?: string };
+        const answers: Partial<Record<string, () => unknown>> = {
+          '/api/tags': () => ({ models: tags.map(name => ({ name })) }),
+          '/api/show': () => ({ model_info: { 'made-up.context_length': 262_144 } }),
+          '/api/create': () => { tags.push(model!); return { status: 'success' }; },
+          '/api/pull': () => { tags.push(model!); return { status: 'success' }; },
+        };
+        if (req.url === '/api/pull') {
+          const saying = setInterval(() => res.write(`${JSON.stringify({ digest: 'a', total: 100e9, completed: 40e9 })}\n`), 100);
+          await loaded;
+          clearInterval(saying);
+        }
+        const answer = answers[req.url ?? ''];
+        res.statusCode = answer ? 200 : 404;
+        res.end(`${JSON.stringify(answer?.() ?? {})}\n`);
+      })());
+      await new Promise<void>(resolve => ollama.listen(0, '127.0.0.1', resolve));
+      const address = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`;
+      const memory = jest.spyOn(os, 'totalmem').mockReturnValue(16e9);
+      try {
+        resetBrowserWorkspace(ws, `/models?workspace=${encodeURIComponent(ws)}`);
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+        const AiModelsPage =
+          (require('@/frontend/components/models/page/AiModelsPage') as typeof import('@/frontend/components/models/page/AiModelsPage')).default;
+        const view = await mountShell(h(AiModelsPage));
+        await press('Add an AI');
+        await press(/^An AI that runs here/);
+        await press('Ollama runs on another computer');
+        await typeInto('FLUJO_OLLAMA_URL', address);
+        await act(async () => { fireEvent.blur(sheet()!.querySelector('input[name="FLUJO_OLLAMA_URL"]')!); });
+        await press(/: Load$/);
+        await screen.findByText(/^40 of 100 GB loaded/);
+        view.unmount();
+        expect(await modelService.readModels()).toEqual([]);
+
+        finishLoading();
+        await wait(async () => (await modelService.readModels()).length > 0, 'the loaded AI to be connected by itself');
+        const again = await mountShell(h(AiModelsPage));
+        await wait(() => document.querySelector('[data-model-id]') !== null, 'the AI in the list');
+        expect(await modelService.readModels()).toEqual([expect.objectContaining({
+          name: `${tags[0]}-flujo`, displayName: tags[0], baseUrl: `${address}/v1`, contextWindow: 200_000, supportsTools: true,
+        })]);
+        await press('Add an AI');
+        await press(/^An AI that runs here/);
+        await press(`${tags[0]}: Use`);
+        await noSheet();
+        expect(await modelService.readModels()).toHaveLength(1);
+        again.unmount();
+      } finally {
+        finishLoading();
+        memory.mockRestore();
+        delete process.env.FLUJO_OLLAMA_URL;
+        ollama.closeAllConnections();
+        await new Promise(resolve => ollama.close(resolve));
+        await cleanupWorkspace(ws);
+      }
+    },
+  },
+  {
+    what: 'changes an AI of a team together with somebody else, sees who it is and who changed what, and goes back to the first version with its key',
+    state: 'sign-in for several people, and two of them with the same AI open',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('team-ai'));
+      const accountsStore = flujo.part<typeof import('@/backend/services/accounts/store')>('backend/services/accounts/store');
+      const { createAccountSession } = flujo.part<typeof import('@/backend/services/accounts/sessions')>('backend/services/accounts/sessions');
+      const { ACCOUNT_SESSION_COOKIE_HTTP } = flujo.part<typeof import('@/shared/types/accounts')>('shared/types/accounts');
+      const { getDataDir } = flujo.part<typeof import('@/utils/paths')>('utils/paths');
+      const { resetMultiUserModeCache } = require('@/frontend/services/sharedItems') as typeof import('@/frontend/services/sharedItems');
+      const fetchOfNobody = baseFetch;
+      const { users } = await accountsStore.mutateAccounts(() =>
+        accountsFixture({ workspaces: { [ws]: { ownerType: 'team', ownerId: ids.sales, assignedAt: NOW - 100 } } }));
+      const fetchOf = async (id: string): Promise<typeof fetch> => {
+        const { token } = await createAccountSession(users.find(user => user.id === id)!);
+        return (input, init) => {
+          const headers = new Headers(init?.headers);
+          headers.set('cookie', `${ACCOUNT_SESSION_COOKIE_HTTP}=${token}`);
+          headers.set('x-flujo-owner-action', '1');
+          headers.set('x-flujo-workspace', ws);
+          return fetchOfNobody(input, { ...init, headers });
+        };
+      };
+      try {
+        const annaFetch = await fetchOf(ids.anna);
+        const anna = async (path: string, method: string, body: unknown) => {
+          const answer = await annaFetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+          expect([path, answer.ok, answer.ok || await answer.text()]).toEqual([path, true, true]);
+        };
+        await anna('/api/model', 'POST', {
+          id: 'team-ai', name: 'custom-gpt', displayName: 'Team AI', provider: 'litellm', adapter: 'openai', baseUrl: keyProvider.baseUrl, ApiKey: 'sk-live-good',
+        });
+        await anna('/api/edit-locks', 'POST', { kind: 'model', id: 'team-ai' });
+
+        baseFetch = await fetchOf(ids.ben);
+        resetBrowserWorkspace(ws, `/models?workspace=${encodeURIComponent(ws)}&edit=team-ai`);
+        resetMultiUserModeCache();
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+        const AiModelsPage =
+          (require('@/frontend/components/models/page/AiModelsPage') as typeof import('@/frontend/components/models/page/AiModelsPage')).default;
+        const view = await mountShell(h(AiModelsPage));
+        const saved = async () => (await modelService.readModels())[0];
+        await screen.findByText(/^anna is looking at this too/);
+        await typeInto('displayName', 'Letters');
+        await anna('/api/model/team-ai', 'PATCH', { description: 'For letters' });
+        await wait(async () => (await saved()).displayName === 'Letters', 'the new name to be saved');
+        expect((await saved()).description).toBe('For letters');
+        await anna('/api/model/team-ai', 'PATCH', { maxTokens: 500 });
+
+        const goBack = async () => {
+          await press('Who changed what');
+          const older = await screen.findAllByRole('button', { name: 'Restore this version' });
+          const list = screen.getByRole('list', { name: 'Changes, newest first' }).textContent;
+          await act(async () => { fireEvent.click(older.at(-1)!); });
+          await screen.findByText(/is the newest version again/);
+          return list;
+        };
+        expect(await goBack()).toMatch(/^Saved a change \(newest\)anna.*Saved a changeben.*Saved a changeanna.*Created itanna/);
+        await press('Close');
+        await noSheet();
+        await opens('Team AI');
+        const first = await saved();
+        expect(first).toMatchObject({ displayName: 'Team AI', baseUrl: keyProvider.baseUrl });
+        expect(first).not.toHaveProperty('description');
+        expect(first).not.toHaveProperty('maxTokens');
+        await press('More for Team AI');
+        await press('Test it', 'menuitem');
+        await screen.findByText('The AI answered.');
+        await press('Close');
+        await noSheet();
+
+        await anna('/api/model/team-ai', 'PATCH', { baseUrl: 'https://elsewhere.example/v1', ApiKey: 'sk-elsewhere' });
+        await goBack();
+        expect(screen.getByText(/The saved key belongs to elsewhere\.example\. Enter the key to use here\./)).toBeVisible();
+        expect(await saved()).toMatchObject({ baseUrl: keyProvider.baseUrl, ApiKey: '' });
+        view.unmount();
+      } finally {
+        baseFetch = fetchOfNobody;
+        await fs.rm(path.join(getDataDir(), 'accounts'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        await fs.rm(path.join(getDataDir(), 'workspaces', '.sign-in.json'), { force: true });
+        accountsStore.resetAccountsStoreCache();
+        resetMultiUserModeCache();
+        await cleanupWorkspace(ws);
       }
     },
   },

@@ -10,7 +10,7 @@ switch on: every agent that has children, is a child or is a helper can do this.
   messages with `subflow_send_message`, by name (the agent's own name, as the list shows it). Before, a child could only
   write to its parent.
 - **Everyone at once.** The target `"family"` sends one message to every agent of the family that is still working.
-  Writing `@name` in the text points at someone: that agent sees "mentioning you" above the message.
+  Writing `@name` in the text points at someone: that agent reads "mentioning you" in the message, and its chat shows "with a mention" above it.
 - **Did it arrive?** Each message gets a receipt: "queued" until the other agent has read it, then "delivered" with the
   time. A message to an agent that ended before reading it shows "not_delivered". `subflow_list` shows the latest
   receipt for each agent.

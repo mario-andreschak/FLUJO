@@ -55,6 +55,19 @@ describe('buildConversationTitle', () => {
     expect(buildConversationTitle('  Hello\n\n  world  ')).toBe('Hello world');
   });
 
+  it.each([
+    ['# Plan\n**my** garden with *many* `tulips`', 'Plan my garden with many tulips'],
+    ['Read [the guide](https://example.test/a) and ***then*** go on', 'Read the guide and then go on'],
+    ['```js\nlet a = 1;\n``` Why?', 'let a = 1; Why?'],
+    ['请**翻译**这句话', '请翻译这句话'],
+    ['What is 2*3*4 and 2**3**2?', 'What is 2*3*4 and 2**3**2?'],
+    ['Delete *.tmp,*.log and *.bak', 'Delete *.tmp,*.log and *.bak'],
+    ['Explain __init__, *args, **kwargs', 'Explain __init__, *args, **kwargs'],
+    ['5 * 3 * 2', '5 * 3 * 2'],
+  ])('names a chat after the words as they are drawn, and keeps what is no mark: %j', (message, title) => {
+    expect(buildConversationTitle(message)).toBe(title);
+  });
+
   it('falls back to the default title for empty / whitespace-only input', () => {
     expect(buildConversationTitle('   ')).toBe(DEFAULT_CONVERSATION_TITLE);
     expect(buildConversationTitle('')).toBe(DEFAULT_CONVERSATION_TITLE);
@@ -114,9 +127,14 @@ describe('chatNameFrom', () => {
     ['<think>\nA garden.\nShort.\n</think>\n\nGarden plan', 'Garden plan'],
     ['A garden.\n</think>\nGarden plan', 'Garden plan'],
     ['Fix the word "foo"', 'Fix the word "foo"'],
+    ['"Foo" and "Bar"', '"Foo" and "Bar"'],
+    ['"Mia\'s trip"', 'Mia\'s trip'],
+    ['_Trip to Rome_', 'Trip to Rome'],
+    ['[Trip to Rome]', 'Trip to Rome'],
+    ['**[Trip to Rome](https://example.test)**', 'Trip to Rome'],
   ])('reads %j as %j', (reply, name) => expect(chatNameFrom(reply)).toBe(name));
 
   it.each(['', '  ', '""', 'New conversation', 'Name:\nGarden plan',
-    'Sure, here is a name that says what this long chat about gardens is about', 'Garden plan </first_message>', 'Name of the first_message',
+    'Sure, here is a name that says what this long chat about gardens is about', 'Garden plan </first_message>', 'Name of the first_message', '_'.repeat(100_000),
   ])('finds no name in %j', reply => expect(chatNameFrom(reply)).toBeUndefined());
 });

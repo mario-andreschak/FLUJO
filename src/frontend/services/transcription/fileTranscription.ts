@@ -21,7 +21,6 @@ export type TranscriptionFailureCode =
   | 'timeout';
 
 export interface FileTranscriptionOptions {
-  modelId: string;
   language?: string;
   onProgress?: (progress: number) => void;
   onStatusChange?: (status: string) => void;
@@ -92,9 +91,6 @@ export async function transcribeFile(
       'The recording format is not supported by the transcription provider',
     );
   }
-  if (!options.modelId.trim()) {
-    return failure('missing-model', 'A transcription model is not configured');
-  }
   if (options.signal?.aborted) {
     return failure('cancelled', 'Audio transcription was cancelled');
   }
@@ -116,7 +112,6 @@ export async function transcribeFile(
 
   const formData = new FormData();
   formData.append('file', file, file.name);
-  formData.append('modelId', options.modelId.trim());
   if (options.language?.trim()) {
     formData.append('language', options.language.trim());
   }

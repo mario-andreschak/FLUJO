@@ -2,8 +2,12 @@
 
 import React, { createContext, useContext, useCallback, useState, useEffect, useRef } from 'react';
 import { saveSettingsChange, StorageKey } from '@/utils/storage';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 import { changeSharedValues, ValuesChanged } from '@/frontend/services/sharedValues';
+import { request } from '@/frontend/utils/request';
 import { createLogger } from '@/utils/logger';
+import type { ChangeTopic } from '@/shared/types/changes';
 import type { ShownValue, ShownValues, ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
 import { mayNow } from '@/frontend/access/rights';
 import { Settings } from '@/shared/types/storage/storage';
@@ -21,8 +25,8 @@ export interface GlobalEnvChanges {
   removed?: string[];
   /** A new name with the one it was stored under, so a masked secret keeps its stored value; the old name stays. */
   renames?: Record<string, string>;
-  /** Values the person has seen since the page loaded them, so their change counts over these. */
-  seen?: ValuesChangedMeanwhile['current'];
+  /** The values as the person saw them, so nothing others changed since is overwritten unasked. */
+  seen: ValuesChangedMeanwhile['current'];
 }
 
 interface StorageContextType {
@@ -31,7 +35,7 @@ interface StorageContextType {
   verifyKey: (key: string) => Promise<boolean>;
   globalEnvVars: ShownValues;
   /** Saves `vars`, which holds only what the person changed, and removes `changes.removed`, all in one write. */
-  setGlobalEnvVars: (vars: Record<string, ShownValue>, changes?: GlobalEnvChanges) => Promise<void>;
+  setGlobalEnvVars: (vars: Record<string, ShownValue>, changes: GlobalEnvChanges) => Promise<void>;
   isLoading: boolean; // Loading state
   settings: Settings; // Application settings
   /**
@@ -45,6 +49,10 @@ interface StorageContextType {
   /** Runs `change` on the settings saved by then and saves the result. Fails when it could not be saved. */
   updateSettings: (change: (current: Settings) => Settings) => Promise<void>;
 }
+
+const KEYS: readonly ChangeTopic[] = ['keys'];
+const VALUES: readonly ChangeTopic[] = ['values', 'keys'];
+const WORKSPACE_LEFT = 'Another workspace was opened meanwhile';
 
 /** FLUJO starts by itself. Nothing on the page waits for its apps and automations. */
 async function makeSureFlujoStarts(): Promise<void> {
@@ -71,8 +79,9 @@ const StorageContext = createContext<StorageContextType>({
 export const useStorage = () => useContext(StorageContext);
 
 export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Track hydration status
-  const [isHydrated, setIsHydrated] = useState(false);
+  const [answered, setAnswered] = useState({ values: false, settings: false });
+  /** Counts up when everything has to be read anew: another workspace is open, or this one was unlocked. */
+  const [opened, setOpened] = useState(0);
   // Track whether settings were genuinely read from storage (vs. the locked
   // 423 fallback to defaults). See StorageContextType.settingsHydrated.
   const [settingsHydrated, setSettingsHydrated] = useState(false);
@@ -196,91 +205,65 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, []);
 
-  // Load application settings (speech + update + onboarding) directly so we can
-  // tell a genuine persisted read from the locked (423) fallback. On success we
-  // mark settingsHydrated true; on a non-ok response (e.g. 423 while encryption
-  // is locked) we keep the defaults and leave settingsHydrated false so the
-  // guided tour won't auto-start on fallback data.
-  const loadSettings = useCallback(async (): Promise<Settings | undefined> => {
+  const loadSettings = useCallback(async (): Promise<Settings> => {
     const workspace = getSelectedWorkspace();
     const defaultSettings = createDefaultSettings();
-    try {
-      const response = await fetch(
-        `/api/storage?key=${encodeURIComponent(StorageKey.SPEECH_SETTINGS)}&defaultValue=${encodeURIComponent(JSON.stringify(null))}`
-      );
-      if (!response.ok) {
-        log.debug('loadSettings: settings read not ok, keeping defaults', { status: response.status });
-        return undefined;
-      }
-      const data = await response.json();
-      if (getSelectedWorkspace() !== workspace) return undefined;
-      // Persist fresh-install defaults so backend-only feature checks see the
-      // same values as the settings UI. Settings saved by now stay as they are.
-      const loadedSettings = data.value ?? (mayNow('edit') ? await saveSettingsChange(defaultSettings, defaultSettings) : defaultSettings);
-      if (getSelectedWorkspace() !== workspace) return undefined;
-      log.debug('Loaded settings from storage', { settings: loadedSettings });
-      setSettings(loadedSettings);
-      setSettingsHydrated(true);
-      return loadedSettings;
-    } catch (error) {
-      log.warn('loadSettings: failed to load settings:', error);
-      return undefined;
-    }
+    const { value } = await request<{ value: Settings | null }>(
+      `/api/storage?key=${encodeURIComponent(StorageKey.SPEECH_SETTINGS)}&defaultValue=${encodeURIComponent(JSON.stringify(null))}`,
+    );
+    if (getSelectedWorkspace() !== workspace) throw new Error(WORKSPACE_LEFT);
+    // Persist fresh-install defaults so backend-only feature checks see the
+    // same values as the settings UI. Settings saved by now stay as they are.
+    const loaded = value ?? (mayNow('edit') ? await saveSettingsChange(defaultSettings, defaultSettings) : defaultSettings);
+    if (getSelectedWorkspace() !== workspace) throw new Error(WORKSPACE_LEFT);
+    log.debug('Loaded settings from storage', { settings: loaded });
+    setSettings(loaded);
+    setSettingsHydrated(true);
+    return loaded;
   }, []);
 
   const loadGlobalEnvVars = useCallback(async () => {
     const workspace = getSelectedWorkspace();
-    try {
-      const response = await fetch('/api/env?includeSecrets=false');
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const { variables = {} } = await response.json();
-      if (getSelectedWorkspace() !== workspace) return;
-      setGlobalEnvVarsState(variables);
-    } catch (error) {
-      log.error('Failed to load environment variables:', error);
-    }
+    const { variables = {} } = await request<{ variables?: ShownValues }>('/api/env?includeSecrets=false');
+    if (getSelectedWorkspace() !== workspace) throw new Error(WORKSPACE_LEFT);
+    setGlobalEnvVarsState(variables);
   }, []);
 
-  // Re-read settings after the user unlocks USER-mode encryption: the initial
-  // (locked) boot fell back to defaults with settingsHydrated=false, so this
-  // pulls in the real persisted values (incl. onboarding.completed) once the
-  // gated storage route succeeds.
-  useEffect(() => {
-    if (typeof window === 'undefined') {
-      return;
+  /** Reads one part, and says whether that is done: there is an answer, or FLUJO said no. */
+  const read = async (part: keyof typeof answered, load: () => Promise<unknown>): Promise<boolean> => {
+    try {
+      await load();
+      return true;
+    } catch (error) {
+      log.warn(`Could not read the saved ${part}:`, error);
+      return !mayWorkLater(error);
+    } finally {
+      setAnswered((now) => (now[part] ? now : { ...now, [part]: true }));
     }
-    const onUnlocked = () => {
-      log.info('Encryption unlocked signal received; reloading settings');
-      void loadGlobalEnvVars();
-      void loadSettings();
-    };
+  };
+  useUpToDate(KEYS, () => read('settings', loadSettings), { of: opened });
+  useUpToDate(VALUES, () => read('values', loadGlobalEnvVars), { of: opened });
+
+  useEffect(() => {
+    const readAnew = () => setOpened((times) => times + 1);
     const unsubscribeWorkspace = onWorkspaceChanged(() => {
       setGlobalEnvVarsState({});
       setSettings(createDefaultSettings());
       setSettingsHydrated(false);
-      void loadGlobalEnvVars();
-      void loadSettings();
+      readAnew();
     });
-    window.addEventListener(ENCRYPTION_UNLOCKED_EVENT, onUnlocked);
+    window.addEventListener(ENCRYPTION_UNLOCKED_EVENT, readAnew);
     return () => {
       unsubscribeWorkspace();
-      window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, onUnlocked);
+      window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, readAnew);
     };
-  }, [loadGlobalEnvVars, loadSettings]);
+  }, []);
 
-  useEffect(() => {
-    const loadData = async () => {
-      await Promise.all([loadGlobalEnvVars(), loadSettings()]);
-      setIsHydrated(true);
-    };
-
-    void makeSureFlujoStarts();
-    void loadData();
-  }, [loadGlobalEnvVars, loadSettings]);
+  useEffect(() => { void makeSureFlujoStarts(); }, []);
 
   const setGlobalEnvVars = useCallback(async (
     vars: Record<string, ShownValue>,
-    { removed = [], renames = {}, seen = {} }: GlobalEnvChanges = {},
+    { removed = [], renames = {}, seen }: GlobalEnvChanges,
   ) => {
     log.debug('setGlobalEnvVars: Entering method');
     try {
@@ -290,22 +273,20 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         variables: vars,
         remove: removed,
         renames,
-        seen: Object.fromEntries([...Object.keys(vars), ...removed]
-          .map((name) => [name, (Object.hasOwn(seen, name) ? seen[name] : globalEnvVars[name])?.revision ?? null])),
+        seen: Object.fromEntries([...Object.keys(vars), ...removed].map((name) => [name, seen[name]?.revision ?? null])),
       }));
     } catch (error) {
       if (!(error instanceof ValuesChanged)) log.error('setGlobalEnvVars: Error setting environment variables:', error);
       throw error;
     }
-  }, [globalEnvVars]);
+  }, []);
 
   const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
   const updateSettings = useCallback((change: (current: Settings) => Settings) => {
     const workspace = getSelectedWorkspace();
     const save = earlierSaves.current.then(async () => {
-      if (getSelectedWorkspace() !== workspace) throw new Error('The saved settings could not be read');
+      if (getSelectedWorkspace() !== workspace) throw new Error(WORKSPACE_LEFT);
       const saved = await loadSettings();
-      if (!saved || getSelectedWorkspace() !== workspace) throw new Error('The saved settings could not be read');
       const changed = change(saved);
       if (changed !== saved) {
         const written = await saveSettingsChange(saved, changed);
@@ -324,7 +305,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         verifyKey,
         globalEnvVars,
         setGlobalEnvVars,
-        isLoading: !isHydrated,
+        isLoading: !(answered.values && answered.settings),
         settings,
         settingsHydrated,
         updateSettings,

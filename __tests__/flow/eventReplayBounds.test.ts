@@ -4,7 +4,7 @@ import type { RawExecutionEvent } from '@/shared/types/execution/events';
 
 jest.mock('@/utils/workspace', () => {
   let workspace = 'alpha';
-  return { getCurrentWorkspace: () => workspace, workspaceCacheKey: (id: string) => workspace + '\0' + id,
+  return { getCurrentWorkspace: () => workspace, getWorkspaceDataDir: () => workspace, workspaceCacheKey: (id: string) => workspace + '\0' + id,
     bindToCurrentWorkspace: (fn: unknown) => fn, setWorkspace: (value: string) => { workspace = value; } };
 });
 jest.mock('@/backend/execution/flow/conversationLog', () => {

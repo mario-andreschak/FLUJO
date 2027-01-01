@@ -34,7 +34,6 @@ describe('prerecorded file transcription', () => {
     const result = await transcribe(
       new Blob(['audio'], { type: 'audio/webm;codecs=opus' }),
       {
-        modelId: 'whisper-model',
         language: 'es',
         onProgress,
         onStatusChange,
@@ -58,7 +57,6 @@ describe('prerecorded file transcription', () => {
     const file = body.get('file') as File;
     expect(file.name).toBe('recording.webm');
     expect(file.type).toBe('audio/webm;codecs=opus');
-    expect(body.get('modelId')).toBe('whisper-model');
     expect(body.get('language')).toBe('es');
     expect(onProgress.mock.calls).toEqual([[10], [100]]);
     expect(onStatusChange).toHaveBeenLastCalledWith('Transcription completed');
@@ -71,7 +69,6 @@ describe('prerecorded file transcription', () => {
 
     await expect(transcribe(
       new Blob(['audio'], { type: 'audio/webm' }),
-      { modelId: 'model' },
     )).resolves.toMatchObject({
       success: false,
       text: '',
@@ -80,7 +77,6 @@ describe('prerecorded file transcription', () => {
 
     await expect(transcribe(
       new Blob(['audio'], { type: 'audio/webm' }),
-      { modelId: 'model' },
     )).resolves.toMatchObject({
       success: false,
       text: '',
@@ -100,7 +96,6 @@ describe('prerecorded file transcription', () => {
 
     await expect(transcribe(
       new Blob(['audio'], { type: 'audio/webm' }),
-      { modelId: 'model' },
     )).resolves.toMatchObject({
       success: false,
       error: 'The selected model does not support file transcription',
@@ -111,7 +106,7 @@ describe('prerecorded file transcription', () => {
   it('rejects empty and unsupported files without a network request', async () => {
     await expect(transcribeFile(
       new File([], 'empty.webm', { type: 'audio/webm' }),
-      { modelId: 'model' },
+      {},
     )).resolves.toMatchObject({
       success: false,
       code: 'empty-audio',
@@ -119,7 +114,7 @@ describe('prerecorded file transcription', () => {
 
     await expect(transcribeFile(
       new File(['audio'], 'audio.aac', { type: 'audio/aac' }),
-      { modelId: 'model' },
+      {},
     )).resolves.toMatchObject({
       success: false,
       code: 'unsupported-format',
@@ -140,7 +135,7 @@ describe('prerecorded file transcription', () => {
 
     const pending = transcribe(
       new Blob(['audio'], { type: 'audio/webm' }),
-      { modelId: 'model', signal: controller.signal },
+      { signal: controller.signal },
     );
     controller.abort();
 
@@ -163,7 +158,7 @@ describe('prerecorded file transcription', () => {
     const pending = transcribe(
       new Blob(['audio'], { type: 'audio/webm' }),
       // eslint-disable-next-line flujo/test-waits-without-times -- aborting when the upload exceeds its configured timeoutMs is what is tested here
-      { modelId: 'model', timeoutMs: 25 },
+      { timeoutMs: 25 },
     );
     jest.advanceTimersByTime(25);
 

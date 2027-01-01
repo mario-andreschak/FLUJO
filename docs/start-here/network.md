@@ -48,7 +48,8 @@ the page may reach devices in your network. The full rules are in
 
 App views require no additional configuration on localhost or a plain-HTTP Local
 Network install. FLUJO discovers the browser-visible host automatically and uses
-port `4201` for the sandbox. Behind HTTPS it tries the same host name on port
+port `4201` for the sandbox, or the next free one while another program has it
+(**Settings → Privacy and access** names it). Behind HTTPS it tries the same host name on port
 `4201` over HTTPS. When that does not answer, the app view says so and leads to
 **Settings → Privacy and access → Address for app views**; an address entered there
 works at once. Whoever starts FLUJO can set it as

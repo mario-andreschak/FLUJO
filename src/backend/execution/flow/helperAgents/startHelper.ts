@@ -3,7 +3,7 @@ import { createLogger } from '@/utils/logger';
 import { answersOnlyAfter, cannotAnswerNow, whileWaiting } from '@/backend/services/enduringAgents/waitingAgents';
 import { closestNamesHint, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
-import type { Model } from '@/shared/types/model';
+import { modelHasStructuredOutput, type Model } from '@/shared/types/model';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
@@ -138,13 +138,6 @@ async function loadRunFlow(): Promise<RunFlow> {
 function addUsage(total: HelperUsage, result: Pick<FlowRunResult, 'usage'>): void {
   total.inputTokens += result.usage?.promptTokens ?? 0;
   total.outputTokens += result.usage?.completionTokens ?? 0;
-}
-
-/** Native structured output, as `ModelHandler.askOnce` decides it. */
-export function modelHasStructuredOutput(model: Pick<Model, 'adapter' | 'supportedParameters'>): boolean {
-  return model.adapter === 'codex-cli'
-    || ((!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')
-      && Boolean(model.supportedParameters?.includes('structured_outputs')));
 }
 
 async function serverToolNames(servers: Array<{ name: string; tools?: string[] }>): Promise<{ tools: Record<string, string[]> } | { error: string }> {

@@ -2,10 +2,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 const setGlobalEnvVarsMock = jest.fn();
 const plain = (value: string) => ({ value, metadata: { isSecret: false } });
+const mockValues = { CITY: { value: 'Bern', metadata: { isSecret: false } } };
 jest.mock('@/frontend/contexts/StorageContext', () => ({
   ...jest.requireActual('@/frontend/contexts/StorageContext'),
   useStorage: () => ({
-    globalEnvVars: { CITY: { value: 'Bern', metadata: { isSecret: false } } },
+    globalEnvVars: mockValues,
     setGlobalEnvVars: (...args: unknown[]) => setGlobalEnvVarsMock(...args),
   }),
 }));
@@ -51,7 +52,7 @@ function advance(ms: number) {
 it('shows the saved message and hides it after 3 seconds', async () => {
   render(<GlobalEnvSettings />);
   await save();
-  expect(setGlobalEnvVarsMock).toHaveBeenCalledWith({ API_URL: plain('https://example.test') }, { removed: ['GONE'], renames: {} });
+  expect(setGlobalEnvVarsMock).toHaveBeenCalledWith({ API_URL: plain('https://example.test') }, { removed: ['GONE'], renames: {}, seen: mockValues });
   expect(screen.getByText(SAVED)).toBeInTheDocument();
 
   advance(2999);
@@ -117,7 +118,7 @@ describe('when others changed the same values meanwhile', () => {
 
   it('saves the own ones over what the person has seen now', async () => {
     await choose('Save mine');
-    expect(setGlobalEnvVarsMock).toHaveBeenLastCalledWith({ API_URL: plain('https://example.test') }, { removed: ['GONE'], renames: {}, seen: current });
+    expect(setGlobalEnvVarsMock).toHaveBeenLastCalledWith({ API_URL: plain('https://example.test') }, { removed: ['GONE'], renames: {}, seen: { ...mockValues, ...current } });
     expect(screen.getByText(SAVED)).toBeInTheDocument();
   });
 
@@ -129,7 +130,7 @@ describe('when others changed the same values meanwhile', () => {
 
   it('leaves those as they are and saves the rest', async () => {
     await choose('Leave it as it is now');
-    expect(setGlobalEnvVarsMock).toHaveBeenLastCalledWith({}, { removed: [], renames: {} });
+    expect(setGlobalEnvVarsMock).toHaveBeenLastCalledWith({}, { removed: [], renames: {}, seen: mockValues });
   });
 
   it('goes back to what was typed when the question is closed', async () => {

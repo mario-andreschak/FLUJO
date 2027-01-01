@@ -54,6 +54,7 @@ import { changedModel, movedBefore, type ModelChanges } from '@/shared/types/mod
 import { validateStandIn } from '@/shared/types/model/standIn';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
+import { answerAsAsked, type AskedOfTheAi } from './answerAsAsked';
 import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
@@ -932,7 +933,7 @@ class ModelService {
     tools?: OpenAI.ChatCompletionFunctionTool[];
     onModelDelta?: (delta: ModelStreamDelta) => void;
     signal?: AbortSignal;
-  }): Promise<DirectCompletionResult> {
+  } & AskedOfTheAi): Promise<DirectCompletionResult> {
     const { modelIdentifier, messages, tools } = params;
     log.debug('generateChatCompletion: Entering method', {
       modelIdentifier,
@@ -1069,9 +1070,14 @@ class ModelService {
         maxTokens: resolvedMaxTokens,
       });
 
+      let isAnswering = false;
+      const onModelDelta = params.onModelDelta && ((delta: ModelStreamDelta) => {
+        isAnswering = true;
+        params.onModelDelta!(delta);
+      });
       const input: CompletionInput = {
         caller: params.caller,
-        onModelDelta: params.onModelDelta,
+        onModelDelta,
         signal: params.signal,
         model,
         apiKey: decryptedApiKey,
@@ -1087,18 +1093,18 @@ class ModelService {
       // the same run (docs/features/caller-tools.md). Without caller tools it
       // answers in one model turn.
       const ownLoop = Boolean(model.fallbackPolicy) || isSelfOrchestratingAdapter(resolveModelAdapter(model.provider, model.adapter));
-      const createCompletion = params.onModelDelta && adapter.createStreamCompletion
+      const createCompletion = onModelDelta && adapter.createStreamCompletion
         ? adapter.createStreamCompletion.bind(adapter)
         : adapter.createCompletion.bind(adapter);
-      const { completion, media, routing } = ownLoop && (input.tools || historyHasCallerTools(messages))
-        ? await runCallerToolCompletion({
+      const { completion, media, routing } = await answerAsAsked(model, params, asked => ownLoop && (input.tools || historyHasCallerTools(messages))
+        ? runCallerToolCompletion({
             workspace: getCurrentWorkspace(),
             modelKey: model.id,
             adapter,
-            input,
-            hooks: { onModelDelta: params.onModelDelta, signal: params.signal },
+            input: { ...input, ...asked },
+            hooks: { onModelDelta, signal: params.signal },
           })
-        : await createCompletion({ ...input, maxTurns: 1 });
+        : createCompletion({ ...input, ...asked, maxTurns: 1 }), () => !isAnswering && !params.signal?.aborted);
 
       // Some providers (e.g. OpenRouter) return HTTP 200 with an error object
       // in the body instead of throwing. Sanitize before echoing to the client.

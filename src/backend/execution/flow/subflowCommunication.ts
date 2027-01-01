@@ -176,7 +176,11 @@ function makeMessage(senderId: string, recipientId: string, sender: SharedState 
   return {
     id, role: 'user', timestamp: Date.now(), injected: true,
     content: `[Agent ${kind === 'completion' ? 'result' : 'message'} from ${senderName ?? senderId} (${senderId})${to}]\n${content}`,
-    agentMessage: { senderConversationId: senderId, senderName, recipientConversationId: recipientId, kind },
+    agentMessage: {
+      senderConversationId: senderId, senderName, recipientConversationId: recipientId, kind,
+      ...(options.family ? { toFamily: true } : {}),
+      ...(options.mentioned ? { mentioned: true } : {}),
+    },
   };
 }
 

@@ -42,22 +42,15 @@ export function useRecorder(options: Options) {
   useEffect(() => letGo, []);
 
   const write = async (sound: Blob, signal: AbortSignal) => {
-    const { enabled, transcriptionModelId, language: spoken } = settings?.speech ?? {};
     const file = createTranscriptionFile(sound, t('chat.box.recording')) ?? new File([sound], t('chat.box.recording'));
     const keepSound = (why: TranslationKey) => {
       latest.current.onSound(file);
       latest.current.onRemark(why);
     };
-    if (enabled === false || !transcriptionModelId) {
-      keepSound('chat.box.noSpeechAi');
-      return;
-    }
-    const { success, text } = await transcribe(sound, {
-      modelId: transcriptionModelId, language: spoken || navigator.language, signal,
-    });
+    const { success, text, code } = await transcribe(sound, { language: settings.speech?.language || navigator.language, signal });
     if (signal.aborted) return;
     if (success && text.trim()) latest.current.onText(text.trim());
-    else keepSound('chat.box.notWritten');
+    else keepSound(code === 'missing-model' ? 'chat.box.noSpeechAi' : 'chat.box.notWritten');
   };
 
   return {

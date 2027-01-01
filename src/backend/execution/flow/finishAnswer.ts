@@ -1,5 +1,6 @@
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { EmitFn } from '@/shared/types/execution/events';
 import type { SharedState } from './types';
 import { latestAnswer } from './conversationMessages';
 import { isHandoffToolCall } from './stagedHandoff';
@@ -113,17 +114,25 @@ export function finalAnswerOfTurn(
   return content ? { ...last, content, tool_calls: undefined } as FlujoChatMessage : undefined;
 }
 
-/** Marks the step's latest empty model message, so the chat explains why there is no answer. */
-export function markNoAnswer(messages: FlujoChatMessage[], nodeId: string | undefined): void {
+/** Marks the step's latest message when it is empty, and tells the open chat, which then explains why there is no answer. */
+export function markNoAnswer(messages: FlujoChatMessage[], nodeId: string | undefined, tell: EmitFn): boolean {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
     if (message.depth) continue;
-    if (message.role === 'user') return;
+    if (message.role === 'user') return false;
     if (message.role !== 'assistant' || message.processNodeId !== nodeId) continue;
-    if (!hasText(message.content) && !message.tool_calls?.length) messages[index] = { ...message, noAnswer: true };
-    return;
+    if (hasText(message.content) || message.tool_calls?.length || message.cutOff || message.media?.length) return false;
+    messages[index] = { ...message, noAnswer: true };
+    tell({ type: 'message', message: messages[index], messageOrigin: 'internal', node: nodeId ? { nodeId } : undefined });
+    return true;
   }
+  return false;
 }
+
+/** What a run replies at its end: that the AI wrote nothing, where that is so. */
+export const replyAtEnd = (state: SharedState, tell: EmitFn): SharedState['lastResponse'] =>
+  lacksFinishAnswer(state.lastResponse, undefined, state.messages) && markNoAnswer(state.messages, state.currentNodeId, tell)
+    ? NO_ANSWER_TEXT : state.lastResponse;
 
 /** True when the person's latest turn ended without an answer (see `markNoAnswer`). */
 export function latestTurnHasNoAnswer(messages: readonly FlujoChatMessage[]): boolean {

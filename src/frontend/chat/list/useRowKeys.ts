@@ -19,6 +19,7 @@ interface Options {
   openRow: (id: string, open: boolean) => void;
   /** The new row to be reached, before it gets the focus. */
   onMove: (chatId: string) => void;
+  onMenu: (chatId: string, anchor: HTMLElement) => void;
   actionsOf: (chatIds: readonly string[]) => ReadonlySet<RowAction>;
   onRename: (chatId: string) => void;
   onDelete: (chatIds: readonly string[]) => void;
@@ -99,6 +100,9 @@ export function useRowKeys(options: Options) {
       takes(options.onChooseAll);
     } else if (event.key === 'Escape' && choosing.isChoosing) {
       takes(choosing.end);
+    } else if ((event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) && row.all === undefined) {
+      const button = list?.querySelector<HTMLElement>(`[data-chat="${CSS.escape(row.id)}"] [data-part="more"]`);
+      takes(() => options.onMenu(row.id, button ?? target));
     } else if (event.key === 'F2' && options.actionsOf(chatsOf(row)).has('rename')) {
       takes(() => options.onRename(row.id));
     } else if (!event.repeat && (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey))) {
