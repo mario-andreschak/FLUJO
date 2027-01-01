@@ -14,7 +14,7 @@ import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { PART_BYTES } from '@/frontend/utils/uploadInParts';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
-import { StorageKey, type Settings } from '@/shared/types/storage';
+import { StorageKey } from '@/shared/types/storage';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { letTheBrowserMeasure } from '../helpers/browserParts';
@@ -312,7 +312,6 @@ const openedChatInUrl = () => new URLSearchParams(window.location.search).get('c
 async function mountPage(options: {
   chatId?: string | null;
   device?: StandInDevice;
-  settings?: Partial<Settings>;
   globalEnvVars?: Record<string, { value: string; metadata?: { isSecret?: boolean } }>;
 } = {}): Promise<MountedPage> {
   const device = options.device ?? new StandInDevice();
@@ -332,7 +331,7 @@ async function mountPage(options: {
   await act(async () => {
     rendered = render(
       <I18nProvider>
-        <StorageContext.Provider value={{ settings: options.settings ?? {}, globalEnvVars: options.globalEnvVars ?? {} } as never}>
+        <StorageContext.Provider value={{ settings: {}, globalEnvVars: options.globalEnvVars ?? {} } as never}>
           <ChatStoreProvider create={() => store}><FrameWithChats><ChatPage /></FrameWithChats></ChatStoreProvider>
         </StorageContext.Provider>
       </I18nProvider>,
@@ -523,9 +522,14 @@ afterEach(async () => {
   if (!flujo) return;
   flujo.ai.finishAll();
   await flujo.rest();
-  const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
-  await saveItem(StorageKey.SPEECH_SETTINGS, {});
+  await chooseSpeechAi(undefined);
 });
+
+/** The AI that writes down what is said, as a person chooses it in Settings. */
+async function chooseSpeechAi(transcriptionModelId: string | undefined): Promise<void> {
+  const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+  await saveItem(StorageKey.SPEECH_SETTINGS, transcriptionModelId ? { speech: { enabled: true, transcriptionModelId } } : {});
+}
 
 function installFakeMicrophone(audioBytes = new Uint8Array([1, 2, 3, 4])) {
   const originalMediaDevices = navigator.mediaDevices;
@@ -1434,8 +1438,7 @@ const PROMISE_ROWS: PromiseRow[] = [
   {
     promise: 'A model that cannot listen gets a transcript from Settings, or a note without one',
     run: async () => {
-      const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
-      await saveItem(StorageKey.SPEECH_SETTINGS, { speech: { enabled: true, transcriptionModelId: 'extra-model' } });
+      await chooseSpeechAi('extra-model');
       extraState.transcript = 'Transcript of attached mp3';
 
       const tag = `media-fallback-${chats}`;
@@ -1469,7 +1472,7 @@ const PROMISE_ROWS: PromiseRow[] = [
         expect(sentBody).toContain('Transcript of attached mp3');
 
         await flujo.rest();
-        await saveItem(StorageKey.SPEECH_SETTINGS, {});
+        await chooseSpeechAi(undefined);
         await act(async () => {
           page.store.addDraftFiles(chat, [
             new File([Buffer.concat([mp3Bytes, Buffer.from('2')])], 'second.mp3', { type: 'audio/mpeg' }),
@@ -1495,10 +1498,8 @@ const PROMISE_ROWS: PromiseRow[] = [
     run: async () => {
       const restoreMic = installFakeMicrophone();
       extraState.transcript = 'Dictated into the chat box';
-      const page = await mountPage({
-        chatId: null,
-        settings: { speech: { enabled: true, transcriptionModelId: 'extra-model' } } as Partial<Settings>,
-      });
+      await chooseSpeechAi('extra-model');
+      const page = await mountPage({ chatId: null });
       try {
         await waitUntil(() => screen.queryByRole('button', { name: 'Speak instead of typing' }) !== null, { waitingFor: 'Speak button' });
         await clickButton(screen.getByRole('button', { name: 'Speak instead of typing' }));
@@ -1518,7 +1519,7 @@ const PROMISE_ROWS: PromiseRow[] = [
     promise: 'Without a speech AI or when transcription fails, the recording is added as a file',
     run: async () => {
       const restoreMic = installFakeMicrophone();
-      const pageNoAi = await mountPage({ chatId: null, settings: {} });
+      const pageNoAi = await mountPage({ chatId: null });
       try {
         await clickButton(await screen.findByRole('button', { name: 'Speak instead of typing' }));
         await clickButton(await screen.findByRole('button', { name: 'Finish recording' }));
@@ -1526,15 +1527,14 @@ const PROMISE_ROWS: PromiseRow[] = [
           () => screen.queryByRole('list', { name: 'Files' }) !== null,
           { waitingFor: 'recording added as file when no speech AI is set' },
         );
+        expect(screen.getByText(/^Your recording is added as a file\./)).toBeVisible();
       } finally {
         pageNoAi.unmount();
       }
 
       extraState.failTranscription = true;
-      const pageFailed = await mountPage({
-        chatId: null,
-        settings: { speech: { enabled: true, transcriptionModelId: 'extra-model' } } as Partial<Settings>,
-      });
+      await chooseSpeechAi('extra-model');
+      const pageFailed = await mountPage({ chatId: null });
       try {
         await clickButton(await screen.findByRole('button', { name: 'Speak instead of typing' }));
         await clickButton(await screen.findByRole('button', { name: 'Finish recording' }));
@@ -1542,6 +1542,7 @@ const PROMISE_ROWS: PromiseRow[] = [
           () => screen.queryByRole('list', { name: 'Files' }) !== null,
           { waitingFor: 'recording added as file when transcription fails' },
         );
+        expect(screen.getByText(/^This recording could not be turned into text\./)).toBeVisible();
       } finally {
         pageFailed.unmount();
         restoreMic();
