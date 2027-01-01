@@ -1542,14 +1542,16 @@ describe('SchedulerService Persona dispatch adapter', () => {
   });
 
   it('retries failed terminal publications with growing pauses without re-firing ordinary automations or blocking later chains', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    jest.useFakeTimers({ doNotFake: ['setImmediate'], now: new Date(2026, 7, 10, 12, 0, 0) });
     const settleIo = async () => {
       for (let i = 0; i < 10; i += 1) {
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
     };
     const askedAndWaiting = (times: number) => waitUntil(() => (
-      mockCheckCondition.mock.calls.length === times && scheduler['terminalPublicationRetryTimer'] !== undefined
+      mockCheckCondition.mock.calls.length === times
+      && scheduler['terminalPublicationRetryTimer'] !== undefined
+      && Object.keys((storage.get('scheduler-terminal-publication-outbox') as { pending?: Record<string, unknown> } | undefined)?.pending ?? {}).length === 1
     ), { waitingFor: `question ${times} and the pause after it` });
     try {
       const upstreamA = (await scheduler.create(scheduleInput({

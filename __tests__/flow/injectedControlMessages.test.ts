@@ -112,7 +112,7 @@ describe('FLUJO notices reach every step', () => {
     expect(state.stalled).toEqual({ nodeId: STEP });
     expect(state.problemReports).toEqual([expect.objectContaining({
       kind: 'other', canContinue: false, nodeId: STEP,
-      detail: '“Worker” gave the same answer again without choosing a route. The run stopped because the step is in a real circle.',
+      detail: '“Worker” gave the same answer again without choosing a route. The run stopped because the step is really going in circles.',
       systemDetail: { kind: 'step_circle', step: 'Worker' },
     })]);
   });

@@ -128,7 +128,7 @@ describe('ReadingColumn', () => {
   it('says in plain words what FLUJO told the AI, not the words written for the AI', () => {
     const note = asks('4', 'SYSTEM NOTICE', { flujoNotice: 'turn_limit', injected: true });
     show({ pages: pagesOf([...worked.slice(0, 3), note, answers('5')]), shownWork: 'everything' });
-    expect(screen.getByText('The AI has taken as many steps as this agent allows. FLUJO asked it to sum up.')).toBeTruthy();
+    expect(screen.getByText('The AI used all the rounds this step allows. FLUJO asked it to sum up.')).toBeTruthy();
     expect(screen.queryByText(/SYSTEM NOTICE/)).toBeNull();
   });
 

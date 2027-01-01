@@ -138,6 +138,6 @@ export const fleetReachMessageRows = {
     "{count} máquinas conectadas ainda não conhecem o endereço mais recente. O FLUJO continua tentando.",
     "有 {count} 台已连接的机器还不知道最新地址。FLUJO 会继续尝试。",
   ],
-  'fleet.reach.restarts': ['Started again {count} times', 'Reiniciado {count} veces', '{count}-mal neu gestartet', 'Redémarré {count} fois', 'Riavviato {count} volte', 'Reiniciado {count} vezes', '已重新启动 {count} 次'],
+  'fleet.reach.restarts': ['Restarts: {count}', 'Reinicios: {count}', '{count}-mal neu gestartet', 'Redémarré {count} fois', 'Riavvii: {count}', 'Reinicializações: {count}', '已重新启动 {count} 次'],
   'fleet.reach.notSaved': ['This change wasn’t saved', 'Este cambio no se guardó', 'Diese Änderung wurde nicht gespeichert', 'Cette modification n’a pas été enregistrée', 'Questa modifica non è stata salvata', 'Esta mudança não foi salva', '此更改未保存'],
 } satisfies Record<string, MessageRow>;

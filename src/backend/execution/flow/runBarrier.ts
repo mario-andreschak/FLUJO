@@ -50,6 +50,9 @@ export function isHeldBack(who: Passing = {}): boolean {
 /** This run waits until the automation that works alone is done. */
 export const isRunHeldBack = (runId: string): boolean => [...barrierNow()?.waiters.values() ?? []].includes(runId);
 
+/** How many pieces of work wait right now until the automation that works alone is done. */
+export const heldBackWaiters = (): number => barrierNow()?.waiters.size ?? 0;
+
 /** The automation that works alone right now. */
 export function automationAtWorkAlone(): AloneAutomation | undefined {
   return barrierNow()?.automation;

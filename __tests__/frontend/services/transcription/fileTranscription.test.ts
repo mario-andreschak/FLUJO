@@ -162,6 +162,7 @@ describe('prerecorded file transcription', () => {
 
     const pending = transcribe(
       new Blob(['audio'], { type: 'audio/webm' }),
+      // eslint-disable-next-line flujo/test-waits-without-times -- aborting when the upload exceeds its configured timeoutMs is what is tested here
       { modelId: 'model', timeoutMs: 25 },
     );
     jest.advanceTimersByTime(25);

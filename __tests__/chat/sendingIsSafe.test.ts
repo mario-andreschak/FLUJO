@@ -706,7 +706,6 @@ it('repairs a plain file in place of the outbox folder and releases the shared s
   try {
     await waitUntil(async () => fs.lstat(folder).then(stat => stat.isDirectory(), () => false), {
       waitingFor: 'the outbox folder to be repaired',
-      timeoutMs: 2_000,
     });
     const moved = (await fs.readdir(parent)).filter(name =>
       !before.has(name) && name.startsWith('chat-outbox.corrupted.') && name.endsWith('.bak'));

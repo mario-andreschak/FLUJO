@@ -26,7 +26,7 @@ live('qualifies the Source-owned public app-server with exact Luna/medium and or
     onNotification:message=>{if(notifications.length>=1000)throw new Error('Qualification notification bound exceeded');notifications.push(message);}
   });
   const wait=async(predicate:(message:typeof notifications[number])=>boolean)=>{
-    await waitUntil(()=>notifications.some(predicate),{timeoutMs:45000,waitingFor:'the qualification notification'});
+    await waitUntil(()=>notifications.some(predicate),{waitingFor:'the qualification notification'});
     return notifications.find(predicate)!;
   };
   try {
@@ -64,4 +64,4 @@ live('qualifies the Source-owned public app-server with exact Luna/medium and or
     catch(writeError) {throw new AggregateError([...(primaryError ? [primaryError] : []),...(closeError ? [closeError] : []),writeError],'Qualification receipt could not be retained');}
     if(closeError)throw new AggregateError([...(primaryError ? [primaryError] : []),closeError],'Qualification process closure remains unconfirmed');
   }
-},120000);
+},180000);

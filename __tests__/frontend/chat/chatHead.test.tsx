@@ -71,7 +71,7 @@ test('the file is made once, also when it is asked for twice and a part of the c
   network.refuseNext('messages', 500);
   await choose('Export');
   await choose('Export');
-  await waitFor(() => expect(saved).toHaveBeenCalled(), { timeout: 5_000 });
+  await waitFor(() => expect(saved).toHaveBeenCalled());
   expect(saved).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(/no file was made/)).not.toBeInTheDocument();
 });

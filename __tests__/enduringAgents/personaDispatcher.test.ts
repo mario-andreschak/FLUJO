@@ -806,7 +806,7 @@ describe('Persona Flow dispatcher', () => {
       .mockResolvedValueOnce(['personal-computer']);
     const submission = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'immutable-snapshot'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
 
     expect(submission.decision).toBe('queued');
@@ -869,7 +869,7 @@ describe('Persona Flow dispatcher', () => {
     const harness = makeHarness(workspace('default-pump'));
     const submission = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'default-pump'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
 
     expect(submission.dispatch.state).toBe('completed');
@@ -920,7 +920,7 @@ describe('Persona Flow dispatcher', () => {
     const harness = makeHarness(workspaceId);
     const submission = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'maintenance-reconcile'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
     expect(submission.dispatch.state).toBe('completed');
 
@@ -942,7 +942,7 @@ describe('Persona Flow dispatcher', () => {
 
     const submission = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'task-failure-sync'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
 
     expect(submission.dispatch.state).toBe('error');
@@ -971,6 +971,7 @@ describe('Persona Flow dispatcher', () => {
     await observing.promise;
     expect((await harness.dispatcher.get(submission.dispatch.id))?.state).toBe('completed');
     try {
+      // eslint-disable-next-line flujo/test-waits-without-times -- dispatch.wait's own timeout before projections settle is what is tested here
       await expect(harness.dispatcher.wait(submission.dispatch.id, { timeoutMs: 10 }))
         .rejects.toThrow('Timed out');
       const abort = new AbortController();
@@ -981,7 +982,7 @@ describe('Persona Flow dispatcher', () => {
       release.resolve();
       await pump;
     }
-    expect(await harness.dispatcher.wait(submission.dispatch.id, { timeoutMs: 100 })).toMatchObject({
+    expect(await harness.dispatcher.wait(submission.dispatch.id)).toMatchObject({
       state: 'completed', terminalProjectionsSettledAt: expect.any(Number),
     });
   });
@@ -999,7 +1000,7 @@ describe('Persona Flow dispatcher', () => {
     }
     const submission = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'memory-maintenance'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
 
     expect(submission.dispatch).toMatchObject({ state: 'completed', memoryCandidateLimit: 3 });
@@ -1084,7 +1085,7 @@ describe('Persona Flow dispatcher', () => {
     const work = async (key: string) => {
       const input = dispatchInput('persona_test', key);
       await harness.dispatcher.submit(
-        { ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true, timeoutMs: 5_000 },
+        { ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true },
       );
       await harness.dispatcher.pump('persona_test');
       const runs = (await harness.dispatcher.list('persona_test')).filter(({ admission }) => admission.kind === 'maintenance');
@@ -1145,7 +1146,7 @@ describe('Persona Flow dispatcher', () => {
       await runWithWorkspace(workspaceId, () => saveCollectionItem('conversations', conversationId, { conversationId, messages }));
       const input = dispatchInput('persona_test', key);
       await harness.dispatcher.submit(
-        { ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true, timeoutMs: 5_000 },
+        { ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true },
       );
       await harness.dispatcher.pump('persona_test');
     };
@@ -1178,7 +1179,7 @@ describe('Persona Flow dispatcher', () => {
       return successfulResult(input);
     });
     const input = dispatchInput('persona_test', 'crash');
-    await harness.dispatcher.submit({ ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true, timeoutMs: 5_000 });
+    await harness.dispatcher.submit({ ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true });
     await harness.dispatcher.pump('persona_test');
     const upkeep = async () => (await harness.dispatcher.list('persona_test')).filter(({ admission }) => admission.kind === 'maintenance')
       .toSorted((left, right) => left.maintenancePlan!.read!.done - right.maintenancePlan!.read!.done);
@@ -1264,7 +1265,7 @@ describe('Persona Flow dispatcher', () => {
     });
     try {
       const input = dispatchInput('persona_test', 'outage');
-      await harness.dispatcher.submit({ ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true, timeoutMs: 5_000 });
+      await harness.dispatcher.submit({ ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true });
       const upkeep = async () => (await harness.dispatcher.list('persona_test')).filter(({ admission }) => admission.kind === 'maintenance');
       await waitUntil(() => waiting.length > 0);
       await harness.dispatcher.pump('persona_test');
@@ -1305,7 +1306,7 @@ describe('Persona Flow dispatcher', () => {
 
     await harness.dispatcher.submit(
       dispatchInput('persona_test', 'memory-maintenance-invalid-proposal'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
     await waitUntil(() => (harness.dependencies.runFlow as jest.Mock).mock.calls.length === 2);
     const maintenance = (await harness.dispatcher.list('persona_test')).find(
@@ -1355,7 +1356,7 @@ describe('Persona Flow dispatcher', () => {
 
     await harness.dispatcher.submit(
       dispatchInput('persona_test', 'memory-maintenance-gateway'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
     await waitUntil(() => (harness.dependencies.runFlow as jest.Mock).mock.calls.length === 2);
     const maintenance = (await harness.dispatcher.list('persona_test')).find(
@@ -1386,7 +1387,7 @@ describe('Persona Flow dispatcher', () => {
     });
     const submission = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'memory-maintenance-off'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
 
     expect(submission.dispatch).toMatchObject({ state: 'completed', memoryCandidateLimit: 3 });
@@ -1429,7 +1430,7 @@ describe('Persona Flow dispatcher', () => {
       personaId: 'persona_test',
       dispatchId: submission.dispatch.id,
       reason: 'Task stopped before it started.',
-    }, { waitForCompletion: true, timeoutMs: 2_000 });
+    }, { waitForCompletion: true });
 
     expect(cancelled).toMatchObject({
       state: 'cancelled',
@@ -1521,7 +1522,7 @@ describe('Persona Flow dispatcher', () => {
 
     const { dispatch } = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'lease-loss'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
 
     expect(dispatch.state).toBe('error');
@@ -1555,7 +1556,7 @@ describe('Persona Flow dispatcher', () => {
 
     const { dispatch } = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'lease-hiccup'),
-      { waitForCompletion: true, timeoutMs: 20_000 },
+      { waitForCompletion: true },
     );
 
     expect(aborted).toBe(false);
@@ -1574,7 +1575,7 @@ describe('Persona Flow dispatcher', () => {
 
     const { dispatch } = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'lease-ran-out'),
-      { waitForCompletion: true, timeoutMs: 20_000 },
+      { waitForCompletion: true },
     );
 
     expect(dispatch.error).toMatchObject({ code: 'LEASE_LOST' });
@@ -1602,14 +1603,14 @@ describe('Persona Flow dispatcher', () => {
 
       const stuck = await harness.dispatcher.submit(
         dispatchInput('persona_test', `renewal-hang-${moment.length}`),
-        { waitForCompletion: true, timeoutMs: 20_000 },
+        { waitForCompletion: true },
       );
       expect(stuck.dispatch.state).toBe('error');
       expect(stuck.dispatch.error).toMatchObject({ code: 'LEASE_LOST' });
 
       const next = await harness.dispatcher.submit(
         dispatchInput('persona_test', `renewal-hang-next-${moment.length}`),
-        { waitForCompletion: true, timeoutMs: 20_000 },
+        { waitForCompletion: true },
       );
       expect(next.dispatch.state).toBe('completed');
     },
@@ -1632,8 +1633,8 @@ describe('Persona Flow dispatcher', () => {
 
     firstGate.resolve();
     const [firstDone, secondDone] = await Promise.all([
-      harness.dispatcher.wait(first.dispatch.id, { timeoutMs: 2_000 }),
-      harness.dispatcher.wait(second.dispatch.id, { timeoutMs: 2_000 }),
+      harness.dispatcher.wait(first.dispatch.id),
+      harness.dispatcher.wait(second.dispatch.id),
     ]);
     expect(firstDone.outcome?.outputText).toBe('first');
     expect(secondDone.outcome?.outputText).toBe('second');
@@ -1661,8 +1662,8 @@ describe('Persona Flow dispatcher', () => {
     const fromPerson = await harness.dispatcher.submit(dispatchInput('persona_test', 'person-second'));
     firstGate.resolve();
     await Promise.all([
-      harness.dispatcher.wait(fromLinked.dispatch.id, { timeoutMs: 10_000 }),
-      harness.dispatcher.wait(fromPerson.dispatch.id, { timeoutMs: 10_000 }),
+      harness.dispatcher.wait(fromLinked.dispatch.id),
+      harness.dispatcher.wait(fromPerson.dispatch.id),
     ]);
     expect(seen).toEqual([linked, 'this machine']);
     expect(fromLinked.dispatch.linkedMachine).toBe(linked);
@@ -1690,8 +1691,8 @@ describe('Persona Flow dispatcher', () => {
     const fromNobody = await harness.dispatcher.submit(dispatchInput('persona_test', 'nobody-second'));
     firstGate.resolve();
     await Promise.all([
-      harness.dispatcher.wait(fromAutomation.dispatch.id, { timeoutMs: 10_000 }),
-      harness.dispatcher.wait(fromNobody.dispatch.id, { timeoutMs: 10_000 }),
+      harness.dispatcher.wait(fromAutomation.dispatch.id),
+      harness.dispatcher.wait(fromNobody.dispatch.id),
     ]);
     expect(seen).toEqual([anna, undefined]);
     expect(fromAutomation.dispatch.startedBy).toBe(anna);
@@ -1753,7 +1754,7 @@ describe('Persona Flow dispatcher', () => {
     expect(fullHistorySpy).not.toHaveBeenCalled();
     expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(submissions.length);
     await expect(Promise.all(submissions.map(({ dispatch }) => (
-      harness.dispatcher.wait(dispatch.id, { timeoutMs: 2_000 })
+      harness.dispatcher.wait(dispatch.id)
     )))).resolves.toEqual(
       expect.arrayContaining(submissions.map(() => expect.objectContaining({
         state: 'completed',
@@ -2029,7 +2030,7 @@ describe('Persona Flow dispatcher', () => {
       behaviorRevisionId: waiting.behaviorRevisionId!,
       conversationId: waiting.flowInput!.conversationId,
       reason: 'cancel only this conversation',
-    }, { waitForCompletion: true, timeoutMs: 2_000 });
+    }, { waitForCompletion: true });
     expect(cancelled).toMatchObject({
       state: 'cancelled',
       cancellationReason: 'cancel only this conversation',
@@ -2047,7 +2048,7 @@ describe('Persona Flow dispatcher', () => {
 
     const later = await harness.dispatcher.submit(
       dispatchInput('persona_test', 'after-scoped-cancel'),
-      { waitForCompletion: true, timeoutMs: 2_000 },
+      { waitForCompletion: true },
     );
     expect(later.dispatch).toMatchObject({
       state: 'completed',
@@ -2135,7 +2136,7 @@ describe('Persona Flow dispatcher', () => {
       behaviorRevisionId: waiting.behaviorRevisionId!,
       conversationId: waiting.flowInput!.conversationId,
       reason: 'cancel at running transition',
-    }, { waitForCompletion: true, timeoutMs: 2_000 });
+    }, { waitForCompletion: true });
     expect((await cancelObservedRunning.promise).state).toBe('running');
 
     const cancellationCrossedBarrier = await Promise.race([
@@ -2174,7 +2175,7 @@ describe('Persona Flow dispatcher', () => {
       behaviorRevisionId: stale.behaviorRevisionId!,
       conversationId: stale.flowInput!.conversationId,
       reason: 'cancel before terminal error',
-    }, { waitForCompletion: true, timeoutMs: 2_000 });
+    }, { waitForCompletion: true });
     await waitForDispatch(
       harness.dispatcher,
       stale.id,
@@ -2239,7 +2240,7 @@ describe('Persona Flow dispatcher', () => {
       behaviorRevisionId: running.behaviorRevisionId!,
       conversationId: running.flowInput!.conversationId,
       reason: 'cancel during yield',
-    }, { waitForCompletion: true, timeoutMs: 2_000 });
+    }, { waitForCompletion: true });
     // The cancellation asks for the Persona lock while the yield still holds it,
     // so its marker queues behind the yield.
     await personaLockRequestAfter(lockRequests, markerSaved);
@@ -2296,7 +2297,7 @@ describe('Persona Flow dispatcher', () => {
       behaviorRevisionId: running.behaviorRevisionId!,
       conversationId: running.flowInput!.conversationId,
       reason: 'cancel during reconcile',
-    }, { waitForCompletion: true, timeoutMs: 2_000 });
+    }, { waitForCompletion: true });
     // The cancellation asks for the Persona lock while the reconciliation still
     // holds it, so its marker queues behind the reconciliation's save.
     await personaLockRequestAfter(lockRequests, markerSaved);
@@ -2405,7 +2406,7 @@ describe('Persona Flow dispatcher', () => {
       behaviorRevisionId: running.behaviorRevisionId!,
       conversationId: running.flowInput!.conversationId,
       reason: 'race cancellation',
-    }, { waitForCompletion: true, timeoutMs: 2_000 });
+    }, { waitForCompletion: true });
     await waitForDispatch(
       cancelWins.dispatcher,
       submitted.dispatch.id,
@@ -2450,7 +2451,7 @@ describe('Persona Flow dispatcher', () => {
       behaviorRevisionId: completing.behaviorRevisionId!,
       conversationId: completing.flowInput!.conversationId,
       reason: 'too late',
-    }, { waitForCompletion: true, timeoutMs: 2_000 });
+    }, { waitForCompletion: true });
     expect((await cancelObservedRunning.promise).state).toBe('running');
     releaseTerminalLock.resolve();
     const completed = await lateCancellation;
@@ -2537,7 +2538,7 @@ describe('Persona Flow dispatcher', () => {
     } finally {
       takeWorkspaceSteering(setup.related.dispatch.workspaceId, setup.runInput.conversationId!);
       setup.finishRun.resolve(successfulResult(setup.runInput));
-      await setup.harness.dispatcher.wait(setup.primary.dispatch.id, { timeoutMs: 2_000 });
+      await setup.harness.dispatcher.wait(setup.primary.dispatch.id);
     }
   });
 
@@ -2571,7 +2572,7 @@ describe('Persona Flow dispatcher', () => {
     } finally {
       takeWorkspaceSteering(setup.related.dispatch.workspaceId, setup.runInput.conversationId!);
       setup.finishRun.resolve(successfulResult(setup.runInput));
-      await setup.harness.dispatcher.wait(setup.primary.dispatch.id, { timeoutMs: 2_000 });
+      await setup.harness.dispatcher.wait(setup.primary.dispatch.id);
     }
   });
 
@@ -2613,7 +2614,7 @@ describe('Persona Flow dispatcher', () => {
       consoleError.mockRestore();
       takeWorkspaceSteering(setup.related.dispatch.workspaceId, setup.runInput.conversationId!);
       setup.finishRun.resolve(successfulResult(setup.runInput));
-      await setup.harness.dispatcher.wait(setup.primary.dispatch.id, { timeoutMs: 2_000 });
+      await setup.harness.dispatcher.wait(setup.primary.dispatch.id);
     }
   });
 
@@ -2647,7 +2648,7 @@ describe('Persona Flow dispatcher', () => {
     } finally {
       takeWorkspaceSteering(setup.related.dispatch.workspaceId, setup.runInput.conversationId!);
       setup.finishRun.resolve(successfulResult(setup.runInput));
-      await setup.harness.dispatcher.wait(setup.primary.dispatch.id, { timeoutMs: 2_000 });
+      await setup.harness.dispatcher.wait(setup.primary.dispatch.id);
     }
   });
 
@@ -2679,7 +2680,7 @@ describe('Persona Flow dispatcher', () => {
     } finally {
       takeWorkspaceSteering(setup.related.dispatch.workspaceId, setup.runInput.conversationId!);
       setup.finishRun.resolve(successfulResult(setup.runInput));
-      await setup.harness.dispatcher.wait(setup.primary.dispatch.id, { timeoutMs: 2_000 });
+      await setup.harness.dispatcher.wait(setup.primary.dispatch.id);
     }
   });
 
@@ -2727,7 +2728,7 @@ describe('Persona Flow dispatcher', () => {
     } finally {
       takeWorkspaceSteering(setup.related.dispatch.workspaceId, setup.runInput.conversationId!);
       setup.finishRun.resolve(successfulResult(setup.runInput));
-      await setup.harness.dispatcher.wait(setup.primary.dispatch.id, { timeoutMs: 2_000 });
+      await setup.harness.dispatcher.wait(setup.primary.dispatch.id);
     }
   });
 

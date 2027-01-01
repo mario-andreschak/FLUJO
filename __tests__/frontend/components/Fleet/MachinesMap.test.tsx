@@ -101,7 +101,7 @@ it('lights the way of a call for a moment', async () => {
   expect(lit()).toHaveLength(0);
   FakeEventSource.push({ id: 'call-1', at: new Date().toISOString(), kind: 'rpc', toMachineId: IDS.laptop, text: 'Asked Travel laptop.' });
   await waitFor(() => expect(lit()).toHaveLength(1));
-  await waitFor(() => expect(lit()).toHaveLength(0), { timeout: 3_000 });
+  await waitFor(() => expect(lit()).toHaveLength(0));
 });
 
 it('is told apart from the list for a screen reader', async () => {

@@ -8,10 +8,10 @@ export const aiModelsMessageRows = {
     'Nessuna IA è ancora collegata.', 'Nenhuma IA está conectada ainda.', '尚未连接任何 AI。',
   ],
 
-  'aiModels.add': ['Add an AI', 'Añadir una IA', 'KI hinzufügen', 'Ajouter une IA', 'Aggiungi una IA', 'Adicionar uma IA', '添加 AI'],
+  'aiModels.add': ['Add an AI', 'Añadir una IA', 'KI hinzufügen', 'Ajouter une IA', 'Aggiungi un’IA', 'Adicionar uma IA', '添加 AI'],
   'aiModels.add.foundHere': [
     'Found on this computer', 'Encontrado en este equipo', 'Auf diesem Computer gefunden', 'Trouvé sur cet ordinateur',
-    'Trovato su questo computer', 'Encontrado neste computador', '在这台电脑上找到',
+    'Trovate su questo computer', 'Encontrado neste computador', '在这台电脑上找到',
   ],
   'aiModels.add.nameHelp': [
     'What you call it. You can leave this empty.', 'Cómo la llamas tú. Puedes dejarlo vacío.', 'Wie du sie nennst. Das kann leer bleiben.',
@@ -43,7 +43,7 @@ export const aiModelsMessageRows = {
     'Pelo quanto lembram', '按可记住的内容量',
   ],
   'aiModels.size': [
-    '{count} tokens', '{count} tokens', '{count} Tokens', '{count} tokens', '{count} token', '{count} tokens', '{count} 个 token',
+    '{count} tokens', '{count} tokens', '{count} Tokens', '{count} jetons', '{count} token', '{count} tokens', '{count} 个 token',
   ],
   'aiModels.sizeUnknown': ['Not known', 'Desconocido', 'Nicht bekannt', 'Inconnu', 'Non noto', 'Desconhecido', '未知'],
   'aiModels.deletedSeveral.one': ['{count} AI model deleted', '{count} modelo de IA eliminado', '{count} KI-Modell gelöscht', '{count} modèle d’IA supprimé', '{count} modello di IA eliminato', '{count} modelo de IA excluído', '已删除 {count} 个 AI 模型'],
@@ -86,10 +86,10 @@ export const aiModelsMessageRows = {
   ],
 
   'aiModels.state.left': ['{percent} left', 'Queda el {percent}', 'Noch {percent}', 'Il reste {percent}', 'Resta il {percent}', 'Restam {percent}', '剩余 {percent}'],
-  'aiModels.state.leftUntilDay': ['{percent} left until {day}', 'Queda el {percent} hasta el {day}', 'Noch {percent} bis {day}', 'Il reste {percent} jusqu’à {day}', 'Resta il {percent} fino a {day}', 'Restam {percent} até {day}', '{day}前剩余 {percent}'],
+  'aiModels.state.leftUntilDay': ['{percent} left until {day}', 'Queda el {percent} hasta el {day}', 'Noch {percent} bis {day}', 'Il reste {percent} jusqu’au {day}', 'Resta il {percent} fino a {day}', 'Restam {percent} até {day}', '{day}前剩余 {percent}'],
   'aiModels.state.leftUntilTime': ['{percent} left until {time}', 'Queda el {percent} hasta las {time}', 'Noch {percent} bis {time}', 'Il reste {percent} jusqu’à {time}', 'Resta il {percent} fino alle {time}', 'Restam {percent} até {time}', '{time} 前剩余 {percent}'],
   'aiModels.state.usedUp': ['Used up', 'Agotado', 'Aufgebraucht', 'Épuisé', 'Esaurito', 'Esgotado', '已用完'],
-  'aiModels.state.usedUpUntilDay': ['Used up until {day}', 'Agotado hasta el {day}', 'Aufgebraucht bis {day}', 'Épuisé jusqu’à {day}', 'Esaurito fino a {day}', 'Esgotado até {day}', '已用完，{day}恢复'],
+  'aiModels.state.usedUpUntilDay': ['Used up until {day}', 'Agotado hasta el {day}', 'Aufgebraucht bis {day}', 'Épuisé jusqu’au {day}', 'Esaurito fino a {day}', 'Esgotado até {day}', '已用完，{day}恢复'],
   'aiModels.state.usedUpUntilTime': ['Used up until {time}', 'Agotado hasta las {time}', 'Aufgebraucht bis {time}', 'Épuisé jusqu’à {time}', 'Esaurito fino alle {time}', 'Esgotado até {time}', '已用完，{time} 恢复'],
   'aiModels.state.signedOut': ['Signed out', 'Sesión cerrada', 'Abgemeldet', 'Déconnecté', 'Disconnesso', 'Desconectado', '已退出登录'],
   'aiModels.state.noKey': ['The key is missing', 'Falta la clave', 'Der Schlüssel fehlt', 'La clé manque', 'Manca la chiave', 'Falta a chave', '缺少密钥'],
@@ -180,7 +180,7 @@ export const aiModelsMessageRows = {
   'aiModels.key.stays': [
     'Saved encrypted on this installation. It goes only to this service.', 'Se guarda cifrada en esta instalación. Solo se envía a este servicio.',
     'Wird verschlüsselt in dieser Installation gespeichert und geht nur an diesen Dienst.', 'Enregistrée chiffrée sur cette installation. Elle n’est envoyée qu’à ce service.',
-    'Salvata cifrata in questa installazione. Va solo a questo servizio.', 'Salva criptografada nesta instalação. Vai apenas para este serviço.', '加密保存在此安装中，只会发送给此服务。',
+    'Salvata cifrata in questa installazione. Va solo a questo servizio.', 'Salva criptografada nesta instalação. Vai apenas para este serviço.', '在此 FLUJO 中加密保存，只会发送给此服务。',
   ],
   'aiModels.key.notNeeded': [
     'Not needed when it runs on your own computer. Leave it empty.', 'No hace falta cuando funciona en tu propio equipo. Déjala vacía.', 'Nicht nötig, wenn sie auf deinem eigenen Computer läuft. Lass das leer.',
@@ -209,7 +209,7 @@ export const aiModelsMessageRows = {
   'aiModels.ownerBound': [
     'Its sign-in is kept by the person it belongs to and cannot be changed here.', 'Su acceso lo guarda la persona a la que pertenece y no se puede cambiar aquí.',
     'Die Anmeldung verwahrt die Person, der sie gehört. Sie lässt sich hier nicht ändern.', 'Sa connexion est conservée par la personne à qui elle appartient et ne peut pas être modifiée ici.',
-    'L’accesso è custodito dalla persona a cui appartiene e non si può cambiare qui.', 'O acesso é guardado pela pessoa a quem pertence e não pode ser alterado aqui.', '其登录由所属的人保管，无法在此更改。',
+    'L’accesso è custodito dalla persona a cui appartiene e non si può cambiare qui.', 'O acesso é guardado pela pessoa a quem pertence e não pode ser alterado aqui.', '它的登录信息由其所有者保管，无法在此更改。',
   ],
 
   'aiModels.abilities': ['What it can do and what it costs', 'Qué puede hacer y qué cuesta', 'Was sie kann und was sie kostet', 'Ce qu’elle sait faire et ce qu’elle coûte', 'Che cosa sa fare e quanto costa', 'O que ela sabe fazer e quanto custa', '它能做什么、花费多少'],
@@ -217,7 +217,7 @@ export const aiModelsMessageRows = {
   'aiModels.ability.noApps': ['Cannot use apps', 'No puede usar apps', 'Kann keine Apps benutzen', 'Ne peut pas utiliser d’apps', 'Non può usare app', 'Não pode usar apps', '不能使用应用'],
   'aiModels.notForNewChats': ['That is why it does not answer new chats.', 'Por eso no responde los chats nuevos.', 'Darum antwortet sie nicht in neuen Chats.', 'C’est pourquoi elle ne répond pas aux nouveaux chats.', 'Per questo non risponde nelle nuove chat.', 'Por isso não responde nos chats novos.', '因此它不回答新聊天。'],
   'aiModels.ability.pictures': ['sees pictures', 've imágenes', 'sieht Bilder', 'voit les images', 'vede le immagini', 'vê imagens', '能看图片'],
-  'aiModels.ability.memory': ['keeps {count} tokens in mind', 'recuerda {count} tokens', 'merkt sich {count} Tokens', 'garde {count} tokens en tête', 'tiene a mente {count} token', 'lembra {count} tokens', '可记住 {count} 个 token'],
+  'aiModels.ability.memory': ['keeps {count} tokens in mind', 'recuerda {count} tokens', 'merkt sich {count} Tokens', 'garde {count} jetons en tête', 'tiene a mente {count} token', 'lembra {count} tokens', '可记住 {count} 个 token'],
   'aiModels.cost.plan': ['Paid with your plan.', 'Se paga con tu plan.', 'Mit deinem Tarif bezahlt.', 'Payée par votre abonnement.', 'Pagata con il tuo piano.', 'Paga com o seu plano.', '由你的套餐支付。'],
   'aiModels.cost.key': [
     'The service bills what you use.', 'El servicio cobra lo que usas.', 'Der Dienst rechnet ab, was du verbrauchst.', 'Le service facture ce que vous utilisez.', 'Il servizio addebita ciò che usi.',
@@ -244,7 +244,7 @@ export const aiModelsMessageRows = {
   ],
   'aiModels.usedBy.one': ['Used in 1 place', 'Se usa en 1 lugar', 'An 1 Stelle benutzt', 'Utilisée à 1 endroit', 'Usata in 1 posto', 'Usada em 1 lugar', '在 1 处使用'],
   'aiModels.usedBy.other': ['Used in {count} places', 'Se usa en {count} lugares', 'An {count} Stellen benutzt', 'Utilisée à {count} endroits', 'Usata in {count} posti', 'Usada em {count} lugares', '在 {count} 处使用'],
-  'aiModels.memory.label': ['How much it keeps in mind (tokens)', 'Cuánto recuerda (tokens)', 'Wie viel sie sich merkt (Token)', 'Ce qu’elle garde en tête (tokens)', 'Quanto tiene a mente (token)', 'O quanto lembra (tokens)', '可记住多少（token）'],
+  'aiModels.memory.label': ['How much it keeps in mind (tokens)', 'Cuánto recuerda (tokens)', 'Wie viel sie sich merkt (Token)', 'Ce qu’elle garde en tête (jetons)', 'Quanto tiene a mente (token)', 'O quanto lembra (tokens)', '可记住多少（token）'],
   'aiModels.alwaysTold.label': ['What it is always told', 'Lo que siempre se le dice', 'Was ihr immer gesagt wird', 'Ce qui lui est toujours dit', 'Che cosa le viene sempre detto', 'O que sempre é dito a ela', '始终告诉它的内容'],
   'aiModels.alwaysTold.help': ['Comes before the instructions of every agent and chat that uses this AI.', 'Va antes de las instrucciones de cada agente y chat que usa esta IA.', 'Steht vor den Anweisungen jedes Agenten und Chats, der diese KI benutzt.', 'Vient avant les consignes de chaque agent et chaque chat qui utilise cette IA.', 'Viene prima delle istruzioni di ogni agente e chat che usa questa IA.', 'Vem antes das instruções de cada agente e chat que usa esta IA.', '位于使用此 AI 的每个智能体和聊天的说明之前。'],
 
@@ -253,21 +253,21 @@ export const aiModelsMessageRows = {
     'The first one answers. When it cannot, the next one does.', 'Responde la primera. Cuando no puede, responde la siguiente.', 'Die erste antwortet. Kann sie nicht, antwortet die nächste.',
     'La première répond. Quand elle ne peut pas, la suivante répond.', 'Risponde la prima. Quando non può, risponde la successiva.', 'A primeira responde. Quando não pode, responde a seguinte.', '由第一个回答；它无法回答时由下一个回答。',
   ],
-  'aiModels.order.gone': ['An AI that was deleted', 'Una IA eliminada', 'Eine gelöschte KI', 'Une IA supprimée', 'Una IA eliminata', 'Uma IA excluída', '已删除的 AI'],
+  'aiModels.order.gone': ['An AI that was deleted', 'Una IA eliminada', 'Eine gelöschte KI', 'Une IA supprimée', 'Un’IA eliminata', 'Uma IA excluída', '已删除的 AI'],
   'aiModels.order.up': ['Move {name} up', 'Subir {name}', '{name} nach oben', 'Monter {name}', 'Sposta {name} in su', 'Mover {name} para cima', '上移 {name}'],
   'aiModels.order.down': ['Move {name} down', 'Bajar {name}', '{name} nach unten', 'Descendre {name}', 'Sposta {name} in giù', 'Mover {name} para baixo', '下移 {name}'],
   'aiModels.order.remove': ['Take {name} out', 'Quitar {name}', '{name} herausnehmen', 'Retirer {name}', 'Togli {name}', 'Tirar {name}', '移除 {name}'],
   'aiModels.order.add': ['Add one more', 'Añadir otra', 'Noch eine hinzufügen', 'En ajouter une autre', 'Aggiungine un’altra', 'Adicionar mais uma', '再添加一个'],
   'aiModels.order.when': ['When the next one answers', 'Cuándo responde la siguiente', 'Wann die nächste antwortet', 'Quand la suivante répond', 'Quando risponde la successiva', 'Quando a seguinte responde', '何时由下一个回答'],
   'aiModels.order.whenHelp': ['At least one stays on.', 'Al menos una queda activada.', 'Mindestens eins bleibt an.', 'Au moins une option reste activée.', 'Almeno una resta attiva.', 'Pelo menos uma fica ligada.', '至少保留一项开启。'],
-  'aiModels.order.when.rate_limit': ['The plan or limit is used up', 'El plan o el límite se agotó', 'Der Tarif oder das Limit ist aufgebraucht', 'L’abonnement ou la limite est épuisé', 'Il piano o il limite è esaurito', 'O plano ou o limite acabou', '套餐或限额已用完'],
+  'aiModels.order.when.rate_limit': ['The plan or limit is used up', 'El plan o el límite se agotó', 'Der Tarif oder das Limit ist aufgebraucht', 'L’abonnement est épuisé ou la limite atteinte', 'Il piano o il limite è esaurito', 'O plano ou o limite acabou', '套餐或限额已用完'],
   'aiModels.order.when.unavailable': ['The service is down', 'El servicio no está disponible', 'Der Dienst ist ausgefallen', 'Le service est en panne', 'Il servizio non è disponibile', 'O serviço está fora do ar', '服务不可用'],
   'aiModels.order.when.timeout': ['No answer comes', 'No llega ninguna respuesta', 'Es kommt keine Antwort', 'Aucune réponse n’arrive', 'Non arriva nessuna risposta', 'Nenhuma resposta chega', '没有收到回答'],
   'aiModels.order.pause': ['Leave it out for (seconds)', 'Omitirla durante (segundos)', 'Auslassen für (Sekunden)', 'La laisser de côté pendant (secondes)', 'Lasciala da parte per (secondi)', 'Deixá-la de lado por (segundos)', '跳过时长（秒）'],
   'aiModels.order.pauseHelp': [
-    'So long an AI that could not answer is not asked again. A service can ask for longer.', 'Durante ese tiempo no se vuelve a preguntar a una IA que no pudo responder. Un servicio puede pedir más.',
+    'For this long, an AI that could not answer is not asked again. A service can ask for longer.', 'Durante ese tiempo no se vuelve a preguntar a una IA que no pudo responder. Un servicio puede pedir más.',
     'So lange wird eine KI, die nicht antworten konnte, nicht wieder gefragt. Ein Dienst kann mehr verlangen.', 'Pendant ce temps, une IA qui n’a pas pu répondre n’est plus sollicitée. Un service peut demander plus.',
-    'Per questo tempo un’IA che non ha potuto rispondere non viene più interpellata. Un servizio può chiedere di più.', 'Durante esse tempo, uma IA que não pôde responder não é consultada de novo. Um serviço pode pedir mais.',
+    'Per questo tempo un’IA che non ha potuto rispondere non viene interpellata di nuovo. Un servizio può chiedere di più.', 'Durante esse tempo, uma IA que não pôde responder não é consultada de novo. Um serviço pode pedir mais.',
     '无法回答的 AI 在此期间不会再被询问。服务可能要求更久。',
   ],
   'aiModels.order.pauseRange': ['Enter 0 to 3600.', 'Escribe de 0 a 3600.', 'Gib 0 bis 3600 ein.', 'Saisissez de 0 à 3600.', 'Inserisci da 0 a 3600.', 'Digite de 0 a 3600.', '请输入 0 到 3600。'],
@@ -290,7 +290,7 @@ export const aiModelsMessageRows = {
   'aiModels.move.title': ['Move {name}', 'Mover {name}', '{name} verschieben', 'Déplacer {name}', 'Sposta {name}', 'Mover {name}', '移动 {name}'],
   'aiModels.move.help': ['Choose the AI it should stand below.', 'Elige la IA debajo de la cual debe estar.', 'Wähle die KI, unter der sie stehen soll.', 'Choisissez l’IA sous laquelle elle doit se trouver.', 'Scegli l’IA sotto cui deve stare.', 'Escolha a IA abaixo da qual ela deve ficar.', '选择它应排在哪个 AI 下面。'],
   'aiModels.do.test': ['Test it', 'Probar', 'Ausprobieren', 'Tester', 'Prova', 'Testar', '测试'],
-  'aiModels.do.chat': ['Start a chat with it', 'Iniciar un chat con ella', 'Einen Chat mit ihr beginnen', 'Commencer un chat avec elle', 'Inizia una chat con lei', 'Iniciar um chat com ela', '用它开始聊天'],
+  'aiModels.do.chat': ['Start a chat with it', 'Iniciar un chat con ella', 'Einen Chat mit ihr beginnen', 'Commencer un chat avec elle', 'Inizia una chat con questa IA', 'Iniciar um chat com ela', '用它开始聊天'],
   'aiModels.do.agent': ['Make an agent of it', 'Crear un agente con ella', 'Einen Agenten daraus machen', 'En faire un agent', 'Fanne un agente', 'Criar um agente com ela', '用它创建智能体'],
   'aiModels.agentName': ['{name} agent', 'Agente {name}', '{name}-Agent', 'Agent {name}', 'Agente {name}', 'Agente {name}', '{name} 智能体'],
 

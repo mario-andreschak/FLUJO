@@ -108,7 +108,7 @@ beforeAll(async () => {
   for (let index = 0; index < RELAYS; index += 1) await pair(machines[2 + index], home, relayAddress(index));
   await pair(last, desktop, LAST_AT_HOME);
   await desktop.run(() => reconsiderInboxes());
-  await waitUntil(() => last.run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
+  await waitUntil(() => last.run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay' });
 });
 
 afterAll(async () => {
@@ -128,7 +128,7 @@ afterAll(async () => {
 it('tries every linked machine as a relay', async () => {
   const [home] = machines;
   offline.add(DESKTOP);
-  await expect(home.run(() => fleetJson(desktopId, '/v1/models', { timeoutMs: 5_000 }))).resolves.toMatchObject({ object: 'list' });
+  await expect(home.run(() => fleetJson(desktopId, '/v1/models'))).resolves.toMatchObject({ object: 'list' });
 });
 
 it.each(['gateway', 'timeout'] as const)('uses another route for a safe read when the direct route ends with a %s', async (failure) => {
@@ -139,13 +139,14 @@ it.each(['gateway', 'timeout'] as const)('uses another route for a safe read whe
   });
   directFailure = failure;
   try {
+    // eslint-disable-next-line flujo/test-waits-without-times -- falling back after the direct route times out is what is tested here
     await expect(machines[0].run(() => fleetJson(desktopId, '/v1/models', { timeoutMs: 1_000 }))).resolves.toMatchObject({ object: 'list' });
   } finally {
     directFailure = undefined;
   }
 });
 
-const sendToDesktop = () => machines[0].run(() => fleetJson(desktopId, '/v1/chat/completions', { method: 'POST', timeoutMs: 5_000 }));
+const sendToDesktop = () => machines[0].run(() => fleetJson(desktopId, '/v1/chat/completions', { method: 'POST' }));
 const allAway = () => { for (const origin of byOrigin.keys()) offline.add(origin); };
 
 it("reaches a machine through a relay that did not answer before the computer's clock was set back", async () => {
@@ -154,7 +155,7 @@ it("reaches a machine through a relay that did not answer before the computer's 
   await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
   clock.mockRestore();
   for (const origin of byOrigin.keys()) if (origin !== DESKTOP) offline.delete(origin);
-  await waitUntil(() => machines[1 + RELAYS].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
+  await waitUntil(() => machines[1 + RELAYS].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay' });
   await expect(sendToDesktop()).resolves.toMatchObject({ object: 'list' });
 });
 
@@ -163,7 +164,7 @@ it('names the relay whose clock refused the call, not the target machine', async
   const relay = RELAYS - 1;
   allAway();
   offline.delete(relayAddress(relay));
-  await waitUntil(() => machines[2 + relay].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the desktop line on the relay', timeoutMs: 10_000 });
+  await waitUntil(() => machines[2 + relay].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the desktop line on the relay' });
   const before = home.run(() => recentFleetEvents(500).length);
   wrongClock.add(relayAddress(relay));
   try {
@@ -195,7 +196,7 @@ it('looks for all relays at the same time', async () => {
   allAway();
   await expect(sendToDesktop()).rejects.toThrow('cannot be reached right now');
   offline.delete(LAST_AT_HOME);
-  await waitUntil(() => machines[1 + RELAYS].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay', timeoutMs: 10_000 });
+  await waitUntil(() => machines[1 + RELAYS].run(() => hasOpenInbox(desktopId)), { waitingFor: 'the open line on the last relay' });
   offline.delete(relayAddress(RELAYS - 1));
   const silent = new Set(Array.from({ length: RELAYS }, (_, index) => relayAddress(index)));
   const allAsked = Promise.withResolvers<void>();

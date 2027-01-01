@@ -282,7 +282,7 @@ describe('when the machines cannot be read again', () => {
     showPage({ failRefresh: true });
     await row('Home server');
     FakeEventSource.push({ id: 'live-1', at: new Date().toISOString(), kind: 'machine.state', machineId: IDS.home, text: 'Home server is busy.' });
-    expect(await screen.findByText(/^What you see here is from \d/, undefined, { timeout: 4_000 })).toBeInTheDocument();
+    expect(await screen.findByText(/^What you see here is from \d/)).toBeInTheDocument();
     expect(await row('Home server')).toBeInTheDocument();
   });
 
@@ -293,7 +293,7 @@ describe('when the machines cannot be read again', () => {
     const reads = () => mock.calls.filter(({ method, path }) => method === 'GET' && path === '/api/fleet').length;
     const before = reads();
     FakeEventSource.push({ id: 'live-1', at: new Date().toISOString(), kind: 'machine.state', machineId: IDS.home, text: 'Home server is busy.' });
-    await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 4_000 });
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
     await act(async () => {});
     expect(screen.queryByText(/^What you see here is from/)).toBeNull();
     isReached.mockRestore();
@@ -318,7 +318,7 @@ describe('when the machines cannot be read again', () => {
     const fresh = () => mock.calls.filter((call) => call.method === 'GET' && call.path === '/api/fleet' && call.search === '?refresh=1');
     expect(fresh()).toHaveLength(0);
     FakeEventSource.push({ id: 'copy-1', at: new Date().toISOString(), kind: 'copy', toMachineId: IDS.laptop, text: 'Copied 1 item to Travel laptop.' });
-    await waitFor(() => expect(fresh()).toHaveLength(1), { timeout: 3_000 });
+    await waitFor(() => expect(fresh()).toHaveLength(1));
   });
 });
 

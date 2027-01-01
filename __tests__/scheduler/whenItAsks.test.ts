@@ -7,6 +7,8 @@ import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 const jim = chatWithJim();
 const used: string[] = [];
 let shop: Server;
@@ -225,14 +227,12 @@ it.each([
     watchId = watched.id;
     await waitUntil(async () => Boolean((await state().loadExecutionState(watched.id)).lastHash), {
       waitingFor: 'initial website hash',
-      timeoutMs: 15_000,
     });
     const firstHash = (await state().loadExecutionState(watched.id)).lastHash;
 
     pageBody = 'edition-2';
     await waitUntil(() => jim.flujo.ai.isThinkingAbout('work of Watched page'), {
       waitingFor: 'first website-watch run to reach the AI',
-      timeoutMs: 15_000,
     });
     await useTool('work of Watched page', 'look');
     const starts = () =>
@@ -244,7 +244,6 @@ it.each([
       return runs[0]?.status === 'needs_approval' && (await starts().listSchedulerStarts()).length === 0;
     }, {
       waitingFor: 'website-watch run to settle in approval inbox',
-      timeoutMs: 15_000,
     });
     expect(asked()).toHaveLength(1);
 
@@ -254,7 +253,7 @@ it.each([
     jim.flujo.ai.thinks = true;
     polls = 0;
     await reconcile();
-    await waitUntil(() => polls >= 1, { waitingFor: 'website watch to poll after restart', timeoutMs: 15_000 });
+    await waitUntil(() => polls >= 1, { waitingFor: 'website watch to poll after restart' });
     await jim.flujo.rest();
     const listed = await (await fetch('/api/planned-executions')).json() as {
       executions: Array<{ execution: { id: string }; status: { queuedCount?: number } }>;
@@ -271,7 +270,7 @@ it.each([
     await waitUntil(async () => {
       const nextHash = (await state().loadExecutionState(watched.id)).lastHash;
       return Boolean(nextHash && nextHash !== firstHash);
-    }, { waitingFor: 'website hash to advance after approval completes', timeoutMs: 15_000 });
+    }, { waitingFor: 'website hash to advance after approval completes' });
     jim.flujo.ai.thinks = false;
     await jim.flujo.rest();
     expect(asked()).toHaveLength(2 + later.length);

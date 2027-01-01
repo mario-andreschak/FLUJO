@@ -225,7 +225,7 @@ class Round {
     const done = async () => (await fs.stat(effects)).size;
     const before = await done();
     const flujos = Array.from({ length: atOnce }, (_, index) => startFlujo(index === 0 ? this.chats : []));
-    await waitUntil(() => flujos.every(({ started, failed, child }) => started || failed || child.exitCode !== null), { waitingFor: 'FLUJO to start', timeoutMs: 60_000 })
+    await waitUntil(() => flujos.every(({ started, failed, child }) => started || failed || child.exitCode !== null), { waitingFor: 'FLUJO to start' })
       .catch(() => this.fail('FLUJO does not start', flujos.find(({ started }) => !started)!));
     let stands = '';
     let movedAt = Date.now();

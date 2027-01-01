@@ -79,4 +79,4 @@ console.log(JSON.stringify(result===undefined?{jsonrpc:'2.0',id:q.id,error:{code
     if (!/^flujo-mcp-source-test-[A-Za-z0-9]+$/.test(relative)) throw new Error('Unsafe source probe cleanup');
     fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
-}, 20_000);
+});

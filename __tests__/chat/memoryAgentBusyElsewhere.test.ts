@@ -5,6 +5,8 @@ import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 const YES = { action: 'answer', answers: [['Yes']] } as const satisfies MatterAnswer;
 const jim = chatWithJim();
 
@@ -67,7 +69,6 @@ it('says after two seconds that he is busy elsewhere, and neither when turned of
     }
 
     await waitUntil(async () => (await jim.open()).run?.waitsFor === 'busy', {
-      timeoutMs: 10_000,
       waitingFor: 'the chat to say that Jim is busy elsewhere',
     });
     expect((await jim.open()).run).toMatchObject({ waitsFor: 'busy', agent: 'Jim' });
@@ -96,7 +97,6 @@ it('clears the busy wait after taking the message back and after Stop, while he 
 
   await jim.send('first');
   await waitUntil(async () => (await jim.open()).run?.waitsFor === 'busy', {
-    timeoutMs: 10_000,
     waitingFor: 'the chat to say that Jim is busy for first',
   });
   await jim.flujo.api().deleteMessage(jim.chat, 'first');
@@ -104,7 +104,6 @@ it('clears the busy wait after taking the message back and after Stop, while he 
 
   await jim.send('second');
   await waitUntil(async () => (await jim.open()).run?.waitsFor === 'busy', {
-    timeoutMs: 10_000,
     waitingFor: 'the chat to say that Jim is busy for second',
   });
   await jim.flujo.api().stopChat(jim.chat, { messages: [] });
@@ -127,7 +126,7 @@ it('says the same when an answered question waits for him, until he begins or St
   await answer(stoppedAsking);
   await waitUntil(
     async () => (await open(asking)).run?.waitsFor === 'busy' && (await open(stoppedAsking)).run?.waitsFor === 'busy',
-    { timeoutMs: 10_000, waitingFor: 'both answered chats to say that Jim is busy elsewhere' },
+    { waitingFor: 'both answered chats to say that Jim is busy elsewhere' },
   );
   expect((await open(asking)).run).toMatchObject({ waitsFor: 'busy', agent: 'Jim' });
   expect((await open(stoppedAsking)).run).toMatchObject({ waitsFor: 'busy', agent: 'Jim' });
@@ -190,7 +189,7 @@ it('says that he is busy elsewhere when another FLUJO holds his lease, also afte
 
     await waitUntil(
       async () => (await jim.open()).run?.waitsFor === 'busy' && (await open(asking)).run?.waitsFor === 'busy',
-      { timeoutMs: 10_000, waitingFor: 'both waiting chats to say that Jim is busy in another FLUJO' },
+      { waitingFor: 'both waiting chats to say that Jim is busy in another FLUJO' },
     );
     expect((await jim.open()).run).toMatchObject({ waitsFor: 'busy', agent: 'Jim' });
     expect((await open(asking)).run).toMatchObject({ waitsFor: 'busy', agent: 'Jim' });

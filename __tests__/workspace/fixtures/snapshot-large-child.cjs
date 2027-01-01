@@ -41,7 +41,7 @@ const { tmpdir } = require('node:os');
     }
     const archiveModule = require(path.join(repository, 'src/backend/services/workspace/snapshotArchive.ts'));
     const { withWorkspaceRecoveryCapture } = require(path.join(repository, 'src/backend/services/workspace/workspaceMutationGate.ts'));
-    captured = await withWorkspaceRecoveryCapture(generation => archiveModule.captureWorkspaceSnapshot('research', generation, { recipientKey: key }), { workspace: 'research', timeoutMs: 60000 });
+    captured = await withWorkspaceRecoveryCapture(generation => archiveModule.captureWorkspaceSnapshot('research', generation, { recipientKey: key }), { workspace: 'research' });
     process.stdout.write('CAPTURED\n');
     // Prove later source writes cannot alter the captured generation.
     await fsp.writeFile(path.join(source, '0.bin'), Buffer.from('later generation'));

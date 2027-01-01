@@ -67,18 +67,38 @@ describe('memory a program can have now', () => {
 
 describe('memory that nothing needs any more', () => {
   const unused = new FinalizationRegistry((tell: (value?: unknown) => void) => tell());
-  afterEach(() => { jest.restoreAllMocks(); });
+  const collector = globalThis.gc;
+  afterEach(() => {
+    jest.restoreAllMocks();
+    globalThis.gc = collector;
+  });
 
-  it('is cleared away when somebody finds too little', async () => {
+  it('is cleared away when somebody finds too little, without the measurement that can stop V8 for good', async () => {
+    const measuring = jest.spyOn(vm, 'measureMemory');
     const cleared = new Promise(resolve => { unused.register({}, resolve); });
     load().clearUnusedMemory();
     await cleared;
+    expect(measuring).not.toHaveBeenCalled();
+  });
+
+  it('stays for now when V8 does not hand out its collector, and nobody hears of it', async () => {
+    globalThis.gc = undefined;
+    const asked = jest.spyOn(vm, 'runInNewContext').mockImplementation(() => { throw new ReferenceError('gc is not defined'); });
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    const { clearUnusedMemory } = load();
+    clearUnusedMemory();
+    await nextTurn();
+    now.mockReturnValue(2_000);
+    clearUnusedMemory();
+    await nextTurn();
+    expect(asked).toHaveBeenCalledTimes(2);
   });
 
   it('is looked for once at a time, and again after a pause that is long against the work', async () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_000);
     let end!: () => void;
-    const clearing = jest.spyOn(vm, 'measureMemory').mockImplementation(() => new Promise<never>((_resolve, reject) => { end = () => reject(new Error('stopped')); }));
+    const clearing = jest.fn(() => new Promise<never>((_resolve, reject) => { end = () => reject(new Error('stopped')); }));
+    globalThis.gc = clearing as unknown as NodeJS.GCFunction;
     const { clearUnusedMemory } = load();
     const callsAt = (time: number) => {
       now.mockReturnValue(time);

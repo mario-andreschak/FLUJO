@@ -111,6 +111,7 @@ test('an app that says nothing to the first question is connected, in the test a
   expect(await service.testConnection(config)).toMatchObject({ success: true, data: { toolCount: 1 } });
 
   forgetVersionNegotiationForTests();
+  // eslint-disable-next-line flujo/test-waits-without-times -- falling back when the version probe times out is what is tested here
   const client = new Client({ name: 'quiet', version: '1' }, { versionNegotiation: { mode: 'auto', probe: { timeoutMs: 50 } } });
   const silence = await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`)))
     .then(() => undefined, (error: unknown) => error);

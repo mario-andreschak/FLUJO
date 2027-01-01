@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
 import os from 'node:os';
 import { promisify } from 'node:util';
-// eslint-disable-next-line flujo/no-node-vm -- measureMemory runs no code
-import { measureMemory } from 'node:vm';
+import { setFlagsFromString } from 'node:v8';
+// eslint-disable-next-line flujo/no-node-vm -- hands out V8's own collector and runs no other code
+import { runInNewContext } from 'node:vm';
 import { createLogger } from '@/utils/logger';
 
 const run = promisify(execFile);
@@ -47,16 +48,32 @@ export async function measuredFreeMemoryBytes(): Promise<number> {
 
 const PAUSE_PER_CLEARING = 10;
 let clearsAgainFrom = 0;
+let ownCollector: NodeJS.GCFunction | undefined;
+
+/** V8 hands out its collector only on request. */
+function handOutCollector(): NodeJS.GCFunction {
+  setFlagsFromString('--expose-gc');
+  try {
+    return runInNewContext('gc') as NodeJS.GCFunction;
+  } finally {
+    setFlagsFromString('--no-expose-gc');
+  }
+}
+
+async function clear(): Promise<void> {
+  const collect = globalThis.gc ?? (ownCollector ??= handOutCollector());
+  await collect({ type: 'major', execution: 'async' });
+}
 
 /**
  * For whoever finds too little memory. What nothing needs any more counts as used until it is cleared away, and a FLUJO
- * in which work waits for memory gives V8 no reason to do that. It runs beside everything else and answers nobody.
+ * in which work waits for memory gives V8 no reason to do that. It answers nobody.
  */
 export function clearUnusedMemory(): void {
   const began = Date.now();
   if (began < clearsAgainFrom) return;
   clearsAgainFrom = Infinity;
-  void measureMemory({ mode: 'summary', execution: 'eager' })
+  void clear()
     .catch(error => { log.debug('Memory that nothing needs any more stays until V8 clears it away by itself', error); })
     .finally(() => { clearsAgainFrom = Date.now() + PAUSE_PER_CLEARING * (Date.now() - began); });
 }

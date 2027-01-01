@@ -22,6 +22,8 @@ import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 import { makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
 
+jest.setTimeout(180_000);
+
 let machine: TestMachine;
 let fake: FakePrograms;
 let origin: http.Server;
@@ -97,7 +99,7 @@ describe('reach settings', () => {
     expect(view.listener).toMatchObject({ state: 'on', reach: 'loopback' });
     const port = view.listener.port!;
     expect((await machine.run(readReach)).port).toBe(port);
-    await waitUntil(async () => (await machine.run(() => reachView())).cloudflare.state === 'on', { waitingFor: 'the tunnel', timeoutMs: 10_000 });
+    await waitUntil(async () => (await machine.run(() => reachView())).cloudflare.state === 'on', { waitingFor: 'the tunnel' });
     const after = await machine.run(() => reachView());
     expect(after.cloudflare).toMatchObject({ address: 'https://reach-test-name.trycloudflare.com', buffered: true });
     expect(after.addresses).toContainEqual({ address: 'https://reach-test-name.trycloudflare.com', kind: 'public', source: 'cloudflare' });
@@ -161,7 +163,7 @@ describe('reach settings', () => {
     expect(view.settings.cloudflare).toMatchObject({ mode: 'named', hostname: 'flujo.example.com', tokenSaved: true });
     expect(JSON.stringify(view)).not.toContain('token-123');
     expect(JSON.stringify(await machine.run(readReach))).not.toContain('token-123');
-    await waitUntil(async () => (await machine.run(() => reachView())).cloudflare.address === 'https://flujo.example.com', { waitingFor: 'the named tunnel', timeoutMs: 10_000 });
+    await waitUntil(async () => (await machine.run(() => reachView())).cloudflare.address === 'https://flujo.example.com', { waitingFor: 'the named tunnel' });
     expect((await fake.cloudflaredState()).starts.at(-1)).toMatchObject({ args: ['tunnel', '--no-autoupdate', 'run'], token: true });
   });
 
@@ -171,7 +173,7 @@ describe('reach settings', () => {
     expect(view.cloudflare.state).toBe('off');
     expect(view.listener.state).toBe('off');
     expect(view.addresses).toEqual([]);
-    await waitUntil(() => pids.every(pid => !isRunning(pid)), { waitingFor: 'cloudflared to stop', timeoutMs: 10_000 });
+    await waitUntil(() => pids.every(pid => !isRunning(pid)), { waitingFor: 'cloudflared to stop' });
   });
 
   it('offers the address that was set as http:// encrypted as soon as the home network is on, and right after a restart', async () => {

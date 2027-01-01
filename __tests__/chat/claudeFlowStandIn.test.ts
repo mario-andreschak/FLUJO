@@ -116,7 +116,7 @@ async function chat(flowName: string, content: string, conversationId?: string) 
 /** Runs keep saving briefly after the reply ends; let them finish. */
 async function settle(): Promise<void> {
   const { getFlowRunAdmissionDiagnostics } = await import('@/backend/execution/flow/runAdmission');
-  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { timeoutMs: 30_000, waitingFor: 'the runs to finish saving' });
+  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { waitingFor: 'the runs to finish saving' });
 }
 
 /** The model request records of a conversation, newest last, as the request inspector reads them. */

@@ -894,6 +894,7 @@ describe('the Ultrateam runner (#1706)', () => {
 
   describe('the tests the lead declared for a task (#1965)', () => {
     type Run = { action: string; runId: string; candidateId?: string; gateId?: string };
+    // eslint-disable-next-line flujo/test-waits-without-times -- factory_assign requires a numeric timeoutMs on every declared gate
     const gate = (id = 'unit') => ({ id, command: '$node', args: ['--test', `${id}.test.mjs`], adapter: 'node-tap', scope: 'development', timeoutMs: 1_000 });
     const inVerification = (taskId = 'part-1', gates = [gate()]) => ({ taskId, assignee: 'ana', status: 'verification', gates, candidate: { id: `${taskId}-v1` }, verifications: [] as Array<Record<string, unknown>> });
     const calls = (action: string) => board.supervisorCalls.filter(([name, args]) => name === 'factory_verification' && (args as Run).action === action).map(([, args]) => args as Run);

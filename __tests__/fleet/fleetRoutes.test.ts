@@ -317,7 +317,7 @@ describe('route choice', () => {
       const link = await a.run(() => getLink(ids.b));
       return a.run(() => routeViews(link!)).some(view => view.address === ADDRESS.bSlow && view.state === 'verified');
     };
-    await waitUntil(slowChecked, { waitingFor: 'the slow address to be checked', timeoutMs: 5_000 });
+    await waitUntil(slowChecked, { waitingFor: 'the slow address to be checked' });
     await a.run(() => fleetJson(ids.b, '/v1/models'));
     expect(rpcs).toEqual([ADDRESS.bFast, ADDRESS.bFast]);
     expect(checks.get(ADDRESS.bSlow)).toBe(1);
@@ -331,7 +331,7 @@ describe('route choice', () => {
     expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
     expect(rpcs).toEqual([ADDRESS.bLan]);
     offline.add(ADDRESS.b);
-    const refused = await a.run(() => fleetJson(ids.b, '/api/fleet/receive', { method: 'POST', body: '{}', timeoutMs: 3000 })).catch((caught: unknown) => caught);
+    const refused = await a.run(() => fleetJson(ids.b, '/api/fleet/receive', { method: 'POST', body: '{}' })).catch((caught: unknown) => caught);
     expect(rpcs.filter(origin => origin === ADDRESS.bLan)).toHaveLength(1);
     expect((refused as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', message: expect.stringContaining('only travel over an encrypted route') });
     expect((refused as FleetError).problem.action).toContain('Tailscale on both of them (in the same tailnet), or a Cloudflare tunnel');
@@ -345,10 +345,10 @@ describe('route choice', () => {
   it('sends keys, logins and everything else encrypted over the home network, and nothing plain any more', async () => {
     await encryptedAtHome(a, ids.b);
     offline.add(ADDRESS.b).add(ADDRESS.c);
-    expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+    expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}' }))).toEqual({ stored: true });
     expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
     offline.add(ADDRESS.bLanEncrypted);
-    expect(await codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 })))).toBe('PEER_UNREACHABLE');
+    expect(await codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}' })))).toBe('PEER_UNREACHABLE');
     expect(rpcs).toEqual([ADDRESS.bLanEncrypted, ADDRESS.bLanEncrypted]);
   });
 
@@ -362,12 +362,12 @@ describe('route choice', () => {
     })));
     offline.add(ADDRESS.b).add(ADDRESS.c);
     expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
-    expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+    expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}' }))).toEqual({ stored: true });
     expect(rpcs).toEqual([ADDRESS.bLanEncrypted, ADDRESS.bLanEncrypted]);
     byOrigin.set(ADDRESS.bLanEncrypted, c);
     try {
       forgetRouteChecks();
-      expect(await codeOf(a.run(() => fleetJson(ids.b, '/v1/models', { timeoutMs: 3000 })))).toBe('PEER_UNREACHABLE');
+      expect(await codeOf(a.run(() => fleetJson(ids.b, '/v1/models')))).toBe('PEER_UNREACHABLE');
       expect(rpcs).toHaveLength(2);
       expect((await a.run(() => getLink(ids.b)))?.learnedAddresses).toEqual([]);
     } finally {
@@ -380,8 +380,8 @@ describe('route choice', () => {
     offline.add(ADDRESS.b).add(ADDRESS.c);
     byOrigin.set(ADDRESS.bLanEncrypted, c).set(ADDRESS.bLan, c);
     try {
-      expect(await codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 })))).toBe('PEER_UNREACHABLE');
-      expect(await codeOf(a.run(() => fleetJson(ids.b, '/v1/models', { timeoutMs: 3000 })))).toBe('PEER_UNREACHABLE');
+      expect(await codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}' })))).toBe('PEER_UNREACHABLE');
+      expect(await codeOf(a.run(() => fleetJson(ids.b, '/v1/models')))).toBe('PEER_UNREACHABLE');
       expect(rpcs).toEqual([]);
       const link = await a.run(() => getLink(ids.b));
       const views = a.run(() => routeViews(link!));
@@ -394,7 +394,7 @@ describe('route choice', () => {
   it('finds a machine again that went back to a version without encryption, without sending it keys', async () => {
     await encryptedAtHome(a, ids.b, new Date(0).toISOString());
     offline.add(ADDRESS.b).add(ADDRESS.c).add(ADDRESS.bLanEncrypted);
-    const send = () => codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 })));
+    const send = () => codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}' })));
     expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
     expect(rpcs.at(-1)).toBe(ADDRESS.bLan);
     expect(await send()).toBe('PEER_UNREACHABLE');
@@ -407,7 +407,7 @@ describe('route choice', () => {
     expect(carriesSecrets({ method: 'POST', path: receivePath(false) })).toBe(false);
     expect(carriesSecrets({ method: 'POST', path: receivePath(true, true) })).toBe(true);
     expect(carriesSecrets({ method: 'POST', path: receivePath(false, true) })).toBe(false);
-    expect(await a.run(() => fleetJson(ids.b, receivePath(false), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+    expect(await a.run(() => fleetJson(ids.b, receivePath(false), { method: 'POST', body: '{}' }))).toEqual({ stored: true });
     expect(rpcs).toEqual([ADDRESS.bLan]);
   });
 
@@ -452,7 +452,7 @@ describe('telling linked machines about new addresses', () => {
       const card = (await b.run(getThisMachine)).card;
       expect(card).toMatchObject({ addresses: [ADDRESS.bLan], encryptedAddresses: [ADDRESS.bLanEncrypted] });
       await b.run(() => sendAddressNotices());
-      expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+      expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}' }))).toEqual({ stored: true });
       expect(rpcs.at(-1)).toBe(ADDRESS.bLanEncrypted);
     } finally {
       b.run(() => setAdvertisedAddresses('network', []));
@@ -473,7 +473,7 @@ describe('telling linked machines about new addresses', () => {
       await b.run(() => checkSetAddresses());
       expect((await b.run(getThisMachine)).card).toMatchObject({ addresses: [ADDRESS.bLan], encryptedAddresses: [ADDRESS.bLanEncrypted] });
       await b.run(() => sendAddressNotices());
-      expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+      expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}' }))).toEqual({ stored: true });
       expect(rpcs.at(-1)).toBe(ADDRESS.bLanEncrypted);
 
       const encryptedNow = async () => (await b.run(getThisMachine)).card.encryptedAddresses;
@@ -494,7 +494,7 @@ describe('telling linked machines about new addresses', () => {
     offline.add(ADDRESS.b).add(ADDRESS.c);
     b.run(() => setAdvertisedAddresses('network', [ADDRESS.bLan]));
     try {
-      expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+      expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, receivePath(true), { method: 'POST', body: '{}' }))).toEqual({ stored: true });
       expect(rpcs).toEqual([ADDRESS.bLanEncrypted]);
     } finally {
       b.run(() => setAdvertisedAddresses('network', []));

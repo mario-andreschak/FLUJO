@@ -54,7 +54,7 @@ Linux/macOS script before, it opens the chats, agents and keys from that folder.
 `npx flujo-ai`.
 
 On Linux and macOS, `~/.flujo` comes first when it already has a chat, an AI or an agent of yours, or when you chose
-another folder there. You can choose another place under **Settings**, "Folder for your data". If the app cannot tell where
+another folder there. You can choose another place under **Settings → Storage and backup**, "Folder for your data". If the app cannot tell where
 FLUJO was installed, it asks you for the folder.
 
 If FLUJO is already running with that data, the app shows the running one instead of starting a second. If a start takes
@@ -64,15 +64,16 @@ Removing the app keeps your data.
 
 ## Updates
 
-On Windows, and with the AppImage, the app downloads a new release by itself and offers **Restart to update** in the
+On Windows, and with the AppImage, the app downloads a new release by itself and offers **Restart to update to `<version>`** in the
 symbol's menu. On a Mac and with the `.deb` package it tells you about the new release and opens the download page.
 
 ## Good to know
 
 - The app does not install Git, Python, uv or ripgrep, which some connected tools need. `flujo-setup.exe` and the
   Linux/macOS script do. You can use both; they share your data.
-- On Linux, the browser tool may need system libraries:
-  `npx patchright install-deps chromium`.
+- On Ubuntu/Debian, the browser tool may need system libraries: with `.deb`, run
+  `sudo "/opt/FLUJO Desktop/resources/node/bin/node" "/opt/FLUJO Desktop/resources/server/node_modules/flujo-ai/mcp-servers/browser/scripts/install-browser.mjs" --install-deps`
+  (or `sudo npx patchright@1.66.1 install-deps chromium` when Node.js is installed).
 - If port 4200 is taken by another program, the app uses the next free one. **Open in browser** in the menu always opens
   the right address.
 - When something goes wrong, **Show log** in the menu opens the folder with the log files.

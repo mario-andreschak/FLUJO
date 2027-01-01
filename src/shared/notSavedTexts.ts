@@ -8,7 +8,7 @@ export const notSavedTexts = {
   'storage.kind.chat': ['a chat', 'un chat', 'ein Chat', 'un chat', 'una chat', 'um chat', '聊天'],
   'storage.kind.workflow': ['a job of several helpers', 'un trabajo de varios ayudantes', 'eine Aufgabe mehrerer Helfer', 'un travail de plusieurs assistants', 'un lavoro di più aiutanti', 'um trabalho de vários ajudantes', '多个助手的任务'],
   'storage.kind.goal': ['the goal of a chat', 'el objetivo de un chat', 'das Ziel eines Chats', 'l’objectif d’un chat', 'l’obiettivo di una chat', 'o objetivo de um chat', '聊天的目标'],
-  'storage.kind.team': ['an AI team', 'un equipo de IA', 'ein KI-Team', 'une équipe d’IA', 'un team di IA', 'uma equipe de IA', 'AI 团队'],
+  'storage.kind.team': ['an AI team', 'un equipo de IA', 'ein KI-Team', 'une équipe d’IA', 'una squadra di IA', 'uma equipe de IA', 'AI 团队'],
   'storage.kind.meeting': ['a meeting', 'una reunión', 'eine Besprechung', 'une réunion', 'una riunione', 'uma reunião', '会议'],
   'storage.kind.automation': ['a run of an automation', 'una ejecución de una automatización', 'ein Lauf einer Automation', 'une exécution d’une automatisation', 'un’esecuzione di un’automazione', 'uma execução de uma automação', '自动化的一次运行'],
   'storage.kind.answer': ['an answer for another program', 'una respuesta para otro programa', 'eine Antwort für ein anderes Programm', 'une réponse pour un autre programme', 'una risposta per un altro programma', 'uma resposta para outro programa', '给其他程序的回答'],
