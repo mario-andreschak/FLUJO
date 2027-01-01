@@ -272,6 +272,14 @@ describe('GET /api/registry/oauth/callback (#207)', () => {
     expect(mockEnsureWorkspaceDirs).toHaveBeenCalledWith('default-workspace');
   });
 
+  it('comes back to the address the person uses, also on another computer and behind a proxy that ends https', async () => {
+    completeOAuthMock.mockResolvedValue({ status: 'authenticated', account: { signedIn: true } });
+    const res = await oauthCallbackGet(getReq(
+      'http://localhost:4200/api/registry/oauth/callback?code=abc&state=xyz', { host: 'flujo.example', 'x-forwarded-proto': 'https' },
+    ));
+    expect(new URL(res.headers.get('location')!).origin).toBe('https://flujo.example');
+  });
+
   it('refuses to persist tokens when the state-selected workspace fails subtree validation', async () => {
     pendingOAuthWorkspaceMock.mockReturnValue('team-a');
     mockEnsureWorkspaceDirs.mockRejectedValueOnce(new Error('workspace userdata is a junction'));
