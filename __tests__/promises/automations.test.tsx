@@ -193,6 +193,14 @@ describe('a new automation', () => {
     await until(() => screen.queryAllByRole('status').some(({ textContent }) => textContent?.startsWith('Next:') && textContent.split(' · ').length === 3), 'three starts');
   });
 
+  it('asks for a later time when its only start is over', async () => {
+    await open(`${theList}?add=1`);
+    await chooseOption('How often', 'Once');
+    await says(/Next: /, () => screen.getByRole('status'));
+    await typeValue(screen.getByLabelText('Day'), '2026-01-05');
+    expect(await screen.findByText('Choose a time that is still to come.')).toBeInTheDocument();
+  });
+
   it('offers for a report of an app only the ways it has, and sends chat messages into a chat by its address', async () => {
     const app = await connectReportingApp();
     await open(`${theList}?add=1`);
