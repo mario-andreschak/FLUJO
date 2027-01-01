@@ -219,6 +219,20 @@ it('connects by an invitation, gives the machine its name, and says since when i
   await words(/^Not reachable from .* to /);
 });
 
+it('uses an AI, an agent and an app of another machine here', async () => {
+  await connect(other, 'Studio PC');
+  await press('Use here…');
+  for (const [name, here] of [['Big one', 'Big one · Studio PC'], ['Writer', 'Writer · Studio PC'], ['Files', 'Files · Studio PC']]) {
+    await press(`Use ${name} here`);
+    await words(`Used here as “${here}”`);
+  }
+
+  await press('Stop using Writer');
+  await roleOf('button', 'Use Writer here');
+  await press('Undo');
+  await words('Used here as “Writer · Studio PC”');
+});
+
 it('copies things there, asks before a key leaves, and keeps agents up to date there', async () => {
   await connect(other, 'Studio PC');
   const agentsThere = async () => (await at<Flow[]>(other, '/api/flow')).map(({ name }) => name);

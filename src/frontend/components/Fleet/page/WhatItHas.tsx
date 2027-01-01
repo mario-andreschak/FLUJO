@@ -6,6 +6,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { Fold, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { appNameInWords } from '@/frontend/utils/shippedApps';
 import type { FleetMachineView, FleetRemoteResources } from '@/shared/types/fleet';
 import { SECOND_OPINION_TITLE } from '@/shared/types/meeting';
 import FleetProblemAlert from '../FleetProblemAlert';
@@ -37,7 +38,7 @@ function useKinds() {
     {
       title: 'machines.has.apps',
       things: tools.map(({ name, tools: count, status }) => ({
-        id: name, name, about: tp('machines.app.tools', count), note: status && t(APP_STATES[status] ?? 'machines.app.stopped'),
+        id: name, name: appNameInWords(name, t), about: tp('machines.app.tools', count), note: status && t(APP_STATES[status] ?? 'machines.app.stopped'),
       })),
     },
     { title: 'machines.has.chats', things: dated('chats', chats), older: older?.chats, allPath: '/chat' },

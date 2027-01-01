@@ -9,6 +9,7 @@ import { connectionLine } from '@/frontend/components/models/page/modelFacts';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { appNameInWords } from '@/frontend/utils/shippedApps';
 import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { machineOfFleetModelId } from '@/shared/fleetModels';
@@ -63,9 +64,10 @@ function Offers({ machine, page }: { machine: FleetMachineView; page: PageParts 
   const { machineId, name } = machine;
   const { actions } = page;
   const { read, changeUsed, readAgain, again } = useOffers(machineId);
+  const nameInWords = ({ kind, name: called }: Pick<Offer, 'kind' | 'name'>) => (kind === 'tool-server' ? appNameInWords(called, t) : called);
   const stopping = useDeletion<FleetUsedHere>({
     idOf: ({ localId }) => localId,
-    nameOf: ({ name: called }) => called,
+    nameOf: nameInWords,
     deleteOne: async (localId) => {
       const answer = await stopUsing(localId);
       if (answer.error === undefined) changeUsed((used) => used.filter((item) => item.localId !== localId));
@@ -112,19 +114,20 @@ function Offers({ machine, page }: { machine: FleetMachineView; page: PageParts 
               <LongList main items={offers} itemKey={({ id }) => id}>
                 {(offer) => {
                   const { used } = offer;
+                  const called = nameInWords(offer);
                   return (
                     <ItemRow
-                      primary={offer.name}
+                      primary={called}
                       secondary={offer.off ? t('fleet.use.toolOff')
                         : offer.isDefault ? t('fleet.use.default')
                           : offer.payment && connectionLine({ kind: 'machine', name, payment: offer.payment }, { t })}
-                      state={used && <StatusLabel state="done" label={t('fleet.use.usedAs', { name: used.name })} />}
+                      state={used && <StatusLabel state="done" label={t('fleet.use.usedAs', { name: nameInWords(used) })} />}
                       trailing={used ? (
-                        <QuietButton size="small" disabled={stopping.leaving.has(used.localId)} aria-label={t('fleet.use.stopNamed', { name: offer.name })} onClick={() => { void stopping.remove([used]); }}>
+                        <QuietButton size="small" disabled={stopping.leaving.has(used.localId)} aria-label={t('fleet.use.stopNamed', { name: called })} onClick={() => { void stopping.remove([used]); }}>
                           {t('fleet.use.stop')}
                         </QuietButton>
                       ) : isAllowed && (
-                        <QuietButton size="small" disabled={actions.isPending(keyOf(offer))} aria-label={t('fleet.resources.useHereNamed', { name: offer.name })} onClick={() => { void use(offer); }}>
+                        <QuietButton size="small" disabled={actions.isPending(keyOf(offer))} aria-label={t('fleet.resources.useHereNamed', { name: called })} onClick={() => { void use(offer); }}>
                           {t('fleet.resources.useHere')}
                         </QuietButton>
                       )}
