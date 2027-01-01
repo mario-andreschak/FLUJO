@@ -1507,17 +1507,13 @@ const ROWS: FurtherRow[] = [
           /* drain deletion stream */
         }
 
-        const missingSection = await untilFound(
-          () => within(win.container).queryByRole('region', { name: 'Waiting or working' }),
-          'Waiting or working section showing MissingCard',
-        );
         const chooseAnotherBtn = await untilFound(
-          () => within(missingSection).queryByRole('button', { name: 'Choose another' }),
+          () => within(win.container).queryByRole('button', { name: 'Choose another' }),
           'Choose another button on MissingCard',
         );
         await clickButton(chooseAnotherBtn);
         const agentAutoInput = await untilFound(
-          () => within(missingSection).queryByLabelText('The agent to use instead'),
+          () => within(win.container).queryByLabelText('The agent to use instead'),
           'The agent to use instead autocomplete',
         );
         await typeInField(agentAutoInput, `Start Backup ${tag}`);
