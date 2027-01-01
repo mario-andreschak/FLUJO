@@ -920,7 +920,8 @@ async function runFlowUnlocked(input: FlowRunInput, bindConversation?: (conversa
           sharedState.finishAnswerTurn = undefined;
           if (lacksFinishAnswer(sharedState.lastResponse, undefined, sharedState.messages)) {
             log.warn(`[#1419] Model wrote no answer when asked again for conv ${effectiveConvId}; replying that it gave none.`);
-            markNoAnswer(sharedState.messages, nodeId);
+            const marked = markNoAnswer(sharedState.messages, nodeId);
+            if (marked) emit({ type: 'message', message: marked, messageOrigin: 'internal', node: { nodeId } });
             sharedState.lastResponse = NO_ANSWER_TEXT;
           }
           currentAction = edgeId;
@@ -986,6 +987,18 @@ async function runFlowUnlocked(input: FlowRunInput, bindConversation?: (conversa
             if (await drainSteering(sharedState, effectiveConvId, emitNewMessages)) continue;
           }
           if (runAborted()) break;
+          if (lacksFinishAnswer(sharedState.lastResponse, undefined, sharedState.messages)) {
+            const marked = markNoAnswer(sharedState.messages, sharedState.currentNodeId);
+            if (marked) {
+              emit({
+                type: 'message',
+                message: marked,
+                messageOrigin: 'internal',
+                node: marked.processNodeId ? { nodeId: marked.processNodeId } : undefined,
+              });
+              sharedState.lastResponse = NO_ANSWER_TEXT;
+            }
+          }
           sharedState.status = 'completed';
           log.info(`Setting conversation status to 'completed' for conv ${effectiveConvId}`);
           break;

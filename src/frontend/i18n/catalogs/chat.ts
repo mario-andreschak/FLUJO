@@ -241,6 +241,7 @@ export const chatMessageRows = {
   'chat.step.now.usedInApp': ['Using {tool} in {app}', 'Usando {tool} en {app}', 'Benutzt {tool} in {app}', 'Utilisation de {tool} dans {app}', 'Usa {tool} in {app}', 'Usando {tool} em {app}', '正在 {app} 中使用 {tool}'],
   'chat.page.untitled': ['Chat without a name', 'Chat sin nombre', 'Chat ohne Namen', 'Chat sans nom', 'Chat senza nome', 'Chat sem nome', '未命名的聊天'],
   'chat.page.errorDetails': ['Details', 'Detalles', 'Details', 'Détails', 'Dettagli', 'Detalhes', '详细信息'],
+  'chat.attachments.reading': ["Reading…", "Leyendo…", "Wird gelesen…", "Lecture…", "Lettura…", "Lendo…", "正在读取…"],
   'chat.attachments.text': ["Sent as text", "Se envía como texto", "Wird als Text gesendet", "Envoyé en texte", "Inviato come testo", "Enviado como texto", "以文本发送"],
   'chat.attachments.textExtracted': ["Text extracted", "Texto extraído", "Text herausgelesen", "Texte extrait", "Testo estratto", "Texto extraído", "已提取文本"],
   'chat.attachments.archive.one': ["{count} file listed, text read", "{count} archivo listado, texto leído", "{count} Datei aufgelistet, Text gelesen", "{count} fichier listé, texte lu", "{count} file elencato, testo letto", "{count} arquivo listado, texto lido", "已列出 {count} 个文件并读取文本"],

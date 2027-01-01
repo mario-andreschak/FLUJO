@@ -119,25 +119,26 @@ export function createBoxCommands({
 
   const host = hostFor(chatId);
   const opensChats: readonly SlashCommandId[] = ['new', 'fork'];
-  const isOffered = ({ id }: SlashCommandSpec) => (answerer?.kind !== 'meeting' || inMeetings.has(id))
-    && (!opensChats.includes(id) || (onOpenChat && chatId !== undefined));
-  const commands = (host.commands ?? []).filter(isOffered);
+  const known = (host.commands ?? []).filter(({ id }) => (answerer?.kind !== 'meeting' || inMeetings.has(id))
+    && (!opensChats.includes(id) || Boolean(onOpenChat)));
 
   const isChatGoal = ({ id }: SlashCommandSpec) => id === 'goal' && answerer?.kind !== 'memory';
   /** The goal of a new chat is also its first message. The goals of an agent with memory need no chat. */
   const canBeginChat = (command: SlashCommandSpec) => chatId === undefined && isChatGoal(command);
   const isGoal = (args: string) => args !== '' && !GOAL_CONTROL_WORDS.has(args.toLowerCase());
   const hasAttachments = (written?: ChatDraft) => Boolean(written?.files.length || written?.skills?.length);
+  const whyNot = (command: SlashCommandSpec): string | undefined => {
+    const answer = host.availability(command.id);
+    return answer.available || canBeginChat(command) ? undefined : answer.reason;
+  };
+  const commands = known.filter(command => (command.id !== 'new' || chatId !== undefined) && !whyNot(command));
 
   return {
     commands,
-    whyNot(command: SlashCommandSpec): string | undefined {
-      const answer = host.availability(command.id);
-      return answer.available || canBeginChat(command) ? undefined : answer.reason;
-    },
-    find: (text: string) => parseSlashCommand(text, commands),
+    whyNot,
+    find: (text: string) => parseSlashCommand(text, known),
     /** "//goal" is the way to say "/goal" to the AI. */
-    asText: (text: string) => literalSlashText(text, commands) ?? text,
+    asText: (text: string) => literalSlashText(text, known) ?? text,
     /** Runs a command. The text of `written` stands in the box again when the command did nothing. */
     async run(command: SlashCommandSpec, args: string, written?: ChatDraft): Promise<void> {
       const sendsGoal = isChatGoal(command) && isGoal(args) && (chatId === undefined || hasAttachments(written));
