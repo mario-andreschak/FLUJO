@@ -106,7 +106,7 @@ export default function AgentsPage() {
     if (!saved.success) throw new Error(saved.error);
     navigation.open({ agent: copy.id, isPage: true });
   }, t('agents.notCopied'));
-  const label = (items: AgentItem[], change: FlowLabelsChange) => attempt(async () => {
+  const label = (items: AgentItem[], change: FlowLabelsChange, offersUndo = items.length > 1) => attempt(async () => {
     const setLabels = async (item: AgentItem, labels: FlowLabelsChange) => {
       if (item.kind === 'memory') {
         await personasService.update(item.id, labels);
@@ -116,7 +116,7 @@ export default function AgentsPage() {
       if (!answer.success) throw new Error(answer.error);
     };
     await Promise.all(items.map(item => setLabels(item, change)));
-    if (items.length > 1 || change.folder !== undefined) {
+    if (offersUndo) {
       offerUndo({ message: tp('agents.changedSeveral', items.length) }, () => Promise.all(items.map(item => setLabels(
         item,
         change.folder === undefined ? { favorite: item.isStarred } : { folder: item.folder || null },
@@ -187,7 +187,7 @@ export default function AgentsPage() {
               duplicate: id => void duplicate(id),
               changeAi: setChanging,
               share: setSharing,
-              label: (ids, change) => void label(ids, change),
+              label: (ids, change, offersUndo) => void label(ids, change, offersUndo),
               remove,
             }}
           />

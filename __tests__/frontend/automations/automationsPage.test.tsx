@@ -44,6 +44,11 @@ const pick = async (label: RegExp | string, option: string) => {
   fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
   click(await screen.findByRole('option', { name: option }));
 };
+const arrange = async (by: string) => {
+  click(await screen.findByRole('button', { name: 'Sort and group' }));
+  click(await screen.findByRole('radio', { name: by }));
+  fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sort and group' }), { key: 'Escape' });
+};
 const seconds = (count: number) => act(() => jest.advanceTimersByTimeAsync(count * 1_000));
 
 let stream: ReturnType<typeof installChangeStream>;
@@ -114,8 +119,8 @@ describe('the list', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'writer' } });
     expect(rowNames()).toEqual(['report']);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
-    await pick(/Show/, 'By what starts them');
-    expect(await screen.findByRole('heading', { name: 'At a set time' })).toBeInTheDocument();
+    await arrange('What starts them');
+    expect(await screen.findByRole('heading', { name: /^At a set time/ })).toBeInTheDocument();
     expect(Object.values({ ...window.localStorage }).join()).toContain('start');
   });
 
@@ -223,7 +228,7 @@ describe('what stands beside the list', () => {
 
   it('stays the same automation when another one ran later', async () => {
     const { flujo } = renderPage([mail({}, { lastRun: run('1', { firedAt: minutesAgo(5) }) }), report()]);
-    await pick(/Show/, 'Last run first');
+    await arrange('Last run');
     expect(await screen.findByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
     flujo.entries = flujo.entries.map(item => item.execution.id === 'report' ? { ...item, lastRun: run('2', { firedAt: minutesAgo(1) }) } : item);
     await again();
@@ -233,7 +238,7 @@ describe('what stands beside the list', () => {
 
   it('stays the same automation when switching it off moves it, so a second click undoes the first', async () => {
     const { flujo } = renderPage([mail(), report()]);
-    await pick(/Show/, 'By state');
+    await arrange('State');
     const isOn = () => screen.getByRole('switch', { name: 'Switched on' });
     await screen.findByRole('heading', { level: 2, name: 'Morning mail' });
     click(isOn());

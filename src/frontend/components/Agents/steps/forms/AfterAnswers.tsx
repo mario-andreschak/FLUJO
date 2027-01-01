@@ -1,7 +1,8 @@
 'use client';
 
 import { Alert, MenuItem, Stack } from '@mui/material';
-import { Field, QuietButton } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { Field, Group, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import type { HumanRoute, HumanStepProperties } from '@/utils/shared/humanStep';
@@ -11,7 +12,6 @@ import { stepName } from '../stepWords';
 import { useGoals } from '../useGoals';
 import { afterAnswerOf, linesBothWays, separateLines, setAfterAnswer } from '../wayEdits';
 import { answersInWords, leadsToInWords } from '../wayWords';
-import { Group } from './parts';
 
 const MESSAGES = {
   rejected: { name: 'rejectedText', label: 'flows.human.rejectedText', usual: 'flows.human.rejectedTextDefault' },
@@ -37,7 +37,9 @@ function AfterAnswer({ step, answer }: { step: FlowNode; answer: HumanRoute }) {
   const { values, set } = useStep(step);
   const goals = useGoals(step);
   const { goesTo, does } = afterAnswerOf(agent, step, answer);
+  const setting = answer === 'rejected' ? 'properties.onReject' : answer === 'timed_out' && 'properties.onTimeout';
   const message = answer !== 'accepted' && does === 'stop' ? MESSAGES[answer] : undefined;
+  useHasControl(setting, message && `properties.${message.name}`);
   const special = answer === 'accepted' ? [] : [
     { key: 'stop', label: t('flows.human.choiceStop'), goal: 'stop' as const },
     { key: 'goOn', label: t('agentEdit.person.goOn'), goal: 'goOn' as const },

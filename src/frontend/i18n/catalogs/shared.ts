@@ -155,6 +155,8 @@ export const sharedMessageRows = {
   'ui.list.place': ['Move to another place', 'Mover a otro lugar', 'An eine andere Stelle', 'Déplacer ailleurs', 'Sposta in un altro punto', 'Mover para outro lugar', '移到其他位置'],
   'ui.list.place.title': ['Where should {name} go?', '¿A dónde va {name}?', 'Wohin soll {name}?', 'Où placer {name} ?', 'Dove va {name}?', 'Para onde vai {name}?', '{name} 要放在哪里？'],
   'ui.list.place.help': ['It goes right below the one you choose, into the same folder.', 'Se coloca justo debajo de lo que elijas, en la misma carpeta.', 'Es kommt direkt unter den Eintrag, den du wählst, in denselben Ordner.', 'Il se place juste sous l’élément choisi, dans le même dossier.', 'Va subito sotto l’elemento che scegli, nella stessa cartella.', 'Fica logo abaixo do item que você escolher, na mesma pasta.', '会放在你选择的项目正下方，并归入同一文件夹。'],
+  'ui.list.moved': ['{name} moved', '{name}: movido', '{name} verschoben', '{name} : déplacé', '{name}: spostato', '{name}: movido', '已移动 {name}'],
+  'ui.list.movedInto': ['{name} moved to “{folder}”', '{name}: movido a «{folder}»', '{name} nach „{folder}“ verschoben', '{name} : déplacé vers « {folder} »', '{name}: spostato in “{folder}”', '{name}: movido para “{folder}”', '已将 {name} 移到“{folder}”'],
   'ui.list.noFolder': ['No folder', 'Sin carpeta', 'Kein Ordner', 'Sans dossier', 'Nessuna cartella', 'Sem pasta', '不在文件夹中'],
   'ui.list.folder.new': ['New folder', 'Nueva carpeta', 'Neuer Ordner', 'Nouveau dossier', 'Nuova cartella', 'Nova pasta', '新建文件夹'],
   'ui.list.folder.choose': ['Choose all in it', 'Elegir todo lo que contiene', 'Alles darin auswählen', 'Choisir tout son contenu', 'Scegli tutto il contenuto', 'Escolher tudo dentro', '选择其中全部'],

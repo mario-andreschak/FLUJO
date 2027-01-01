@@ -40,13 +40,14 @@ import { collectFolders } from '@/utils/shared/cardGrouping';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { modelUsage } from '@/utils/shared/whereUsed';
 import AddModelSheet, { isSignInOf } from './AddModelSheet';
-import { changesOf } from './connectionDraft';
+import { changesOf, type ConnectionDraft } from './connectionDraft';
 import MakeAgentDialog from './MakeAgentDialog';
 import ModelDetails, { type Repairing } from './ModelDetails';
 import { connectionLine } from './modelFacts';
+import ModelSetup from './ModelSetup';
 import { connectionOf } from '@/shared/types/model/connection';
 import ModelRow from './ModelRow';
-import { changesOfMove, folderOf, modelLens, nameOfModel } from './modelOrder';
+import { changesBack, changesOfMove, folderOf, modelLens, nameOfModel } from './modelOrder';
 import { isBroken, useModelStates, type ModelState, type TestOutcome } from './modelState';
 import { useAskFlujoModels } from './useAskFlujoModels';
 import { useModelAddress } from './useModelAddress';
@@ -110,6 +111,7 @@ export default function AiModelsPage() {
     if (!problem && hasTypedKey(changes)) void checkKey(id);
     return problem?.message;
   };
+  const [setupId, setSetupId] = useState<string>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [aiOfAgent, setAiOfAgent] = useState<Model>();
   const [addedId, setAddedId] = useState<string>();
@@ -172,8 +174,10 @@ export default function AiModelsPage() {
     onOpen: id => { setFailed(undefined); setRepairing(undefined); address.openModel(id); },
   });
 
-  const test = useModelTest(open ?? null, {
-    isUnsaved: open !== undefined && drafts[open.id] !== undefined,
+  const inSetup = models.find(({ id }) => id === setupId);
+  const tries = inSetup ?? open;
+  const test = useModelTest(tries ?? null, {
+    isUnsaved: tries !== undefined && drafts[tries.id] !== undefined,
     onTested: (id, outcome) => setTested(results => ({ ...results, [id]: outcome })),
   });
 
@@ -191,9 +195,8 @@ export default function AiModelsPage() {
     setRepairing({ id: model.id, what: state.kind === 'noKey' || state.kind === 'keyRefused' ? 'key' : state.kind === 'noAddress' ? 'address' : 'settings' });
     if (address.openId !== model.id) address.openModel(model.id);
   };
-  const move = async (wanted: Move) => {
+  const saveOrder = async (moves: ReturnType<typeof changesOfMove>) => {
     const first = answersNewChats(models);
-    const moves = changesOfMove(models, wanted);
     moves.forEach(({ id, changes }) => change(id, changes));
     const [lead] = moves;
     const leader = models.find(({ id }) => id === lead?.id);
@@ -204,6 +207,11 @@ export default function AiModelsPage() {
     void flows.readAgain();
     void readAnswererAgain();
   };
+  const move = (wanted: Move) => {
+    void saveOrder(changesOfMove(models, wanted));
+    return () => void saveOrder(changesBack(models, wanted.ids));
+  };
+  const moving = { view, folders, onMove: move };
   const duplicate = async ({ favorite: _starred, ...source }: Model) => {
     setFailed(undefined);
     const copy = { ...source, id: uuid(), displayName: t('models.duplicateName', { name: nameOfModel(source) }), credentialSourceId: source.id };
@@ -225,7 +233,8 @@ export default function AiModelsPage() {
     const [model, ...others] = chosen;
     const areAllStarred = chosen.every(({ favorite }) => favorite);
     const own = (): MoreMenuItem[] => [
-      ...(model.id === answerer?.id || !canAnswerChats(model, models) ? [] : [{ key: 'new-chats', label: t('aiModels.do.newChats'), onSelect: () => void move({ ids, near: { id: models[0].id, side: 'above' } }) }]),
+      { key: 'settings', label: t('ui.list.allSettings'), onSelect: () => setSetupId(model.id) },
+      ...(model.id === answerer?.id || !canAnswerChats(model, models) ? [] : [{ key: 'new-chats', label: t('aiModels.do.newChats'), onSelect: () => move({ ids, near: { id: models[0].id, side: 'above' } }) }]),
       ...(model.fallbackPolicy || model.id !== open?.id ? [] : [{ key: 'test', label: t('aiModels.do.test'), onSelect: test.openTest }]),
       ...(settings?.modelAccess?.quickChat === false || !canAnswerChats(model, models) ? [] : [{ key: 'chat', label: t('aiModels.do.chat'), href: newChatWithAi(model.id) }]),
       { key: 'agent', label: t('aiModels.do.agent'), onSelect: () => setAiOfAgent(model) },
@@ -240,6 +249,7 @@ export default function AiModelsPage() {
   const openState = open && stateOf(open);
   const missingId = wanted ? undefined : address.openId;
   const isMissing = missingId !== undefined && !leaving.has(missingId);
+  const draftChanged = (model: Model) => (next: ConnectionDraft | undefined) => setDraft(model.id, next && Object.keys(changesOf(next, model)).length > 0 ? next : undefined);
   const added = models.find(({ id }) => id === addedId);
 
   return (
@@ -270,13 +280,11 @@ export default function AiModelsPage() {
             onBack={address.close}
             list={(
               <GroupedList
-                view={view}
+                {...moving}
                 choosing={choosing}
                 openId={isMissing ? undefined : open?.id}
                 focusId={focusId}
                 onFocused={onFocused}
-                folders={folders}
-                onMove={wanted => void move(wanted)}
                 menuOf={menuOf}
                 more={[{ key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true }]}
                 above={allRunHere && <Typography data-models-common-fact color="textSecondary" sx={{ px: 2, py: 1 }}>{t('aiModels.line.here')}</Typography>}
@@ -310,23 +318,17 @@ export default function AiModelsPage() {
                 menu={(
                   <Stack direction="row" sx={{ flexShrink: 0 }}>
                     <CopyToTeamButton kind="model" itemId={open.id} itemName={nameOfModel(open)} />
-                    <ItemMenu
-                      name={nameOfModel(open)}
-                      items={menuOf([open])}
-                      folder={folderOf(open)}
-                      folders={folders}
-                      onFolder={folder => change(open.id, { folder: folder || null })}
-                      link={{ kind: 'model', id: open.id }}
-                    />
+                    <ItemMenu {...moving} item={open} name={nameOfModel(open)} menuOf={menuOf} link={{ kind: 'model', id: open.id }} />
                   </Stack>
                 )}
                 isTechnicalOpen={isTechnicalOpen}
                 onTechnical={isOpen => { setRepairing(undefined); if (fromLink) address.openModel(open.id); setIsTechnicalOpen(isOpen); }}
                 repairing={wanted && wantsRepair?.id === wanted.id ? wantsRepair : undefined}
                 draft={drafts[open.id]}
-                onDraft={next => setDraft(open.id, next && Object.keys(changesOf(next, open)).length > 0 ? next : undefined)}
+                onDraft={draftChanged(open)}
                 keyAnswer={keyAnswers[open.id]}
                 onChange={changes => { setAddedId(undefined); change(open.id, changes); }}
+                onSetup={() => setSetupId(open.id)}
                 onSaveConnection={changes => saveConnection(open.id, changes)}
                 onRepair={() => { if (openState) repair(open, openState); }}
                 onTest={test.openTest}
@@ -336,6 +338,21 @@ export default function AiModelsPage() {
           />
         )}
       </Box>
+      {inSetup && (
+        <ModelSetup
+          key={inSetup.id}
+          model={inSetup}
+          models={models}
+          problem={problems[inSetup.id]}
+          draft={drafts[inSetup.id]}
+          onDraft={draftChanged(inSetup)}
+          keyAnswer={keyAnswers[inSetup.id]}
+          onChange={changes => change(inSetup.id, changes)}
+          onSaveConnection={changes => saveConnection(inSetup.id, changes)}
+          onTest={test.openTest}
+          onClose={() => setSetupId(undefined)}
+        />
+      )}
       <AddModelSheet
         at={address.addPage}
         found={found}

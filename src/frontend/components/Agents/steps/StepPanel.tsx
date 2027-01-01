@@ -4,6 +4,7 @@ import { useState, type ComponentType } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import OpenInFullRounded from '@mui/icons-material/OpenInFullRounded';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
@@ -39,16 +40,16 @@ const FORMS: Record<NodeType, { form: Form; options?: Form; hasName?: boolean }>
   trigger: { form: AutomationForm },
 };
 
-export const hasOptions = (step: FlowNode | undefined) => step !== undefined && FORMS[step.data.type as NodeType]?.options !== undefined;
+export const formOf = (step: FlowNode) => FORMS[step.data.type as NodeType] ?? FORMS.process;
 
-/** Everything about the chosen step, or about an app, a helper, a file or a way of it. The list and the map show the same, and its window shows all of it at once. */
-export default function StepPanel({ id, isWindow = false }: { id: string; isWindow?: boolean }) {
+/** Everything about the chosen step, or about an app, a helper, a file or a way of it. The list and the map show the same. */
+export default function StepPanel({ id }: { id: string }) {
   const { agent } = useAgentEditor();
   const step = agent.nodes.find(node => node.id === id);
-  if (step) return <StepSettings key={id} step={step} isWindow={isWindow} />;
+  if (step) return <StepSettings key={id} step={step} />;
   const way = agent.edges.find(edge => edge.id === id);
   if (!way) return null;
-  return <WaySettings key={id} edgeId={id} isWindow={isWindow} />;
+  return <WaySettings key={id} edgeId={id} />;
 }
 
 /** What is open beside the map or the list, and the way to its window. */
@@ -64,45 +65,45 @@ function Head({ id, icon, children }: { id: string; icon?: string; children: str
   );
 }
 
-function StepSettings({ step, isWindow }: { step: FlowNode; isWindow: boolean }) {
+function StepSettings({ step }: { step: FlowNode }) {
   const { t } = useI18n();
-  const { agent, apps, open } = useAgentEditor();
+  const { apps } = useAgentEditor();
   const [showsOptions, setShowsOptions] = useState(false);
-  const { form: Form, options: Options, hasName } = FORMS[step.data.type as NodeType] ?? FORMS.process;
-  const owner = ownerOf(agent, step.id);
-  const main = (
-    <Stack spacing={2.5} sx={{ minWidth: 0 }}>
-      {owner && <BackTo name={stepName(owner, t, apps)} onClick={() => open(owner.id)} />}
-      {!isWindow && <Head id={step.id} icon={step.data.type}>{hasName ? kindName(step.data.type, t) : stepName(step, t, apps)}</Head>}
+  const { form: Form, options: Options, hasName } = formOf(step);
+  return (
+    <Stack data-tour="agent-step" data-agent-step={step.id} spacing={2.5} sx={{ minWidth: 0 }}>
+      <BackToOwner step={step} />
+      <Head id={step.id} icon={step.data.type}>{hasName ? kindName(step.data.type, t) : stepName(step, t, apps)}</Head>
       {hasName && <NameField step={step} />}
       <Form step={step} />
       <NextSteps step={step} />
-      {Options && !isWindow && (
+      {Options && (
         <Fold title={t('agentEdit.moreOptions')} open={showsOptions} onToggle={setShowsOptions}>
           <Box sx={{ pt: 2 }}><Options step={step} /></Box>
         </Fold>
       )}
     </Stack>
   );
-  if (!isWindow) return <Box data-tour="agent-step" data-agent-step={step.id}>{main}</Box>;
-  if (!Options) return main;
-  return (
-    <Box sx={{ display: 'grid', gap: 4, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
-      {main}
-      <Box role="group" aria-label={t('agentEdit.moreOptions')} sx={{ minWidth: 0, pt: { xs: 3, md: 0 }, borderTop: { xs: 1, md: 0 }, borderColor: 'divider' }}><Options step={step} /></Box>
-    </Box>
-  );
 }
 
-function BackTo({ name, onClick }: { name: string; onClick: () => void }) {
+/** From an app, a helper or a file to the step that uses it. */
+export function BackToOwner({ step }: { step: FlowNode }) {
+  const { t } = useI18n();
+  const { agent, apps, open } = useAgentEditor();
+  const owner = ownerOf(agent, step.id);
+  return owner && <BackTo name={stepName(owner, t, apps)} onClick={() => open(owner.id)} />;
+}
+
+export function BackTo({ name, onClick }: { name: string; onClick: () => void }) {
   const { t } = useI18n();
   return <QuietButton startIcon={<ArrowBackRounded fontSize="small" />} onClick={onClick} sx={{ alignSelf: 'flex-start', textAlign: 'left' }}>{t('agentEdit.backTo', { name })}</QuietButton>;
 }
 
-function NameField({ step }: { step: FlowNode }) {
+export function NameField({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { changeData } = useStep(step);
   const [typed, setTyped] = useState<string>();
+  useHasControl('label', 'properties.name', step.data.type === 'human' && 'properties.title');
   return (
     <Field
       label={t(step.data.type === 'resource' ? 'agentEdit.name' : 'agentEdit.stepName')}
@@ -117,7 +118,7 @@ function NameField({ step }: { step: FlowNode }) {
   );
 }
 
-function WaySettings({ edgeId, isWindow }: { edgeId: string; isWindow: boolean }) {
+function WaySettings({ edgeId }: { edgeId: string }) {
   const { t } = useI18n();
   const { agent, apps, open } = useAgentEditor();
   const edge = agent.edges.find(({ id }) => id === edgeId)!;
@@ -125,7 +126,7 @@ function WaySettings({ edgeId, isWindow }: { edgeId: string; isWindow: boolean }
   return (
     <Stack spacing={2.5}>
       {from && <BackTo name={stepName(from, t, apps)} onClick={() => open(from.id)} />}
-      {from && to && !isWindow && <Head id={edgeId}>{t('agentEdit.way.title', { from: stepName(from, t, apps), to: stepName(to, t, apps) })}</Head>}
+      {from && to && <Head id={edgeId}>{t('agentEdit.way.title', { from: stepName(from, t, apps), to: stepName(to, t, apps) })}</Head>}
       <WayForm edge={edge} />
     </Stack>
   );

@@ -3,13 +3,13 @@
 import { useState } from 'react';
 import { Box, FormHelperText, MenuItem, Stack, Typography } from '@mui/material';
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
-import { Field, Fold, QuietButton, Reason } from '@/frontend/components/ui';
+import { CheckedField, Field, Fold, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { mcpService } from '@/frontend/services/mcp';
 import { appLabel, useAgentEditor } from '../editor';
 import { areUsableArguments, readArguments, type Patch, type ToolEntry } from './fixedEntries';
-import { CheckedField, Choice, SavedName, Toggle } from './parts';
+import { Choice, SavedName, Toggle } from './parts';
 import { reasonOf, RequestError } from '@/frontend/utils/request';
 
 export default function FixedTool({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Patch<ToolEntry>) => void }) {

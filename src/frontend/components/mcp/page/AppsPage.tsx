@@ -38,6 +38,7 @@ import { appsIn } from './add/AddMenu';
 import AppDetails from './AppDetails';
 import { addressOf, appNamed, folderOf, machineOfApp, nameOfApp, runsHere, stateOf, type AppConfig } from './appFacts';
 import AppRow from './AppRow';
+import AppSetup from './AppSetup';
 import AskedApps from './AskedApps';
 import { appLens } from './appOrder';
 import type { AppChanges } from './appsStore';
@@ -86,6 +87,7 @@ export default function AppsPage() {
   const [failed, setFailed] = useState<{ text: string; reason: string }>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [isComputerOpen, setIsComputerOpen] = useState(false);
+  const [setupName, setSetupName] = useState<string>();
   const picker = useRef<HTMLInputElement>(null);
 
   const awayText = useAwayText(apps.map(machineOfApp));
@@ -164,6 +166,7 @@ export default function AppsPage() {
     names.forEach(name => store.change(name, { disabled: !isOn }));
     void store.flush();
   };
+  const inSetup = appNamed(setupName, apps, newNames);
   const choosing = useChoosing({ shown: shown.map(({ name }) => name), openId: opened?.name, onOpen: address.openApp });
   const chosenApps = apps.filter(({ name }) => choosing.chosen?.has(name));
   const menuOf = (chosen: readonly AppConfig[]): MoreMenuItem[] => {
@@ -171,6 +174,7 @@ export default function AppsPage() {
     const [app, ...others] = chosen;
     const areAllStarred = chosen.every(({ favorite }) => favorite);
     return [
+      ...(app && !others.length ? [{ key: 'settings', label: t('ui.list.allSettings'), onSelect: () => setSetupName(app.name), onlyLooks: true }] : []),
       ...(chosen.some(({ disabled }) => disabled) ? [{ key: 'on', label: t('apps.do.on'), onSelect: () => switchAll(names, true) }] : []),
       ...(chosen.some(({ disabled }) => !disabled) ? [{ key: 'off', label: t('apps.do.off'), onSelect: () => switchAll(names, false) }] : []),
       ...(!app || others.length || app.disabled || stateOfApp(app)?.kind === 'installing' || !mayStart(app) ? [] : [{ key: 'restart', label: t('apps.do.restart'), onSelect: () => void restart(app.name) }]),
@@ -179,10 +183,16 @@ export default function AppsPage() {
     ];
   };
   const move = (wanted: Move) => {
-    if (wanted.near) order.move(view.ownIds(), wanted);
-    const { folder } = wanted;
-    if (folder !== undefined) apps.filter(app => wanted.ids.includes(app.name) && folderOf(app) !== folder).forEach(({ name }) => change(name, { folder }));
+    const { ids, folder, near } = wanted;
+    const filed = folder === undefined ? [] : apps.filter(app => ids.includes(app.name) && folderOf(app) !== folder);
+    const putBack = near && order.move(view.ownIds(), wanted);
+    filed.forEach(({ name }) => change(name, { folder }));
+    return () => {
+      putBack?.();
+      filed.forEach(app => change(app.name, { folder: folderOf(app) }));
+    };
   };
+  const moving = { view, folders, onMove: move };
   const exportApps = (id: McpFormatId) => {
     const format = getMcpFormat(id);
     const list = chosenApps.length ? chosenApps : apps;
@@ -194,6 +204,16 @@ export default function AppsPage() {
   const missingName = wanted ? undefined : address.openName;
   const isMissing = missingName !== undefined && isLoaded && !leaving.has(missingName);
   const failure = failed ?? deletion.failed ?? (order.notSaved === undefined ? undefined : { text: t('apps.notSaved'), reason: reasonOf(order.notSaved) });
+  const saveNotices = <SaveNotices apps={apps} problems={problems} onTryAgain={() => void store.saveRefusedAgain()} onForget={store.forgetRefused} />;
+  const changing = (app: AppConfig) => ({
+    app,
+    status: statuses[app.name],
+    state: stateOfApp(app),
+    onChange: (changes: AppChanges) => change(app.name, changes),
+    onSave: (changes: AppChanges) => saveTogether(app.name, changes),
+    onRename: (name: string) => { setAddedName(undefined); return saveTogether(app.name, { name }); },
+    onInstall: (kind: AppInstallation['kind']) => void install(app.name, kind),
+  });
   const addButton = <MainButton data-tour="add-mcp-server" onClick={() => address.add()}>{t('apps.add')}</MainButton>;
 
   return (
@@ -210,7 +230,7 @@ export default function AppsPage() {
           )}
           <AddFailed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); order.forgetNotSaved(); }}>{failure?.text}</AddFailed>
           <AskedApps apps={apps} statuses={statuses} onAnswer={(name, answer) => void answerForPeople(name, answer)} />
-          <SaveNotices apps={apps} problems={problems} onTryAgain={() => void store.saveRefusedAgain()} onForget={store.forgetRefused} />
+          {saveNotices}
         </Box>
         {!isLoaded ? (
           whyNotRead ? <NotRead failure={whyNotRead} onTryAgain={load} /> : <Spinner />
@@ -221,13 +241,11 @@ export default function AppsPage() {
             onBack={address.close}
             list={(
               <GroupedList
-                view={view}
+                {...moving}
                 choosing={choosing}
                 openId={isMissing ? undefined : opened?.name}
                 focusId={focusName}
                 onFocused={onFocused}
-                folders={folders}
-                onMove={move}
                 menuOf={menuOf}
                 more={[
                   { key: 'import', label: t('apps.import'), onSelect: () => picker.current?.click() },
@@ -252,32 +270,20 @@ export default function AppsPage() {
             details={isMissing ? <GoneHere key={missingName} kind="app" id={missingName} onBack={load} /> : opened && (
               <AppDetails
                 key={last.visit}
-                app={opened}
-                status={statuses[opened.name]}
-                state={stateOfApp(opened)}
+                {...changing(opened)}
+                onSetup={() => setSetupName(opened.name)}
                 line={lineOfApp(opened)}
                 usedBy={usedBy(opened)}
                 tool={wanted && address.tool}
                 menu={(
                   <Stack direction="row" sx={{ flexShrink: 0 }}>
                     <CopyToTeamButton kind="mcp-server" itemId={opened.name} itemName={nameOfApp(opened)} />
-                    <ItemMenu
-                      name={nameOfApp(opened)}
-                      items={menuOf([opened])}
-                      folder={folderOf(opened)}
-                      folders={folders}
-                      onFolder={folder => change(opened.name, { folder })}
-                      link={{ kind: 'mcp-server', id: opened.name }}
-                    />
+                    <ItemMenu {...moving} item={opened} name={nameOfApp(opened)} menuOf={menuOf} link={{ kind: 'mcp-server', id: opened.name }} />
                   </Stack>
                 )}
                 onTool={tool => address.openTool(opened.name, tool)}
                 onSwitch={isOn => switchAll([opened.name], isOn)}
-                onChange={changes => change(opened.name, changes)}
-                onSave={changes => saveTogether(opened.name, changes)}
-                onRename={name => { setAddedName(undefined); return saveTogether(opened.name, { name }); }}
                 onRestart={() => void restart(opened.name)}
-                onInstall={kind => void install(opened.name, kind)}
                 onWaitNoLonger={kind => void store.waitNoLonger(opened.name, kind)}
                 onChooseFile={() => picker.current?.click()}
                 onEndInstallation={() => void store.endInstallation(opened.name)}
@@ -302,6 +308,15 @@ export default function AppsPage() {
           event.target.value = '';
         }}
       />
+      {inSetup && (
+        <AppSetup
+          {...changing(inSetup)}
+          tool={address.openName === inSetup.name ? address.tool : undefined}
+          note={Object.keys(problems).length > 0 && saveNotices}
+          onTool={tool => address.openTool(inSetup.name, tool)}
+          onClose={() => setSetupName(undefined)}
+        />
+      )}
       <AddAppSheet
         onChooseFile={() => picker.current?.click()}
         at={bundle ?? address.addPage}

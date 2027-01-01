@@ -1749,7 +1749,7 @@ const rows: FurtherRow[] = [
         let moreForKeyBtn!: HTMLElement;
         await wait(() => {
           const btn = screen.queryByRole('button', {
-            name: translate('en', 'aiModels.do.more', { name: 'KeyProvider AI' }),
+            name: translate('en', 'ui.list.moreFor', { name: 'KeyProvider AI' }),
           });
           if (btn) moreForKeyBtn = btn;
           return Boolean(btn);
@@ -1820,7 +1820,7 @@ const rows: FurtherRow[] = [
         let moreForAgyBtn!: HTMLElement;
         await wait(() => {
           const btn = screen.queryByRole('button', {
-            name: translate('en', 'aiModels.do.more', { name: agyDisplay }),
+            name: translate('en', 'ui.list.moreFor', { name: agyDisplay }),
           });
           if (btn) moreForAgyBtn = btn;
           return Boolean(btn);

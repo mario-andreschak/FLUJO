@@ -1,10 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
-import { compareNames } from '@/utils/shared/compareNames';
-import { byOwnOrder, filtered, FOLDERS, optionsOf, searched, sectionsOf, type Facet, type Grouping, type Lens, type Picked, type Section, type Sorting } from './lens';
+import { byOwnOrder, filtered, FOLDERS, optionsOf, OWN_ORDER, searched, sectionsOf, waysToLook, type Lens, type Picked, type Section } from './lens';
 
-const OWN = 'own';
 const NOTHING_PICKED: Picked = {};
 const NONE: readonly string[] = [];
 
@@ -18,7 +16,7 @@ export function useListLook(name: string, { picked: pickedFirst = NOTHING_PICKED
 } = {}) {
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState(pickedFirst);
-  const [sort, setSort] = useWorkspaceUiPreference(`flujo-ui:${name}:sort`, OWN);
+  const [sort, setSort] = useWorkspaceUiPreference(`flujo-ui:${name}:sort`, OWN_ORDER);
   const [group, setGroup] = useWorkspaceUiPreference(`flujo-ui:${name}:group`, groupedBy);
   const [closed, setClosed] = useWorkspaceUiPreference(`flujo-ui:${name}:closed`, closedFirst);
   return {
@@ -49,26 +47,7 @@ export function useListView<Item>({ look, items, lens, rankOf = noRank, firstId 
 }) {
   const { t } = useI18n();
   const { search, picked } = look;
-  const { facets, sorts, groups } = useMemo((): { facets: Facet<Item>[]; sorts: Sorting<Item>[]; groups: Grouping<Item>[] } => {
-    const { folderOf, isStarred, nameOf } = lens;
-    return {
-      facets: [
-        ...lens.facets,
-        ...(isStarred ? [{ key: 'starred', label: t('ui.list.filter.marks'), valuesOf: (item: Item) => isStarred(item) ? [{ key: 'starred', label: t('ui.list.starred') }] : [], quick: ['starred'] }] : []),
-        { key: FOLDERS, label: t('ui.list.folder'), valuesOf: item => [{ key: folderOf(item), label: folderOf(item) || t('ui.list.noFolder') }] },
-      ],
-      sorts: [
-        { key: OWN, label: t('ui.list.sort.own') },
-        { key: 'name', label: t('ui.list.sort.name'), compare: (a, b) => compareNames(nameOf(a), nameOf(b)) },
-        ...lens.sorts,
-      ],
-      groups: [
-        { key: FOLDERS, label: t('ui.list.folder'), of: item => ({ key: folderOf(item), label: folderOf(item) }) },
-        ...lens.groups,
-        { key: 'none', label: t('ui.list.group.none') },
-      ],
-    };
-  }, [lens, t]);
+  const { facets, sorts, groups } = useMemo(() => waysToLook(lens, t), [lens, t]);
   const sort = sorts.find(({ key }) => key === look.sort) ?? sorts[0];
   const group = groups.find(({ key }) => key === look.group) ?? groups[0];
 

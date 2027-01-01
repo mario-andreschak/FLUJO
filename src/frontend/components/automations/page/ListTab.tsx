@@ -82,11 +82,16 @@ export default function ListTab({ entries, at, names, address, onChange, onChang
     ];
   };
   const move = (wanted: Move) => {
-    if (wanted.near) order.move(view.ownIds(), wanted);
-    const { folder } = wanted;
-    const changed = folder === undefined ? [] : entries.filter(entry => wanted.ids.includes(lens.idOf(entry)) && folderOf(entry) !== folder).map(lens.idOf);
-    if (folder !== undefined && changed.length) onChangeSeveral(changed, { folder });
+    const { ids, folder, near } = wanted;
+    const filed = folder === undefined ? [] : entries.filter(entry => ids.includes(lens.idOf(entry)) && folderOf(entry) !== folder);
+    const putBack = near && order.move(view.ownIds(), wanted);
+    if (folder !== undefined && filed.length) onChange(filed.map(lens.idOf), { folder });
+    return () => {
+      putBack?.();
+      Map.groupBy(filed, folderOf).forEach((same, before) => onChange(same.map(lens.idOf), { folder: before }));
+    };
   };
+  const moving = { view, folders, onMove: move };
 
   return (
     <ListAndDetails
@@ -97,11 +102,9 @@ export default function ListTab({ entries, at, names, address, onChange, onChang
         <>
           <Failed reason={order.notSaved === undefined ? undefined : reasonOf(order.notSaved)} onClose={order.forgetNotSaved}>{t('automations.page.notMoved')}</Failed>
           <GroupedList
-            view={view}
+            {...moving}
             choosing={choosing}
             openId={openId}
-            folders={folders}
-            onMove={move}
             menuOf={menuOf}
             more={[{ key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: onRecentlyDeleted, onlyLooks: true }]}
           >
@@ -125,14 +128,7 @@ export default function ListTab({ entries, at, names, address, onChange, onChang
           at={at}
           names={names}
           menu={(
-            <ItemMenu
-              name={open.execution.name}
-              items={menuOf([open])}
-              folder={folderOf(open)}
-              folders={folders}
-              onFolder={folder => onChange([openId], { folder })}
-              link={{ kind: 'automation', id: openId }}
-            />
+            <ItemMenu {...moving} item={open} name={open.execution.name} menuOf={menuOf} link={{ kind: 'automation', id: openId }} />
           )}
           onEdit={() => address.edit(openId)}
           onSwitch={enabled => onChange([openId], { enabled })}

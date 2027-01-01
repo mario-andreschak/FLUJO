@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { MenuItem, Stack } from '@mui/material';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { mcpService } from '@/frontend/services/mcp';
@@ -20,6 +21,7 @@ export default function FileForm({ step }: { step: FlowNode }) {
   const { values, set } = useStep(step);
   const isFromApp = values.scope === 'mcp';
   const server = isFromApp ? text(values.boundServer) : '';
+  useHasControl('properties.scope', ...(isFromApp ? ['properties.boundServer', server !== '' && 'properties.uri'] : ['properties.runName']));
   const [offered, setOffered] = useState<{ server: string; files: Offered[] }>();
   useEffect(() => {
     if (!server) return;

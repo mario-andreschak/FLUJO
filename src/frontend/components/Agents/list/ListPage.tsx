@@ -33,7 +33,7 @@ import { useAskFlujoAgents } from './useAskFlujoAgents';
 export interface ForSeveral {
   changeAi: (ids: string[]) => void;
   share: (ids: string[]) => void;
-  label: (items: AgentItem[], change: { folder?: string | null; favorite?: boolean }) => void;
+  label: (items: AgentItem[], change: { folder?: string | null; favorite?: boolean }, offersUndo?: boolean) => void;
   remove: (items: AgentItem[]) => void;
 }
 
@@ -118,14 +118,17 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
       { key: 'delete', label: t('ui.list.delete'), onSelect: () => actions.remove([...chosen]) },
     ];
   };
-  const setFolder = (moved: readonly AgentItem[], folder: string) => {
-    const changed = moved.filter(item => item.folder !== folder);
-    if (changed.length) actions.label(changed, { folder: folder || null });
-  };
   const move = (wanted: Move) => {
-    if (wanted.near) order.move(view.ownIds(), wanted);
-    if (wanted.folder !== undefined) setFolder(items?.filter(({ id }) => wanted.ids.includes(id)) ?? [], wanted.folder);
+    const { ids, folder, near } = wanted;
+    const filed = folder === undefined ? [] : items?.filter(item => ids.includes(item.id) && item.folder !== folder) ?? [];
+    const putBack = near && order.move(view.ownIds(), wanted);
+    if (filed.length) actions.label(filed, { folder: folder || null }, false);
+    return () => {
+      putBack?.();
+      Map.groupBy(filed, item => item.folder).forEach((same, before) => actions.label(same, { folder: before || null }, false));
+    };
   };
+  const moving = { view, folders, onMove: move, canMove: ({ kind }: AgentItem) => kind !== 'unfinished' };
   const add = <MainButton data-tour="new-agent" onClick={() => navigation.open({ creating: 'agent' })}>{t('agents.new')}</MainButton>;
   const more = [
     { key: 'install', label: t('agents.readyMade'), onSelect: () => navigation.open({ creating: 'package' }) },
@@ -161,14 +164,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
         onEdit={() => navigation.open({ agent: open.id, isPage: true })}
         onAppBack={list.readAgain}
         menu={(
-          <ItemMenu
-            name={open.name}
-            items={menuOf([open])}
-            folder={open.folder}
-            folders={folders}
-            onFolder={folder => setFolder([open], folder)}
-            link={{ kind: 'flow', id: open.id }}
-          />
+          <ItemMenu {...moving} item={open} name={open.name} menuOf={menuOf} link={{ kind: 'flow', id: open.id }} />
         )}
       />
     );
@@ -193,12 +189,9 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
         onBack={() => navigation.close()}
         list={(
           <GroupedList
-            view={view}
+            {...moving}
             choosing={choosing}
             openId={goneId ? undefined : open?.id}
-            folders={folders}
-            onMove={move}
-            canMove={({ kind }) => kind !== 'unfinished'}
             menuOf={menuOf}
             more={more}
           >

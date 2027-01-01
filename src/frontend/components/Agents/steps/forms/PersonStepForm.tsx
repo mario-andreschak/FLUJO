@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { MenuItem, Stack } from '@mui/material';
-import { ChoiceCards, Field } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { ChoiceCards, Field, Group } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import {
@@ -13,7 +14,7 @@ import { useAgentEditor, useStep } from '../editor';
 import { changeStep, withValues } from '../stepEdits';
 import AfterAnswers from './AfterAnswers';
 import PersonQuestions from './PersonQuestions';
-import { Choice, Group, NeededText, NumberValue, SavedName } from './parts';
+import { Choice, NeededText, NumberValue, SavedName } from './parts';
 
 const UNITS = { days: 24 * 60, hours: 60, minutes: 1 } as const;
 type Unit = keyof typeof UNITS;
@@ -30,6 +31,7 @@ export default function PersonStepForm({ step }: { step: FlowNode }) {
   const { person, set } = usePersonStep(step);
   const mode = person.mode ?? 'approval';
   const review = person.review;
+  useHasControl('properties.prompt', 'properties.mode', ...(mode === 'input' ? ['properties.fields'] : ['properties.review.source', review?.source === 'variable' && 'properties.review.variable']));
   const setReview = (next: Partial<NonNullable<HumanStepProperties['review']>>) => {
     const { source = 'last-assistant', variable, format } = { ...review, ...next };
     const isPlain = source === 'last-assistant' && format !== 'json';
@@ -78,6 +80,7 @@ export function PersonStepOptions({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { person, set } = usePersonStep(step);
   const minutes = humanTimeoutMinutes(person);
+  useHasControl('properties.timeoutMinutes', 'properties.outputVariable', person.mode === 'edit' && 'properties.review.format');
   const hasLimit = minutes !== undefined;
   const [chosenUnit, setChosenUnit] = useState<Unit>('days');
   const unit = [chosenUnit, ...Object.keys(UNITS) as Unit[]].find(key => !hasLimit || minutes % UNITS[key] === 0) ?? 'minutes';

@@ -3,6 +3,7 @@
 import { MenuItem, Stack, Typography } from '@mui/material';
 import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterPresetsEditor';
 import RootsManager from '@/frontend/components/mcp/RootsManager';
+import { useHasControl, useIsInSetup } from '@/frontend/components/shared/setup/controls';
 import { Field, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { Failed } from '@/frontend/chat/setup/Failed';
@@ -31,6 +32,11 @@ export default function AppForm({ step }: { step: FlowNode }) {
   const starting = useDoing();
   const { tools, isLoading, error, loadTools } = useServerTools(server && app && !app.disabled ? server : null);
 
+  const isInSetup = useIsInSetup();
+  const chosen = strings(values.enabledTools);
+  const showsTools = Boolean(app && !app.disabled && !error && tools.length);
+  useHasControl('properties.boundServer', showsTools && chosen.every(name => tools.some(tool => tool.name === name)) && 'properties.enabledTools');
+
   const start = async () => {
     if (app?.disabled) {
       const saved = await mcpService.updateServerConfig(app.name, { disabled: false });
@@ -42,7 +48,7 @@ export default function AppForm({ step }: { step: FlowNode }) {
 
   return (
     <Stack spacing={2.5}>
-      {(!app || Boolean(values.nameIsCustom)) && (
+      {(!app || Boolean(values.nameIsCustom) || isInSetup) && (
         <Field select label={t('agentEdit.app.which')} value={app ? server : ''} error={apps && !app ? t(server ? 'agentEdit.app.gone' : 'agentEdit.app.choose') : undefined} onChange={event => bring(event.target.value, (agent, chosen) => changeApp(agent, step.id, chosen))}>
           {apps?.map(item => <MenuItem key={item.name} value={item.name}>{appLabel(item)}</MenuItem>)}
         </Field>
@@ -56,7 +62,7 @@ export default function AppForm({ step }: { step: FlowNode }) {
       )}
       {app && !app.disabled && !error && (isLoading && !tools.length
         ? <Typography color="textSecondary">{t('common.loading')}</Typography>
-        : <ToolChoices tools={tools} chosen={Array.isArray(values.enabledTools) ? strings(values.enabledTools) : tools.map(({ name }) => name)} onChange={enabledTools => set({ enabledTools })} />)}
+        : <ToolChoices tools={tools} chosen={Array.isArray(values.enabledTools) ? chosen : tools.map(({ name }) => name)} onChange={enabledTools => set({ enabledTools })} />)}
     </Stack>
   );
 }
@@ -67,6 +73,13 @@ export function AppOptions({ step }: { step: FlowNode }) {
   const server = typeof values.boundServer === 'string' ? values.boundServer : '';
   const { tools } = useServerTools(server || null);
   const roots = strings(values.roots);
+  const usable = tools.filter(({ name }) => mayUseTool(values.enabledTools, name));
+  const isPreset = typeof values.toolParameterPresets === 'object' && values.toolParameterPresets !== null ? Object.keys(values.toolParameterPresets) : [];
+  useHasControl(
+    'properties.toolTimeout', 'properties.roots',
+    !(Array.isArray(values.enabledResources) && values.enabledResources.length > 0) && 'properties.enabledResources',
+    isPreset.every(name => usable.some(tool => tool.name === name)) && 'properties.toolParameterPresets',
+  );
   const timeout = typeof values.toolTimeout === 'number' && values.toolTimeout !== TOOL_CALL_TIMEOUT_INFINITE ? values.toolTimeout : undefined;
   return (
     <Stack spacing={4}>
@@ -86,7 +99,7 @@ export function AppOptions({ step }: { step: FlowNode }) {
       />
       <RootsManager roots={roots} onChange={next => set({ roots: next.length ? next : undefined })} />
       <ToolParameterPresetsEditor
-        tools={tools.filter(({ name }) => mayUseTool(values.enabledTools, name))}
+        tools={usable}
         value={values.toolParameterPresets as MCPToolParameterPresets | undefined}
         workspaceRoots={roots}
         title={t('agentEdit.app.presets')}

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { MenuItem, Stack } from '@mui/material';
 import { MODEL_LEVEL_LABELS } from '@/frontend/components/models/levelLabels';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isA2AModel } from '@/shared/a2aModels';
@@ -38,6 +39,7 @@ function Thinking({ model, capabilities, onChange }: {
   const field = narrowed.thinkingLevels ? 'thinkingLevel' : 'reasoningEffort';
   const levels: readonly string[] = narrowed.thinkingLevels ?? narrowed.effortLevels ?? [];
   const chosen = model[field] ?? '';
+  useHasControl(levels.length > 0 && field);
   if (!levels.length) return null;
   const shown = chosen && !levels.includes(chosen) ? [chosen, ...levels] : levels;
   return (
@@ -76,6 +78,8 @@ export default function MainSettings({ model, models, capabilities, onChange }: 
   const others = models.filter(({ id }) => id !== model.id && !validateStandIn({ ...model, standInId: id }, models));
   const standIn = others.find(({ id }) => id === model.standInId);
   const { standIns, isCircle } = standInsOf(model, models);
+  const hasStandIn = others.length > 0 && !isOwnerCredentialBoundModel(model);
+  useHasControl('displayName', hasStandIn && 'standInId');
   const circle = isCircle ? t('agentBuild.cannot.circle', { names: formatList([model, ...standIns].map(nameOfModel)) }) : undefined;
   return (
     <Stack spacing={2}>
@@ -87,7 +91,7 @@ export default function MainSettings({ model, models, capabilities, onChange }: 
         onChange={event => onChange({ displayName: event.target.value || null })}
       />
       <Thinking model={model} capabilities={capabilities} onChange={onChange} />
-      {others.length > 0 && !isOwnerCredentialBoundModel(model) && (
+      {hasStandIn && (
         <Field
           select
           name="standInId"

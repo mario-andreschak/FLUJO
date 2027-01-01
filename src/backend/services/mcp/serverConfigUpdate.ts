@@ -70,6 +70,8 @@ export type UpdateServerConfigOptions = { readonly add?: boolean; readonly creat
 const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth', 'tools', 'path'];
 const without = <T extends Partial<MCPServerConfig>>(fields: readonly string[], config: T) =>
   Object.fromEntries(Object.entries(config).filter(([field]) => !fields.includes(field))) as T;
+/** Every app has these, so nobody can take them out. */
+const ALWAYS_THERE: ReadonlySet<string> = new Set(['name', 'transport', 'disabled', 'env']);
 const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) => without(SHOWN_ONLY, config);
 
 const signsInElsewhere = (saved: MCPServerConfig, next: object) =>
@@ -96,7 +98,7 @@ async function endOutdatedStart(host: ServerConfigUpdateHost, before: MCPServerC
 }
 
 /**
- * Update an MCP server configuration
+ * Update an MCP server configuration. A field that is `null` in `updates` is taken out.
  */
 export async function updateServerConfig(
   host: ServerConfigUpdateHost,
@@ -196,6 +198,8 @@ async function saveUpdate(
   turn: ServerConfigTurn,
 ): Promise<SavedUpdate | MCPServiceResponse> {
   updates = withoutShownState(updates);
+  const takenOut = Object.entries(updates).filter(([, value]) => value === null).map(([field]) => field);
+  updates = without(takenOut, updates);
   delete updates.givenName;
   delete updates.formerNames;
   delete updates.nameSince;
@@ -310,6 +314,7 @@ async function saveUpdate(
   const left = [
     ...(isNew || isSameMcpHeaderDestination(nextDestination, config) ? [] : MCP_SIGN_IN_FIELDS),
     ...(keepsAppSecret ? [] : ['oauthClientSecret']),
+    ...takenOut.filter(field => !ALWAYS_THERE.has(field)),
   ];
   const updatedConfig = { ...without(left, withoutShownState(config)), ...updates } as MCPServerConfig;
   const refused = await launchChangeRefused(config, updatedConfig);

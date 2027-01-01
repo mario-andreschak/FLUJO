@@ -3,7 +3,8 @@
 import { Box, FormHelperText, IconButton, Stack, Tooltip } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
-import { ChoiceCards, Field, QuietButton } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { ChoiceCards, Field, Group, QuietButton } from '@/frontend/components/ui';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
@@ -11,7 +12,7 @@ import { useAgentEditor, useStep } from '../editor';
 import { helpersToPick } from '../helpersToPick';
 import { DEFAULT_AT_ONCE, atOnceOf, jobsOf, severalAgents, textOf, withJobs, writtenJobs } from '../stepValues';
 import InstructionsField from './InstructionsField';
-import { Choice, Group, NumberValue, SavedName } from './parts';
+import { Choice, NumberValue, SavedName } from './parts';
 import { Attached } from './StepApps';
 
 /** How many jobs the helper gets, from where, and whether they are done side by side. */
@@ -20,6 +21,12 @@ export default function HelperJobs({ step }: { step: FlowNode }) {
   const { values, set } = useStep(step);
   const jobs = jobsOf(values);
   const isInTurn = atOnceOf(values) === 1;
+  useHasControl('properties.concurrencyLimit', ...{
+    one: ['properties.mapOverList'],
+    list: ['properties.spawnBriefs'],
+    each: ['properties.mapOverList', 'properties.itemSplit'],
+    several: ['properties.parallelSubflowIds', 'properties.parallelSubflowIdsVar'],
+  }[jobs]);
   return (
     <>
       <ChoiceCards
@@ -120,7 +127,9 @@ function SeveralAgents({ step }: { step: FlowNode }) {
 export function JobsTogether({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { values, set } = useStep(step);
-  if (jobsOf(values) === 'one') return null;
+  const isOne = jobsOf(values) === 'one';
+  useHasControl(!isOne && 'properties.errorStrategy', !isOne && 'properties.joinSeparator');
+  if (isOne) return null;
   return (
     <Group title={t('agentStep.jobs.list')}>
       <Choice

@@ -338,7 +338,7 @@ describe('for somebody who may only look', () => {
   it('the list of agents offers only what looks', async () => {
     renderAgents({ agents: [report()] });
     click(await screen.findByRole('button', { name: 'More for Weekly report' }));
-    expect(namesOf('menuitem')).toEqual(['Share or copy', 'Copy link']);
+    expect(namesOf('menuitem')).toEqual(['Chat', 'All settings', 'Share or copy', 'Copy link']);
     expect(screen.getByRole('searchbox')).toBeEnabled();
   });
 });

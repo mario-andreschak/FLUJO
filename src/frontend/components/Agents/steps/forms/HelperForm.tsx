@@ -1,7 +1,8 @@
 'use client';
 
 import { Stack } from '@mui/material';
-import { ChoiceCards, PickField, QuietButton } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { CheckedField, ChoiceCards, Group, PickField, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { useAgentEditor, useStep } from '../editor';
@@ -11,7 +12,7 @@ import { inputOfHelper, jobsOf, shownOfHelper, textOf } from '../stepValues';
 import HelperJobs, { JobsTogether } from './HelperJobs';
 import InstructionsField from './InstructionsField';
 import SavedAnswer from './SavedAnswer';
-import { CheckedField, Choice, Group, NumberValue, Toggle } from './parts';
+import { Choice, NumberValue, Toggle } from './parts';
 
 const SESSION_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -25,6 +26,8 @@ export default function HelperForm({ step }: { step: FlowNode }) {
   const chosen = agents?.find(({ id }) => id === values.subflowId);
   const input = inputOfHelper(values);
   const jobs = jobsOf(values);
+  const isOwnTask = input === 'isolated' && jobs !== 'list';
+  useHasControl('properties.inputMode', 'properties.outputMode', jobs !== 'several' && 'properties.subflowId', isOwnTask && 'properties.promptTemplate');
   const choose = (id: string) => {
     const helper = agents?.find(item => item.id === id);
     if (helper) changeData(data => withValues({ ...data, label: helper.name }, { subflowId: id }));
@@ -55,7 +58,7 @@ export default function HelperForm({ step }: { step: FlowNode }) {
         ]}
         onChange={inputMode => set({ inputMode })}
       />
-      {input === 'isolated' && jobs !== 'list' && (
+      {isOwnTask && (
         <InstructionsField label={t('agentEdit.helper.task')} minRows={3} value={textOf(values.promptTemplate)} onChange={promptTemplate => set({ promptTemplate })} />
       )}
       <ChoiceCards
@@ -76,6 +79,15 @@ export function HelperOptions({ step }: { step: FlowNode }) {
   const { values, set } = useStep(step);
   const memory: Memory = values.sessionScope === 'per-run' || values.sessionScope === 'per-key' ? values.sessionScope : 'per-visit';
   const savesChat = values.saveConversation !== false;
+  const goesOn = savesChat && memory !== 'per-visit';
+  useHasControl(
+    'properties.saveConversation',
+    inputOfHelper(values) === 'isolated' && 'properties.allowCallerPrompt',
+    savesChat && 'properties.sessionScope',
+    savesChat && memory === 'per-key' && 'properties.sessionKey',
+    goesOn && 'properties.sessionInputMode',
+    goesOn && 'properties.sessionTurnCap',
+  );
   return (
     <Stack spacing={4}>
       <JobsTogether step={step} />
@@ -103,7 +115,7 @@ export function HelperOptions({ step }: { step: FlowNode }) {
               onChange={({ key }) => set({ sessionKey: key })}
             />
           )}
-          {memory !== 'per-visit' && (
+          {goesOn && (
             <>
               <Choice
                 label={t('agentEdit.helper.earlier')}

@@ -1,18 +1,20 @@
 'use client';
 
-import { ChoiceCards } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { ChoiceCards, Group } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { useStep } from '../editor';
 import { inputOfAi, outputOfAi, textOf } from '../stepValues';
 import InstructionsField from './InstructionsField';
-import { Group, Toggle } from './parts';
+import { Toggle } from './parts';
 
 /** What an AI step sees of the chat, and what the steps after it see of its work. */
 export default function InputAndOutput({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { values, set } = useStep(step);
   const input = inputOfAi(values);
+  useHasControl('properties.inputMode', 'properties.outputMode', ...(input === 'isolated' ? ['properties.isolatedPrompt', 'properties.allowCallerPrompt'] : []));
   return (
     <Group title={t('agentEdit.io')}>
       <ChoiceCards

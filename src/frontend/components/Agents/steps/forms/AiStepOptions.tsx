@@ -2,6 +2,8 @@
 
 import { Stack } from '@mui/material';
 import { MODEL_LEVEL_LABELS } from '@/frontend/components/models/levelLabels';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { Group } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
@@ -12,7 +14,7 @@ import { useAgentEditor, useStep } from '../editor';
 import AbilityOptions from './AbilityOptions';
 import InstructionParts from './InstructionParts';
 import SavedAnswer from './SavedAnswer';
-import { Choice, Group, NumberValue, Toggle } from './parts';
+import { Choice, NumberValue, Toggle } from './parts';
 
 const KB = 1024;
 const FIRST_OWN_SIZE_KB = 64;
@@ -22,20 +24,26 @@ const number = (value: unknown) => {
   return Number.isFinite(found) ? found : undefined;
 };
 
-export default function AiStepOptions({ step }: { step: FlowNode }) {
+/** Only an agent with memory has something these could be used on. */
+export function MemoryAbilities({ step }: { step: FlowNode }) {
   const { t } = useI18n();
+  const { agent } = useAgentEditor();
+  return agent.personaOwnership && <AbilityOptions step={step} title={t('agentEdit.abilities')} />;
+}
+
+export default function AiStepOptions({ step }: { step: FlowNode }) {
   return (
     <Stack spacing={4}>
       <Thinking step={step} />
       <Tools step={step} />
       <InstructionParts step={step} />
       <SavedAnswer step={step} />
-      <AbilityOptions step={step} title={t('agentEdit.abilities')} />
+      <MemoryAbilities step={step} />
     </Stack>
   );
 }
 
-function Thinking({ step }: { step: FlowNode }) {
+export function Thinking({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { models } = useAgentEditor();
   const { values, set } = useStep(step);
@@ -54,12 +62,18 @@ function Thinking({ step }: { step: FlowNode }) {
   ];
   const creativity = number(values.temperature);
   const { min, max } = can?.creativity ?? { min: 0, max: 2 };
+  const isOffered = ({ field, offered = [] }: typeof levels[number]) => offered.length > 0 || (typeof values[field] === 'string' && values[field] !== '');
+  useHasControl(
+    'properties.ultracode', 'properties.maxTurns', 'properties.maxTokens',
+    (can?.creativity || creativity !== undefined) && 'properties.temperature',
+    ...levels.filter(isOffered).map(({ field }) => `properties.${field}`),
+  );
   return (
     <Group title={t('agentEdit.thinking')}>
-      {levels.map(({ field, label, offered = [] }) => {
+      {levels.filter(isOffered).map(({ field, label, offered = [] }) => {
         const saved = values[field];
         const chosen = typeof saved === 'string' ? saved : '';
-        return (offered.length > 0 || chosen) && (
+        return (
           <Choice
             key={field}
             label={label}
@@ -108,10 +122,11 @@ function Thinking({ step }: { step: FlowNode }) {
   );
 }
 
-function Tools({ step }: { step: FlowNode }) {
+export function Tools({ step }: { step: FlowNode }) {
   const { t, formatNumber } = useI18n();
   const { values, set } = useStep(step);
   const limit = normalizeStepToolResultLimit(values.toolResultLimit);
+  useHasControl('properties.requireApprovalForWrites', 'properties.allowQuestion', 'properties.enableTodoTool', 'properties.toolLoading', 'properties.codeMode', 'properties.toolResultLimit');
   const sizes = { min: formatNumber(TOOL_RESULT_CUSTOM_MIN_KB), max: formatNumber(TOOL_RESULT_CUSTOM_MAX_KB) };
   return (
     <Group title={t('agentEdit.tools')}>

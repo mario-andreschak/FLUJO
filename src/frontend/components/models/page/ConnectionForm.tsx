@@ -5,6 +5,7 @@ import { Autocomplete, MenuItem, Stack, Typography, createFilterOptions } from '
 import { Failed } from '@/frontend/chat/setup/Failed';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
 import { profileLabel } from '@/frontend/components/models/providerLabel';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, MainButton, MenuHeading, QuietButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -68,6 +69,7 @@ export default function ConnectionForm({ model, isNew = false, draft = draftOf(m
   const isAzure = profile.adapter === 'azure';
   const isAntigravity = profile.adapter === 'antigravity-cli';
   const usualAddress = usualAddressOf(draft);
+  useHasControl('provider', 'adapter', 'name', 'ApiKey', profile.showBaseUrl && 'baseUrl', isAzure && 'azureApiVersion');
   const set = (next: ConnectionDraft) => { setFailed(undefined); setIsSaved(false); onDraft(next); };
 
   const offered = listed.kind === 'listed' && listed.models.length

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Link as TextLink } from '@mui/material';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -35,6 +36,7 @@ export default function ModelField({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { agent, models, connectAi } = useAgentEditor();
   const { values, changeData } = useStep(step);
+  useHasControl('properties.boundModel');
   const id = typeof values.boundModel === 'string' ? values.boundModel : '';
   const chosen = models?.find(model => model.id === id);
   const standIn = models && id && !chosen ? standInModel(models, agent.allowedModels) : undefined;

@@ -6,7 +6,8 @@ import { isSamePath } from '@/frontend/chat/setup/folders';
 import { LevelChooser } from '@/frontend/chat/setup/LevelChooser';
 import { folderName, type ProjectInfo } from '@/frontend/chat/setup/projects';
 import { useSetupServices } from '@/frontend/chat/setup/services';
-import { Fold } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { Fold, Group } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { POLICY_OF_LEVEL } from '@/shared/types/plannedExecution';
@@ -30,8 +31,9 @@ export default function WherePart({ draft: { workFolder, approvalPolicy, modelId
   const { value: known } = useReading('folders', projects, ['projects']);
   const folder = workFolder ? { path: workFolder, name: nameOfFolder(workFolder, known) } : undefined;
   const level = LEVELS[approvalPolicy];
+  useHasControl('workFolder', 'approvalPolicy');
   return (
-    <Stack spacing={0.5}>
+    <Stack spacing={3}>
       <Fold title={t('automations.form.choice', { what: t('chat.setup.folder'), chosen: folder?.name ?? t('chat.setup.noFolder') })}>
         <FolderChooser
           folder={folder}
@@ -39,10 +41,10 @@ export default function WherePart({ draft: { workFolder, approvalPolicy, modelId
           onChange={next => onChange({ workFolder: next?.path ?? null })}
         />
       </Fold>
-      <Fold title={level ? t('automations.form.choice', { what: t('chat.box.level'), chosen: t(`chat.box.level.${level}`) }) : t('chat.box.level')} defaultOpen={!level}>
-        {!level && <Typography variant="body2" sx={{ mb: 1 }}>{t('automations.form.endsWhenAsking')}</Typography>}
+      <Group title={t('chat.box.level')}>
+        {!level && <Typography variant="body2">{t('automations.form.endsWhenAsking')}</Typography>}
         <LevelChooser setup={{ level }} onChange={next => onChange({ approvalPolicy: POLICY_OF_LEVEL[next] })} />
-      </Fold>
+      </Group>
     </Stack>
   );
 }

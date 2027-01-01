@@ -1,3 +1,4 @@
+import type { Translator } from '@/frontend/i18n/core';
 import { compareNames } from '@/utils/shared/compareNames';
 
 export interface Named {
@@ -113,7 +114,30 @@ export const byOwnOrder = <Item>({ idOf, nameOf, isStarred, usual }: Pick<Lens<I
     || compareNames(nameOf(a), nameOf(b));
 };
 
+
 export const FOLDERS = 'folder';
+export const OWN_ORDER = 'own';
+
+/** What every list can be filtered, sorted and put together by, with what only this one has. */
+export function waysToLook<Item>({ nameOf, folderOf, isStarred, ...lens }: Lens<Item>, t: Translator): { facets: Facet<Item>[]; sorts: Sorting<Item>[]; groups: Grouping<Item>[] } {
+  return {
+    facets: [
+      ...lens.facets,
+      ...(isStarred ? [{ key: 'starred', label: t('ui.list.filter.marks'), valuesOf: (item: Item) => isStarred(item) ? [{ key: 'starred', label: t('ui.list.starred') }] : [], quick: ['starred'] }] : []),
+      { key: FOLDERS, label: t('ui.list.folder'), valuesOf: item => [{ key: folderOf(item), label: folderOf(item) || t('ui.list.noFolder') }] },
+    ],
+    sorts: [
+      { key: OWN_ORDER, label: t('ui.list.sort.own') },
+      { key: 'name', label: t('ui.list.sort.name'), compare: (a, b) => compareNames(nameOf(a), nameOf(b)) },
+      ...lens.sorts,
+    ],
+    groups: [
+      { key: FOLDERS, label: t('ui.list.folder'), of: item => ({ key: folderOf(item), label: folderOf(item) }) },
+      ...lens.groups,
+      { key: 'none', label: t('ui.list.group.none') },
+    ],
+  };
+}
 
 /** `firstId` stands above everything, also above the starred ones, and outside of its folder. */
 export function sectionsOf<Item>(items: readonly Item[], { lens, sort, group, rankOf, firstId }: {

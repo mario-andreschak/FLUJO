@@ -3,12 +3,11 @@
 import { useState } from 'react';
 import { Stack } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
-import { ItemRow, QuietButton } from '@/frontend/components/ui';
+import { Group, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { WayMenu } from './AddStep';
 import { useAgentEditor } from './editor';
-import { Group } from './forms/parts';
 import { ownWaysOf } from './instructions';
 import { StepIcon } from './stepLook';
 import { stepsBefore, waysFrom } from './stepTree';

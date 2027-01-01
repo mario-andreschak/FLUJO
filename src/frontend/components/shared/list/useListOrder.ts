@@ -30,11 +30,13 @@ export function useListOrder(list: OrderedList) {
     isRead: value !== undefined || failure !== undefined,
     rankOf: useCallback((id: string) => ranks.get(id) ?? Infinity, [ranks]),
     folderOf: useCallback((id: string) => saved.folders?.[id] ?? '', [saved]),
-    /** `ids` are all there are, in the order they stand in now. */
-    move: (ids: readonly string[], move: Move, holdsFolders = false) => save({
-      order: movedIn(ids, move),
-      ...(holdsFolders ? { folders: { ...saved.folders, ...(move.folder === undefined ? {} : Object.fromEntries(move.ids.map(id => [id, move.folder ?? '']))) } } : saved.folders ? { folders: saved.folders } : {}),
-    }),
+    /** `ids` are all there are, in the order they stand in now. Answers how to take it back. */
+    move: (ids: readonly string[], move: Move, holdsFolders = false) => {
+      const { folder } = move;
+      const filed = holdsFolders && folder !== undefined ? Object.fromEntries(move.ids.map(id => [id, folder])) : {};
+      save({ order: movedIn(ids, move), ...(holdsFolders || saved.folders ? { folders: { ...saved.folders, ...filed } } : {}) });
+      return () => save(saved);
+    },
     notSaved,
     forgetNotSaved: () => setNotSaved(undefined),
   };

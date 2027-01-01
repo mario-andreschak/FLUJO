@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Autocomplete, Box, Stack, Typography } from '@mui/material';
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -67,6 +68,7 @@ export default function AppChangeStart({ config, onChange }: AppChangeStartProps
   const offer = useReading(serverName ? `tools of ${serverName}` : null, () => toolsOf(serverName), ['servers']);
   const tools = offer.value;
   const tool = tools?.find(({ name }) => name === toolName);
+  useHasControl(tool && 'trigger.args');
 
   return (
     <Stack spacing={1.5}>

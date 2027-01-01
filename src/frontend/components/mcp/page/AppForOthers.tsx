@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Stack, Switch } from '@mui/material';
 import { copyText } from '@/frontend/utils/copyText';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
@@ -15,6 +16,7 @@ import PlainText from './PlainText';
 export default function AppForOthers({ app, onChange }: { app: AppConfig; onChange: (changes: AppChanges) => void }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState<'address' | 'json'>();
+  useHasControl('exposeAsMcpServer');
   const { origin } = window.location;
   const address = withWorkspaceUrl(`${origin}/mcp-proxy/${encodeURIComponent(app.name)}`);
   const copy = (what: 'address' | 'json', text: string) => void copyText(text).then(isCopied => setCopied(isCopied ? what : undefined));

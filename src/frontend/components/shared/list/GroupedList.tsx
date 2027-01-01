@@ -7,19 +7,15 @@ import DragIndicatorRounded from '@mui/icons-material/DragIndicatorRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import FolderOffOutlined from '@mui/icons-material/FolderOffOutlined';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
-import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { ChosenBar, inMoreMenuOrder, LongList, MenuAt, MoreMenu, PickRow, placeAt, QuietButton, useOffered, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useFocusRow } from '@/frontend/hooks/useFocusRow';
 import { fieldOf, isShortcut } from '@/frontend/utils/keyboard';
-import FolderAssignMenu from '../FolderAssignMenu';
-import FolderName from '../FolderName';
-import { FOLDERS, type Section } from './lens';
+import type { Section } from './lens';
 import ListTools from './ListTools';
-import { moveTo, stepOf, type Move } from './moves';
-import PlaceSheet from './PlaceSheet';
+import { moveTo, type Move } from './moves';
 import type { Choosing } from './useChoosing';
-import type { ListView } from './useListView';
+import { useMoving, type MovingProps } from './useMoving';
 
 export interface RowParts {
   isOpen: boolean;
@@ -28,18 +24,12 @@ export interface RowParts {
   onSelect: () => void;
 }
 
-export interface GroupedListProps<Item> {
-  view: ListView<Item>;
+export interface GroupedListProps<Item> extends MovingProps<Item> {
   choosing: Choosing;
   openId?: string;
   /** The row that gets the focus as soon as it is there. */
   focusId?: string;
   onFocused?: () => void;
-  folders: readonly string[];
-  /** Another place or another folder. Missing where nothing can be moved. */
-  onMove?: (move: Move) => void;
-  /** Things that are not finished yet have no place of their own. */
-  canMove?: (item: Item) => boolean;
   /** What can be done with one, or with all chosen ones. The list adds their place and folder by itself. */
   menuOf: (items: readonly Item[]) => MoreMenuItem[];
   /** What can be done with the whole list. */
@@ -96,22 +86,15 @@ function DropPlace({ icon, label, onOver, onDrop }: { icon: ReactNode; label: st
  */
 export default function GroupedList<Item>({ view, choosing, openId, focusId, onFocused = () => undefined, folders, onMove, canMove = () => true, menuOf, more, above, aboutChosen, nothing, children }: GroupedListProps<Item>) {
   const { t, tp, formatNumber } = useI18n();
-  const isLookOnly = useIsLookOnly();
   const { items: all, lens, sections, isClosed, firstId, canReorder, canFile } = view;
   const { idOf, nameOf, folderOf } = lens;
-  const move = isLookOnly || !onMove ? undefined : (wanted: Move) => {
-    onMove(wanted);
-    if (wanted.folder && !canFile) view.setGroup(FOLDERS);
-  };
+  const { move, step, entriesOf, nameFolder, windows } = useMoving({ view, folders, onMove, canMove });
   const list = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
   const dragged = useRef<Item[]>([]);
   const mark = useDropMark();
   const [inHand, setInHand] = useState<readonly Item[]>([]);
   const [menu, setMenu] = useState<{ place: PopoverProps['anchorEl']; items: readonly Item[] }>();
-  const [folderFor, setFolderFor] = useState<{ place: PopoverProps['anchorEl']; items: readonly Item[] }>();
-  const [placing, setPlacing] = useState<readonly Item[]>();
-  const [naming, setNaming] = useState<{ ids: readonly string[]; folder?: string }>();
   useFocusRow(list, { attribute: 'data-row-id', focusId, onFocused, shown: sections });
 
   const lines = sections.flatMap((section): Line<Item>[] => [
@@ -159,17 +142,11 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
     setTimeout(() => setInHand(dragged.current));
   };
 
-  const step = (id: string, direction: -1 | 1) => canReorder ? stepOf(sections, id, direction, lens, firstId) : undefined;
   const entries = (items: readonly Item[]): MoreMenuItem[] => {
     const ids = items.map(idOf);
-    const canAllMove = move !== undefined && items.length > 0 && items.every(canMove);
-    const [up, down] = canAllMove && ids.length === 1 ? [step(ids[0], -1), step(ids[0], 1)] : [];
     return [
       ...menuOf(items),
-      ...(up ? [{ key: 'up', label: t('ui.list.up'), onSelect: () => move?.(up) }] : []),
-      ...(down ? [{ key: 'down', label: t('ui.list.down'), onSelect: () => move?.(down) }] : []),
-      ...(canAllMove && canReorder && all.length > ids.length + 1 ? [{ key: 'place', label: t('ui.list.place'), onSelect: () => setPlacing(items) }] : []),
-      ...(canAllMove ? [{ key: 'folder', label: t('ui.list.folder'), onSelect: (button?: HTMLElement) => setFolderFor({ place: button ?? menu?.place, items }) }] : []),
+      ...entriesOf(items, menu?.place),
       ...(choosing.chosen || !ids.every(choosing.canChoose) ? [] : [{ key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => choosing.start(ids) }]),
     ];
   };
@@ -177,7 +154,7 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
   const folderEntries = (folder: string): MoreMenuItem[] => [
     { key: 'choose', label: t('ui.list.folder.choose'), onSelect: () => choosing.start(view.idsIn(folder)) },
     ...(move ? [
-      { key: 'rename', label: t('ui.list.folder.rename'), onSelect: () => setNaming({ ids: view.idsIn(folder), folder }) },
+      { key: 'rename', label: t('ui.list.folder.rename'), onSelect: () => nameFolder({ ids: view.idsIn(folder), folder }) },
       { key: 'dissolve', label: t('ui.list.folder.dissolve'), onSelect: () => move({ ids: view.idsIn(folder), folder: '' }) },
     ] : []),
   ];
@@ -232,8 +209,8 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
         onKeyDown={(event: KeyboardEvent) => {
           if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || !canDrag) return;
           event.preventDefault();
-          const next = step(id, event.key === 'ArrowUp' ? -1 : 1);
-          if (next) move?.(next);
+          const next = step(item, event.key === 'ArrowUp' ? -1 : 1);
+          if (next) move?.(next, true);
         }}
         sx={{
           position: 'relative', display: 'flex', alignItems: 'center', minWidth: 0,
@@ -261,12 +238,11 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
     onDrop: () => {
       const ids = dragged.current.map(idOf);
       end();
-      if (folder) setNaming({ ids });
+      if (folder) nameFolder({ ids });
       else move?.({ ids, folder: '' });
     },
   });
   const menuName = menu?.items.length === 1 ? t('ui.list.moreFor', { name: nameOf(menu.items[0]) }) : t('ui.list.chosenBar');
-  const folderNow = new Set(folderFor?.items.map(folderOf));
 
   return (
     <Box
@@ -319,27 +295,7 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
       )}
       <Box ref={picture} aria-hidden="true" sx={{ position: 'absolute', left: -9999, top: 0, maxWidth: 260, px: 1.5, py: 1, borderRadius: 1, bgcolor: 'primary.main', color: 'primary.contrastText', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }} />
       <MenuAt label={menuName} items={menu ? entries(menu.items) : []} place={menu?.place} onClose={() => setMenu(undefined)} />
-      <FolderAssignMenu
-        anchorEl={folderFor?.place}
-        open={folderFor !== undefined}
-        currentFolder={folderNow.size === 1 ? [...folderNow][0] || undefined : undefined}
-        folders={[...folders]}
-        onClose={() => setFolderFor(undefined)}
-        onAssign={folder => move?.({ ids: folderFor?.items.map(idOf) ?? [], folder: folder ?? '' })}
-      />
-      {placing && (
-        <PlaceSheet
-          items={placing}
-          all={all}
-          lens={lens}
-          onPlace={target => {
-            setPlacing(undefined);
-            move?.({ ids: placing.map(idOf), folder: folderOf(target), near: { id: idOf(target), side: 'below' } });
-          }}
-          onClose={() => setPlacing(undefined)}
-        />
-      )}
-      {naming && <FolderName name={naming.folder} onName={folder => move?.({ ids: naming.ids, folder })} onClose={() => setNaming(undefined)} />}
+      {windows}
     </Box>
   );
 }
