@@ -1156,6 +1156,13 @@ function errorEvent(
   };
 }
 
+/** The first talk among a few that somebody asked for and that has not been held. */
+function groupWanted(events: readonly MeetingEvent[]) {
+  const over = new Set(events.flatMap((event) => (event.type === 'breakout:completed' ? [event.childMeetingId] : [])));
+  return events.find((event): event is Extract<MeetingEvent, { type: 'breakout:queued' }> =>
+    event.type === 'breakout:queued' && !over.has(event.eventId));
+}
+
 function activeVoters(meeting: MeetingRecord): MeetingParticipant[] {
   return meeting.participants.filter((participant) =>
     participant.status !== 'left' && participant.status !== 'error');
@@ -2835,7 +2842,7 @@ export class MeetingEngine {
     };
     const answerThePerson = async () => {
       while (!isStopped()) {
-        const answers = await hold(() => this.notReachedBy(meeting, segmentStartSeq, handle), 'discussion');
+        const answers = await hold(now => this.notReachedBy(now, segmentStartSeq, handle), 'discussion');
         if (isStopped() || !answers.attemptedCount) return;
         acceptOutcome(answers, false);
       }
@@ -2914,6 +2921,7 @@ export class MeetingEngine {
 
     let finalized: MeetingRecord | undefined;
     while (!finalized) {
+      if (!onlyOne) meeting = await this.talkInGroups(meeting, segmentStartSeq, handle);
       await answerThePerson();
       if (isStopped()) return this.endCancelledRun(meeting.id, handle);
       finalized = await this.finalize(meeting, handle, { segmentStartSeq, terminationReason, acceptedMotion, onlyOne });
@@ -2924,7 +2932,7 @@ export class MeetingEngine {
     return finalized;
   }
 
-  /** Ends the meeting. Undefined when the person wrote something at the last moment that somebody still has to answer. */
+  /** Ends the meeting. Undefined when the person wrote or asked for something at the last moment that is still to be done. */
   private async finalize(meeting: MeetingRecord, handle: RuntimeHandle, { segmentStartSeq, terminationReason, acceptedMotion, onlyOne }: {
     segmentStartSeq: number;
     terminationReason: string;
@@ -2941,6 +2949,7 @@ export class MeetingEngine {
         throw new Error('A Persona reservation lease was lost during the meeting.');
       }
       if ((await this.notReachedBy(latest, segmentStartSeq, handle)).length) return undefined;
+      if (!onlyOne && groupWanted(await readMeetingEvents(latest.id, { fromSeq: segmentStartSeq + 1 }))) return undefined;
       latest.status = 'completed';
       latest.phase = 'completed';
       latest.completedAt = Date.now();
@@ -2970,14 +2979,18 @@ export class MeetingEngine {
     });
   }
 
-  /** Whoever can still answer something the person wrote that has not reached them: it came when their last turn was over. */
+  /** Whoever can still answer or vote on something of the person that has not reached them: it came when their last turn was over. */
   private async notReachedBy(meeting: MeetingRecord, sinceSeq: number, handle: RuntimeHandle): Promise<MeetingParticipant[]> {
-    const written = (await readMeetingEvents(meeting.id, { fromSeq: sinceSeq + 1 })).filter((event): event is PersonsMessageEvent =>
-      event.type === 'moderator:intervention' && !event.fromTeam);
+    const events = await readMeetingEvents(meeting.id, { fromSeq: sinceSeq + 1 });
+    const written = events.filter((event): event is PersonsMessageEvent => event.type === 'moderator:intervention' && !event.fromTeam);
+    const open = new Set(meeting.motions.filter(({ status, proposedByParticipantId }) => status === 'open' && !proposedByParticipantId).map(({ id }) => id));
+    const putToVote = events.findLast((event) => event.type === 'motion:opened' && open.has(event.motion.id))?.seq ?? -1;
     const seats = await Promise.all(meeting.participants.map(async (seat) => {
       const missed = written.filter((event) => event.seq > seat.lastDeliveredSeq && isFor(event, seat.id)
         && (event.to === seat.id || !isModerated(meeting) || seat.id !== meeting.moderatorParticipantId));
-      if (!missed.length || !canTakeTurn(seat) || (seat.personaId && !this.hasReservation(handle, seat.id))) return [];
+      const hasToVote = putToVote > seat.lastDeliveredSeq;
+      if ((!missed.length && !hasToVote) || !canTakeTurn(seat) || (seat.personaId && !this.hasReservation(handle, seat.id))) return [];
+      if (hasToVote) return [seat];
       const heard = new Set((await loadConversationState(seat.conversationId))?.messages.map(({ id }) => id));
       return missed.every((event) => heard.has(messageIdFor(event, seat.id))) ? [] : [seat];
     }));
@@ -3002,9 +3015,7 @@ export class MeetingEngine {
     let now = meeting;
     for (;;) {
       const events = await readMeetingEvents(now.id, { fromSeq: sinceSeq + 1 });
-      const over = new Set(events.flatMap((event) => (event.type === 'breakout:completed' ? [event.childMeetingId] : [])));
-      const wanted = events.find((event): event is Extract<MeetingEvent, { type: 'breakout:queued' }> =>
-        event.type === 'breakout:queued' && !over.has(event.eventId));
+      const wanted = groupWanted(events);
       if (!wanted || handle.cancelRequested || now.status === 'cancelled') return now;
       const group = { participantIds: wanted.participantIds, topic: wanted.topic };
       const held = events.filter((event) => event.type === 'round:started' && event.seq > wanted.seq && isDeepStrictEqual(event.round.group, group));
