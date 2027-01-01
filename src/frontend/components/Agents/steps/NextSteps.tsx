@@ -15,12 +15,14 @@ import { stepName } from './stepWords';
 import { canBranch } from './wayEdits';
 import { leadsToInWords, ruleInWords } from './wayWords';
 
+export const hasNextSteps = (step: FlowNode) => canBranch(step) && step.data.type !== 'human';
+
 /** Where the agent goes after this step, and another way for some cases. What comes after a person stands with the answers. */
 export default function NextSteps({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { agent, apps, open } = useAgentEditor();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  if (!canBranch(step) || step.data.type === 'human') return null;
+  if (!hasNextSteps(step)) return null;
   const words = ownWaysOf(agent, step);
   const ways = waysFrom(agent, step.id);
   const before = stepsBefore(agent, step.id);
