@@ -223,7 +223,7 @@ describe('bash run (foreground)', () => {
     const r = await bashCallTool('run', { command, timeout: 1 });
     expect(r.isError).toBe(true);
     expect(text(r)).toContain('timedOut');
-  }, 20000);
+  });
 
   (isWin ? it.skip : itWithRealShell)('also ends a program that ignores the stop signal and outlives the shell', async () => {
     const command = `trap '' TERM; sleep 60 </dev/null >/dev/null 2>&1 & trap - TERM; echo "left $!"; sleep 60`;
@@ -232,7 +232,7 @@ describe('bash run (foreground)', () => {
     expect(left).toBeDefined();
     const state = () => spawnSync('ps', ['-o', 'stat=', '-p', left!], { encoding: 'utf8' }).stdout.trim();
     await waitUntil(() => !state() || state().startsWith('Z'), { waitingFor: 'the program the shell left behind to end' });
-  }, 20000);
+  });
 
   itWithRealShell('normalizes CRLF to LF when requested', async () => {
     const r = await bashCallTool('run', { command: 'echo hi', normalizeNewlines: true });
@@ -852,7 +852,7 @@ describe('bash background sessions', () => {
     const list = parse(await bashCallTool('list_sessions', {}));
     const ids = (list.sessions as Array<{ sessionId: string }>).map((s) => s.sessionId);
     expect(ids).toContain(start.sessionId);
-  }, 20000);
+  });
 
   it('supports full, delta, and no-output wait results', async () => {
     mockCompletedChild('wait-output-marker');
@@ -1015,7 +1015,7 @@ describe('bash background sessions', () => {
     expect(killed).toEqual(expect.objectContaining({ killed: true, running: false }));
     const waited = parse(await bashCallTool('wait', { sessionId: start.sessionId as string, timeout: 10 }));
     expect(waited.running).toBe(false);
-  }, 25000);
+  });
 
   it('cancels a wait call without killing or orphaning the background session', async () => {
     mockNeverClosingChild();
@@ -1054,7 +1054,7 @@ describe('bash background sessions', () => {
 
     const waited = parse(await bashCallTool('wait', { sessionId, timeout: 10 }, undefined, ownerA));
     expect(waited.output as string).toContain('scoped');
-  }, 20000);
+  });
 
   it('errors on an unknown session id', async () => {
     const r = await bashCallTool('status', { sessionId: 'does-not-exist' });

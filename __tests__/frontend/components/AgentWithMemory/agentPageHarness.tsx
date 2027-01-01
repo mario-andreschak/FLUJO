@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, configure, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import AgentWithMemory from '@/frontend/components/AgentWithMemory';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
@@ -15,9 +15,6 @@ import { chatsOfNote } from '@/shared/utils/chatsOfNote';
 import { wordSearch } from '@/utils/shared/wordSearch';
 import type { TrashEntry } from '@/shared/types/trash';
 import { withMissing } from '../../../helpers/missingThings';
-
-/** On a busy machine a long list needs more than the second the library waits. The time of the test itself still ends it. */
-configure({ asyncUtilTimeout: 30_000 });
 
 /** jsdom has no scrolling. */
 Element.prototype.scrollIntoView = () => undefined;

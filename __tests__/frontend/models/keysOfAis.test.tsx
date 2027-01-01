@@ -1,5 +1,5 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
-import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { getModelService } from '@/frontend/services/model';
 import type { KeyAnswer } from '@/shared/types/model/keyCheck';
@@ -14,7 +14,6 @@ jest.mock('next/navigation', () => {
   };
 });
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
-configure({ asyncUtilTimeout: 5_000 });
 
 const saysAboutKeys = (answer: KeyAnswer) => jest.spyOn(getModelService(), 'checkSavedKey').mockResolvedValue(answer);
 const field = () => screen.findByLabelText('Key');

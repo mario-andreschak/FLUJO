@@ -49,7 +49,6 @@ import { MCPServerConfig, type MCPStdioConfig } from "@/shared/types/mcp";
 import { endStdioServer, endStdioServersNow } from "@/backend/services/mcp/stdioProcess";
 import { killProcessTreeAndWait } from "@/utils/process/killProcessTree";
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
-import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
 import { endIfRunning, isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -308,7 +307,7 @@ describe("safelyCloseClient graceful shutdown", () => {
 
     expect(child.signalCode).toBeNull(); // not SIGTERM/SIGKILLed
     expect(child.exitCode).toBe(0); // exited on its own terms
-  }, Math.max(20_000, PRIVATE_READ_TEST_MS));
+  });
 
   it("skips the wait entirely when the child has already exited", async () => {
     const events: string[] = [];
@@ -385,7 +384,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       const { client } = await startWrapped("stays");
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
       await endsEverything();
-    }, PRIVATE_READ_TEST_MS);
+    });
 
     it("ends them too when the SDK closes the connection itself, as after a failed connect", async () => {
       const { transport, client } = await startWrapped("stays");
@@ -393,19 +392,19 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
       await endsEverything();
       await closed;
-    }, PRIVATE_READ_TEST_MS);
+    });
 
     it("ends everything at once when FLUJO itself ends", async () => {
       await startWrapped("stays");
       await endStdioServersNow();
       await endsEverything();
-    }, PRIVATE_READ_TEST_MS);
+    });
 
     it("ends the tool when only its wrapper leaves on request", async () => {
       const { client } = await startWrapped("leaves");
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
       await endsEverything();
-    }, PRIVATE_READ_TEST_MS);
+    });
 
     it("ends the tool when its wrapper was already gone", async () => {
       const { client, wrapper } = await startWrapped("stays");
@@ -414,7 +413,7 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       await gone;
       await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
       await endsEverything();
-    }, PRIVATE_READ_TEST_MS);
+    });
 
     it("ends what a server leaves behind that ends without being asked, but not what stands apart from it", async () => {
       const { wrapper } = await startWrapped("abandons");
@@ -424,6 +423,6 @@ describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]]
       await endStdioServer(wrapper, patience);
       const standsApart = process.platform === "win32" ? [] : [pids[2]];
       expect(pids.filter(isRunning)).toEqual(standsApart);
-    }, PRIVATE_READ_TEST_MS);
+    });
   },
 );

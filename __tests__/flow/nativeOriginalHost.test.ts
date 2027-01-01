@@ -352,7 +352,7 @@ afterEach(async () => {
   if (failures.length) throw new AggregateError(failures, 'Native fixture cleanup did not settle.');
   if (previousData === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previousData;
   await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-}, NATIVE_CASE_MS);
+});
 
 async function withClaim(task: (input: FlowRunInput, goalId: string) => Promise<void>,
   after?: (personaId: string, goalId: string) => Promise<void>, production: false | 'no-handoff' | 'handoff' | 'handoff-refusal' | 'child' | 'child-refusal' | 'no-handoff-refusal' = false,

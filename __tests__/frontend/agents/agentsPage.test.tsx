@@ -353,10 +353,10 @@ describe('the page of an agent', () => {
     type(name, 'Monthly report');
     fireEvent.keyDown(name, { key: 'Enter' });
     expect(button('Monthly report')).toHaveFocus();
-    await waitFor(() => expect(flujo.agents[0].name).toBe('Monthly report'), { timeout: 3_000 });
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Monthly report'));
     click(button('More for Monthly report'));
     click(screen.getByRole('menuitem', { name: 'Undo' }));
-    await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'), { timeout: 3_000 });
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'));
   });
 
   it('takes back with the key what was done last, on this page or beside it', async () => {
@@ -382,7 +382,7 @@ describe('the page of an agent', () => {
     expect(button('Monthly report')).toBeInTheDocument();
     column.unmount();
     undoKey();
-    await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'), { timeout: 3_000 });
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Weekly report'));
   });
 
   it('changes name and description on a phone in a sheet with room for both', async () => {
@@ -396,7 +396,7 @@ describe('the page of an agent', () => {
       type(name, 'Monthly report');
       type(sheet.getByRole('textbox', { name: 'What this agent does' }), 'Writes the report');
       expect(fireEvent.keyDown(name, { key: 'Enter' })).toBe(false);
-      await waitFor(() => expect(flujo.agents[0]).toMatchObject({ name: 'Monthly report', description: 'Writes the report' }), { timeout: 3_000 });
+      await waitFor(() => expect(flujo.agents[0]).toMatchObject({ name: 'Monthly report', description: 'Writes the report' }));
       click(await screen.findByRole('button', { name: 'Monthly report' }));
       const again = within(await screen.findByRole('dialog', { name: 'Name and description' }));
       type(again.getByRole('textbox', { name: 'Name of the agent' }), ' ');
@@ -413,7 +413,7 @@ describe('the page of an agent', () => {
     flujo.agents = [{ ...flujo.agents[0], description: 'From another window' }];
     click(button('Add a step'));
     click(within(screen.getByRole('menu')).getByText('Ask me'));
-    await waitFor(() => expect(flujo.agents[0].nodes).toHaveLength(4), { timeout: 3_000 });
+    await waitFor(() => expect(flujo.agents[0].nodes).toHaveLength(4));
     expect(flujo.agents[0].description).toBe('From another window');
   });
 
@@ -421,7 +421,7 @@ describe('the page of an agent', () => {
     const { flujo } = renderAgents({ agents: [report()], models: [ai('GPT'), ai('Claude')], address: page });
     click(await screen.findByRole('button', { name: 'Add a step' }));
     click(within(screen.getByRole('menu')).getByText('An AI does what you write.'));
-    await waitFor(() => expect(flujo.agents[0].nodes).toHaveLength(4), { timeout: 3_000 });
+    await waitFor(() => expect(flujo.agents[0].nodes).toHaveLength(4));
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel).filter(Boolean)).toEqual(['Claude', 'Claude']);
   });
 
@@ -434,7 +434,7 @@ describe('the page of an agent', () => {
     type(screen.getByRole('textbox', { name: 'Wait up to' }), '');
     expect(screen.queryByRole('combobox', { name: 'Without an answer in time' })).not.toBeInTheDocument();
     expect(screen.getByText('Empty: waits until somebody answers.')).toBeInTheDocument();
-    await waitFor(() => expect(valuesOf(flujo.agents[0], 'ask')).toEqual({ mode: 'approval', prompt: 'Send?' }), { timeout: 3_000 });
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'ask')).toEqual({ mode: 'approval', prompt: 'Send?' }));
   });
 
   it('shows everything an AI is told as the switches stand now', async () => {
@@ -486,7 +486,7 @@ describe('the page of an agent', () => {
     expect(await screen.findByRole('textbox', { name: 'What should it do?' })).toHaveTextContent(/^Write it\.$/);
     click(button('Add a step after Write'));
     click(within(screen.getByRole('menu')).getByText('An AI does what you write.'));
-    await waitFor(() => expect(flujo.agents[0].nodes).toHaveLength(5), { timeout: 3_000 });
+    await waitFor(() => expect(flujo.agents[0].nodes).toHaveLength(5));
     click(button(/^Write/));
     expect(await screen.findByRole('textbox', { name: 'What should it do?' })).toHaveTextContent(/^Write it\.$/);
   });
@@ -498,7 +498,7 @@ describe('the page of an agent', () => {
     expect(screen.queryByRole('button', { name: /^Check/ })).not.toBeInTheDocument();
     click(button(/^Undo/));
     expect(screen.getByRole('button', { name: /^Check/ })).toBeInTheDocument();
-    await waitFor(() => expect(valuesOf(flujo.agents[0], 'check')).toMatchObject({ promptTemplate: expect.stringContaining('Check it.') }), { timeout: 3_000 });
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'check')).toMatchObject({ promptTemplate: expect.stringContaining('Check it.') }));
   });
 
   it('has a way to instructions for every step', async () => {
@@ -534,9 +534,9 @@ describe('the page of an agent', () => {
     type(screen.getByRole('textbox', { name: 'Name of this step' }), 'Mine');
     await act(async () => answer({ ...steps(), nodes: steps().nodes.map(node => node.id === 'check' ? { ...node, data: { ...node.data, label: 'By the AI' } } : node) }));
     const names = () => flujo.agents[0].nodes.map(({ data }) => data.label);
-    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['Mine', 'By the AI'])), { timeout: 3_000 });
+    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['Mine', 'By the AI'])));
     click(button(/^Undo/));
-    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['Mine', 'Check'])), { timeout: 3_000 });
+    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['Mine', 'Check'])));
   });
 
   it('keeps what was written when an older version is used, and Undo brings it back', async () => {
@@ -548,11 +548,11 @@ describe('the page of an agent', () => {
     click(screen.getByRole('tab', { name: 'Versions' }));
     click(await screen.findByRole('button', { name: 'Use this version' }));
     const nameOf = (flow: Flow) => flow.nodes.find(({ id }) => id === 'write')?.data.label;
-    await waitFor(() => expect(nameOf(flujo.agents[0])).toBe('Write'), { timeout: 3_000 });
+    await waitFor(() => expect(nameOf(flujo.agents[0])).toBe('Write'));
     expect(saveChanges.mock.calls.map(([before, , options]) => [nameOf(before), options?.keepsVersion])).toContainEqual(['Twenty minutes of work', true]);
     expect(screen.getByText(/^Back to the version of/)).toBeInTheDocument();
     click(button(/^Undo/));
-    await waitFor(() => expect(nameOf(flujo.agents[0])).toBe('Twenty minutes of work'), { timeout: 3_000 });
+    await waitFor(() => expect(nameOf(flujo.agents[0])).toBe('Twenty minutes of work'));
   });
 
   it('says who changed the same at the same time, and takes mine back', async () => {
@@ -561,15 +561,15 @@ describe('the page of an agent', () => {
     const field = screen.getByRole('textbox', { name: 'Name of the agent' });
     fireEvent.change(field, { target: { value: 'Mine' } });
     fireEvent.blur(field);
-    await waitFor(() => expect(flujo.agents[0].name).toBe('Mine'), { timeout: 3_000 });
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Mine'));
     flujo.agents = [{ ...flujo.agents[0], name: 'Theirs', updatedAt: 5 }];
     jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([
       { versionId: 'v', savedAt: 5, madeAt: 4, name: 'Mine', nodeCount: 3, edgeCount: 2, replaced: { places: [['name']], by: 'Mia' } },
     ]);
     act(() => stream.changed('agents'));
-    expect(await screen.findByText('Mia changed the same: Name. Yours is kept under Versions.', undefined, { timeout: 5_000 })).toBeInTheDocument();
+    expect(await screen.findByText('Mia changed the same: Name. Yours is kept under Versions.')).toBeInTheDocument();
     click(button('Take mine'));
-    await waitFor(() => expect(flujo.agents[0].name).toBe('Mine'), { timeout: 3_000 });
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Mine'));
     expect(screen.queryByText(/changed the same/)).not.toBeInTheDocument();
   });
 
@@ -607,7 +607,7 @@ describe('the page of an agent', () => {
     type(creativity, '7');
     expect(screen.getByText('Enter a number from 0 to 2.')).toBeInTheDocument();
     type(creativity, '0,7');
-    await waitFor(() => expect(valuesOf(flujo.agents[0], 'write')).toEqual({ boundModel: 'Claude', promptTemplate: 'Write it.', temperature: 0.7 }), { timeout: 3_000 });
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'write')).toEqual({ boundModel: 'Claude', promptTemplate: 'Write it.', temperature: 0.7 }));
   });
 
   it('brings a removed question back with Undo', async () => {
@@ -619,7 +619,7 @@ describe('the page of an agent', () => {
     expect(screen.queryByRole('button', { name: 'More for Which city?' })).not.toBeInTheDocument();
     click(button(/^Undo/));
     expect(screen.getByRole('button', { name: 'More for Which city?' })).toBeInTheDocument();
-    await waitFor(() => expect(valuesOf(flujo.agents[0], 'ask')).toMatchObject({ fields }), { timeout: 3_000 });
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'ask')).toMatchObject({ fields }));
   });
 
   it('names the agent the way back leads to', async () => {
@@ -647,7 +647,7 @@ describe('the page of an agent', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'It looks like it comes from' }));
     click(await screen.findByRole('option', { name: 'The agent' }));
     await act(async () => answer());
-    await waitFor(() => expect(valuesOf(flujo.agents[0], 'fixed')).toMatchObject({ entries: [{ result: '"Found"' }, { role: 'assistant', content: 'Old' }] }), { timeout: 3_000 });
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'fixed')).toMatchObject({ entries: [{ result: '"Found"' }, { role: 'assistant', content: 'Old' }] }));
   });
 
   it('gives a step an app that does not answer yet, with all its tools', async () => {
@@ -657,7 +657,7 @@ describe('the page of an agent', () => {
     click(await screen.findByRole('menuitem', { name: /calendar/ }));
     expect(screen.getByRole('button', { name: 'Remove calendar' })).toBeInTheDocument();
     const added = () => flujo.agents[0].nodes.find(({ data }) => data.type === 'mcp')?.data.properties;
-    await waitFor(() => expect(added()).toMatchObject({ boundServer: 'calendar' }), { timeout: 3_000 });
+    await waitFor(() => expect(added()).toMatchObject({ boundServer: 'calendar' }));
     expect(added()).not.toHaveProperty('enabledTools');
   });
 
@@ -665,7 +665,7 @@ describe('the page of an agent', () => {
     const { flujo } = renderAgents({ agents: [report()], apps: [app('calendar')], address: `${page}&step=write` });
     click(await screen.findByRole('button', { name: 'Add an app' }));
     click(await screen.findByRole('menuitem', { name: /calendar/ }));
-    await waitFor(() => expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundServer?: string } | undefined)?.boundServer)).toContain('calendar'), { timeout: 3_000 });
+    await waitFor(() => expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundServer?: string } | undefined)?.boundServer)).toContain('calendar'));
     const remove = screen.getByRole('button', { name: 'Remove calendar' });
     act(() => remove.focus());
     click(remove);
@@ -741,7 +741,7 @@ describe('choosing for a step', () => {
     expect(field).toHaveValue('5');
     expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['AI 5', 'Connect another AI…']);
     click(screen.getByRole('option', { name: 'AI 5' }));
-    await waitFor(() => expect(valuesOf(flujo.agents[0], 'write')).toMatchObject({ boundModel: 'AI 5' }), { timeout: 5_000 });
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'write')).toMatchObject({ boundModel: 'AI 5' }));
   });
 
   it.each([
@@ -1023,6 +1023,6 @@ describe('a new agent', () => {
     const name = await screen.findByRole('textbox', { name: 'Name' });
     expect(name).toHaveValue('Mina');
     type(name, 'Mina B.');
-    await waitFor(() => expect(saveUnfinished).toHaveBeenCalledWith('draft_1', { payload: { ...payload, name: 'Mina B.' }, before: payload }), { timeout: 3_000 });
+    await waitFor(() => expect(saveUnfinished).toHaveBeenCalledWith('draft_1', { payload: { ...payload, name: 'Mina B.' }, before: payload }));
   });
 });

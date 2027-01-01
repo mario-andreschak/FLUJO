@@ -75,8 +75,8 @@ describe('a pasted invitation', () => {
 
     mock.failPreviewOnce();
     paste(sheet, FIXTURE_INVITE_LINK);
-    fireEvent.click(await within(sheet).findByRole('button', { name: t('ui.tryAgain') }, { timeout: 5_000 }));
-    expect(await within(sheet).findByRole('group', { name: WORDS }, { timeout: 5_000 })).toHaveTextContent(/cedar.*lantern/);
+    fireEvent.click(await within(sheet).findByRole('button', { name: t('ui.tryAgain') }));
+    expect(await within(sheet).findByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern/);
     expect(writes('/api/fleet/links/preview')).toHaveLength(2);
     expect(within(sheet).getByRole('button', { name: t('fleet.link.wordsMatch') })).toBeEnabled();
   });
@@ -153,7 +153,7 @@ describe('a rented machine', () => {
     await waitFor(() => {
       FakeEventSource.fleetChanged();
       expect(openedAt()).toBe(`?machine=${IDS.office}`);
-    }, { timeout: 15_000, interval: 300 });
+    }, { interval: 300 });
     expect(await details('Modal helper')).toBeInTheDocument();
   });
 
@@ -174,7 +174,7 @@ describe('a rented machine', () => {
     await waitFor(() => {
       FakeEventSource.fleetChanged();
       expect(screen.getByText('The machine did not answer within 6 minutes.')).toBeInTheDocument();
-    }, { timeout: 15_000, interval: 300 });
+    }, { interval: 300 });
     expect(screen.queryByText(t('fleet.cloud.canClose'), { exact: false })).toBeNull();
   });
 

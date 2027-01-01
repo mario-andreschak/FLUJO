@@ -10,18 +10,25 @@ const MESSAGE = 'Node\'s vm module and new Function are not a sandbox: the code 
   + 'src/backend/execution/flow/codeMode/sandbox.ts, which uses a separate QuickJS interpreter with '
   + 'time and memory limits.';
 
+const STANDS_STILL = 'measureMemory of Node\'s vm module can send V8 into an endless loop, and then all of FLUJO '
+  + 'stands still. Call clearUnusedMemory from src/utils/freeMemory.ts, which asks V8 for its collector.';
+
 export default {
   meta: {
     type: 'problem',
     docs: { description: 'Run model-written code only in the QuickJS sandbox, never with node:vm or new Function' },
     schema: [],
-    messages: { notSandbox: MESSAGE },
+    messages: { notSandbox: MESSAGE, standsStill: STANDS_STILL },
   },
   create(context) {
     const isVm = (node) => node?.type === 'Literal' && VM_MODULES.has(node.value);
+    const measures = (node) => (node.imported ?? node.property)?.name === 'measureMemory';
     return {
       ImportDeclaration(node) {
-        if (isVm(node.source)) context.report({ node, messageId: 'notSandbox' });
+        if (isVm(node.source)) context.report({ node, messageId: node.specifiers.some(measures) ? 'standsStill' : 'notSandbox' });
+      },
+      MemberExpression(node) {
+        if (measures(node)) context.report({ node, messageId: 'standsStill' });
       },
       ImportExpression(node) {
         if (isVm(node.source)) context.report({ node, messageId: 'notSandbox' });

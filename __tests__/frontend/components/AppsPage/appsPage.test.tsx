@@ -22,7 +22,6 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => () => null);
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => ({ globalEnvVars: {} }) }));
 
-const SOON = { timeout: 5_000 };
 const three = () => [app('mail'), app('calendar', { favorite: true }), app('search', { folder: 'Work' })];
 const heading = (name: string) => screen.findByRole('heading', { level: 2, name });
 const click = (element: HTMLElement) => { fireEvent.click(element); };
@@ -149,7 +148,7 @@ it('keeps an open tool and what was typed into it while the app does not answer 
   const typed = await screen.findByText('cats');
   flujo.statuses = { mail: { status: 'error', message: 'Port 80 is taken' } };
   act(() => stream.changed('connections'));
-  expect(await screen.findByRole('button', { name: 'Try again' }, SOON)).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
   expect(typed).toBeInTheDocument();
 });
 
@@ -187,7 +186,7 @@ it('shows by itself what was added somewhere else', async () => {
   await heading('calendar');
   flujo.apps = [...flujo.apps, app('weather')];
   act(() => stream.changed('servers'));
-  await waitFor(() => expect(rowNames()).toContain('weather'), SOON);
+  await waitFor(() => expect(rowNames()).toContain('weather'));
 });
 
 it('reads only how the apps are doing when nothing else changed, and each thing once when it opens', async () => {
@@ -196,7 +195,7 @@ it('reads only how the apps are doing when nothing else changed, and each thing 
   const asked = () => [mcpService.loadServerConfigs, mcpService.loadUsage, mcpService.loadStatuses].map(read => jest.mocked(read).mock.calls.length);
   await waitFor(() => expect(asked()).toEqual([1, 1, 1]));
   act(() => stream.changed('connections'));
-  await waitFor(() => expect(asked()).toEqual([1, 1, 2]), SOON);
+  await waitFor(() => expect(asked()).toEqual([1, 1, 2]));
 });
 
 it('finds apps by name and shows them by state when asked to', async () => {
@@ -572,7 +571,7 @@ describe('an app that FLUJO updates', () => {
     await waitFor(() => expect(endInstallation).toHaveBeenCalledWith('mail'));
     flujo.statuses = {};
     act(() => stream.changed('servers'));
-    await waitFor(() => expect(screen.queryAllByText('Installing')).toHaveLength(0), SOON);
+    await waitFor(() => expect(screen.queryAllByText('Installing')).toHaveLength(0));
   });
 
   it('says that the app is still in use, and nobody has to wait for that', async () => {

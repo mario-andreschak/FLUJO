@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useTour } from '@/frontend/contexts/TourContext';
 import { isTouchDevice } from '@/frontend/utils/keyboard';
 import type { DraftChange } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
@@ -19,9 +20,9 @@ export function useBoxText(box: string) {
   useEffect(() => {
     if (asked) field.current?.focus();
   }, [asked]);
-  useEffect(() => {
-    if (!isTouchDevice()) field.current?.focus();
-  }, [box]);
+  const { isActive: isTourOpen } = useTour();
+  const takeCursor = useEffectEvent(() => { if (!isTouchDevice() && !isTourOpen) field.current?.focus(); });
+  useEffect(() => takeCursor(), [box]);
   useLayoutEffect(() => {
     const place = goTo.current;
     if (place === undefined || !field.current) return;

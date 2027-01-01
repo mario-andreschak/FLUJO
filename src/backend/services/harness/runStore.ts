@@ -58,8 +58,9 @@ async function readOpen(id: string): Promise<HarnessRun | null> {
 
 export async function loadHarnessRun(id: string): Promise<HarnessRun | null> {
   assertSafeCollectionId(id);
-  const run = await readOpen(id) ?? await readPackedJson(finishedFile(id)) as HarnessRun | undefined
-    ?? await loadCollectionItem<HarnessRun | null>(LEGACY, id, null);
+  // Both are there when FLUJO ended while a test was being finished, or when a finished one goes on.
+  const [open, finished] = await Promise.all([readOpen(id), readPackedJson(finishedFile(id)) as Promise<HarnessRun | undefined>]);
+  const run = finished && finished.updatedAt > (open?.updatedAt ?? 0) ? finished : open ?? await loadCollectionItem<HarnessRun | null>(LEGACY, id, null);
   return run && { ...run, input: { ...run.input, realTools: run.input.realTools ?? [], realReads: run.input.realReads ?? true } };
 }
 
@@ -90,13 +91,14 @@ export async function saveHarnessRun(run: HarnessRun): Promise<void> {
     await writePackedJson(path.join(openDir(run.id), 'state.json.gz'), { ...Object.fromEntries(rest), candidates });
   } else {
     await writePackedJson(finishedFile(run.id), run);
-    await removeOpen(run.id);
   }
   await deleteCollectionItem(LEGACY, run.id);
   const row: HarnessRunRow = { id: run.id, name: run.input.name, status: run.status, paused: run.paused, waiting: run.waiting,
     createdAt: run.createdAt, profileId: run.profileId, lessonScope: run.lessonScope, origin: run.origin, eligible: run.decision?.eligible === true,
     used: Boolean(run.promotedPromptHash) };
   await saveCollectionItem(LIST, listId(run), row);
+  // Goes last: as long as it is there, the next start of FLUJO looks at the test and at its row again.
+  if (run.status !== 'pending') await removeOpen(run.id);
 }
 
 /** Works without the test being readable. The row goes last, so that a deletion that was cut off can be repeated. */

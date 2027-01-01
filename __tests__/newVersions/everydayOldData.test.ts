@@ -336,7 +336,7 @@ async function personasAtRest(): Promise<void> {
         ({ state }) => state !== 'queued' && state !== 'running',
       );
     },
-    { timeoutMs: 20_000, waitingFor: 'agents with memory to settle' },
+    { waitingFor: 'agents with memory to settle' },
   );
   await flujo
     .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
@@ -424,7 +424,6 @@ const ROWS: readonly Row[] = [
       const leavePage = page.start();
       try {
         await waitUntil(() => page.getState().list.loaded, {
-          timeoutMs: 15_000,
           waitingFor: `chat list of ${ver} to load`,
         });
 
@@ -453,7 +452,7 @@ const ROWS: readonly Row[] = [
 
         await waitUntil(
           () => page.getState().rows.get(`chat-pinned-${tag}`)?.pinned === true,
-          { timeoutMs: 5_000, waitingFor: `old pinned chat-pinned-${tag} from ${ver} to appear pinned` },
+          { waitingFor: `old pinned chat-pinned-${tag} from ${ver} to appear pinned` },
         );
 
         const picSnap = await open(`chat-picture-${tag}`);
@@ -625,7 +624,7 @@ const ROWS: readonly Row[] = [
           expect(versionId).toBeTruthy();
           await waitUntil(
             async () => (await open(versionId!)).messages.some(m => m.role === 'assistant'),
-            { timeoutMs: 15_000, waitingFor: 'corrected picture answer' },
+            { waitingFor: 'corrected picture answer' },
           );
           await flujo.rest();
 
@@ -673,7 +672,7 @@ const ROWS: readonly Row[] = [
           expect(versionId).toBeTruthy();
           await waitUntil(
             async () => (await open(versionId!)).messages.some(m => m.role === 'assistant'),
-            { timeoutMs: 15_000, waitingFor: 'corrected PDF answer' },
+            { waitingFor: 'corrected PDF answer' },
           );
           await flujo.rest();
 
@@ -725,7 +724,7 @@ const ROWS: readonly Row[] = [
             expect(againId).toBeTruthy();
             await waitUntil(
               async () => (await open(againId!)).messages.some(m => m.role === 'assistant'),
-              { timeoutMs: 15_000, waitingFor: 'answer again to finish' },
+              { waitingFor: 'answer again to finish' },
             );
             await flujo.rest();
             expect(lastAiHeard(mustHear, toldBefore)).toContain(mustHear);
@@ -755,7 +754,6 @@ const ROWS: readonly Row[] = [
         try {
           page.openChat(`chat-words-${tag}`);
           await waitUntil(() => Boolean(messageOf(page.getState(), `chat-words-${tag}`, 'w2')), {
-            timeoutMs: 10_000,
             waitingFor: 'w2 loaded in store',
           });
           const preview = await flujo.api().previewGoBack(`chat-words-${tag}`, 'w2');
@@ -768,7 +766,6 @@ const ROWS: readonly Row[] = [
 
           page.openChat(`chat-pdf-file-${tag}`);
           await waitUntil(() => Boolean(messageOf(page.getState(), `chat-pdf-file-${tag}`, 'pf1')), {
-            timeoutMs: 10_000,
             waitingFor: 'pf1 loaded in store',
           });
           const pf1 = messageOf(page.getState(), `chat-pdf-file-${tag}`, 'pf1')!;
@@ -968,7 +965,7 @@ const ROWS: readonly Row[] = [
           expect(wordsVerId).toBeTruthy();
           await waitUntil(
             async () => (await open(wordsVerId!)).messages.some(m => m.role === 'assistant'),
-            { timeoutMs: 15_000, waitingFor: 'edited words answer' },
+            { waitingFor: 'edited words answer' },
           );
           await flujo.rest();
           expect(lastAiHeard(`Edited harbour question ${tag}`)).toContain(`Edited harbour question ${tag}`);
@@ -981,7 +978,7 @@ const ROWS: readonly Row[] = [
           expect(corrVerId).toBeTruthy();
           await waitUntil(
             async () => (await open(corrVerId!)).messages.some(m => m.role === 'assistant'),
-            { timeoutMs: 15_000, waitingFor: 'third version answer' },
+            { waitingFor: 'third version answer' },
           );
           await flujo.rest();
 
@@ -1044,7 +1041,7 @@ const ROWS: readonly Row[] = [
             const byContent = await flujo.api().searchChats({ q: `Second turn on ambergris_${tag}` });
             return (byContent.indexed ?? 1) >= 1 && byContent.hits.some(h => h.chat.id === `chat-words-${tag}`);
           },
-          { timeoutMs: 15_000, waitingFor: `content search for ambergris_${tag}` },
+          { waitingFor: `content search for ambergris_${tag}` },
         );
 
         const byThinkingReply = await flujo.api().searchChats({ q: 'high tide is at 06:15' });
@@ -1161,7 +1158,7 @@ const ROWS: readonly Row[] = [
             const runs = (await plannedExecutionsService.loadRuns(bell.execution.id))?.runs ?? [];
             return runs.some(r => r.runId === triggered.runId && r.status === 'completed');
           },
-          { timeoutMs: 20_000, waitingFor: 'updated automation run to complete' },
+          { waitingFor: 'updated automation run to complete' },
         );
         await flujo.rest();
         expect(flujo.ai.told.some(t => t.includes(`Updated harbour outline rule ${tag}.`))).toBe(true);
@@ -1206,7 +1203,7 @@ const ROWS: readonly Row[] = [
             const msgs = (await open(`chat-memory-${tag}`)).messages;
             return msgs.at(-1)?.role === 'assistant';
           },
-          { timeoutMs: 20_000, waitingFor: 'Captain Mira answer' },
+          { waitingFor: 'Captain Mira answer' },
         );
         expect(flujo.ai.told.some(t => t.includes(`Pelikan_${tag}`))).toBe(true);
 
@@ -1271,7 +1268,7 @@ const ROWS: readonly Row[] = [
       await flujo.api().goOnWithMeeting(`meeting-${tag}`, 1);
       await waitUntil(
         async () => (await open(`meeting-${tag}`)).messages.length > msgCountBefore,
-        { timeoutMs: 20_000, waitingFor: 'meeting round to speak' },
+        { waitingFor: 'meeting round to speak' },
       );
       await flujo.rest();
 
@@ -1325,7 +1322,7 @@ const ROWS: readonly Row[] = [
           const { backups } = (await (await fetch('/api/backups')).json()) as { backups: BackupJob[] };
           return backups.find(b => b.id === started.id)?.state === 'finished';
         },
-        { timeoutMs: 20_000, waitingFor: 'backup finished' },
+        { waitingFor: 'backup finished' },
       );
 
       const fileRes = await fetch(`/api/backups/${started.id}/file`);
@@ -1364,7 +1361,7 @@ const ROWS: readonly Row[] = [
             const state = backups.find(b => b.id === restoreJob.id)?.state;
             return state === 'review' || state === 'finished';
           },
-          { timeoutMs: 20_000, waitingFor: 'restore preview ready' },
+          { waitingFor: 'restore preview ready' },
         );
 
         await fetch(`/api/backups/${restoreJob.id}`, {
@@ -1378,7 +1375,7 @@ const ROWS: readonly Row[] = [
             const { backups } = (await (await fetch('/api/backups')).json()) as { backups: BackupJob[] };
             return backups.find(b => b.id === restoreJob.id)?.state === 'finished';
           },
-          { timeoutMs: 20_000, waitingFor: 'restore finished' },
+          { waitingFor: 'restore finished' },
         );
 
         const restoredChat = await open(`chat-words-${tag}`);
@@ -1448,7 +1445,7 @@ const ROWS: readonly Row[] = [
         }))!;
         await waitUntil(
           async () => (await open(editedVersionId)).messages.some(m => m.role === 'assistant'),
-          { timeoutMs: 15_000, waitingFor: 'edited pinned chat answer' },
+          { waitingFor: 'edited pinned chat answer' },
         );
         await flujo.rest();
 
@@ -1603,7 +1600,7 @@ const ROWS: readonly Row[] = [
         }))!;
         await waitUntil(
           async () => (await open(editedId)).messages.some(m => m.role === 'assistant'),
-          { timeoutMs: 15_000, waitingFor: 'corrected version for pin test' },
+          { waitingFor: 'corrected version for pin test' },
         );
         await flujo.rest();
       } finally {
@@ -1622,13 +1619,13 @@ const ROWS: readonly Row[] = [
       try {
         await waitUntil(
           () => firstPage.getState().rows.get(editedId)?.pinned === true,
-          { timeoutMs: 5_000, waitingFor: 'corrected chat version to appear pinned' },
+          { waitingFor: 'corrected chat version to appear pinned' },
         );
         await waitUntil(
           () =>
             window.localStorage.getItem('flujo-ui:chat-sidebar:pinned') === null
             && window.localStorage.getItem('flujo-ui:chat-sidebar:pinned:default-workspace') === null,
-          { timeoutMs: 5_000, waitingFor: 'both legacy pinned localStorage keys to be cleared' },
+          { waitingFor: 'both legacy pinned localStorage keys to be cleared' },
         );
         await flujo.api().markChats([editedId], { pinned: false });
       } finally {
@@ -1639,7 +1636,6 @@ const ROWS: readonly Row[] = [
       const leaveSecond = secondPage.start();
       try {
         await waitUntil(() => secondPage.getState().list.loaded, {
-          timeoutMs: 10_000,
           waitingFor: 'second page chat list to load',
         });
         expect(secondPage.getState().rows.get(editedId)?.pinned).toBeFalsy();
@@ -1726,7 +1722,7 @@ const ROWS: readonly Row[] = [
         expect(editedId).toBeTruthy();
         await waitUntil(
           async () => (await open(editedId!)).messages.some(m => m.role === 'assistant'),
-          { timeoutMs: 15_000, waitingFor: 'edited stored media answer' },
+          { waitingFor: 'edited stored media answer' },
         );
         await flujo.rest();
         const editedMsg = (await open(editedId!)).messages.find(m => m.role === 'user')!;
