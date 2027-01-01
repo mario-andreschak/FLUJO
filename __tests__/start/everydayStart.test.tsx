@@ -11,10 +11,10 @@ import { textOf } from '@/frontend/chat/talk/messageContent';
 import { draftOf, inputOf } from '@/frontend/components/automations/form/automationDraft';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
-import { StorageKey } from '@/shared/types/storage';
+import { type NetworkExposure, StorageKey } from '@/shared/types/storage';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
-import { buttonOf, follow, found, linkOf, openApp, openBrowser, press, typeAndEnter, wordsOf } from '../helpers/wholeApp';
+import { buttonOf, follow, found, keepSignIns, linkOf, openApp, openBrowser, press, typeAndEnter, wordsOf } from '../helpers/wholeApp';
 
 jest.setTimeout(180_000);
 
@@ -274,5 +274,31 @@ describe('everyday looks at Usage', () => {
     window.history.back();
     await found(() => screen.queryByRole('tab', { name: 'By agent', selected: true }), 'the table that was left');
     expect(await rowsOf('By agent')).toEqual(names);
+  });
+});
+
+describe('everyday opens FLUJO for the phone', () => {
+  const PASSWORD = 'a long word for a test';
+  const reach = async () => (await fetch('/api/network-exposure')).json() as Promise<NetworkExposure>;
+
+  it('asks for a first sign-in, says what is left to do, and closes again without leaving that sign-in', async () => {
+    const isOver = keepSignIns();
+    await openApp('/phone');
+    await press('Open FLUJO for the home network');
+    for (const field of ['Password', 'Repeat password']) {
+      fireEvent.change(await found(() => screen.queryByLabelText(field), field), { target: { value: PASSWORD } });
+    }
+    await press('Turn on sign-in');
+    await wordsOf(/FLUJO has to start again once for this/);
+    expect(await reach()).toMatchObject({ chosen: 'network', active: 'localhost', isSignInSetUp: true });
+
+    await openApp('/phone');
+    await press('Close FLUJO for my home network again');
+    await press('Close it');
+    await waitUntil(async () => !(await reach()).isSignInSetUp, { waitingFor: 'the sign-in to go' });
+    isOver();
+    await openApp('/phone');
+    await buttonOf('Open FLUJO for the home network');
+    expect(await reach()).toMatchObject({ chosen: 'localhost', active: 'localhost' });
   });
 });

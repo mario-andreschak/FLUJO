@@ -63,3 +63,20 @@ export async function typeAndEnter(name: string, text: string): Promise<void> {
   fireEvent.change(field, { target: { value: text } });
   fireEvent.keyDown(field, { key: 'Enter' });
 }
+
+/** Node's `fetch` forgets who signed in; a browser sends it along. Ends with the function it returns. */
+export function keepSignIns(): () => void {
+  const known = new Map<string, string>();
+  const ask = globalThis.fetch;
+  const browser = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, options = {}) => {
+    const headers = new Headers(options.headers);
+    if (known.size) headers.set('Cookie', [...known].map(one => one.join('=')).join('; '));
+    const answer = await ask(input, { ...options, headers });
+    for (const cookie of answer.headers.getSetCookie()) {
+      const [name, value] = cookie.split(';')[0].split('=');
+      known.set(name, value);
+    }
+    return answer;
+  });
+  return () => browser.mockRestore();
+}
