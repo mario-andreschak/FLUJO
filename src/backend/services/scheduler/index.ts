@@ -1815,7 +1815,7 @@ export class SchedulerService {
           ? { folder: typeof rawFolder === 'string' ? rawFolder.trim() || undefined : undefined }
           : {}),
         ...(patch.trigger ? { trigger: this.normalizeTrigger(patch.trigger) } : {}),
-        pausedUntil: (patch.enabled && !current.enabled ? undefined : 'pausedUntil' in patch ? patch.pausedUntil : current.pausedUntil) || undefined,
+        pausedUntil: ('pausedUntil' in patch ? patch.pausedUntil : patch.enabled && !current.enabled ? undefined : current.pausedUntil) || undefined,
         id,
         generationId: this.executionGenerationId(current),
         createdAt: current.createdAt,

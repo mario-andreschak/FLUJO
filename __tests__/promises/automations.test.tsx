@@ -348,6 +348,26 @@ describe('one automation', () => {
     await until(async () => Boolean((await entryOf(daily.id)).execution.pausedUntil), 'the pause');
   });
 
+  it.each([
+    ['its switch', () => clickEl(screen.getByRole('switch', { name: 'Switched on' }))],
+    ['the bar for several', async () => {
+      await pick('More for this list', 'Choose several');
+      await press('Choose all');
+      await press('Switch off');
+    }],
+  ])('keeps its pause when it was switched off with %s and Undo brings it back', async (_what, switchOff) => {
+    const pausedUntil = new Date(Date.now() + 3 * 24 * 60 * 60_000).toISOString();
+    const resting = await automate('Resting', { pausedUntil });
+    await open(beside(resting));
+    await says(/Paused until/);
+    await switchOff();
+    await until(async () => !(await entryOf(resting.id)).execution.enabled, 'it to be off');
+    await press('Undo');
+    await until(async () => (await entryOf(resting.id)).execution.enabled, 'it to be on again');
+    expect((await entryOf(resting.id)).execution).toMatchObject({ pausedUntil });
+    await says(/Paused until/);
+  });
+
   it('loses its waiting starts with one click, gets them back with Undo, and FLUJO can do the same', async () => {
     const busy = await automate('Busy Line');
     await startsToWork(busy);
