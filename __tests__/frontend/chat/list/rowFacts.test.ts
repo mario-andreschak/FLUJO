@@ -114,6 +114,8 @@ describe('what a row says', () => {
 
   it('says why a chat could not finish in a few words, and as a whole sentence to whoever wants it', () => {
     expect(sayWhole({ status: 'error', recovery: { classification: 'interrupted' } as never })).toBe('Could not finish: FLUJO was closed while this chat worked');
+    expect(sayWhole({ status: 'error', recovery: { classification: 'interrupted', failure: { category: 'interrupted_again_and_again' } } as never }))
+      .toBe('Could not finish: FLUJO ended three times while this chat worked on the same step, so it does not go on by itself');
     expect(sayWhole({ status: 'error', source: 'meeting', recovery: { classification: 'interrupted' } as never, lastError: { message: 'x', code: 'rests' } })).toBe('Could not finish: The meeting rests until you let it go on');
     expect(sayWhole({ status: 'error', source: 'meeting', recovery: { classification: 'interrupted' } as never, lastError: { message: 'The plan has no goal.' } })).toBe('Could not finish: The meeting could not go on');
     expect(sayWhole({ status: 'error', lastError: { message: 'E_RAW' } })).toBe('Could not finish: E_RAW');

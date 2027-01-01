@@ -8,6 +8,7 @@ person is described in [human-input-waiting.md](human-input-waiting.md).
 | What happened | What the run does | What the person sees |
 | --- | --- | --- |
 | FLUJO was closed, killed or crashed | Goes on after the next start | One line in the talk: "FLUJO was closed while this chat worked. It goes on from here." |
+| … three times within an hour, and the chat got no further in between | Does not go on by itself (see [A chat that ends FLUJO](#a-chat-that-ends-flujo)) | "FLUJO ended three times while this chat worked on the same step, so it does not go on by itself", with "Try again" |
 | … and one of its apps was deleted meanwhile | Brings the app back from the trash until the run ends (`appsOfRun.ts`) | Nothing. When the app is gone for good: "Works without <app>: this app is not here." |
 | … while a tool ran that may have changed something here | Goes on. The AI is told that nobody knows whether the call finished, what it showed last and which files have changed, and looks before it does it again. | The same line in the talk |
 | … while a tool ran that sends, pays, publishes or changes a service, in a chat that asks | Waits. The call is never made again by itself. | "Needs you": the call, since when it ran, what it showed last and which files have changed since its step began, with "It happened, go on", "Do it again" and "Stop". One answer can count for all chats that ask this. |
@@ -152,6 +153,22 @@ ordinary approval, so its checkpoint says `tool:unknown` (`markCallsCutOff`), an
 make such a call again. It shows a paused chat as waiting for an approval, with nothing to answer, and the
 pause goes on when the newer version runs again.
 
+## A chat that ends FLUJO
+
+A chat itself can be what ends FLUJO: it takes all memory, or FLUJO hangs in it. Going on after every start would
+then end FLUJO for ever, and the AI would be paid again each time. So whoever takes a run over writes down in its record
+when FLUJO ended and how far the run had come (`cutOffs` in `RecoveryRecord`). The third time within an hour at the same
+place, the run ends as one that may not go on by itself (`isCutOffAgainAndAgain` in `interruptedRun.ts`).
+
+- **Further** is a finished step, a result of a tool, or a message of somebody. What the AI says before its step is done and
+  a call that was cut off are none: both come again each time.
+- **Only work counts.** A run that waited for a free place, for a person, for the plan of its AI or for its helper is
+  not what ended FLUJO. The helper that worked rests, and the chat that waits for it goes on and hears why.
+- Messages that wait in such a chat stay there, as after an error.
+- When the person lets it go on, the counting begins anew.
+- FLUJO does not ask whether it crashed or was closed. Somebody who closes it three times within an hour while an AI thinks
+  about one step finds the chat at rest and lets it go on.
+
 ## An AI that takes no work
 
 `waitForAi.ts` runs after each step that failed. `whenToAskAgain.ts` decides when the AI is
@@ -209,6 +226,8 @@ AI its check that it still works.
 - `__tests__/flow/whatACutOffCallDid.test.ts`: what the person is shown of a call that was cut off.
 - `__tests__/chat/twoFlujoOneChat.test.ts` and `__tests__/chat/memoryAgentGivesPlaceAfterRestart.test.ts`:
   who delivers and who answers a message.
+- `__tests__/chat/restsWhenItEndsFlujo.test.ts`: a chat that ends FLUJO again and again, and its helpers, agents with
+  memory and automations.
 - `__tests__/enduringAgents/readByTheVersionBefore.test.ts`: 3.51.4 reads what is written here.
 - `__tests__/flow/waitingForPerson.test.ts`: what each kind of call gets after a restart,
   a pause and its end, helpers, other AIs, Stop, and a kill after every single write.

@@ -3,7 +3,7 @@
 import type OpenAI from 'openai';
 import { askOfConversation, isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import type { RecoveryClassification } from '@/shared/types/execution/events';
+import type { RecoveryClassification, RecoveryRecord } from '@/shared/types/execution/events';
 import { isHelperAtWork } from '@/backend/services/subflowTasks';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { StorageKey, type Settings } from '@/shared/types/storage';
@@ -11,7 +11,7 @@ import { createLogger } from '@/utils/logger';
 import { loadItem } from '@/utils/storage/backend';
 import { loadConversationFile, loadConversationFileMetadata } from './conversationFiles';
 import { saveBetweenRuns } from './conversationChange';
-import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationLog';
+import { recoverMessagesFromLog, repairDanglingToolCalls, withLoggedMessages } from './conversationLog';
 import { settleCutOffCalls } from './cutOffCalls';
 import { lendExecutionAuthority } from './executionAuthority';
 import { loadConversationState, mayRepairSavedState } from './loadConversationState';
@@ -31,6 +31,8 @@ import { isBoundElsewhere } from './whenToAskAgain';
 const log = createLogger('backend/execution/flow/interruptedRun');
 
 const LOOK_AGAIN_MS = 1_000;
+const AGAIN_AND_AGAIN = { times: 3, withinMs: 60 * 60_000 };
+const AGAIN_AND_AGAIN_TEXT = 'FLUJO ended three times while this chat worked on the same step, so it does not go on by itself.';
 const LOST_CALL_RESULT = 'This call was cut off before it ended, so it has no result. Make the same call again if you still need it.';
 const GO_ON_TEXT = 'Go on where you stopped. Do not begin again with what is already done above.';
 const WHY_CUT_OFF = {
@@ -155,8 +157,21 @@ async function askOf({ conversationId, parentRunId, modelCaller }: SavedChat): P
   return parent ? askOf(parent) : askOfConversation(conversationId!);
 }
 
+/** The log can name a FLUJO that was killed while it took the run over. */
+function keepOwner(state: SharedState, before: RecoveryRecord | undefined): void {
+  if (state.recovery) state.recovery.owner ??= before?.owner;
+}
+
+/** Whether a saved chat may go on from what its log says after the last save. */
+export async function savedMayGoOn(saved: SharedState): Promise<boolean> {
+  const state = await withLoggedMessages(saved);
+  keepOwner(state, saved.recovery);
+  return mayGoOn(state);
+}
+
 /** A helper goes on with the chat that waits for it. */
-export async function mayGoOn(state: SharedState): Promise<boolean> {
+async function mayGoOn(state: SharedState): Promise<boolean> {
+  if (isCutOffAgainAndAgain(state)) return false;
   const isBroughtBack = isFromTrash(state.recovery);
   if (!isBroughtBack && !await goesOnAfterRestart()) return false;
   if (hasAllAnswers(state)) return true;
@@ -196,14 +211,45 @@ async function asksForNobody({ conversationId, parentRunId, subflowLane, recover
   return !parent || !await waitsFor(parent, conversationId!);
 }
 
+/** What the AI says before its step is done does not count: it says that again each time. */
+const lastDone = ({ messages }: SharedState): string | undefined =>
+  messages.findLast(({ role, flujoNotice }) => (role === 'tool' || role === 'user') && !flujoNotice)?.id;
+
+/** False for a run that only waited: for its turn, a person, the plan of its AI, or for what somebody else does for it. */
+function hadWorked(state: SharedState): boolean {
+  const { startedTools = [], cutOffs } = state.recovery!;
+  if (isOurs(state) || isFromTrash(state.recovery) || cutOffs?.isHeld) return false;
+  const waits = new Set([
+    ...(state.pendingInputs ?? []).map(({ toolCallId }) => toolCallId), ...(state.pendingToolCalls ?? []).map(({ id }) => id),
+    ...Object.keys(state.helperCalls ?? {}), ...Object.keys(state.linkedCalls ?? {}),
+    ...startedTools.flatMap(({ toolCallId, byCaller }) => byCaller ? [toolCallId] : []),
+  ]);
+  if (state.status !== 'running' || isWaitingForPerson(state)) return startedTools.some(({ toolCallId, goesOn }) => !goesOn && !waits.has(toolCallId));
+  const open = openCalls(state);
+  if (open.length > 0) return open.some(({ id }) => !waits.has(id));
+  const waitsForHelpersBehind = Boolean(state.launchedTaskIds?.length) && afterDoneStep(state) === FINAL_RESPONSE_ACTION;
+  return helperLanes(state).length === 0 && !waitsForHelpersBehind;
+}
+
+/** The times FLUJO ended in the last hour while this run worked and got no further, with this one. */
+function cutOffsHere(state: SharedState): number[] {
+  const { cutOffs } = state.recovery!;
+  const now = Date.now();
+  const before = cutOffs?.after === lastDone(state) ? cutOffs?.at.filter((at) => at > now - AGAIN_AND_AGAIN.withinMs) ?? [] : [];
+  return hadWorked(state) ? [...before, now] : before;
+}
+
+/** The run itself can be what ends FLUJO. */
+const isCutOffAgainAndAgain = (state: SharedState): boolean =>
+  Boolean(state.recovery) && hadWorked(state) && cutOffsHere(state).length >= AGAIN_AND_AGAIN.times;
+
 const isUnderWay = (status: SharedState['status']): boolean => status === 'running' || status === 'awaiting_tool_approval';
 
 async function settle(storageKey: StorageKey, state: SharedState): Promise<void> {
-  const { owner, ownerId } = state.recovery!;
+  const before = state.recovery!;
   await recoverMessagesFromLog(state);
-  // The log can name a FLUJO that was killed while it took the run over.
-  state.recovery!.owner ??= owner;
-  if (isFromTrash({ ownerId })) markFromTrash(state.recovery!);
+  keepOwner(state, before);
+  if (isFromTrash(before)) markFromTrash(state.recovery!);
   if (endAsLogged(state)) {
     await persistConversationState(storageKey, state);
     return;
@@ -219,12 +265,14 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
     await commitRecoveryTransition(storageKey, state, ...await endInterrupted(state));
     return;
   }
+  const cutOffs = cutOffsHere(state);
   const isTold = await keepForGoingOn(state);
   await bringHelpersAlong(state);
   parkWaitingChat(state);
   const isBroughtBack = isFromTrash(state.recovery);
   const lost = repairDanglingToolCalls(state, (isBroughtBack || state.recovery!.owner) && LOST_CALL_RESULT);
   if (!state.debugPendingAction && (!waited || isTold || lost.length > 0)) state.wasClosed = isBroughtBack ? 'deleted' : true;
+  state.recovery!.cutOffs = { at: cutOffs, after: lastDone(state), isHeld: true };
   markOwnRun(state.recovery!);
   await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');
   log.info('Took over a run that was cut off', { conversationId: state.conversationId, asks: state.pendingInputs?.length ?? 0 });
@@ -261,14 +309,19 @@ function endAsLogged(state: SharedState): boolean {
   return true;
 }
 
+/** What came next, when its last step was done and nothing had begun after it. */
+function afterDoneStep({ recovery, messages }: SharedState): string | undefined {
+  const { phase, action } = recovery?.currentCheckpoint ?? {};
+  const last = messages.at(-1);
+  const isAnswer = last?.role === 'assistant' && !last.tool_calls?.length;
+  return phase === 'node:after' && action !== TOOL_CALL_ACTION && (action !== FINAL_RESPONSE_ACTION || isAnswer) ? action : undefined;
+}
+
 /** True when the AI has to look what became of a call. */
 async function keepForGoingOn(state: SharedState): Promise<boolean> {
   const recovery = state.recovery!;
-  const last = state.messages.at(-1);
   state.pendingInputs ??= [];
-  const action = recovery.currentCheckpoint?.phase === 'node:after' ? recovery.currentCheckpoint.action : undefined;
-  const isAnswer = last?.role === 'assistant' && !last.tool_calls?.length;
-  const next = action && action !== TOOL_CALL_ACTION && (action !== FINAL_RESPONSE_ACTION || isAnswer) ? action : undefined;
+  const next = afterDoneStep(state);
   if (!next) recovery.currentCheckpoint = recovery.lastSafeCheckpoint;
   state.currentNodeId = recovery.currentCheckpoint?.nodeId ?? state.currentNodeId;
   if (next) {
@@ -297,14 +350,15 @@ async function keepForGoingOn(state: SharedState): Promise<boolean> {
   return isTold;
 }
 
+const helperLanes = ({ subflowInvocations = {} }: SharedState): SubflowInvocationLane[] => Object.values(subflowInvocations)
+  .flatMap(({ lanes }) => lanes).filter(({ status, conversationId }) => conversationId && (status === 'running' || status === 'waiting'));
+
 /** Each helper it waited for goes on with it, from where that one stopped. It asks what they ask, and nothing they have an answer to. */
 async function bringHelpersAlong(state: SharedState): Promise<void> {
   const open = new Set(openCalls(state).map(({ id }) => id));
-  const lanes = Object.values(state.subflowInvocations ?? {}).flatMap((invocation) => invocation.lanes)
-    .filter(({ status, conversationId }) => conversationId && (status === 'running' || status === 'waiting'));
   const helpers: Array<{ id: string; toolCallId?: string; lane?: SubflowInvocationLane }> = [
     ...Object.entries(state.helperCalls ?? {}).flatMap(([toolCallId, id]) => open.has(toolCallId) ? [{ id, toolCallId }] : []),
-    ...lanes.map((lane) => ({ id: lane.conversationId, lane })),
+    ...helperLanes(state).map((lane) => ({ id: lane.conversationId, lane })),
   ];
   for (const { id, toolCallId, lane } of helpers) {
     const saved = await loadConversationFile<SharedState | undefined>(id, undefined);
@@ -334,13 +388,17 @@ async function waitsForProgram(state: SharedState): Promise<boolean> {
 
 /** The run does not go on by itself. The person sees where it stopped and decides, unless it is the run of a forgotten helper. */
 async function endInterrupted(state: SharedState): Promise<[RecoveryClassification, Parameters<typeof setRecoveryTransition>[2]?]> {
+  const isAgain = isCutOffAgainAndAgain(state);
+  if (state.recovery) state.recovery.cutOffs = undefined;
   state.status = 'error';
   state.isCancelled = await isForgotten(state);
-  state.lastResponse = { success: false, error: 'Execution was interrupted before it reached a terminal boundary.' };
+  state.lastResponse = { success: false, error: isAgain ? AGAIN_AND_AGAIN_TEXT : 'Execution was interrupted before it reached a terminal boundary.' };
   if (state.isCancelled) return ['cancelled'];
   if (await waitsForProgram(state)) state.recovery!.waitsForProgram = true;
   return ['interrupted', {
-    failure: { category: 'unclean_process_interruption', message: 'The process that owned this run is no longer active.', retryable: false },
+    failure: isAgain
+      ? { category: 'interrupted_again_and_again', message: AGAIN_AND_AGAIN_TEXT, retryable: false }
+      : { category: 'unclean_process_interruption', message: 'The process that owned this run is no longer active.', retryable: false },
     manualActionRequired: true,
   }];
 }
