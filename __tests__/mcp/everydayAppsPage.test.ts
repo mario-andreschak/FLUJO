@@ -128,6 +128,18 @@ const ROWS: readonly Row[] = [
     await slow.go();
     await says('notes', 'Works');
   }],
+  ['a file without apps is named where the person is, and does not stop the others', async () => {
+    await mountAppsPage('/mcp?add=menu');
+    const sheet = await screen.findByRole('dialog', { name: 'Add an app' });
+    const files = [
+      new File(['hello'], 'letter.txt'),
+      new File(['{ // mine\n "mcpServers": { "from-file": { "command": "no-such-program" } }, }'], 'apps.json'),
+      new File(['{}'], 'empty.json'),
+    ];
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files } });
+    expect(await within(sheet).findByText(/FLUJO found no apps in letter\.txt and empty\.json\./)).toBeVisible();
+    await waitUntil(async () => (await savedNames()).includes('from-file'), { waitingFor: 'the app of the file that can be read' });
+  }],
   ['deleting a used app says so in its chats, and "Recently deleted" brings it back to its agent', async () => {
     await addApp({ name: 'shared', env: { REGION: 'eu' } });
     await addApp({ name: 'switched-off' });

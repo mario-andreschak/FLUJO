@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { SheetPages, useSheetPages } from '@/frontend/chat/setup/sheetPages';
 import { Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -80,14 +81,17 @@ function Ways({ at, onAdd, onAdded, onOpen, onChooseFile }: AddingActions & { at
 const keyOf = (at: AddPage | WaitingBundle) => typeof at === 'string' ? at : at.id;
 
 /** Every way to add an app, starting with one field that understands what is pasted into it. */
-export default function AddAppSheet({ at, onClose, ...actions }: AddingActions & {
+export default function AddAppSheet({ at, notice, onClose, ...actions }: AddingActions & {
   /** A page, or a bundle to look at. Closed when missing. */
   at: AddPage | WaitingBundle | undefined;
+  /** What did not work on the page below, which nobody sees while this is open. */
+  notice: ReactNode;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   return (
     <Sheet open={at !== undefined} title={t('apps.add')} onClose={onClose}>
+      {notice}
       {at !== undefined && <Ways key={keyOf(at)} at={at} {...actions} />}
     </Sheet>
   );
