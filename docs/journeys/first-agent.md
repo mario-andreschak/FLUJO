@@ -18,7 +18,7 @@ open questions, and who said they would do each next step.
 Do not invent a name or decision that is not in the notes.
 ```
 
-Choose the AI under **Built by**, then choose **Build it**. You can close the box while it works. When it says the agent is ready, choose **Show it**.
+Choose the AI under **Built by**, then choose **Create**. You can close the box while it works. When it says the agent is ready, choose **Show it**.
 
 ![The current Agents page with New agent](../../githubpages/assets/screens/agents.png)
 
