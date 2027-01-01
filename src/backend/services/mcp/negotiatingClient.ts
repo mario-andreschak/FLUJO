@@ -137,7 +137,7 @@ export function createNegotiatingClient(
   const serverHasStdioOAuth = config.transport === "stdio" && config.isolation === undefined;
   const clientInfo = {
       name: `flujo-${config.name}-client`,
-      version: "3.52.4",
+      version: "3.52.5",
   };
   const clientCapabilities = {
         roots: { listChanged: true },
