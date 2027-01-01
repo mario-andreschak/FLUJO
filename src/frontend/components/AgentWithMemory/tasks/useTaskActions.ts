@@ -4,21 +4,23 @@ import { useMemo } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService, type PersonaWorkItemControlAction } from '@/frontend/services/personas';
-import type { PersonaTaskSummary, UpdatePersonaWorkItemInput } from '@/shared/types/enduringAgent';
+import type { PersonaTaskSummary, PersonaWorkItem, UpdatePersonaWorkItemInput } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 
 type Named = Pick<PersonaTaskSummary, 'id' | 'title'>;
+/** A goal comes with how it stands. */
+type Controlled = Named & Pick<PersonaWorkItem, 'goal'>;
 
 /** What a person does with a task or a goal. Everything happens at once; what ends something offers Undo. */
 export function useTaskActions() {
   const { t } = useI18n();
   const { id: agentId, act, change, offerUndo, bringBack, hrefTo } = useAgentPage();
   return useMemo(() => {
-    const control = (task: Named, action: PersonaWorkItemControlAction) => act(
+    const control = (task: Controlled, action: PersonaWorkItemControlAction) => act(
       () => personasService.controlWorkItem(agentId, task.id, action),
       action === 'stop' ? {
         message: t('agentPage.task.stoppedNote', { title: task.title }),
-        run: () => personasService.controlWorkItem(agentId, task.id, 'retry'),
+        run: () => personasService.controlWorkItem(agentId, task.id, task.goal?.state === 'paused' ? 'pause' : 'retry'),
       } : undefined,
     );
     const save = (taskId: string, input: UpdatePersonaWorkItemInput) => (

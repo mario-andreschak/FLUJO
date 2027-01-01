@@ -222,7 +222,7 @@ describe('an agent with memory on its pages', () => {
     await words('Remembered (1)');
   });
 
-  it('works on its goal, and keeps the limits', async () => {
+  it('works on its goal, keeps the limits, and is as it was when a stop is taken back', async () => {
     const page = await makeAgent('Gil', 'Runs the shop.');
     await press('Give it a goal');
     await type(/What should it do/, 'Keep the shop tidy');
@@ -240,6 +240,11 @@ describe('an agent with memory on its pages', () => {
     await words('Saved');
     await press('Pause');
     await words('Paused');
+    await from('More for Keep the shop tidy', 'Stop this goal');
+    await words('Done and stopped (1)');
+    await undo(/was stopped$/);
+    await words('Paused');
+    await roleOf('button', 'Go on');
     await flujo.restart();
     await open(`${page}?area=tasks`);
     await words('Paused');
