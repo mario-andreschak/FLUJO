@@ -149,6 +149,7 @@ export const sharedMessageRows = {
   'ui.list.star': ['Star', 'Destacar', 'Stern setzen', 'Étoiler', 'Aggiungi ai preferiti', 'Favoritar', '加星标'],
   'ui.list.unstar': ['Unstar', 'Quitar estrella', 'Stern entfernen', 'Retirer l’étoile', 'Togli dai preferiti', 'Remover dos favoritos', '取消星标'],
   'ui.list.folder': ['Folder', 'Carpeta', 'Ordner', 'Dossier', 'Cartella', 'Pasta', '文件夹'],
+  'ui.details.width': ['Width of the details', 'Ancho de los detalles', 'Breite der Details', 'Largeur des détails', 'Larghezza dei dettagli', 'Largura dos detalhes', '详细信息的宽度'],
   'ui.list.allSettings': ['All settings', 'Todos los ajustes', 'Alle Einstellungen', 'Tous les réglages', 'Tutte le impostazioni', 'Todas as configurações', '全部设置'],
   'ui.list.up': ['Move up', 'Subir', 'Nach oben', 'Monter', 'Sposta in su', 'Mover para cima', '上移'],
   'ui.list.down': ['Move down', 'Bajar', 'Nach unten', 'Descendre', 'Sposta in giù', 'Mover para baixo', '下移'],

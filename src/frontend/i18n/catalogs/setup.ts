@@ -100,6 +100,10 @@ export const setupMessageRows = {
   'setup.agent.rules': ['What it may and may not do', 'Lo que puede y no puede hacer', 'Was er darf und was nicht', 'Ce qu’il peut et ne peut pas faire', 'Cosa può e non può fare', 'O que pode e não pode fazer', '允许和禁止的操作'],
   'setup.agent.rules.help': ['A list of rules, each with effect (allow or deny), action and resource.', 'Una lista de reglas, cada una con effect (allow o deny), action y resource.', 'Eine Liste von Regeln, jede mit effect (allow oder deny), action und resource.', 'Une liste de règles, chacune avec effect (allow ou deny), action et resource.', 'Un elenco di regole, ognuna con effect (allow o deny), action e resource.', 'Uma lista de regras, cada uma com effect (allow ou deny), action e resource.', '规则列表，每条包含 effect（allow 或 deny）、action 和 resource。'],
 
+  'setup.machine.name': ['Its name', 'Su nombre', 'Name', 'Son nom', 'Il suo nome', 'Seu nome', '名称'],
+  'setup.machine.othersMay': ['What others may do here', 'Lo que otros pueden hacer aquí', 'Was andere hier dürfen', 'Ce que les autres peuvent faire ici', 'Cosa possono fare qui gli altri', 'O que outros podem fazer aqui', '其他机器可在此执行的操作'],
+  'setup.machine.size': ['Size and sleep', 'Tamaño y reposo', 'Größe und Schlaf', 'Taille et veille', 'Dimensioni e riposo', 'Tamanho e repouso', '大小与休眠'],
+
   'setup.step.task': ['What it does', 'Qué hace', 'Was er tut', 'Ce qu’il fait', 'Cosa fa', 'O que faz', '做什么'],
   'setup.step.apps': ['Apps and helpers', 'Aplicaciones y ayudantes', 'Apps und Helfer', 'Applications et assistants', 'App e aiutanti', 'Aplicativos e ajudantes', '应用与助手'],
   'setup.step.options': ['More options', 'Más opciones', 'Weitere Möglichkeiten', 'Plus d’options', 'Altre opzioni', 'Mais opções', '更多选项'],

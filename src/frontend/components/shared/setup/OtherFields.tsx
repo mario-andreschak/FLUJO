@@ -157,6 +157,13 @@ function WholeFile({ saved, places, onChange }: FieldsProps) {
 
 const factOf = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value);
 
+/** What can be read and not changed. */
+export function FixedFields({ saved, places }: Pick<FieldsProps, 'saved' | 'places'>) {
+  const { t } = useI18n();
+  const fixed = savedFieldsOf(saved, places, useShownControls()).filter(({ kind }) => kind === 'kept' || kind === 'secret');
+  return <Facts facts={fixed.map(({ path, value, kind }) => ({ label: <InFile>{pathText(path)}</InFile>, value: kind === 'secret' ? t('setup.secret') : factOf(value) }))} />;
+}
+
 /** Everything the file holds that has no control of its own in this window, so two things that work differently never look the same. */
 export default function OtherFields({ into, ...props }: FieldsProps & { into?: string }) {
   const { t } = useI18n();
@@ -164,7 +171,7 @@ export default function OtherFields({ into, ...props }: FieldsProps & { into?: s
   const [removed, setRemoved] = useState<SavedField>();
   const only = (kind: SavedField['kind']) => fields.filter(field => field.kind === kind);
   const offered = only('offered');
-  const fixed = [...only('kept'), ...only('secret')];
+  const hasFixed = fields.some(({ kind }) => kind === 'kept' || kind === 'secret');
   const remove = (field: SavedField) => {
     store(props, field.path, undefined);
     setRemoved(field);
@@ -185,9 +192,9 @@ export default function OtherFields({ into, ...props }: FieldsProps & { into?: s
       <div>
         <AddField {...props} into={into} />
         <WholeFile {...props} />
-        {fixed.length > 0 && (
+        {hasFixed && (
           <Fold title={t('setup.kept')}>
-            <Box sx={{ pt: 1 }}><Facts facts={fixed.map(({ path, value, kind }) => ({ label: <InFile>{pathText(path)}</InFile>, value: kind === 'secret' ? t('setup.secret') : factOf(value) }))} /></Box>
+            <Box sx={{ pt: 1 }}><FixedFields saved={props.saved} places={props.places} /></Box>
           </Fold>
         )}
       </div>

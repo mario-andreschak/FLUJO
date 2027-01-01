@@ -6,6 +6,8 @@ import omit from 'lodash/omit';
 import omitBy from 'lodash/omitBy';
 import pickBy from 'lodash/pickBy';
 import { v4 as uuid } from 'uuid';
+import { rhythmOf } from '@/utils/shared/cron';
+import { nextStart } from '@/utils/shared/timetable';
 import type { PlannedExecutionInput, PlannedExecutionPatch } from '@/frontend/services/plannedExecutions';
 import {
   automationAiGate,
@@ -138,6 +140,13 @@ export function missingInStart(trigger: TriggerConfig): MissingInStart | undefin
       return on?.length ? undefined : 'ends';
     }
   }
+}
+
+/** A date that is over by now, so it would never start. One that was saved like that may keep it while the rest is changed. */
+export function isOver({ trigger }: AutomationDraft, now: Date, saved?: PlannedExecution): boolean {
+  if (trigger.type !== 'schedule' || rhythmOf(trigger.cron)?.every !== 'once') return false;
+  if (saved?.trigger.type === 'schedule' && saved.trigger.cron === trigger.cron && saved.trigger.timezone === trigger.timezone) return false;
+  return nextStart(trigger)(now) === null;
 }
 
 /** The first thing FLUJO still needs to know. */

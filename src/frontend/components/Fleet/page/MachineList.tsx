@@ -16,6 +16,7 @@ import CopySheet from '../sheets/CopySheet';
 import EntryRow from './EntryRow';
 import { chatsAfterUpdate, MACHINE_CAN } from './machineCan';
 import { machineLens, openedOf, type Entry } from './machineOrder';
+import MachineSetup from './MachineSetup';
 import type { PageParts } from './pageParts';
 import { SEVERAL_LABELS, type SeveralMachines } from './useSeveralMachines';
 
@@ -39,6 +40,7 @@ export default function MachineList({ entries, look, page, several, openKey, isB
   const { thisMachine, stateOf, waitingOn } = page;
   const thisId = thisMachine.machineId;
   const order = useListOrder('machines');
+  const [setupId, setSetupId] = useState<string>();
   const [copyTo, setCopyTo] = useState<readonly FleetMachineView[]>([]);
   const lens = useMemo(() => machineLens(words, { thisId, folderOf: order.folderOf, stateOf, waitingOn }), [words, thisId, order.folderOf, stateOf, waitingOn]);
   const view = useListView({ look, items: entries, lens, rankOf: order.rankOf });
@@ -55,6 +57,7 @@ export default function MachineList({ entries, look, page, several, openKey, isB
       return entry?.kind === 'machine' && !entry.machine.isThis && !isBuilding(entry.machine);
     },
   });
+  const setUp = machinesIn(entries).find(({ machineId }) => machineId === setupId);
   const folders = [...new Set(entries.map(lens.folderOf).filter(Boolean))];
 
   const thatCan = (action: FleetMachinesAction, machines: readonly FleetMachineView[]) =>
@@ -62,8 +65,10 @@ export default function MachineList({ entries, look, page, several, openKey, isB
   const menuOf = (chosen: readonly Entry[]): MoreMenuItem[] => {
     const machines = machinesIn(chosen).filter(({ isThis }) => !isThis);
     const withCount = (kind: string, { length }: readonly FleetMachineView[]) => chosen.length === 1 ? kind : t('machines.has.count', { kind, count: formatNumber(length) });
+    const [only, ...others] = machinesIn(chosen).filter(machine => !isBuilding(machine));
     const canTakeCopies = machines.filter(({ controls }) => controls.copy.available);
     return [
+      ...(only && !others.length && chosen.length === 1 ? [{ key: 'settings', label: t('ui.list.allSettings'), onSelect: () => setSetupId(only.machineId), onlyLooks: true }] : []),
       ...(canTakeCopies.length ? [{ key: 'copy-to', label: withCount(t('machines.several.copy'), canTakeCopies), onSelect: () => setCopyTo(canTakeCopies) }] : []),
       ...FLEET_MACHINES_ACTIONS.flatMap(action => {
         const able = thatCan(action, machines);
@@ -102,6 +107,7 @@ export default function MachineList({ entries, look, page, several, openKey, isB
           <EntryRow entry={entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={page.nameOf} stateOf={stateOf} waitingOn={waitingOn} href={page.hrefOf(openedOf(entry, thisId))} {...row} />
         )}
       </GroupedList>
+      {setUp && <MachineSetup machine={setUp} page={page} onClose={() => setSetupId(undefined)} />}
       {copyTo.length > 0 && <CopySheet isOpen machines={copyTo} page={page} onClose={() => setCopyTo([])} />}
     </Box>
   );

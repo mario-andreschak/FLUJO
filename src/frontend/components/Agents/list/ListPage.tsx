@@ -110,7 +110,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
     const areAllStarred = labeled.every(({ isStarred }) => isStarred);
     const isOneAgent = chosen.length === 1 && ids.length === 1;
     return [
-      ...(isOneAgent ? [{ key: 'chat', label: t('agents.chat'), onSelect: () => actions.chat(ids[0]), onlyLooks: true }, { key: 'settings', label: t('ui.list.allSettings'), href: agentPageAddress(ids[0]) }] : []),
+      ...(isOneAgent ? [{ key: 'chat', label: t('agents.chat'), onSelect: () => actions.chat(ids[0]), onlyLooks: true }, { key: 'settings', label: t('ui.list.allSettings'), href: agentPageAddress(ids[0], { isSetup: true }) }] : []),
       ...(ids.length ? [{ key: 'ai', label: t('agents.changeAi'), onSelect: () => actions.changeAi(ids) }] : []),
       ...(labeled.length ? [{ key: 'star', label: t(areAllStarred ? 'ui.list.unstar' : 'ui.list.star'), onSelect: () => actions.label(labeled, { favorite: !areAllStarred }) }] : []),
       ...(isOneAgent ? [{ key: 'duplicate', label: t('ui.list.duplicate'), onSelect: () => actions.duplicate(ids[0]) }, { key: 'share', label: t('agents.share'), href: agentPageAddress(ids[0], { tab: 'share' }) }] : []),

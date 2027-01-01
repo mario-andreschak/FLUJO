@@ -95,7 +95,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
   const { agent, refused, isGone } = useAgentState(work);
   const { gone } = useGone('agent', isGone ? id : undefined);
   const { others } = useEditLease('flow', id, true);
-  const [sheet, setSheet] = useState<'change' | 'check' | 'setup'>();
+  const [sheet, setSheet] = useState<'change' | 'check' | 'setup' | undefined>(navigation.isSetup ? 'setup' : undefined);
   const trying = useTry();
   const isWide = useMediaQuery('(min-width: 1200px)', { noSsr: true });
   const [justAdded, setJustAdded] = useState<string>();
@@ -103,7 +103,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
     setJustAdded(agent.nodes.some(node => node.id === step) ? undefined : step);
     const { step: shown } = navigation;
     const isPartOfShown = step !== undefined && (ownerOf(agent, step)?.id === shown || agent.edges.some(({ id: way, source }) => way === step && source === shown));
-    navigation.change({ step }, step !== undefined && (!shown || isPartOfShown));
+    navigation.change({ step, isSetup: false }, step !== undefined && (!shown || isPartOfShown));
   };
   const startTry = (part: PartToTry) => void work.flush().then(() => {
     trying.begin(part);
@@ -181,7 +181,7 @@ function OpenedAgent({ id, isNew, work, navigation, agents, owner, ais, apps, on
         {navigation.isTrying && <TryPanel agent={agent} trying={trying} isBeside={isWide} onClose={() => navigation.change({ isTrying: false })} />}
       </Box>
       <ChangeWithAi isOpen={sheet === 'change'} onClose={() => setSheet(undefined)} />
-        {sheet === 'setup' && <AgentSetup onClose={() => setSheet(undefined)} />}
+        {sheet === 'setup' && <AgentSetup onClose={() => { setSheet(undefined); if (navigation.isSetup) navigation.change({ isSetup: false }); }} />}
         {sheet === 'check' && <CheckAgent onClose={() => setSheet(undefined)} />}
       </PageLayout>
     </AgentEditorContext>

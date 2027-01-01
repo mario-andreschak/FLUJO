@@ -15,10 +15,11 @@ import SetupWindow, { type SetupPart } from '@/frontend/components/shared/setup/
 import { Field, MainButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type SaveAnswer } from '@/frontend/services/plannedExecutions';
+import { serverNow } from '@/frontend/services/serverClock';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
 import type { Agents } from '../page/useAutomationNames';
 import RunsWhileOpen from '../RunsWhileOpen';
-import { changesOf, inputOf, missingIn, patchOf, savedAs, suggestedName, withSavedFields, type AutomationDraft } from './automationDraft';
+import { changesOf, inputOf, isOver, missingIn, patchOf, savedAs, suggestedName, withSavedFields, type AutomationDraft } from './automationDraft';
 import { automationFields } from './automationFields';
 import GivenPart from './GivenPart';
 import RulesPart from './RulesPart';
@@ -75,11 +76,13 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
   const agent = choices.find(({ id }) => id === workerOf(draft)?.id)?.name;
   const name = draft.name.trim() || suggestedName(draft, agent) || t(`automations.form.when.${draft.trigger.type}`);
   const isAsking = workerOf(draft) ? Boolean(draft.personaId) && !memoryAgent.skills && !memoryAgent.isFailed : agents.isLooking;
-  const missing = missingIn(draft);
+  const [isTooLate, setIsTooLate] = useState(false);
+  const missing = missingIn(draft) ?? (isTooLate ? 'past' as const : undefined);
 
   const change = (changes: Partial<AutomationDraft>) => {
     const next = { ...filledIn, ...changes };
     setFilledIn(next);
+    setIsTooLate(false);
     onWork({ ...opened, draft: next, isChanged: true });
   };
   const send = async () => {
@@ -92,6 +95,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
     setIsAsked(true);
     if (missing === 'agent') whatPart.current?.querySelector('input')?.focus();
     if (missing) return;
+    if (isOver(draft, new Date(serverNow()), work.isSaved ? opened.source : undefined)) return setIsTooLate(true);
     setIsSaving(true);
     setRefused(undefined);
     const answer = await save(send);

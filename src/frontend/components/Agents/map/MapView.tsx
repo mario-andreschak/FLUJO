@@ -92,12 +92,17 @@ function TheMap({ shown }: { shown?: string }) {
   const [menu, setMenu] = useState<OpenMenu>();
   const unclear = useRef<LineOfPerson>(undefined);
   const openWindow = useStepWindow();
-  const clicked = useRef<string>(undefined);
-  /** The first click opens the settings beside the map, which can move the step away from under the pointer. So the second click belongs to what the first one was on. */
-  const onClickOf = (id: string | undefined) => ({ detail }: MouseEvent) => {
-    if (detail === 2 && clicked.current && openWindow) openWindow(clicked.current);
-    else open(id);
-    clicked.current = id;
+  /** The first click opens the settings beside the map, which can come to stand under the pointer. So the second one of a double click belongs to what the first one was on, wherever it lands. */
+  const openOn = (id: string | undefined) => {
+    open(id);
+    if (!id || !openWindow) return;
+    document.addEventListener('click', second => {
+      if (second.detail !== 2) return;
+      second.preventDefault();
+      second.stopPropagation();
+      window.getSelection()?.removeAllRanges();
+      openWindow(id);
+    }, { capture: true, once: true });
   };
 
   const follow = (type: NodeType, origin: Origin, position: MapPoint) => {
@@ -251,9 +256,9 @@ function TheMap({ shown }: { shown?: string }) {
           onConnectEnd={onConnectEnd}
           onDelete={({ nodes, edges }) => remove(nodes.map(({ id }) => id), edges.map(({ id }) => id))}
           deleteKeyCode={isLookOnly ? null : ['Backspace', 'Delete']}
-          onNodeClick={(event, node) => onClickOf(node.id)(event)}
-          onEdgeClick={(event, edge) => onClickOf(edge.id)(event)}
-          onPaneClick={event => onClickOf(undefined)(event)}
+          onNodeClick={(_event, node) => openOn(node.id)}
+          onEdgeClick={(_event, edge) => openOn(edge.id)}
+          onPaneClick={() => openOn(undefined)}
           zoomOnDoubleClick={false}
           onNodeContextMenu={(event, node) => openMenu(event, { kind: 'step', id: node.id })}
           onEdgeContextMenu={(event, edge) => openMenu(event, { kind: 'way', id: edge.id })}

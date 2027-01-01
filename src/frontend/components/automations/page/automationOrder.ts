@@ -8,6 +8,9 @@ export type StateGroup = typeof STATE_GROUPS[number];
 
 const STARTS: readonly TriggerType[] = ['schedule', 'webhook', 'file-watch', 'mcp-poll', 'mcp-event', 'url-watch', 'flow-event'];
 
+/** When it last began, also while that run still goes on. */
+const lastBegan = ({ lastRun, now = [] }: PlannedExecutionListEntry) => Math.max(time(lastRun?.firedAt), ...now.map(({ since }) => time(since)));
+
 export const folderOf = ({ execution }: PlannedExecutionListEntry): string => execution.folder?.trim() ?? '';
 
 export function stateGroupOf({ execution, status, lastRun, missing, appProblem, now = [] }: PlannedExecutionListEntry): StateGroup {
@@ -41,7 +44,7 @@ export function automationLens(t: Translator, { whenOf, whomOf }: {
       { key: 'agent', label: t('automations.page.filter.agent'), valuesOf: entry => [agentOf(entry)] },
     ],
     sorts: [
-      { key: 'used', label: t('automations.page.sort.ran'), compare: (a, b) => time(b.lastRun?.firedAt) - time(a.lastRun?.firedAt) },
+      { key: 'used', label: t('automations.page.sort.ran'), compare: (a, b) => lastBegan(b) - lastBegan(a) },
       { key: 'next', label: t('automations.page.sort.next'), compare: (a, b) => (time(a.status.nextRun ?? undefined) || Infinity) - (time(b.status.nextRun ?? undefined) || Infinity) || 0 },
       { key: 'newest', label: t('ui.list.sort.newest'), compare: (a, b) => time(b.execution.createdAt) - time(a.execution.createdAt) },
     ],
