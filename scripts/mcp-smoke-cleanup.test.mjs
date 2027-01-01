@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { cleanupSmokeSandbox, observeSmokeChild, stopSmokeChild, withSmokeCleanup, withTimeout } from './mcp-smoke-cleanup.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const limits = { graceMs: 20, killMs: 20, closeMs: 20 };
 function fakeChild(onKill = () => {}) {
@@ -68,14 +69,13 @@ test('unresolved stop retains the sandbox and never starts recursive removal', a
   assert.equal(removed, false);
 });
 
-test('directory retry is finite and begins only after the original stop completes', async () => {
+test('the folder is removed only after the original stop completes', async () => {
   const calls = [];
   await cleanupSmokeSandbox({
     stop: async () => { calls.push('stopped'); },
-    remove: async (directory, options) => {
+    remove: async (directory) => {
       assert.deepEqual(calls, ['stopped']);
       assert.equal(directory, '/owned/sandbox');
-      assert.deepEqual(options, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
       calls.push('removed');
     }, sandbox: '/owned/sandbox',
   });
@@ -182,6 +182,6 @@ test('finite native fixture distinguishes direct exit from descendant-held stdio
   } finally {
     // Both fixture processes are finite and exit naturally; no PID/tree cleanup.
     await withTimeout(observed.close, 2000, 'finite fixture natural close');
-    await fs.rm(sandbox, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    await removeFolder(sandbox);
   }
 });
