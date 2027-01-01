@@ -74,7 +74,9 @@ export interface VerifiedFleetRequest {
 
 type HeaderSource = Headers | Record<string, string | undefined>;
 const headerOf = (headers: HeaderSource, name: string): string | null =>
-  headers instanceof Headers ? headers.get(name) : (headers[name] ?? headers[name.toLowerCase()] ?? null);
+  typeof (headers as Headers).get === 'function'
+    ? (headers as Headers).get(name)
+    : ((headers as Record<string, string | undefined>)[name] ?? (headers as Record<string, string | undefined>)[name.toLowerCase()] ?? null);
 
 /**
  * Checks a signed request: the caller is linked and not revoked, the signature is the caller's, the time is within
