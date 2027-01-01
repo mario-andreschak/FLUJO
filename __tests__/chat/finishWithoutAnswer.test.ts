@@ -217,7 +217,7 @@ beforeEach(async () => {
 /** Runs keep saving their state briefly after the reply ends; let them finish. */
 async function settle(): Promise<void> {
   const { getFlowRunAdmissionDiagnostics } = await import('@/backend/execution/flow/runAdmission');
-  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { timeoutMs: 30_000, waitingFor: 'the runs to finish saving' });
+  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { waitingFor: 'the runs to finish saving' });
 }
 
 interface Reply {

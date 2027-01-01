@@ -238,6 +238,29 @@ function looksLikeJsPredicate(expression: string): boolean {
   return /[(){}=]/.test(expression) || /^\s*function\b/.test(expression) || expression.includes('=>');
 }
 
+const NOTHING_TO_SHOW_YET = /Unable to capture screenshot/;
+
+/**
+ * A browser that has just started has nothing to show for a moment, above all
+ * on a Mac. The picture is taken again until `timeout` is over.
+ */
+export async function takePicture(
+  take: (timeout: number) => Promise<Buffer>,
+  timeout: number,
+  signal?: AbortSignal,
+): Promise<Buffer> {
+  const until = Date.now() + timeout;
+  for (;;) {
+    try {
+      return await take(Math.max(1, until - Date.now()));
+    } catch (error) {
+      if (signal?.aborted || Date.now() >= until) throw error;
+      if (!(error instanceof Error && NOTHING_TO_SHOW_YET.test(error.message))) throw error;
+      await delay(250);
+    }
+  }
+}
+
 export type CapturePageOptions = {
   fullPage: boolean;
   clipSelector?: string;
@@ -283,19 +306,23 @@ export async function captureDeterministicPng(
   try {
     let png: Buffer;
     if (options.clipSelector) {
-      handle = await page.waitForSelector(options.clipSelector, { timeout });
-      if (!handle) throw new BrowserMcpError('NOT_FOUND', 'clipSelector did not match any element.');
-      await handle.scrollIntoViewIfNeeded({ timeout }).catch(() => undefined);
-      png = await handle.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', scale: 'css', timeout });
+      const element = await page.waitForSelector(options.clipSelector, { timeout });
+      if (!element) throw new BrowserMcpError('NOT_FOUND', 'clipSelector did not match any element.');
+      handle = element;
+      await element.scrollIntoViewIfNeeded({ timeout }).catch(() => undefined);
+      png = await takePicture(
+        (left) => element.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', scale: 'css', timeout: left }),
+        timeout,
+      );
     } else {
-      png = await page.screenshot({
+      png = await takePicture((left) => page.screenshot({
         type: 'png',
         fullPage: options.fullPage,
         animations: 'disabled',
         caret: 'hide',
         scale: 'css',
-        timeout,
-      });
+        timeout: left,
+      }), timeout);
     }
     return { png, colorType: pngColorType(png) };
   } finally {
@@ -328,14 +355,14 @@ export async function captureRegionPng(
     await page.goto(source.url, { waitUntil: 'load', timeout: timeoutMs });
   }
   await page.waitForLoadState('load', { timeout: timeoutMs }).catch(() => undefined);
-  const png = await page.screenshot({
+  const png = await takePicture((left) => page.screenshot({
     type: 'png',
     animations: 'disabled',
     caret: 'hide',
     scale: 'css',
     clip: region,
-    timeout: timeoutMs,
-  });
+    timeout: left,
+  }), timeoutMs);
   return { png, colorType: pngColorType(png) };
 }
 

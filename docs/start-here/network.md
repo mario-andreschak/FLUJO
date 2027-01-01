@@ -2,7 +2,7 @@
 
 Use **Settings → Privacy and access → Who can open FLUJO** to choose one deployment posture:
 
-- **This computer only** (Localhost, the default) — only this computer; both listeners bind loopback.
+- **This computer only** (Localhost, the default) — FLUJO's main port and app-view port accept connections from this computer only.
 - **Devices in this network** (Local Network) — listen on all interfaces and accept private LAN addresses
   and this machine's hostnames. People sign in with their own names and passwords.
 - **The internet** (Public) — accept any hostname. This setting controls exposure, not owner
@@ -21,7 +21,7 @@ missing, FLUJO stays reachable, but nobody gets in
 computer from others: there it answers nobody until somebody can sign in, and the
 page names the command: `docker compose exec flujo node scripts/accounts-cli.mjs init <name>`.
 
-Turn on sign-in under **Settings → People and signing in**. [Several people on one
+Turn on sign-in under **Settings → People → People and signing in**. [Several people on one
 FLUJO](../guides/multi-user.md) explains it, also for somebody who uses FLUJO alone.
 Whoever runs FLUJO for one owner on a server can use an owner file instead: programs
 send [a key of their own](../security/owner-access-v1.md), and the owner

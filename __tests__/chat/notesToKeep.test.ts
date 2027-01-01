@@ -45,7 +45,7 @@ const atRest = (persona: string) => waitUntil(async () => {
   const work = await listPersonaFlowDispatches(persona);
   return work.every(({ state }) => state === 'completed')
     && work.filter(({ admission }) => admission.kind === 'maintenance').length * 2 === work.length;
-}, { timeoutMs: 30_000, waitingFor: 'the agent to look through its talks' });
+}, { waitingFor: 'the agent to look through its talks' });
 afterEach(async () => {
   chats.toolsToUse = [];
   await Promise.all((await listPersonas()).map(({ id }) => atRest(id)));

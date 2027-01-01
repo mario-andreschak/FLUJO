@@ -83,7 +83,7 @@ async function persist() {
       if (!['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
       return false;
     }
-  }, { timeoutMs: 10_000, waitingFor: 'the owner policy file to be replaced' });
+  }, { waitingFor: 'the owner policy file to be replaced' });
 }
 async function waitFor(taskId: string, status: string, form = false): Promise<Record<string, unknown>> {
   let reached: Record<string, unknown> | undefined;

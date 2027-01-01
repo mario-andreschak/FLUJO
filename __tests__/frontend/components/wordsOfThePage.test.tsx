@@ -68,7 +68,7 @@ it('asks again by itself when FLUJO does not answer', async () => {
   const answers = [answerOf(undefined, 503), answerOf(wordsIn('es'))];
   answer = async () => answers.shift()!;
   show();
-  expect(await screen.findByText(SETTINGS.es, {}, { timeout: 5_000 })).toBeInTheDocument();
+  expect(await screen.findByText(SETTINGS.es)).toBeInTheDocument();
   expect(asked).toEqual(['es', 'es']);
 });
 

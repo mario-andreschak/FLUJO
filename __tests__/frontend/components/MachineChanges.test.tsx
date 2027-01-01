@@ -87,8 +87,8 @@ describe('the mark on a card', () => {
     changes = [];
     (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'));
     act(() => { window.dispatchEvent(new Event('flujo:models-changed')); });
-    expect(await screen.findByText('FLUJO could not check this change again. It may be out of date. FLUJO will try again by itself.', {}, { timeout: 3_000 })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('button')).toBeNull(), { timeout: 3_000 });
+    expect(await screen.findByText('FLUJO could not check this change again. It may be out of date. FLUJO will try again by itself.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button')).toBeNull());
     expect(screen.queryByText(/may be out of date/)).toBeNull();
   });
 

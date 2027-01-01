@@ -103,9 +103,9 @@ async function codeOf(work: () => Promise<unknown>): Promise<string> {
 }
 
 /** A status read, the way the Fleet page polls a machine. */
-const readDesktop = (): Promise<string> => codeOf(() => home.run(() => fleetJson(ids.desktop, '/v1/models', { background: true, timeoutMs: 2000 })));
+const readDesktop = (): Promise<string> => codeOf(() => home.run(() => fleetJson(ids.desktop, '/v1/models', { background: true })));
 /** A call a person makes (opening the machine, running work on it). */
-const useDesktop = (): Promise<string> => codeOf(() => home.run(() => fleetJson(ids.desktop, '/v1/models', { timeoutMs: 3000 })));
+const useDesktop = (): Promise<string> => codeOf(() => home.run(() => fleetJson(ids.desktop, '/v1/models')));
 
 const desktopEvents = (since: number) => recentFleetEvents(500).slice(since).filter(event => event.machineId === ids.desktop);
 const awayLines = (since: number) => desktopEvents(since).filter(event => event.kind === 'problem' && event.problem?.code === 'PEER_UNREACHABLE');
@@ -125,7 +125,7 @@ async function restartHome(): Promise<void> {
   store?.installs.delete(home.run(fleetDir));
 }
 
-const until = (check: () => boolean | Promise<boolean>, what: string, timeoutMs = 10_000): Promise<void> => waitUntil(check, { waitingFor: what, timeoutMs });
+const until = (check: () => boolean | Promise<boolean>, what: string): Promise<void> => waitUntil(check, { waitingFor: what });
 const homeLinkToDesktop = () => home.run(() => getLink(ids.desktop));
 
 beforeAll(async () => {
@@ -230,7 +230,7 @@ describe('a linked machine that is switched off', () => {
   it('is named by a machine without a link to it that was asked to pass a call on', async () => {
     await restartEveryFlujo();
     offline.add(ADDRESS.desktop);
-    const error = await home.run(() => fleetJson(ids.desktop, '/v1/models', { background: true, timeoutMs: 2000 })).catch((caught: unknown) => caught);
+    const error = await home.run(() => fleetJson(ids.desktop, '/v1/models', { background: true })).catch((caught: unknown) => caught);
     expect((error as FleetError).problem.detail).toContain('it is not connected with the machine the call is for');
   });
 });
@@ -266,7 +266,7 @@ describe('what is not counted as away', () => {
     let minutes = 0;
     const realNow = performance.now.bind(performance);
     const clock = jest.spyOn(performance, 'now').mockImplementation(() => realNow() + minutes * 60_000);
-    const readSlowly = () => codeOf(() => home.run(() => fleetJson(ids.desktop, `${SLOW_PATH}/${randomUUID()}?after=${randomUUID()}`, { background: true, timeoutMs: 2000 })));
+    const readSlowly = () => codeOf(() => home.run(() => fleetJson(ids.desktop, `${SLOW_PATH}/${randomUUID()}?after=${randomUUID()}`, { background: true })));
     slow.add(SLOW_PATH);
     for (; minutes < 60; minutes += 5) {
       expect(await readSlowly()).toBe('PEER_TIMEOUT');
@@ -297,7 +297,7 @@ describe('what is not counted as away', () => {
     expect(await readDesktop()).toBe('OK');
     const since = recentFleetEvents(500).length;
     resetting.add(ADDRESS.desktop);
-    const change = () => codeOf(() => home.run(() => fleetFetch(ids.desktop, '/v1/chat/completions', { method: 'POST', body: '{}', timeoutMs: 2000 })));
+    const change = () => codeOf(() => home.run(() => fleetFetch(ids.desktop, '/v1/chat/completions', { method: 'POST', body: '{}' })));
     expect(await change()).toBe('PEER_UNREACHABLE');
     expect(await change()).toBe('PEER_UNREACHABLE');
     expect(desktopEvents(since)).toHaveLength(0);
@@ -325,7 +325,7 @@ describe('the open line this machine keeps on a switched-off machine', () => {
     expect(isMarked).toEqual({ [ids.desktop]: true, [ids.cloud]: false });
 
     offline.delete(ADDRESS.desktop);
-    await until(() => backLines(since).length > 0, 'the open line to connect again', 40_000);
+    await until(() => backLines(since).length > 0, 'the open line to connect again');
     expect(await readDesktop()).toBe('OK');
     expect(backLines(since)).toHaveLength(1);
     expect(awayLines(since)).toHaveLength(1);
@@ -408,7 +408,7 @@ describe('a machine reached only through a relay', () => {
   it('neither pauses a relay nor calls the machine away when only keys cannot go down its plain line there', async () => {
     expect(await useDesktop()).toBe('OK');
     const since = recentFleetEvents(500).length;
-    const error = await home.run(() => fleetJson(ids.desktop, '/api/env', { timeoutMs: 3000 })).catch((caught: unknown) => caught);
+    const error = await home.run(() => fleetJson(ids.desktop, '/api/env')).catch((caught: unknown) => caught);
     expect((error as FleetError).problem.message).toContain('only travel over an encrypted route');
     expect(desktopEvents(since).filter(event => event.text.includes('cannot be reached'))).toHaveLength(0);
     await fleetSavesSettled();

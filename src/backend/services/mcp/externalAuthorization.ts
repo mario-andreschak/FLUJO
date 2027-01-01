@@ -51,6 +51,7 @@ type PendingSession = {
   resolveElicitation?: (result: ElicitResult) => void;
   elicitationResponded?: boolean;
   abortController: AbortController;
+  closed: PromiseWithResolvers<void>;
   timer?: ReturnType<typeof setTimeout>;
 };
 
@@ -75,6 +76,7 @@ const stdioOAuthClients =
 const STATUS_CACHE_MS = 2_000;
 const STATUS_TIMEOUT_MS = 8_000;
 const PREPARE_TIMEOUT_MS = 30_000;
+const CLOSES_BY_ITSELF_MS = 2_000;
 const SESSION_TIMEOUT_MS = 5 * 60_000;
 
 function statusKey(serverName: string): string {
@@ -252,6 +254,31 @@ function findPendingSession(serverName: string): PendingSession | undefined {
 function removeSession(session: PendingSession): void {
   if (session.timer) clearTimeout(session.timer);
   pendingSessions.delete(sessionKey(session.workspace, session.sessionId));
+  session.closed.resolve();
+}
+
+async function closesWithin(session: PendingSession, ms: number): Promise<boolean> {
+  const tooLate = Promise.withResolvers<boolean>();
+  const timer = setTimeout(() => tooLate.resolve(false), ms);
+  try {
+    return await Promise.race([session.closed.promise.then(() => true), tooLate.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Ends an earlier sign-in of this app, so that the next one starts at the first
+ * click. The app gets a moment to end it by itself before it is broken off.
+ */
+async function endEarlierSession(session: PendingSession): Promise<void> {
+  if (!session.elicitationResponded) cancelExternalAuthorization(session.serverName, session.sessionId);
+  if (await closesWithin(session, CLOSES_BY_ITSELF_MS)) return;
+  cancelExternalAuthorization(session.serverName, session.sessionId);
+  if (await closesWithin(session, PREPARE_TIMEOUT_MS)) return;
+  throw new Error(
+    "The previous authorization request is still closing. Try again in a moment.",
+  );
 }
 
 export function cancelExternalAuthorization(
@@ -408,14 +435,8 @@ export async function prepareExternalAuthorization(
     };
   }
 
-  const previousSession = findPendingSession(serverName);
-  if (previousSession) {
-    cancelExternalAuthorization(serverName, previousSession.sessionId);
-    if (pendingSessions.has(sessionKey(previousSession.workspace, previousSession.sessionId))) {
-      throw new Error(
-        "The previous authorization request is still closing. Try again in a moment.",
-      );
-    }
+  for (let earlier = findPendingSession(serverName); earlier; earlier = findPendingSession(serverName)) {
+    await endEarlierSession(earlier);
   }
 
   options.signal?.throwIfAborted();
@@ -438,6 +459,7 @@ export async function prepareExternalAuthorization(
     rejectPrompt,
     promptPromise,
     abortController: new AbortController(),
+    closed: Promise.withResolvers<void>(),
   };
   session.timer = setTimeout(bindToCurrentWorkspace(() => {
     const resolve = session.resolveElicitation;

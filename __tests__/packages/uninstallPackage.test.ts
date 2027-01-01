@@ -501,4 +501,74 @@ describe('uninstallPackage — places outside the package (#1389)', () => {
 
     expect(await inspectPackageUninstall('my-pkg')).toMatchObject({ exists: true, answersTouchPersonaAutomations: true });
   });
+
+  it('deletes a shared app and model when two packages that share them are uninstalled concurrently', async () => {
+    store.set(LEDGER_KEY, {
+      alpha: {
+        packageName: 'alpha',
+        version: '1.0.0',
+        installedAt: '2026-01-01T00:00:00.000Z',
+        summary: {},
+        entities: {
+          flows: { a: 'pkg-alpha-a' },
+          models: { 'Shared AI': 'model-shared' },
+          servers: ['shared-desk'],
+          plannedExecutions: [],
+        },
+        created: {
+          flows: ['pkg-alpha-a'],
+          models: ['model-shared'],
+          servers: ['shared-desk'],
+          plannedExecutions: [],
+        },
+      },
+      beta: {
+        packageName: 'beta',
+        version: '1.0.0',
+        installedAt: '2026-01-01T00:00:00.000Z',
+        summary: {},
+        entities: {
+          flows: { b: 'pkg-beta-b' },
+          models: { 'Shared AI': 'model-shared' },
+          servers: ['shared-desk'],
+          plannedExecutions: [],
+        },
+        created: {
+          flows: ['pkg-beta-b'],
+          models: [],
+          servers: [],
+          plannedExecutions: [],
+        },
+      },
+    });
+
+    const alphaEntered = Promise.withResolvers<void>();
+    const betaEntered = Promise.withResolvers<void>();
+    const releaseAlpha = Promise.withResolvers<void>();
+    const releaseBeta = Promise.withResolvers<void>();
+    deleteFlowMock.mockImplementation(async (flowId: string) => {
+      if (flowId === 'pkg-alpha-a') {
+        alphaEntered.resolve();
+        await releaseAlpha.promise;
+      } else if (flowId === 'pkg-beta-b') {
+        betaEntered.resolve();
+        await releaseBeta.promise;
+      }
+      return { success: true };
+    });
+    deleteServerConfigMock.mockResolvedValue({ success: true });
+    deleteModelMock.mockResolvedValue({ success: true });
+
+    const alphaDone = uninstallPackage('alpha');
+    const betaDone = uninstallPackage('beta');
+    await Promise.all([alphaEntered.promise, betaEntered.promise]);
+    releaseAlpha.resolve();
+    await alphaDone;
+    releaseBeta.resolve();
+    await betaDone;
+
+    expect(store.get(LEDGER_KEY)).toEqual({});
+    expect(deleteServerConfigMock).toHaveBeenCalledWith('shared-desk');
+    expect(deleteModelMock).toHaveBeenCalledWith('model-shared');
+  });
 });

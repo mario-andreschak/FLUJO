@@ -37,6 +37,7 @@ import {
   resolutionFallbacks,
   resolveCaptureSource,
   sha256Hex,
+  takePicture,
   writeCaptureArtifact,
 } from './capture.js';
 import { recordingStatus, releaseRecordingsForOwner, startRecording, stopRecording } from './recording.js';
@@ -1103,11 +1104,11 @@ async function callTool(
       const capturedAt = new Date().toISOString();
       const artifactId = randomUUID();
       const [png, deviceScaleFactor] = await Promise.all([
-        runCancellable(session, signal, () => session.page.screenshot({
-          type: 'png',
-          fullPage,
+        runCancellable(session, signal, () => takePicture(
+          (left) => session.page.screenshot({ type: 'png', fullPage, timeout: left }),
           timeout,
-        })),
+          signal,
+        )),
         session.page.evaluate<number>('window.devicePixelRatio').catch(() => session.deviceScaleFactor ?? 1),
       ]);
       if (png.length > MAX_SCREENSHOT_BYTES) {

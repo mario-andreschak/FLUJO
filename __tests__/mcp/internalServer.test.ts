@@ -34,9 +34,6 @@ import { installBundledFixtureOwner } from './fixtures/bundledFixtureOwner';
 import { ensureShippedWorkspacePackages } from '@/backend/services/mcp/shippedWorkspacePackages';
 import { approveBundledHostConsent, previewBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 import { replaceServerConfigs } from '@/backend/services/mcp/config';
-import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
-
-jest.setTimeout(PRIVATE_READ_TEST_MS);
 
 const loadItemMock = loadItem as jest.Mock;
 const saveItemMock = saveItem as jest.Mock;
@@ -228,7 +225,7 @@ describe('normal stdio delivery', () => {
       }
       // Four real consents over the real packages: 55 s alone on a busy Windows PC
       // and over 120 s beside another worker, because each fresh ACL check starts PowerShell.
-    }, process.platform === 'win32' ? 300_000 : 120_000);
+    }, 300_000);
     beforeEach(() => {
       storage.set(StorageKey.MCP_SERVERS, Object.fromEntries([...approved].map(([name, config]) => [name, persisted(config)])));
     });

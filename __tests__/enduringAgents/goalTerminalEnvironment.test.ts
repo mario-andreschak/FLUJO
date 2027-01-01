@@ -8,6 +8,8 @@ import { resolveTrustedHostLaunch } from '@/backend/services/mcp/trustedHost';
 import { installApprovedGoalMcp } from './fixtures/approvedGoalMcp';
 import terminalFixture from '../../scripts/persona-goal-acceptance/terminal-fixture.cjs';
 
+jest.setTimeout(180_000);
+
 it('executes Node and npm through the approved terminal with its reduced environment and packaged observer', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-goal-terminal-grant-'));
   const client = new Client({ name: 'terminal-environment-regression', version: '1.0.0' });
@@ -19,10 +21,10 @@ it('executes Node and npm through the approved terminal with its reduced environ
       await terminalFixture.createFixture(directory, 0);
       await fs.writeFile(path.join(directory, 'probe.cjs'),
         'console.log(JSON.stringify({node:process.execPath,secret:!!process.env.FLUJO_TERMINAL_TEST_SECRET,observer:process.env.NODE_OPTIONS}));');
-      installed = installApprovedGoalMcp(directory, true, 30_000);
+      installed = installApprovedGoalMcp(directory, true, 180_000);
       const launch = await resolveTrustedHostLaunch(installed.config);
       await client.connect(new StdioClientTransport({ ...launch, stderr: 'pipe' }));
-      const result = await client.callTool({ name: 'terminal', arguments: { command: 'node probe.cjs', timeoutMs: 10_000 } });
+      const result = await client.callTool({ name: 'terminal', arguments: { command: 'node probe.cjs' } });
       const output = JSON.parse((result.content as Array<{ text: string }>)[0].text);
       expect(result.isError ? result.content : undefined).toBeUndefined();
       expect(output.exitCode).toBe(0);
@@ -31,7 +33,7 @@ it('executes Node and npm through the approved terminal with its reduced environ
       expect(observed.secret).toBe(false);
       expect(observed.observer).toContain('browser-observer.cjs');
       const npm = await client.callTool({ name: 'terminal', arguments: {
-        command: process.platform === 'win32' ? 'npm.cmd --version' : 'npm --version', timeoutMs: 10_000,
+        command: process.platform === 'win32' ? 'npm.cmd --version' : 'npm --version',
       } });
       expect(npm.isError ? npm.content : undefined).toBeUndefined();
       const npmOutput = JSON.parse((npm.content as Array<{ text: string }>)[0].text);

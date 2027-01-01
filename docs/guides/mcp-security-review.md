@@ -1,6 +1,6 @@
 # Optional MCP source review
 
-Marketplace server details and the GitHub tab offer **Review source**. Review runs only after that click. It does not install or start the server, call a model, check the trust checkbox, or grant execution capabilities. Closing the dialog, changing repositories or workspaces, or selecting Cancel discards the pending result.
+Under **Apps → Add an app**, opening an app with a GitHub repository or pasting a GitHub link shows **Check its code first → Check the source text for risks**, and review runs only after clicking **Check the source text**. It does not install or start the server, call a model, check the trust checkbox, or grant execution capabilities. Closing the dialog, changing repositories or workspaces, or selecting Cancel discards the pending result.
 
 The report names the captured public GitHub commit, content digest, file count and source bytes. Inspect its findings and coverage limits before deciding whether to trust a server. A low score is not an installation approval. Registry packages, their downloaded dependencies, hosted endpoints and later revisions may contain different bytes.
 
@@ -51,4 +51,4 @@ This integration uses static analysis only. Semantic model passes are disabled. 
 
 Valid CLI exit 1 may contain important findings or incomplete coverage and is retained. Execution failure, timeout, incompatible version, malformed/oversized report and cleanup failure produce unavailable/cancelled results. The UI displays findings as text, never executable HTML or instructions. Reports are not saved or reused across sources, workspaces or scanner configurations, and no report is accepted as installation consent.
 
-The current engine is NVIDIA SkillSpector v2.12.0, revision `c7958a3268d9498644b22edb75d0f051bbc8cbfc`: [upstream release](https://github.com/NVIDIA/SkillSpector/releases/tag/v2.12.0). The broader configured-model reputation assessment tracked by #101 remains separate work.
+The current engine is NVIDIA SkillSpector v2.12.0, revision `c7958a3268d9498644b22edb75d0f051bbc8cbfc`: [upstream release](https://github.com/NVIDIA/SkillSpector/releases/tag/v2.12.0). See [Optional AI assessment of MCP repositories](mcp-model-risk-assessment.md) for the separate configured-model risk assessment offered alongside it.

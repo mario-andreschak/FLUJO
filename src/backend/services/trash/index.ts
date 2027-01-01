@@ -45,7 +45,12 @@ export interface StoredTrashItem<T = unknown> extends TrashEntry {
   payload: T;
   /** The id or name it comes back under, written down by the first try before the thing is there. */
   comesBackAs?: string;
+  /** Of an entry with members: which of their ids become which, written down before the first member is back. */
+  newIds?: Record<string, string>;
 }
+
+/** By kind: whether something has this id now. */
+export type InUse = Partial<Record<string, (id: string) => Promise<boolean>>>;
 
 /**
  * Says where a thing comes back: at `place` on the first try, and after that wherever the first try wanted it. So a try
@@ -168,21 +173,41 @@ const placeForThingOf = (trashId: string): PlaceFor => async (place, isInUse) =>
 };
 
 /**
+ * Members whose ids are in use again, for example because their package was installed anew, come back beside the others
+ * under new ids. All of these are known before the first member is back, so the members go on meaning each other.
+ */
+async function newIdsFor(item: StoredTrashItem, members: readonly StoredTrashItem[], isInUse: InUse): Promise<Record<string, string>> {
+  if (item.newIds) return item.newIds;
+  const newIds: Record<string, string> = {};
+  for (const { id, kind, itemId } of members) if (await isInUse[kind]?.(itemId)) newIds[itemId] = id;
+  await updateTrashItem({ ...item, newIds });
+  return newIds;
+}
+
+function withIds<T>(payload: T, newIds: Record<string, string>): T {
+  if (Object.keys(newIds).length === 0) return payload;
+  return JSON.parse(JSON.stringify(payload), (_key, value: unknown) => typeof value === 'string' && Object.hasOwn(newIds, value) ? newIds[value] : value);
+}
+
+/**
  * Hands an entry and its members back to their owner, and lets go of each one that is back. When one fails, the
  * others still come back and the entry stays, so that restoring it again brings back the rest.
  */
 export function restoreTrashItem<T>(
   id: string,
   restore: (payload: T, entry: TrashEntry, placeFor: PlaceFor) => Promise<void>,
+  isInUse: InUse = {},
 ): Promise<TrashEntry | null> {
   return inTrashTurn(id, async () => {
     const item = await loadTrashItem<T>(id);
     if (!item) return null;
     const failures: unknown[] = [];
-    for (const member of await withTrashMembers(item)) {
+    const members = await withTrashMembers(item);
+    const newIds = members.length > 1 ? await newIdsFor(item, members, isInUse) : {};
+    for (const member of members) {
       if (member === item && failures.length > 0) break;
       try {
-        await restore(member.payload, metadata(member), placeForThingOf(member.id));
+        await restore(withIds(member.payload, newIds), metadata(member), placeForThingOf(member.id));
         await deleteCollectionItem(StorageKey.TRASH, member.id);
       } catch (error) {
         failures.push(error);

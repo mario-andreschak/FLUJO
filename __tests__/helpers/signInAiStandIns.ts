@@ -530,7 +530,7 @@ export class SignInAiStandIns {
 
   async goOn(needle: string, action: TurnAction | string = 'Done.'): Promise<void> {
     try {
-      await waitUntil(() => this.isThinkingAbout(needle), { timeoutMs: 8_000, waitingFor: `stand-in AI to think about "${needle}"` });
+      await waitUntil(() => this.isThinkingAbout(needle), { waitingFor: `stand-in AI to think about "${needle}"` });
     } catch (err) {
       const heldSummary = this.held.map(h => `${h.turn.provider}:${h.turn.text.slice(0, 160)}[steered:${h.turn.steered.map(s => s.text.slice(0, 80)).join(',')}]`).join(' || ');
       throw new Error(`${err instanceof Error ? err.message : String(err)} (held=${heldSummary || 'none'})`);

@@ -30,7 +30,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import type { Ticket } from '@/shared/types/ticket';
 import { createLogger } from '@/utils/logger';
-import { loadTrashItem, restoreTrashItem, type TrashEntry } from './index';
+import { loadTrashItem, restoreTrashItem, type InUse, type TrashEntry } from './index';
 
 const log = createLogger('backend/services/trash/entityRestore');
 
@@ -57,6 +57,12 @@ export async function restoreDeletedEntity(id: string): Promise<TrashEntry | nul
   return item?.kind === 'package' ? withPackageOperation(item.payload.packageName, () => bringBack(id)) : bringBack(id);
 }
 
+const IN_USE: InUse = {
+  flow: async id => Boolean(await flowService.getFlow(id)),
+  model: async id => Boolean(await modelService.getModel(id)),
+  automation: async id => Boolean(await getSchedulerService().get(id)),
+};
+
 function bringBack(id: string): Promise<TrashEntry | null> {
   const shared = async (kind: SharedItemKind, restored: Promise<string>) => {
     const itemId = await restored;
@@ -78,5 +84,5 @@ function bringBack(id: string): Promise<TrashEntry | null> {
     if (kind === 'outside-agent') return restoreA2APeer(payload as StoredA2APeerRecord);
     if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage, deletedAt);
     throw new Error(`FLUJO cannot restore "${kind}"`);
-  });
+  }, IN_USE);
 }

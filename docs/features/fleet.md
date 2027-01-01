@@ -14,21 +14,22 @@ A fresh FLUJO may first ask for **In the home network** so the other computer ha
 
 ## Decide what each computer may do
 
-Open a machine to see **What it may do here**. You decide whether it may:
+Open a machine, find **What it may do here**, and press **Change** to switch on or off:
 
-- read the machine and its setup;
-- use AI models and agents;
-- use apps;
-- run agents and teams;
-- change settings;
-- copy logins;
-- open this FLUJO in a browser.
+- **See what it has**
+- **Chat**
+- **Use AI models** (agents included)
+- **Use apps**
+- **Change settings**
+- **Run agents and teams**
+- **Copy logins**
+- **Open it in a browser**
 
 The other machine decides the same things for this one. A connection does not silently grant every permission.
 
 ## Copy something once
 
-Choose **Copy to it** and select the AI models, apps, agents, or settings to take over.
+Open the machine's "…" menu, choose **Copy to it**, and select the AI models, apps, agents, or settings to take over.
 
 An AI model or app an agent needs goes along when it is missing there. Keys and passwords go only when both machines allow **Copy logins** and you choose to include them.
 
@@ -54,7 +55,7 @@ The work and its chat run on the chosen computer. Check its state, provider allo
 
 ## Open the other FLUJO
 
-When the other computer allows **Open it in a browser**, choose it from the machine page. Its FLUJO opens in a new window through the signed machine link.
+When the other computer allows **Open it in a browser**, press **Open** on the machine page. Its FLUJO opens in a new window through the signed machine link.
 
 ## Rented machines
 

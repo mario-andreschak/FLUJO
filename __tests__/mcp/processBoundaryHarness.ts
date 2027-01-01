@@ -51,7 +51,7 @@ export function cleanEnv(extra: Environment = {}): CleanEnvironment {
 export async function waitFor<T>(
   operation: () => Promise<T> | T,
   accept: (value: T) => boolean,
-  options: { timeoutMs?: number; description?: string } = {},
+  options: { description?: string } = {},
 ): Promise<T> {
   let accepted: { value: T } | undefined;
   let lastError: unknown;
@@ -64,7 +64,7 @@ export async function waitFor<T>(
         lastError = error;
       }
       return accepted !== undefined;
-    }, { timeoutMs: options.timeoutMs ?? 15_000, waitingFor: options.description });
+    }, { waitingFor: options.description });
   } catch (error) {
     const suffix = lastError instanceof Error ? ` Last error: ${lastError.message}` : '';
     throw new Error(`${error instanceof Error ? error.message : String(error)}.${suffix}`);
@@ -139,7 +139,9 @@ export async function connectStdio(
     transport,
     child,
     notifications,
-    waitForExit: (timeoutMs = 5_000) => withTimeout(exited, timeoutMs, `stdio child ${child.pid} to exit`),
+    waitForExit: (timeoutMs?: number) => (timeoutMs === undefined
+      ? exited
+      : withTimeout(exited, timeoutMs, `stdio child ${child.pid} to exit`)),
     close: async () => {
       if (closed) return;
       closed = true;
@@ -201,7 +203,7 @@ export async function startProductionFlujo(entrypoint: string): Promise<RunningF
         return response.status;
       },
       (status) => status === 200,
-      { timeoutMs: 45_000, description: `FLUJO readiness at ${baseUrl}` },
+      { description: `FLUJO readiness at ${baseUrl}` },
     );
   } catch (error) {
     child.kill('SIGTERM');

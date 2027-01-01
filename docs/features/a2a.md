@@ -22,7 +22,7 @@ FLUJO warns you when the address is not encrypted (`http`) and the key could be 
 
 The agent is then one of your AI models. You can
 
-- **chat with it**: choose it in the picker of a chat under **Other machines**;
+- **chat with it**: choose it in the picker of a chat under **AIs**, or pick one of its skills under **Connect another AI → From another machine → Agents of other programs**;
 - **[ask it for a second opinion](./second-opinions.md)** or invite it to a **meeting**, as a
   whole or for one of its skills;
 - **use it in an agent's step** or an automation.
@@ -42,7 +42,7 @@ you press **Stop**; Stop also tells the agent to cancel it. When the agent canno
 FLUJO says so and keeps trying. After a restart of FLUJO it picks up the task that was running
 instead of asking twice.
 
-**Check now** asks the agent again who it is. **Remove** also removes its AI models; an answer
+**Check now** asks the agent again who it is. **Delete** (in its "…" menu) also removes its AI models; an answer
 that is being written goes on to its end. An AI model that another one still needs stays, and
 FLUJO names it.
 
@@ -54,7 +54,7 @@ cannot use outside agents.
 
 | Address | What it is |
 |---|---|
-| `/.well-known/agent-card.json` | FLUJO's card: one skill per saved agent, and per AI model while "Allow direct model calls" is on |
+| `/.well-known/agent-card.json` | FLUJO's card: one skill per saved agent, and per AI model while "Other programs may use your AI models directly" is on |
 | `/v1/a2a` | The JSON-RPC endpoint; `?agent=<id>` limits it to one agent |
 
 The card names the address the caller used, so it also works from another machine and behind

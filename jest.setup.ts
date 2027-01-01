@@ -15,6 +15,9 @@ import { setWorkspaceLayoutPreparation } from '@/backend/services/workspace/layo
 import { deriveEachKeyOnce } from './__tests__/helpers/derivedKeys';
 import { writesDoNotWaitForTheDisk } from './__tests__/helpers/diskWaits';
 import { letGoOfEarlierFiles } from './__tests__/helpers/earlierFilesAtRest';
+import { pagesLiveOnOneDay } from './__tests__/helpers/pagesLiveOnOneDay';
+
+pagesLiveOnOneDay();
 
 // Backend modules imported by jsdom tests also use the platform UTF-8 codecs.
 if (typeof globalThis.TextEncoder === 'undefined') Object.defineProperty(globalThis, 'TextEncoder', { value: TextEncoder, configurable: true, writable: true });

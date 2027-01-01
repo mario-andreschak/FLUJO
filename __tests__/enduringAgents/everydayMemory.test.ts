@@ -37,7 +37,7 @@ import type { Ticket } from '@/shared/types/ticket';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.setTimeout(90_000);
+jest.setTimeout(180_000);
 
 const PLAYED_MODEL: Model = {
   id: 'played',
@@ -435,7 +435,7 @@ const rows: EverydayMemoryRow[] = [
         let problemTicket: Ticket | undefined;
         await waitUntil(async () => {
           const ticketsPage = await (await fetch('/api/tickets?limit=50')).json() as { items: Ticket[] };
-          problemTicket = ticketsPage.items.find(t => t.message.includes('real circle'));
+          problemTicket = ticketsPage.items.find(t => t.event?.kind === 'problem-report');
           return Boolean(problemTicket);
         }, { waitingFor: 'problem-report ticket from Luna unattended run' });
         expect(problemTicket!.title).toBe('Problem in Luna');

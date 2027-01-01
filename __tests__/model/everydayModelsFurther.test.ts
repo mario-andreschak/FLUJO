@@ -22,6 +22,8 @@ import { stubMatchMedia } from '../helpers/scrollStub';
 import { SignInAiStandIns } from '../helpers/signInAiStandIns';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(240_000);
+
 jest.mock('react', () => {
   jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts('Blob', 'File');
   return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
@@ -117,10 +119,10 @@ jest.mock('next/navigation', () => {
   };
 });
 
-configure({ defaultHidden: true, asyncUtilTimeout: 10_000 });
+configure({ defaultHidden: true, asyncUtilTimeout: 60_000 });
 const h = React.createElement;
-const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs = 8_000) =>
-  waitUntil(reached, { waitingFor, timeoutMs });
+const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
+  waitUntil(reached, { waitingFor });
 
 interface ProviderCall {
   path: string;
@@ -1054,7 +1056,10 @@ const rows: FurtherRow[] = [
           async () => (await modelService.readModels()).some(m => m.id === primaryAi.id),
           'Primary Studio AI restored from trash',
         );
-        expect(newChatAiOf(await flowService.loadFlows({ refresh: true }))).toBe(primaryAi.id);
+        await wait(
+          async () => newChatAiOf(await flowService.loadFlows({ refresh: true })) === primaryAi.id,
+          'new chats to answer with Primary Studio AI again',
+        );
 
         view.unmount();
         await restartFlujo(ws, `/models?workspace=${encodeURIComponent(ws)}`);

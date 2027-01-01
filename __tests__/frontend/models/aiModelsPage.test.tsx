@@ -240,7 +240,7 @@ it('shows an AI that another window added', async () => {
   await waitFor(() => expect(rowNames()).toEqual(['Claude']));
   flujo.models = [...flujo.models, model('GPT')];
   stream.changed('models');
-  await waitFor(() => expect(rowNames()).toEqual(['Claude', 'GPT']), { timeout: 5_000 });
+  await waitFor(() => expect(rowNames()).toEqual(['Claude', 'GPT']));
 });
 
 it('says that a changed AI was deleted somewhere else, and where to find it', async () => {

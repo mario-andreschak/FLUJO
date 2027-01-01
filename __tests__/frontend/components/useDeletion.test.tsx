@@ -93,7 +93,6 @@ function connection({ pace = Infinity, running = [] as Deletion[] } = {}) {
   }) as unknown as typeof fetch;
   return server;
 }
-const inAMoment = { timeout: 4_000 };
 const undoButton = () => screen.getByRole('button', { name: /^Undo/ });
 
 it('keeps everything when Undo is pressed while the connection is gone, and says so until FLUJO has answered', async () => {
@@ -108,7 +107,7 @@ it('keeps everything when Undo is pressed while the connection is gone, and says
   expect(screen.getByText('0 of 10 are back')).toBeInTheDocument();
   expect(undoButton()).toBeDisabled();
   server.isReached = true;
-  await waitFor(() => expect(screen.queryByText('10 things deleted')).toBeNull(), inAMoment);
+  await waitFor(() => expect(screen.queryByText('10 things deleted')).toBeNull());
   await act(() => jest.advanceTimersByTimeAsync(5_000));
   expect([server.here.length, left().length, server.deletes]).toEqual([12, 12, 0]);
 });
@@ -123,7 +122,7 @@ it('brings back what went when the connection is lost only for Undo', async () =
   await waitFor(() => expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/undo'), expect.anything()));
   expect(screen.getByText('0 of 10 are back')).toBeInTheDocument();
   server.isReached = true;
-  await waitFor(() => expect(left()).toHaveLength(12), inAMoment);
+  await waitFor(() => expect(left()).toHaveLength(12));
   await waitFor(() => expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull());
 });
 
@@ -201,5 +200,5 @@ it('says in the language of the page why something stays and why something canno
   fireEvent.click(screen.getByRole('button', { name: 'Details' }));
   expect(screen.getByText(/Raw words/).textContent).toBe('Raw words\nin two lines');
   fireEvent.click(undoButton());
-  expect(await screen.findByText(/This is not in the trash any more/)).toBeInTheDocument();
+  expect(await screen.findByText(/This is not under “Recently deleted” any more/)).toBeInTheDocument();
 });

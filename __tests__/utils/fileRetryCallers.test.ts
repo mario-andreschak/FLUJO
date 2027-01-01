@@ -217,7 +217,7 @@ onWindows('a real exclusive Windows lock, released after a moment', () => {
     await waitUntil(async () => {
       try { handle = await fs.open(file, flags); return true; }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EBUSY') throw error; return false; }
-    }, { timeoutMs: 5_000, waitingFor: `the exclusive lock on ${file}` });
+    }, { waitingFor: `the exclusive lock on ${file}` });
     const held = handle!;
     try {
       await expect(fs.readFile(file)).rejects.toMatchObject({ code: 'EBUSY' });

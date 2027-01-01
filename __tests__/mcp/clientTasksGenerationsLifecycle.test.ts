@@ -18,6 +18,7 @@ import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 function options(extra: Partial<RemoteTaskLifecycleOptions> = {}): RemoteTaskLifecycleOptions {
   return { client: { listTools: jest.fn().mockResolvedValue({ tools: [{ name: 'tool', inputSchema: { type: 'object' } }] }) } as unknown as Client, serverName: 'synthetic', serverIdentity: 'identity', toolName: 'tool',
     task: { taskId: 'task', status: 'working', createdAt: new Date().toISOString(), lastUpdatedAt: new Date().toISOString(), ttl: 60000, generation: '2026-07-28' },
+    // eslint-disable-next-line flujo/test-waits-without-times -- required task lifecycle deadline field under mocked sleep
     generation: '2026-07-28', timeoutMs: 60000, ownership: { conversationId: 'owner' }, supportsCancel: true, ...extra };
 }
 beforeEach(() => {

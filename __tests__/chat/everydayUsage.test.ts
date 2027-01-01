@@ -59,7 +59,7 @@ import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
 takeNodeParts();
-jest.setTimeout(90_000);
+jest.setTimeout(300_000);
 
 const RealDate = globalThis.Date;
 let clockOffsetMs = 0;

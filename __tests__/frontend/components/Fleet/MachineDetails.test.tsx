@@ -376,8 +376,8 @@ describe('what it has', () => {
     expect(warning).toBeInTheDocument();
     expect(within(has).getByText('Claude Opus')).toBeInTheDocument();
     fixture.resources.models.unshift({ id: 'm-new', name: 'New model', provider: 'openai' });
-    expect(await within(has).findByText('New model', {}, { timeout: 3_000 })).toBeInTheDocument();
-    await waitFor(() => expect(warning).not.toBeInTheDocument(), { timeout: 3_000 });
+    expect(await within(has).findByText('New model')).toBeInTheDocument();
+    await waitFor(() => expect(warning).not.toBeInTheDocument());
   });
 
   it.each([['machines.has.chats', 'chats', 2, '/chat'], ['machines.has.meetings', 'meetings', 1, '/meetings']] as const)('counts all of %s and leads to the older ones there', async (title, kind, recent, path) => {

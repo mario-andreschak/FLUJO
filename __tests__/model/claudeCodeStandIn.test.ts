@@ -198,7 +198,7 @@ beforeEach(async () => {
 afterEach(async () => {
   // #1092 process shutdown: no Claude Code process outlives its turn, stopped or not.
   await relay.settled();
-  await waitUntil(() => !pids.some(isRunning), { timeoutMs: 10_000, waitingFor: 'every Claude Code process to exit' }).catch(() => {});
+  await waitUntil(() => !pids.some(isRunning), { waitingFor: 'every Claude Code process to exit' });
   expect(pids.filter(isRunning)).toEqual([]);
 });
 

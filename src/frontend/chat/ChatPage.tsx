@@ -7,6 +7,7 @@ import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/
 import { QuietButton } from '@/frontend/components/ui';
 import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useTour } from '@/frontend/contexts/TourContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { hasNoChatHere } from '@/shared/types/chatPage';
 import { whoIAm } from '@/frontend/access/accessWatch';
@@ -135,7 +136,9 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
   useTellTry(chatId);
   useTutorial(chatId, box);
 
-  useEffect(() => { if (isStart) box.current?.focus(); }, [isStart]);
+  const { isActive: isTourOpen } = useTour();
+  const takeCursor = useEffectEvent(() => { if (!isTourOpen) box.current?.focus(); });
+  useEffect(() => { if (isStart) takeCursor(); }, [isStart]);
   useEffect(() => { if (messageId !== undefined && isLoaded) talk?.goTo(messageId); }, [talk, messageId, isLoaded]);
   const mapOf = wish === CONNECTED_CHATS ? chatId : undefined;
   useEffect(() => {

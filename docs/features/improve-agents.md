@@ -2,7 +2,7 @@
 
 FLUJO writes better instructions for one step of an agent, tries them on your examples and shows you what got better. You decide whether the agent gets them, and you can go back at any time.
 
-Open **Agents → Improve agents** (`/harness`) in the left column. The agent editor and the pages of agents with memory link to it as well.
+Open **Agents**, choose **All tests** in the "…" menu beside the search (`/harness`), or open an agent's **Improve** tab (or **Improve** in the "…" menu of an agent with memory).
 
 ## From your chats to a better agent
 
@@ -10,7 +10,7 @@ Open **Agents → Improve agents** (`/harness`) in the left column. The agent ed
 2. Press **Make examples from my last chats**. An example is something you asked the agent; what was said before it and what the tools answered belongs to it. You can change the choice, add your own examples and write texts an answer has to contain or must not contain.
 3. Press **Start the test**. You can close the page.
 4. When a better version was found, press **Use the better version**. FLUJO changes only the instructions of that step. Everything else of the agent stays as it is now, also what you changed while the test ran.
-5. Under **Versions** you can go back, or forward again. Instructions you wrote yourself in between are kept as their own version.
+5. Under **Instructions so far** you can go back, or forward again. Instructions you wrote yourself in between are kept as their own version.
 
 Without an agent you can test plain instructions and make a new agent from the result.
 
@@ -45,7 +45,7 @@ A test runs in FLUJO, not in the page. Several agents can be tested at the same 
 - **A tool may really have run in a try that did not end**, for whatever reason: the test asks you before it repeats that try.
 - **The agent stops with an error on an example**, for example because the chat is too long for its AI: the example is left out and the page shows the error. The test goes on with the others. After you have put the agent right, **Change and test again** takes the agent as it is then.
 - **Something only you can solve**, such as an expired sign-in: the test stops with what to do. **Go on** continues it with all answers kept.
-- **Pause**, **Stop** and **Delete** work at any time, also during a try.
+- **Pause**, **Stop** and **Delete the test** work at any time, also during a try.
 
 All answers of a test are kept, packed, until you delete the test or the agent. A test whose files are damaged can be deleted from the list. Deleting an agent deletes its tests, versions and collected requests.
 
@@ -53,7 +53,7 @@ All answers of a test are kept, packed, until you delete the test or the agent. 
 
 With **Improve by itself** on, FLUJO collects new requests from your chats with this agent. After every four different ones it runs a test: two to learn from, two for the final check. It uses a better version only if it was not worse on the two it had not learned from, and only if nobody changed the instructions in the meantime. Using a version by hand switches this off, so that your choice stays. One step per agent can improve by itself at a time.
 
-At most 128 requests wait for each step; then the newest takes the place of the oldest. A turned-off agent with memory waits until it is on again.
+Each round takes the newest four waiting requests, and older requests stay in line for later rounds. A turned-off agent with memory waits until it is on again.
 
 ## What a test does
 
@@ -120,7 +120,7 @@ A test improves one instruction with one AI, and it needs an AI to write and to 
 }
 ```
 
-A variant is a flow, optionally with every Process step moved to another model, and optionally at a `guidance` level (`full` or `light`, see [guidance levels](flows/guidance-levels.md)) instead of the one each model gets; neither is saved. It can run up to 200 examples across up to 8 variants, and `repeats` (1 to 10) runs every case that many times, to show how much results move by chance. Repeats take turns across variants, so a provider that slows down for a while slows every variant. A case can name a `group`, counted together in the summary, and a `source` (`chat`, `api`, `schedule`, `trigger`, `subflow`, `mcp` or `internal`): anything but `chat` and `api` runs as nobody watching, as a schedule would. `maxModelCallsPerCase` may go up to the step's turn budget of 255. Each case is checked by fixed rules only:
+A variant is a flow, optionally with every Process step moved to another model, and optionally at a `guidance` level (`full` or `light`, see [guidance levels](flows/guidance-levels.md)) instead of the one each model gets; neither is saved. It can run up to 200 examples across up to 8 variants, and `repeats` (1 to 10) runs every case that many times, to show how much results move by chance. Repeats take turns across variants, so a provider that slows down for a while slows every variant. A case can name a `group`, counted together in the summary, and a `source` (`chat`, `api`, `schedule`, `trigger`, `subflow`, `mcp` or `internal`): anything but `chat` and `api` runs as nobody watching, as a schedule would. `maxModelCallsPerCase` (default 8, at least 1) sets how many model calls one case may make. Each case is checked by fixed rules only:
 
 | Check | Passes when |
 |---|---|
@@ -129,7 +129,7 @@ A variant is a flow, optionally with every Process step moved to another model, 
 | `expectedTools` | The run called every named tool. |
 | `forbiddenTools` | The run called none of the named tools. |
 
-A case that passes these is `passed`, and one that misses any is `failed`. If the run itself did not finish, the case is `error`, and its checks say nothing. When FLUJO is busy or short of memory, a case waits up to ten minutes for a free run instead of failing at once. `summary` totals passes, model calls, tokens and time per variant, with passes per group.
+A case that passes these is `passed`, and one that misses any is `failed`. If the run itself did not finish, the case is `error`, and its checks say nothing. When FLUJO is busy or short of memory, a case waits for a free run instead of failing at once. `summary` totals passes, model calls, tokens and time per variant, with passes per group.
 
 **Score and cost.** Each result and each summary row carries:
 

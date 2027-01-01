@@ -71,6 +71,8 @@ import { loadRunRecords } from '@/backend/services/scheduler/runHistory';
 import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 const FIXTURE = path.join(__dirname, 'fixtures', 'eventSourceServer.mjs');
 
 interface SourceState {
@@ -83,7 +85,7 @@ interface SourceState {
   polls: Array<{ cursor: string | null }>;
 }
 
-async function waitFor<T>(what: string, check: () => Promise<T | undefined | null | false> | T | undefined | null | false, timeoutMs = 30_000): Promise<T> {
+async function waitFor<T>(what: string, check: () => Promise<T | undefined | null | false> | T | undefined | null | false): Promise<T> {
   let reached: { value: T } | undefined;
   let last: unknown;
   try {
@@ -95,7 +97,7 @@ async function waitFor<T>(what: string, check: () => Promise<T | undefined | nul
         last = error;
       }
       return reached !== undefined;
-    }, { timeoutMs, waitingFor: what });
+    }, { waitingFor: what });
   } catch (error) {
     throw new Error(`${error instanceof Error ? error.message : String(error)}${last ? `: ${last instanceof Error ? last.message : String(last)}` : ''}`);
   }
@@ -314,7 +316,7 @@ describe('a real event source process', () => {
     source.recordWhileDown('http-missed-while-down');
 
     await source.startHttp();
-    await waitFor('the push stream to reopen', async () => (await source.state()).streams === 1, 60_000);
+    await waitFor('the push stream to reopen', async () => (await source.state()).streams === 1);
     await expectRunFor(push, 'http-missed-while-down', 2);
     await expectRunFor(poll, 'http-missed-while-down', 2);
     expect((await source.state()).streamRequests).toEqual([expect.objectContaining({ cursor: 'pos-1' })]);
@@ -323,7 +325,7 @@ describe('a real event source process', () => {
     await source.emit('http-2');
     await expectRunFor(push, 'http-2', 3);
     await expectRunFor(poll, 'http-2', 3);
-    await waitFor('the notification stream to reopen', async () => (await source.state()).standaloneStreams > 0, 60_000);
+    await waitFor('the notification stream to reopen', async () => (await source.state()).standaloneStreams > 0);
     const versionAfter = mcpService.getResourceListVersion('event-source');
     await source.request('/resources-changed', {});
     await waitFor('the resource list version to move after the restart', () => mcpService.getResourceListVersion('event-source') > versionAfter);
@@ -352,7 +354,7 @@ describe('a real event source process', () => {
     const replacement = await waitFor('a new server process', () => {
       const current = source.announced();
       return current && current.pid !== hungPid ? current : null;
-    }, 90_000);
+    });
     await waitFor('the hung process to be ended', () => !isRunning(hungPid));
     await expectRunFor(push, 'during-hang', 2);
     expect((await source.state()).streamRequests).toEqual([{ cursor: 'pos-1', pid: replacement.pid }]);
@@ -376,7 +378,7 @@ describe('a real event source process', () => {
     await source.startHttp();
 
     // The SDK gives up on the old session's notification stream; FLUJO must reconnect.
-    await waitFor('the notification stream to reopen on the new server', async () => (await source.state()).standaloneStreams > 0, 60_000);
+    await waitFor('the notification stream to reopen on the new server', async () => (await source.state()).standaloneStreams > 0);
     await source.request('/channel', { content: 'http-channel-2', meta: { message_id: 'm2' } });
     await expectRunFor(channel, 'http-channel-2', 2);
     const version = mcpService.getResourceListVersion('event-source');

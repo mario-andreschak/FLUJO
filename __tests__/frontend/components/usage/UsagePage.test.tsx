@@ -227,7 +227,7 @@ it('loses no row when one changes its place between two pages', async () => {
   await waitFor(() => expect(names()).toEqual(['Claude', 'GPT', 'Qwen', 'Llama']));
   isLater = true;
   stream.changed('usage');
-  await waitFor(() => expect(names()).toEqual(['Claude', 'Qwen', 'GPT', 'Llama']), { timeout: 15_000 });
+  await waitFor(() => expect(names()).toEqual(['Claude', 'Qwen', 'GPT', 'Llama']));
 });
 
 it('returns to the row that led away, with all rows a person had opened', async () => {
