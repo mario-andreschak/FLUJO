@@ -2327,7 +2327,7 @@ export class SchedulerService {
       for (const execution of executions.values()) {
         if (execution.personaId) continue;
         const last = await loadLastRunRecord(execution.id);
-        if (last?.status === 'needs_approval' && last.pausedInDebugger && !last.reason) {
+        if (last?.pausedInDebugger) {
           this.followQuestion(execution, last, { kind: last.cause?.kind ?? 'schedule', summary: last.triggerSummary ?? '', cause: last.cause });
         }
       }
