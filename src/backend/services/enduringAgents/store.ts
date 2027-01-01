@@ -676,7 +676,7 @@ export interface PersonaSummaryRecords {
   appGrants: string[];
   memoryItems: readonly BasePersonaIndexEntry[];
   workItems: readonly BasePersonaIndexEntry[];
-  activities: readonly BasePersonaIndexEntry[];
+  activities: readonly PersonaActivityIndexEntry[];
   mailboxItems: readonly BasePersonaIndexEntry[];
 }
 

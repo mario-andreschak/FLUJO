@@ -280,6 +280,26 @@ describe('an agent with memory on its pages', () => {
     await roleOf('button', 'Chat');
   });
 
+  it('says that it waits for an answer as long as it does, also in the list and after a restart', async () => {
+    const page = await makeAgent('Quin', 'Paints the house.');
+    await askIn('quin', page, 'Paint the door');
+    await words('Working');
+    expect(screen.queryAllByText(/waits for its turn/)).toEqual([]);
+    await flujo.ai.goOn('Paint the door', [{ name: 'question', args: { questions: [{ prompt: 'Which color?', options: ['Red', 'Blue'] }] } }]);
+    await words('Waits for your answer');
+    await gone('Working');
+    await open('/flows?show=memory');
+    await roleOf('link', /^Quin.*needs you/i);
+    await flujo.restart();
+    await open(page);
+    await words('Waits for your answer');
+    expect(await roleOf('link', 'Open chat')).toHaveAttribute('href', expect.stringContaining('quin'));
+    const asked = (await flujo.api().needsYou()).matters.find(({ kind }) => kind === 'question')!;
+    await flujo.api().answerMatter(asked.id, { action: 'answer', answers: [['Blue']] });
+    await flujo.ai.goOn('Blue', 'Painted it blue.');
+    await gone('Waits for your answer');
+  });
+
   it('does its tasks, which are paused, stopped, done and deleted, and each of it can be taken back', async () => {
     await makeAgent('Tom', 'Keeps the house.');
     await tab('Tasks');
