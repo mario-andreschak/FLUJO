@@ -39,7 +39,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'played', version: '1' },
   }));
   else if (method === 'tools/list') send(id, { tools: [{ name: process.argv[3] ?? 'version', inputSchema: { type: 'object', properties: {} } }] });
-  else if (method === 'tools/call') send(id, { content: [{ type: 'text', text: 'version ' + readFileSync(__dirname + '/version.txt', 'utf8') }] });
+  else if (method === 'tools/call') send(id, { content: [{ type: 'text', text: 'version ' + readFileSync(__dirname + '/version.txt', 'utf8') + ' of ' + process.pid }] });
   else if (id !== undefined) send(id, {});
 }).on('close', () => process.exit());
 `;
@@ -240,6 +240,27 @@ const ROWS: readonly Row[] = [
     await waitUntil(async () => (await getAppConfig('rights'))?.sampling?.maxCallsPerMinute === 15, { waitingFor: 'the last choice to be saved' });
     expect(await getAppConfig('rights')).toMatchObject({ exposeAsMcpServer: true, sampling: { enabled: true, modelId: 'played' } });
     page.unmount();
+  }],
+  ['the menu of an app restarts, stars and copies, and keeps what another window changes', async () => {
+    const folder = await folderWith({ 'app.cjs': PROGRAM, 'version.txt': '1' });
+    await addApp({ name: 'menu', args: [path.join(folder, 'app.cjs')], disabled: false });
+    const told = async () => JSON.stringify((await pageMcp().callTool('menu', 'version', {})).data);
+    const before = await told();
+    const copied = jest.fn(async (_text: string) => undefined);
+    Object.assign(navigator, { clipboard: { writeText: copied } });
+    await mountAppsPage('/mcp?server=menu');
+    await choose('More for menu', 'Restart');
+    await waitUntil(async () => {
+      const now = await told();
+      return now !== before && now?.includes('version 1 of') === true;
+    }, { waitingFor: 'another program to answer' });
+    await choose('More for menu', 'Star');
+    await act(() => pageMcp().updateServerConfig('menu', { folder: 'Garden' }));
+    await waitUntil(async () => (await getAppConfig('menu'))?.favorite === true, { waitingFor: 'the star to be saved' });
+    expect(await getAppConfig('menu')).toMatchObject({ favorite: true, folder: 'Garden' });
+    await choose('More for menu', 'Copy link');
+    await waitUntil(() => copied.mock.calls.length === 1, { waitingFor: 'the link' });
+    expect(copied.mock.calls[0][0]).toContain('/mcp?server=menu&workspace=');
   }],
   ['the list by place is there again after a reload, and search finds a folder and an address', async () => {
     await addApp({ name: 'far', transport: 'streamable', serverUrl: 'https://weather.example/mcp' } as Partial<MCPServerConfig> & { name: string });

@@ -11,6 +11,13 @@ jest.mock('react', () => {
 jest.mock('react-dom', () => loaded.reactDom ??= jest.requireActual('react-dom'));
 jest.mock('react-dom/client', () => loaded.reactDomClient ??= jest.requireActual('react-dom/client'));
 jest.mock('react/jsx-runtime', () => loaded.jsxRuntime ??= jest.requireActual('react/jsx-runtime'));
+jest.mock('undici', () => {
+  const { nodeItself } = jest.requireActual<typeof import('./nodeParts')>('./nodeParts');
+  return {
+    ...jest.requireActual<typeof import('undici')>('undici'),
+    fetch: (input: RequestInfo | URL, { dispatcher: _own, ...options }: RequestInit & { dispatcher?: unknown } = {}) => nodeItself().fetch(input, options),
+  };
+});
 jest.mock('openai', () => {
   const actual = jest.requireActual<typeof import('openai')>('openai');
   class OpenAI extends actual.default {

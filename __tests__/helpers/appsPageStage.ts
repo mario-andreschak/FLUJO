@@ -8,17 +8,6 @@ import { StandInDevice } from '../frontend/chat/standInServer';
 import { RealChatServer } from './realChatServer';
 import { stubMatchMedia } from './scrollStub';
 
-jest.mock('undici', () => {
-  const actual = jest.requireActual<typeof import('undici')>('undici');
-  const node = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
-  return {
-    ...actual,
-    fetch: (address: string, init: RequestInit & { dispatcher?: unknown } = {}) => {
-      const { dispatcher: _dispatcher, ...rest } = init;
-      return node.fetch(address, rest);
-    },
-  };
-});
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
@@ -131,6 +120,8 @@ export function withRealAppsPage(): void {
     };
     restoreMedia = stubMatchMedia(query => query.includes('min-width'));
     flujo = await RealChatServer.start();
+    const { fetch } = globalThis;
+    globalThis.fetch = (input, options) => String(input).startsWith('https://') ? Promise.reject(new TypeError('No internet')) : fetch(input, options);
     await flujo.withApps(startApps);
     rootDir = await fs.mkdtemp(path.join(flujo.inDb('..', '..'), 'apps-page-'));
     process.env.HOME = path.join(rootDir, 'home');
