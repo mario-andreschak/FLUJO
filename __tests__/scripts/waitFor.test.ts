@@ -1,4 +1,4 @@
-import { nextTurn, waitUntil } from '../helpers/waitFor';
+import { nextTurn, waitUntil, wordsOfPage } from '../helpers/waitFor';
 
 const now = performance.now.bind(performance);
 
@@ -32,6 +32,16 @@ it('has patience with a busy machine: a check that takes long hardly uses up the
   expect(checks).toBe(4);
   // eslint-disable-next-line flujo/test-waits-without-times -- waitUntil's own timeoutMs option is what is tested here
   await expect(waitUntil(() => false, { timeoutMs: 350, waitingFor: 'what never comes' })).rejects.toThrow('what never comes');
+});
+
+it('reads no words where a test of the server has no page, or only a stand-in for one', () => {
+  expect(wordsOfPage()).toBe('');
+  Object.defineProperty(globalThis, 'document', { value: { visibilityState: 'visible' }, configurable: true });
+  try {
+    expect(wordsOfPage()).toBe('');
+  } finally {
+    Reflect.deleteProperty(globalThis, 'document');
+  }
 });
 
 let topAfterEachRuns = 0;
