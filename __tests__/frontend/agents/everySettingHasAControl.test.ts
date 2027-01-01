@@ -1,6 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { STEP_FIELDS } from '@/frontend/components/Agents/steps/stepFields';
+import type { Place } from '@/frontend/components/shared/setup/savedFields';
+import type { NodeType } from '@/shared/types/flow';
 
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), 'utf8');
 
@@ -11,36 +14,39 @@ function settingsOf(file: string, name: string): string[] {
   return found!.members.flatMap(({ name: member }) => member && ts.isIdentifier(member) ? [member.text] : []);
 }
 
-const FORMS = 'src/frontend/components/Agents/steps/forms';
-/** The choice of jobs writes several settings at once through `withJobs`. */
-const controls = [...readdirSync(path.join(process.cwd(), FORMS)).map(file => `${FORMS}/${file}`), 'src/frontend/components/Agents/steps/stepValues.ts'].map(read).join('\n');
-
-/** Settings no person chooses in the editor, and why. */
-const WITHOUT_CONTROL: Record<string, string> = {
-  name: 'the field "Name of this step"',
-  nameIsCustom: 'follows from the name',
-  title: 'follows from the name',
-  terminalRouting: 'set by FLUJO when it builds an agent',
-  requireApprovalFor: 'set by agents FLUJO makes itself',
-  toolSets: 'set by code that registers tools',
-  workflowScript: 'the agent was made from a workflow',
-  allowedTools: 'read from the connected apps',
-  mcpNodes: 'the connected apps',
-  resourceNodes: 'the connected files',
-  compactionMode: 'holds for all agents in Settings',
-  compactionKeepTokens: 'holds for all agents in Settings',
-  detachedPollIntervalMs: 'a hint for programs that start work and leave',
-  detachedMaxRuntimeMs: 'a hint for programs that start work and leave',
-};
-
 const TYPES = 'src/backend/execution/flow/types.ts';
+const TABLE = 'src/frontend/components/Agents/steps/stepFields.ts';
 
-it.each([
-  [TYPES, 'StartNodeProperties'], [TYPES, 'ProcessNodeProperties'], [TYPES, 'SubflowNodeProperties'], [TYPES, 'MCPNodeProperties'], [TYPES, 'SignalNodeProperties'],
-  ['src/utils/shared/humanStep.ts', 'HumanStepProperties'],
-])('a person can choose every setting of %s %s', (file, name) => {
+it.each<[NodeType, string, string]>([
+  ['start', TYPES, 'StartNodeProperties'],
+  ['process', TYPES, 'ProcessNodeProperties'],
+  ['subflow', TYPES, 'SubflowNodeProperties'],
+  ['mcp', TYPES, 'MCPNodeProperties'],
+  ['signal', TYPES, 'SignalNodeProperties'],
+  ['static', TYPES, 'StaticNodeProperties'],
+  ['resource', TYPES, 'ResourceNodeProperties'],
+  ['human', 'src/utils/shared/humanStep.ts', 'HumanStepProperties'],
+])('the window of a %s step knows every setting of %s %s', (kind, file, name) => {
   const settings = settingsOf(file, name);
   expect(settings.length).toBeGreaterThan(0);
-  const missing = settings.filter(setting => !(setting in WITHOUT_CONTROL) && !new RegExp(`\\b${setting}\\b`).test(controls));
-  expect({ howToFix: `Give it a control in ${FORMS}.`, missing }).toEqual({ howToFix: `Give it a control in ${FORMS}.`, missing: [] });
+  const missing = settings.filter(setting => !Object.hasOwn(STEP_FIELDS[kind], setting));
+  expect({ howToFix: `Say in ${TABLE} where a person finds it.`, missing }).toEqual({ howToFix: `Say in ${TABLE} where a person finds it.`, missing: [] });
+});
+
+const FORMS = 'src/frontend/components/Agents/steps/forms';
+const files = [...readdirSync(path.join(process.cwd(), FORMS)).map(file => `${FORMS}/${file}`), 'src/frontend/components/Agents/steps/StepPanel.tsx'].map(read);
+/** A form with several controls of one kind puts the name together. */
+const isRegistered = (name: string) => files.some(file => file.includes(`'properties.${name}'`) || (file.includes('`properties.${') && file.includes(`'${name}'`)));
+
+/** Older agents have these. The apps and files connected to a step say the same now, so here they have no effect. */
+const WITHOUT_EFFECT = new Set(['mcpNodes', 'resourceNodes', 'allowedTools']);
+
+const namesOf = (places: Readonly<Record<string, Place>>, before = ''): string[] => Object.entries(places).flatMap(([name, place]) => {
+  if (place === 'own') return [`${before}${name}`];
+  return typeof place === 'object' && 'inside' in place ? namesOf(place.inside, `${before}${name}.`) : [];
+});
+
+it.each(Object.keys(STEP_FIELDS) as NodeType[])('a form has a control for what it is said to have one for: %s', kind => {
+  const missing = namesOf(STEP_FIELDS[kind]).filter(name => !WITHOUT_EFFECT.has(name) && !isRegistered(name));
+  expect({ howToFix: `Give it a control in ${FORMS} and name it in useHasControl.`, missing }).toEqual({ howToFix: `Give it a control in ${FORMS} and name it in useHasControl.`, missing: [] });
 });

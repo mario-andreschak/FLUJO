@@ -73,7 +73,7 @@ export default function MachineList({ entries, look, page, several, openKey, isB
       ...FLEET_MACHINES_ACTIONS.flatMap(action => {
         const able = thatCan(action, machines);
         const kind = action === 'update' ? t('fleet.update.button', { version: thisMachine.flujoVersion ?? '' }) : t(SEVERAL_LABELS[action]);
-        return able.length ? [{ key: action, label: withCount(kind, able), onSelect: () => { choosing.end(); void several.act(action, able); } }] : [];
+        return able.length ? [{ key: action, label: withCount(kind, able), onSelect: () => { if (action === 'disconnect') choosing.end(); void several.act(action, able); } }] : [];
       }),
     ];
   };

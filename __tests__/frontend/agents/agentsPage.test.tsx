@@ -329,10 +329,21 @@ describe('for somebody who may only look', () => {
     expect(namesOf('button').filter(name => /^(Add|Remove|Tidy|Weekly report|Try it)/.test(name ?? ''))).toEqual([]);
     expect(namesOf('button').filter(name => /^More for/.test(name ?? ''))).toEqual(['More for Weekly report']);
     click(button('More for Weekly report'));
-    expect(namesOf('menuitem')).toEqual(['Check it', 'Copy link']);
+    expect(namesOf('menuitem')).toEqual(['All settings', 'Check it', 'Copy link']);
     fireEvent.keyDown(document.body, { key: 'Delete' });
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     expect(saveChanges).not.toHaveBeenCalled();
+  });
+
+  it.each([['an agent', ''], ['a step', '&step=write']])('the window with all settings of %s can only be read', async (_what, at) => {
+    renderAgents({ agents: [{ ...report(), allowedModels: ['Claude'] }], address: `/flows?flow=report&mode=edit${at || '&settings=1'}` });
+    if (at) click((await screen.findAllByRole('button', { name: 'All settings' }))[0]);
+    const shown = within(await screen.findByRole('dialog'));
+    await shown.findAllByRole('button', { name: 'Everything else' });
+    const fields = ['textbox', 'checkbox', 'switch', 'radio', 'spinbutton'].flatMap(role => shown.queryAllByRole(role));
+    expect(fields.length).toBeGreaterThan(5);
+    const open = fields.filter(field => !(field as HTMLInputElement).disabled && !(field as HTMLInputElement).readOnly && field.getAttribute('contenteditable') !== 'false' && field.getAttribute('aria-readonly') !== 'true');
+    expect(open.map(field => field.outerHTML.slice(0, 200))).toEqual([]);
   });
 
   it('the list of agents offers only what looks', async () => {
