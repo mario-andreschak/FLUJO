@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import ApiReference from '@/frontend/components/Docs/ApiReference';
 import Help from '@/frontend/components/Help';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
 import { answerOf } from '../../helpers/browserParts';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
@@ -118,3 +121,18 @@ it('leads links to the old list of addresses to their new place, and leaves its 
   render(<Help />);
   expect(mockRouter.replace).toHaveBeenCalledWith('/docs/api#flows');
 });
+
+it.each([['en', 'Search the addresses…'], ['de', 'Adressen durchsuchen…']])(
+  'finds the addresses for other programs by each name of a group on the page (%s)', async (locale, label) => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    render(<I18nProvider><ApiReference /></I18nProvider>);
+    const box = await screen.findByLabelText(label);
+    const groups = within(screen.getByRole('navigation')).getAllByRole('link').map(({ textContent }) => textContent!.replace(/ \(\d+\)$/, ''));
+    expect(groups.length).toBeGreaterThan(10);
+    for (const name of groups) {
+      fireEvent.change(box, { target: { value: name } });
+      expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
+    }
+    window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+  },
+);
