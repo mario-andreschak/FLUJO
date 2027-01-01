@@ -47,6 +47,7 @@ import { useAppLine } from './useAppLine';
 import { useApps } from './useApps';
 import { useWaitingBundles } from './useWaitingBundles';
 import { reasonOf } from '@/frontend/utils/request';
+import { configIn } from '@/utils/mcp/pastedSource';
 
 function download(fileName: string, text: string) {
   const address = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -122,7 +123,8 @@ export default function AppsPage() {
   const takeFile = async (file: File) => {
     let found: Awaited<ReturnType<typeof appsIn>>;
     try {
-      found = await appsIn({ kind: 'config', text: await file.text() });
+      const text = await file.text();
+      found = await appsIn({ kind: 'config', text: configIn(text) ?? text });
     } catch (error) {
       setFailed({ text: t('apps.import.notUnderstood', { file: file.name }), reason: reasonOf(error) });
       return;
