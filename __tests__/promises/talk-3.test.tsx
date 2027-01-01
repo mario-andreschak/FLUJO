@@ -285,11 +285,10 @@ beforeAll(async () => {
     disabled: false,
   } as unknown as MCPServerConfig, { add: true }));
 
-  const greeted = new WeakSet<HTMLIFrameElement>();
-  iframeObserver = new MutationObserver(() => {
-    for (const iframe of document.querySelectorAll('iframe')) {
-      if (!iframe.src || greeted.has(iframe)) continue;
-      greeted.add(iframe);
+  /** A frame loads, and its proxy says so, every time it is given an address. */
+  iframeObserver = new MutationObserver(changes => {
+    for (const { target: iframe } of changes) {
+      if (!(iframe instanceof HTMLIFrameElement) || !iframe.src) continue;
       const origin = new URL(iframe.src).origin;
       queueMicrotask(() => {
         window.dispatchEvent(new MessageEvent('message', {
@@ -300,7 +299,7 @@ beforeAll(async () => {
       });
     }
   });
-  iframeObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+  iframeObserver.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['src'] });
 
   const originalHear = flujo.ai.hear.bind(flujo.ai);
   flujo.ai.hear = async (request: IncomingMessage, response: ServerResponse) => {
@@ -674,7 +673,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await act(async () => { fireEvent.click(within(details).getByRole('button', { name: 'Back' })); });
       await waitUntil(() => (details.textContent ?? '').includes('Main chat'), { waitingFor: 'Back returned to Connected chats' });
       await act(async () => { fireEvent.click(within(details).getByRole('button', { name: /Scout.*This chat/ })); });
-      await waitUntil(() => details.hidden, { waitingFor: 'pressing the opened chat to close the panel' });
+      await waitUntil(() => Boolean(details.hidden), { waitingFor: 'pressing the opened chat to close the panel' });
     },
   ],
   [

@@ -1,4 +1,4 @@
-const PARTS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'];
+const PARTS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Headers'];
 
 /**
  * For a test in which a page and a real FLUJO run side by side: FLUJO gets Node's own parts instead of those of the page.

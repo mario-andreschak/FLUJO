@@ -1023,7 +1023,7 @@ const rows: PromiseRow[] = [
 
       fireEvent.click(screen.getByRole('button', { name: 'More for this list' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Choose several' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Choose all' }));
+      for (const name of [/Batch one/, /Batch two/]) fireEvent.click(screen.getByRole('checkbox', { name }));
       const requests = jest.spyOn(globalThis, 'fetch');
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
@@ -1050,25 +1050,24 @@ const rows: PromiseRow[] = [
     entry: 'agents-several',
     promise: 'Deleting up to ten chosen agents happens at once, and more than ten asks.',
     async run() {
-      for (let i = 1; i <= 11; i += 1) {
-        await saveAgent({ name: `Bulk agent ${String(i).padStart(2, '0')}` });
-      }
+      const names = Array.from({ length: 11 }, (_, i) => `Bulk agent ${String(i + 1).padStart(2, '0')}`);
+      for (const name of names) await saveAgent({ name });
       await mountAgentsPage('/flows');
       await waitUntil(() => screen.queryByRole('link', { name: /Bulk agent 11/ }) !== null, { waitingFor: '11 agents loaded' });
+      const choose = (chosen: string[]) => {
+        fireEvent.click(screen.getByRole('button', { name: 'More for this list' }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Choose several' }));
+        for (const name of chosen) fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(name) }));
+      };
 
-      fireEvent.click(screen.getByRole('button', { name: 'More for this list' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Choose several' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Choose all' }));
+      choose(names);
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
       const confirmDialog = await screen.findByRole('dialog', { name: 'Delete 11 agents?' });
       fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Keep them' }));
       await waitUntil(() => screen.queryByRole('dialog', { name: 'Delete 11 agents?' }) === null, { waitingFor: 'dialog closed' });
 
-      fireEvent.click(screen.getByRole('button', { name: 'More for this list' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Choose several' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Choose all' }));
-      fireEvent.click(screen.getByRole('checkbox', { name: /Bulk agent 11/ }));
+      choose(names.slice(0, 10));
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(await screen.findByText('10 agents deleted')).toBeInTheDocument();

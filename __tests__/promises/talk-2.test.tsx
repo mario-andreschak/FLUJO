@@ -2125,10 +2125,8 @@ const ROWS: PromiseRow[] = [
         );
 
         await sendFromBox('Second turn after omit');
-        await flujo.rest();
-        const heard = lastAiHeard('Second turn after omit');
-        expect(heard).toContain('Second turn after omit');
-        expect(heard).not.toContain('OMIT_TOKEN_881');
+        await until(() => lastAiHeard('Second turn after omit') !== '', 'the AI to hear the second turn');
+        expect(lastAiHeard('Second turn after omit')).not.toContain('OMIT_TOKEN_881');
       } finally {
         page.unmount();
         Reflect.deleteProperty(navigator, 'clipboard');
