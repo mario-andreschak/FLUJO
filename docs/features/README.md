@@ -17,7 +17,7 @@ This section provides detailed documentation for Flujo's features.
 - **[Agents that talk to each other and share to-do lists](./agent-families.md)**: Children of one agent, helpers included, message each other by name or the whole family at once, with receipts. A parent can hand a child a to-do list and see "2 of 4 done by researcher" in its own checklist; items left open come back with the result.
 - **[Ultracode: workflows that run many helper agents](./ultracode.md)**: Type "ultracode" or use `/ultracode on`, and the AI writes a short script that starts helper agents, runs them side by side and collects their answers; a live card shows each helper, stopped runs continue from their run log, and a workflow can be saved as a chat command or an agent.
 
-- **[Tool result size limit](./tool-result-size-limit.md)**: Tool results go to the model whole by default; a slider can move larger ones to a run resource (automatic or 32 KB to 1 MB), with a safety net that keeps runs going.
+- **[Tool result size limit](./tool-result-size-limit.md)**: Tool results go to the model whole by default; a setting can move larger ones to a run resource (automatic or 32 KB to 1 MB), with a safety net that keeps runs going.
 
 - **[Codex and the Responses API](./responses-api.md)**: Use a flow or a configured model from Codex, ChatGPT Desktop and other Responses API clients through `POST /v1/responses`, with streaming and tool calls.
 
@@ -25,7 +25,7 @@ This section provides detailed documentation for Flujo's features.
 
 ## Reach a model without a flow
 
-Direct model calls on the `/v1` API and chats with an AI let a person talk to a model without a saved agent, so an agent's checks do not apply to them. A workspace can switch off either one under **Settings → What agents and apps may do**. Both are on by default.
+Direct model calls on the `/v1` API and chats with an AI let a person talk to a model without a saved agent, so an agent's checks do not apply to them. A workspace can switch off either one under **Settings → Privacy and access → What agents and apps may do**. Both are on by default.
 
 | Switch | When it is off |
 |---|---|
@@ -52,9 +52,8 @@ this chat" offers both, and instructions of one's own.
 
 The backend resolves the bundled FLUJO connection by package identity, including
 renamed connections. A missing or disabled FLUJO connection produces a recovery
-message. Ordinary setup does not inventory downstream tools or flows. Each new
-conversation carries its own ephemeral flow snapshot; existing conversations
-retain their original snapshots. Execution continues through the existing MCP
+message. Starting a chat does not load every app's tools or every saved agent up front.
+Each chat keeps the setup it started with even if defaults change later. Execution continues through the existing MCP
 and flow runtime and the chat's tool-approval setting.
 
 Who answers stands below the text of the message box and can be changed there,
@@ -167,7 +166,7 @@ A Subflow node references exactly one child flow. One visit is always represente
 job queue: an ordinary traversal creates one job, while repeated model handoff calls
 create multiple jobs for that same child.
 
-`Helpers at once` controls active workers, not accepted work. A value of
+**How many may work at once** (`concurrencyLimit`) controls active workers, not accepted work. A value of
 `1` runs jobs sequentially; a higher value runs up to that many in parallel. Additional
 jobs wait in the queue, available worker slots are kept full, and all results are folded
 in request order after the queue drains.

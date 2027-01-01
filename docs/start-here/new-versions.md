@@ -22,7 +22,7 @@ FLUJO looks once a day whether there is a newer version. When there is one, a li
 | `npm install -g flujo-ai` | Yes, without administrator rights | `npm install -g flujo-ai@latest` |
 | Windows setup | Yes | Run the newest [`flujo-setup.exe`](windows.md) |
 | Git copy, also from the Linux and macOS script | Yes, when it runs with `flujo` or `npm start`. Your files and your branch stay as they are | `git pull --ff-only; npm ci; npm run build` |
-| [Desktop app](desktop.md) | The app renews itself | |
+| [Desktop app](desktop.md) | Windows and AppImage renew themselves; macOS and `.deb` open the download page | Download the newest file from [desktop.md](desktop.md) |
 | [Docker](docker.md), ready image | No; the page shows the command to copy | `docker compose pull; docker compose up --detach` |
 | [Docker](docker.md), built yourself | No; the page shows the command to copy | `git pull --ff-only; docker compose up --build --detach` |
 | Machines | Their own page updates a machine FLUJO made | |

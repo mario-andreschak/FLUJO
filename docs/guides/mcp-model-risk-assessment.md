@@ -1,6 +1,6 @@
 # Optional AI assessment of MCP repositories
 
-Marketplace details and the GitHub installer offer **Ask an AI about the risk** alongside the separate SkillSpector source review. Open the assessment, choose a saved text-model connection, optionally include source excerpts, and explicitly start it. No assessment runs while browsing, typing or choosing a model. Public GitHub signals and any opted-in excerpts are sent to the selected provider; its fees and privacy terms apply. Source excerpts default off.
+Under **Apps → Add an app**, opening an app with a GitHub repository or pasting a GitHub link shows **Check its code first**, which offers **Ask an AI about the risk** alongside the separate SkillSpector source review. Open the assessment, choose a saved text-model connection, optionally include source excerpts, and explicitly start it. No assessment runs while browsing, typing or choosing a model. Public GitHub signals and any opted-in excerpts are sent to the selected provider; its fees and privacy terms apply. Source excerpts default off.
 
 The result is an advisory risk score from 0 (lower reported risk) to 100 (higher reported risk), a rationale and flags. Read the evidence identity and missing-coverage notices. Popularity, account age, issue ratios and a model's confidence do not establish safety. A score never checks the human trust checkbox, starts an installation or grants execution consent.
 

@@ -2097,7 +2097,7 @@ default one.
   - On the machine that has the model, `metadata.fleetAgent` counts only for a
     call through a fleet link whose link allows `models` or `impersonate`
     (`src/app/v1/responses/fleetAgent.ts`), the rights `fleet_ask` needs to ask
-    its agents. Any other caller, even with "Allow direct model calls", gets an
+    its agents. Any other caller, even with "Other programs may use your AI models directly", gets an
     ordinary answer with its own tools. A `model-<name>` runs as a Quick Chat
     of that model, an agent as itself, with that machine's tools and the
     caller's. When this machine cannot read its tool servers to set up the
@@ -2416,7 +2416,7 @@ on any machine); the page calls the team and FACTORY routes above directly.
   reason and offers to go on.
 - "Use here…" in a machine's details lists what it shares
   (`GET /api/fleet/directory`), with the reason when it shares nothing (asleep,
-  a scope not granted, "Allow direct model calls" off there). "What it has"
+  a scope not granted, "Other programs may use your AI models directly" off there). "What it has"
   (`page/WhatItHas.tsx`) shows its AI models, agents, agents with memory, apps,
   chats and meetings. A chat, agent, agent with memory or meeting there opens
   that machine at its page (`/chat?conversation=<id>`, `/flows?flow=<id>`,

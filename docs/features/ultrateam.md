@@ -22,7 +22,7 @@ for teams of agents; you need nothing extra for it.
    It may give a member another AI or fewer apps. A member never gets apps the
    chat's agent does not have.
 
-When a step's Ultracode setting is **always**, the agent may also decide on its own
+When a step's **Many helpers at once** setting is **Whenever it helps** (`ultracode: "always"` in FlowSpec), the agent may also decide on its own
 that a job needs a team.
 
 ## Watch it work
