@@ -1,5 +1,5 @@
 import type { ExecutionEvent } from '@/shared/types/execution/events';
-import { getWorkspaceDataDir } from '@/utils/workspace';
+import { getCurrentWorkspace } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 
 export type ConversationNews =
@@ -26,10 +26,10 @@ export function tellConversationIndex(news: ConversationNews): void {
     for (const reader of readers.values()) reader(news);
     return;
   }
-  readers.get(getWorkspaceDataDir())?.(news);
+  readers.get(getCurrentWorkspace())?.(news);
   if (CHANGES_LISTS.has(news.type)) tellChange('chats');
 }
 
 export function readConversationNews(reader: (news: ConversationNews) => void): void {
-  readers.set(getWorkspaceDataDir(), reader);
+  readers.set(getCurrentWorkspace(), reader);
 }

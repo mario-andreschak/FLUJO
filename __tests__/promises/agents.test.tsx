@@ -131,8 +131,7 @@ async function writeInSlateEditor(text: string): Promise<void> {
   });
 }
 
-configure({ defaultHidden: true, asyncUtilTimeout: 10_000 });
-jest.setTimeout(15_000);
+configure({ defaultHidden: true });
 
 const h = React.createElement;
 let flujo: RealChatServer;
@@ -890,6 +889,7 @@ const rows: PromiseRow[] = [
     promise: 'Star, Folder, Duplicate, Share or copy, Copy link and Delete each perform their action.',
     async run() {
       const agent = await saveAgent({ name: 'Mail sorter', folder: 'Ops' });
+      await saveAgent({ name: 'Door opener', folder: 'Home' });
       await mountAgentsPage(`/flows?flow=${encodeURIComponent(agent.id)}`);
 
       fireEvent.click(await screen.findByRole('button', { name: 'More for Mail sorter' }));
@@ -897,14 +897,28 @@ const rows: PromiseRow[] = [
       await waitUntil(async () => (await backendFlows().getFlow(agent.id))?.favorite === true, { waitingFor: 'starred' });
 
       fireEvent.click(await screen.findByRole('button', { name: 'More for Mail sorter' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Folder' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Home' }));
+      await waitUntil(async () => (await backendFlows().getFlow(agent.id))?.folder === 'Home', { waitingFor: 'moved to the other folder' });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'More for Mail sorter' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }));
-      await waitUntil(() => screen.queryByText(/copied/i) !== null, { waitingFor: 'link copied status' });
+      await waitUntil(() => screen.queryByText('Link copied') !== null, { waitingFor: 'link copied status' });
+      expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(expect.stringContaining(`/flows?flow=${encodeURIComponent(agent.id)}`));
 
       fireEvent.click(screen.getByRole('button', { name: 'More for Mail sorter' }));
       expect(screen.getByRole('menuitem', { name: 'Share or copy' })).toHaveAttribute('href', expect.stringContaining('tab=share'));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
       await waitUntil(() => window.location.search.includes('mode=edit'), { waitingFor: 'duplicate opened on its page' });
-      expect(await screen.findByText('Mail sorter copy')).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Mail sorter copy' })).toBeInTheDocument();
+      const copyId = new URLSearchParams(window.location.search).get('flow')!;
+      expect((await backendFlows().getFlow(copyId))?.name).toBe('Mail sorter copy');
+
+      fireEvent.click((await screen.findAllByRole('button', { name: 'More for Mail sorter copy' }))[0]);
+      const copyMenu = await screen.findByRole('menu', { name: 'More for Mail sorter copy' });
+      fireEvent.click(within(copyMenu).getByRole('menuitem', { name: 'Delete' }));
+      await waitUntil(async () => (await backendFlows().getFlow(copyId)) === null, { waitingFor: 'copy deleted' });
+      expect(await backendFlows().getFlow(agent.id)).not.toBeNull();
     },
   },
   {
@@ -930,6 +944,7 @@ const rows: PromiseRow[] = [
     promise: 'Star and Folder work on ordinary and memory agents together and offer "Undo".',
     async run() {
       const flow = await saveAgent({ name: 'Ordinary writer' });
+      await saveAgent({ name: 'Filed already', folder: 'Home' });
       const personaId = await createMemoryAgent('Memory keeper');
       await mountAgentsPage('/flows');
       await waitUntil(() => screen.queryByRole('link', { name: /Memory keeper/ }) !== null, { waitingFor: 'both rows shown' });
@@ -952,6 +967,16 @@ const rows: PromiseRow[] = [
         const store = flujo.part<typeof import('@/backend/services/enduringAgents/store')>('backend/services/enduringAgents/store');
         return !(await store.getPersona(personaId))?.favorite;
       }, { waitingFor: 'persona unstarred on Undo' });
+
+      const foldersNow = async () => {
+        const store = flujo.part<typeof import('@/backend/services/enduringAgents/store')>('backend/services/enduringAgents/store');
+        return [(await backendFlows().getFlow(flow.id))?.folder, (await store.getPersona(personaId))?.folder];
+      };
+      fireEvent.click(screen.getByRole('button', { name: 'Folder' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Home' }));
+      await waitUntil(async () => (await foldersNow()).every(folder => folder === 'Home'), { waitingFor: 'both moved to the folder' });
+      fireEvent.click(await screen.findByRole('button', { name: /^Undo/ }));
+      await waitUntil(async () => (await foldersNow()).every(folder => !folder), { waitingFor: 'both out of the folder on Undo' });
     },
   },
   {
@@ -971,11 +996,20 @@ const rows: PromiseRow[] = [
       expect(screen.queryByRole('button', { name: 'Share together' })).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('checkbox', { name: /Ordinary coder/ }));
-      expect(screen.getByRole('button', { name: 'Share together' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Share together' }));
+      const sharing = await screen.findByRole('dialog', { name: 'Share as a package' });
+      fireEvent.click(within(sharing).getAllByRole('button', { name: 'Close' })[0]);
+      await waitUntil(() => screen.queryByRole('dialog', { name: 'Share as a package' }) === null, { waitingFor: 'sharing closed' });
+
       fireEvent.click(screen.getByRole('button', { name: 'Change the AI' }));
       const dialog = await screen.findByRole('dialog', { name: 'Change the AI' });
       expect(within(dialog).getByText('In 1 agent')).toBeInTheDocument();
-      expect(ordinary.id).toBeTruthy();
+      fireEvent.mouseDown(within(dialog).getByLabelText('Played AI'));
+      fireEvent.click(await screen.findByRole('option', { name: 'Second AI' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Change' }));
+      await waitUntil(async () => (await backendFlows().getFlow(ordinary.id))?.nodes[1].data.properties?.boundModel === 'model-2', {
+        waitingFor: 'the ordinary agent to have the other AI',
+      });
     },
   },
   {
@@ -990,12 +1024,19 @@ const rows: PromiseRow[] = [
       fireEvent.click(screen.getByRole('button', { name: 'More for this list' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Choose several' }));
       fireEvent.click(screen.getByRole('button', { name: 'Choose all' }));
+      const requests = jest.spyOn(globalThis, 'fetch');
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
       expect(await screen.findByText('2 agents deleted')).toBeInTheDocument();
       await waitUntil(async () => (await backendFlows().getFlow(a.id)) === null && (await backendFlows().getFlow(b.id)) === null, {
         waitingFor: 'both deleted on server',
       });
+      const deletions = requests.mock.calls.flatMap(([, init]) => typeof init?.body === 'string' && init.body.includes('"things"')
+        ? [JSON.parse(init.body) as { id: string; things: Array<{ id: string }> }]
+        : []);
+      requests.mockRestore();
+      expect(new Set(deletions.map(({ id }) => id)).size).toBe(1);
+      expect(deletions[0].things.map(({ id }) => id).sort()).toEqual([a.id, b.id].sort());
 
       const undoButtons = screen.getAllByRole('button', { name: /^Undo/ });
       expect(undoButtons).toHaveLength(1);
@@ -1227,13 +1268,13 @@ const rows: PromiseRow[] = [
             id: 'sub',
             type: 'subflow',
             position: { x: 240, y: 180 },
-            data: { label: 'Fact checker', type: 'subflow', properties: { flowId: helper.id, mode: 'tool' } },
+            data: { label: 'Fact checker', type: 'subflow', properties: { subflowId: helper.id } },
           },
           { id: 'finish', type: 'finish', position: { x: 480, y: 0 }, data: { label: 'Finish', type: 'finish', properties: {} } },
         ],
         edges: [
           { id: 'e1', source: 'start', target: 'main-step', data: { edgeType: 'standard' } },
-          { id: 'e-sub', source: 'sub', target: 'main-step', data: { edgeType: 'mcp' } },
+          { id: 'e-sub', source: 'main-step', target: 'sub', data: { edgeType: 'standard', bidirectional: true } },
           { id: 'e2', source: 'main-step', target: 'finish', data: { edgeType: 'standard' } },
         ],
       });
@@ -1254,6 +1295,17 @@ const rows: PromiseRow[] = [
         ).restoreDeletedEntity(outcome.deleted.trashId);
       }
       expect(await backendFlows().getFlow(helper.id)).not.toBeNull();
+
+      flujo.ai.thinks = true;
+      const chat2 = nextId('chat');
+      void sendChat(main, 'Write with helper', chat2);
+      await flujo.ai.goOn('LEAD_WRITER_PROMPT', [{ name: 'call_subflow_fact_checker', args: { task: 'Check the facts.' } }]);
+      await flujo.ai.goOn('HELPER_CHECK_PROMPT', 'The facts are right.');
+      await flujo.ai.goOn('The facts are right.', 'Finished with the helper.');
+      flujo.ai.finishAll();
+      await flujo.rest();
+      const snap2 = await flujo.api().openChat(chat2, { limit: 50 });
+      expect(snap2.messages.some(m => m.role === 'assistant' && typeof m.content === 'string' && m.content.includes('Finished with the helper.'))).toBe(true);
     },
   },
   {
@@ -1285,7 +1337,7 @@ const rows: PromiseRow[] = [
       ).deleteFlowAndMoveUses(research.id, null, null);
 
       await mountMemoryAgentPage(jimId, '?area=setup');
-      await waitUntil(() => screen.queryByText(/missing/i) !== null, { waitingFor: 'Setup says agent is missing' });
+      await waitUntil(() => screen.queryByText('The agent is missing') !== null, { waitingFor: 'Setup says agent is missing' });
     },
   },
   {
@@ -1492,12 +1544,10 @@ const rows: PromiseRow[] = [
 
       const connectBtn = await within(dialog).findByRole('button', { name: 'Connect an AI' });
       fireEvent.click(connectBtn);
-      await waitUntil(() => screen.getAllByRole('dialog').length > 0 && screen.queryByRole('dialog', { name: 'New agent' }) === null, {
-        waitingFor: 'AddModelSheet opened in place of New agent',
-      });
+      const addDialog = await screen.findByRole('dialog', { name: 'Add an AI' });
+      await waitUntil(() => screen.queryByRole('dialog', { name: 'New agent' }) === null, { waitingFor: 'New agent to make room' });
 
       await addModel('fresh-ai', 'Fresh AI');
-      const addDialog = screen.getAllByRole('dialog').at(-1)!;
       fireEvent.click(within(addDialog).getAllByRole('button', { name: 'Close' }).at(-1)!);
 
       const restoredDialog = await screen.findByRole('dialog', { name: 'New agent' });
@@ -1592,6 +1642,8 @@ const rows: PromiseRow[] = [
         { waitingFor: 'Not saved yet status' },
       );
       spy.mockRestore();
+      await waitUntil(async () => (await backendFlows().getFlow(agent.id))?.name === 'Unsaved Name', { waitingFor: 'FLUJO to save by itself' });
+      expect(await screen.findByText('Saved')).toBeInTheDocument();
     },
   },
   {
@@ -1605,21 +1657,29 @@ const rows: PromiseRow[] = [
           { id: 'ask', type: 'human', position: { x: 200, y: 0 }, data: { label: 'Approval Gate', type: 'human', properties: { mode: 'approval', prompt: 'Ok?', onReject: 'continue' } } },
           { id: 'ask-both', type: 'human', position: { x: 400, y: 0 }, data: { label: 'Both Gate', type: 'human', properties: { mode: 'approval', prompt: 'Both?' } } },
           { id: 'orphan', type: 'process', position: { x: 400, y: 200 }, data: { label: 'Lonely Step', type: 'process', properties: { boundModel: 'played', promptTemplate: 'Orphan.' } } },
-          { id: 'loop-a', type: 'process', position: { x: 200, y: 400 }, data: { label: 'Circle A', type: 'process', properties: { boundModel: 'played', promptTemplate: 'A.' } } },
-          { id: 'loop-b', type: 'process', position: { x: 400, y: 400 }, data: { label: 'Circle B', type: 'process', properties: { boundModel: 'played', promptTemplate: 'B.' } } },
           { id: 'finish', type: 'finish', position: { x: 600, y: 0 }, data: { label: 'Finish', type: 'finish', properties: {} } },
         ],
         edges: [
           { id: 'e1', source: 'start', target: 'ask', data: { edgeType: 'standard' } },
           { id: 'e-same', source: 'ask', target: 'ask-both', data: { bidirectional: true } },
           { id: 'e-fin', source: 'ask-both', target: 'finish', data: { edgeType: 'standard' } },
+        ],
+      });
+      const circling = await saveAgent({
+        name: 'Circling Graph',
+        nodes: [
+          { id: 'start', type: 'start', position: { x: 0, y: 0 }, data: { label: 'Start', type: 'start', properties: {} } },
+          { id: 'loop-a', type: 'process', position: { x: 200, y: 0 }, data: { label: 'Circle A', type: 'process', properties: { boundModel: 'played', promptTemplate: 'A.' } } },
+          { id: 'loop-b', type: 'process', position: { x: 400, y: 0 }, data: { label: 'Circle B', type: 'process', properties: { boundModel: 'played', promptTemplate: 'B.' } } },
+        ],
+        edges: [
           { id: 'e-start-loop', source: 'start', target: 'loop-a', data: { edgeType: 'standard' } },
           { id: 'e-la', source: 'loop-a', target: 'loop-b', data: { edgeType: 'standard' } },
           { id: 'e-lb', source: 'loop-b', target: 'loop-a', data: { edgeType: 'standard' } },
         ],
       });
 
-      await mountAgentsPage(`/flows?flow=${encodeURIComponent(flawed.id)}&mode=edit`);
+      const flawedPage = await mountAgentsPage(`/flows?flow=${encodeURIComponent(flawed.id)}&mode=edit`);
       fireEvent.click(await screen.findByRole('button', { name: 'More for Flawed Graph' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Check it' }));
 
@@ -1632,6 +1692,14 @@ const rows: PromiseRow[] = [
       const openBtns = within(sheet).getAllByRole('button', { name: 'Open the step' });
       fireEvent.click(openBtns[0]);
       await waitUntil(() => window.location.search.includes('step='), { waitingFor: 'opened step requiring decision' });
+      flawedPage.unmount();
+
+      await mountAgentsPage(`/flows?flow=${encodeURIComponent(circling.id)}&mode=edit`);
+      fireEvent.click(await screen.findByRole('button', { name: 'More for Circling Graph' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Check it' }));
+      const circleSheet = await screen.findByRole('dialog', { name: 'Check it' });
+      expect(await within(circleSheet).findByText('From “Circle A” on the agent goes round in a circle and never ends.')).toBeInTheDocument();
+      expect(within(circleSheet).getAllByText(/goes round in a circle/)).toHaveLength(1);
     },
   },
   {
@@ -1764,7 +1832,7 @@ const rows: PromiseRow[] = [
       const iframe1 = aside.querySelector('iframe')!;
       expect(iframe1).toBeTruthy();
       fireEvent.click(within(aside).getByRole('button', { name: 'Start again' }));
-      expect(aside.querySelector('iframe')).toBeTruthy();
+      await waitUntil(() => ![null, iframe1].includes(aside.querySelector('iframe')), { waitingFor: 'a new chat after Start again' });
       wideView.unmount();
 
       setViewportWidth(800);
@@ -1822,6 +1890,9 @@ const rows: PromiseRow[] = [
       await waitUntil(() => flujo.ai.isThinkingAbout('THINKER_TRY_PROMPT'), { waitingFor: 'try AI turn' });
       const { chatRunOf } = flujo.part<typeof import('@/backend/execution/flow/chatWork')>('backend/execution/flow/chatWork');
       expect(chatRunOf(tryChatId)?.at).toMatchObject({ step: 's1', ai: 'Played AI' });
+      cleanup();
+      await mountChatPage(`/chat?conversation=${encodeURIComponent(tryChatId)}`, agent.id);
+      expect(await screen.findByText(/Played AI · Thinking/)).toBeInTheDocument();
       flujo.ai.finishAll();
     },
   },
@@ -1940,9 +2011,12 @@ const rows: PromiseRow[] = [
         when: 'after',
         setup: { answerer: { kind: 'agent', id: agent.id, name: agent.name }, apps: [], level: 'never', isTry: true },
       });
-      await waitUntil(async () => (await flowSvc().agentTries(agent.id)).tries.some(t => t.id === tryId), {
-        waitingFor: 'try listed under agentTries',
-      });
+      const { chatStateOf } = require('@/shared/types/chatPage') as typeof import('@/shared/types/chatPage');
+      const tryNow = async () => (await flowSvc().agentTries(agent.id)).tries.find(t => t.id === tryId);
+      await waitUntil(async () => {
+        const found = await tryNow();
+        return found !== undefined && chatStateOf(found) === 'needs-you';
+      }, { waitingFor: 'the try to wait for the person' });
 
       const chatList = await (await fetch('/v1/chat/conversations/list')).json() as {
         rows: Array<{ id: string }>;
@@ -1958,7 +2032,8 @@ const rows: PromiseRow[] = [
 
       const { tryAddress } = require('@/frontend/utils/chatAddresses') as typeof import('@/frontend/utils/chatAddresses');
       await mountChatPage(tryAddress(agent.id, {}), agent.id);
-      expect(await screen.findByText('Last tries')).toBeInTheDocument();
+      const lastTries = await screen.findByRole('region', { name: 'Last tries' });
+      await waitUntil(async () => lastTries.textContent?.includes((await tryNow())!.title) === true, { waitingFor: 'the try under Last tries' });
     },
   },
   {
@@ -2118,12 +2193,14 @@ const rows: PromiseRow[] = [
       fireEvent.click(await screen.findByRole('button', { name: 'More for Step Beta' }));
       expect(screen.getByRole('menuitem', { name: 'Move down' })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('menuitem', { name: 'Make it an agent of its own' }));
+      await waitUntil(async () => (await backendFlows().loadFlows()).some(({ name }) => name === 'Step Beta'), { waitingFor: 'the step saved as an agent' });
 
       const undoExtract = await screen.findByRole('button', { name: /^Undo/ });
       fireEvent.click(undoExtract);
 
       fireEvent.click(await screen.findByRole('button', { name: 'More for Step Alpha' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+      await waitUntil(() => screen.queryByRole('button', { name: 'More for Step Alpha' }) === null, { waitingFor: 'Step Alpha removed' });
       const undoRemove = await screen.findByRole('button', { name: /^Undo/ });
       fireEvent.click(undoRemove);
       expect(await screen.findByRole('button', { name: 'More for Step Alpha' })).toBeInTheDocument();
@@ -2333,7 +2410,8 @@ const rows: PromiseRow[] = [
 
       fireEvent.mouseDown(screen.getByLabelText('AI model'));
       fireEvent.click(await screen.findByRole('option', { name: 'Connect another AI…' }));
-      await waitUntil(() => screen.queryAllByRole('dialog').length > 0, { waitingFor: 'Connect AI dialog opened in place' });
+      expect(await screen.findByRole('dialog', { name: 'Add an AI' })).toBeInTheDocument();
+      expect(window.location.search).toContain(`flow=${encodeURIComponent(agent.id)}`);
     },
   },
   {
@@ -3140,7 +3218,10 @@ const rows: PromiseRow[] = [
       await waitUntil(() => within(sheet).queryByText(/Alpha/) !== null && within(sheet).queryByText(/Beta/) !== null, {
         waitingFor: 'diff words shown in Compare versions',
       });
-      expect(sheet.querySelector('del, ins, mark, [data-diff], s') !== null || sheet.textContent?.includes('Beta')).toBe(true);
+      const marked = (tag: 'del' | 'ins') => Array.from(sheet.querySelectorAll(tag), word => word.textContent).join(' ');
+      expect(marked('del')).toContain('Alpha');
+      expect(marked('ins')).toContain('Beta');
+      expect(marked('del') + marked('ins')).not.toContain('words');
     },
   },
   {
@@ -3197,9 +3278,11 @@ const rows: PromiseRow[] = [
       fireEvent.click(await screen.findByRole('button', { name: 'More for Removable' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
 
-      await waitUntil(async () => (await backendFlows().listFlowVersions(agent.id)).length > 0, {
-        waitingFor: 'state before step removal preserved in Versions even without prior chat run',
-      });
+      await waitUntil(async () => (await backendFlows().getFlow(agent.id))?.nodes.every(({ id }) => id !== 's2') === true, { waitingFor: 'removal saved' });
+      const kept = await Promise.all((await backendFlows().listFlowVersions(agent.id))
+        .map(({ versionId }) => backendFlows().getFlowVersion(agent.id, versionId)));
+      expect(kept.flatMap(version => version?.flow.nodes.map(({ data }) => data.properties?.promptTemplate) ?? []))
+        .toContain('Precious draft before removal.');
     },
   },
   {
@@ -3211,7 +3294,7 @@ const rows: PromiseRow[] = [
 
       const exportBtn = await screen.findByRole('button', { name: 'Export or publish…' });
       fireEvent.click(exportBtn);
-      await waitUntil(() => screen.queryAllByRole('dialog').length > 0, { waitingFor: 'PackageWizard dialog opened' });
+      expect(await screen.findByRole('dialog', { name: 'Share as a package' })).toBeInTheDocument();
     },
   },
   {

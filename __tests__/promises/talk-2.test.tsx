@@ -2,7 +2,7 @@
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]} */
 import '../../jest.setup.jsdom';
 import React from 'react';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fs, readdirSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -18,7 +18,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import { removeWithRetry } from '@/utils/transientFileRetry';
-import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from '../fleet/fleetMachines';
+import { currentDataDir, makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from '../fleet/fleetMachines';
 import { StandInDevice } from '../frontend/chat/standInServer';
 import { letTheBrowserMeasure } from '../helpers/browserParts';
 import { PlayedAi, RealChatServer, realSetup, removeLocks } from '../helpers/realChatServer';
@@ -71,8 +71,6 @@ jest.mock('next/navigation', () => jest.requireActual('../frontend/components/ch
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
-
-jest.setTimeout(120_000);
 
 const STUDIO_ORIGIN = 'https://studio.fleet.test';
 const STUDIO_WORKSPACE = 'studio-ws';
@@ -612,6 +610,9 @@ function talkMessage(match: string | RegExp): HTMLElement | undefined {
   });
 }
 
+const noteSays = (...words: string[]) =>
+  screen.queryAllByRole('status').some(note => words.every(word => (note.textContent ?? '').includes(word)));
+
 async function typeInField(field: HTMLElement, value: string) {
   await act(async () => {
     field.focus();
@@ -840,6 +841,8 @@ const ROWS: PromiseRow[] = [
       const page = await mountPage({ chatId: chat });
       try {
         const card = await untilFound(() => screen.queryByRole('region', { name: 'Mira wants to remember:' }), 'NoteCard');
+        const answer = await untilFound(() => talkMessage('Thanks, I noted the delivery day.'), 'answer above the note');
+        expect(answer.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         expect(within(card).getByText('Flour supplier delivers on Tuesdays.')).toBeInTheDocument();
         expect(within(card).getByRole('button', { name: 'Keep' })).toBeInTheDocument();
         expect(within(card).getByRole('button', { name: 'Don\'t keep' })).toBeInTheDocument();
@@ -1523,6 +1526,10 @@ const ROWS: PromiseRow[] = [
       const page = await mountPage({ chatId: localChatId });
       try {
         const card = await untilFound(() => screen.queryByRole('region', { name: 'Final question?' }), 'open card');
+        await until(
+          () => (screen.queryByRole('region', { name: /^Needs you/ })?.textContent ?? '').includes('Final question?'),
+          'linked-machine chat stands in the list before the answer',
+        );
         await act(async () => { fireEvent.click(within(card).getByLabelText('Yes')); });
         await clickButton(within(card).getByRole('button', { name: 'Send' }));
 
@@ -1568,6 +1575,10 @@ const ROWS: PromiseRow[] = [
           async () => !(await flujo.api().needsYou()).matters.some(m => m.id.includes(remoteChat)),
           'kept answer delivered once Studio is back',
         );
+        await until(async () => {
+          const there = await studioFetch(`/api/needs-you?machines=none&workspace=${STUDIO_WORKSPACE}`);
+          return !((await there.json()) as MattersAnswer).matters.some(m => m.chat === remoteChat);
+        }, 'Studio has the kept answer and asks no more');
       } finally {
         studioDown = false;
         page.unmount();
@@ -1722,9 +1733,10 @@ const ROWS: PromiseRow[] = [
         );
         expect(screen.getAllByRole('button', { name: 'Stop' }).length).toBeGreaterThan(0);
 
-        const detailsToggle = [...document.querySelectorAll<HTMLElement>('[data-talk] button, [data-talk] summary')]
-          .find(el => (el.textContent ?? '').trim() === 'Details');
-        if (detailsToggle) await clickButton(detailsToggle);
+        await clickButton(await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[data-talk] button')].find(el => (el.textContent ?? '').trim() === 'Details'),
+          'Details toggle on the waiting line',
+        ));
         await until(
           () => (document.querySelector('[data-talk]')?.textContent ?? '').includes('Upstream capacity exhausted on cluster'),
           'provider response shown under Details',
@@ -1810,10 +1822,9 @@ const ROWS: PromiseRow[] = [
       await flujo.rest();
 
       const firstList = await flujo.api().list({});
-      const interruptedRow = firstList.rows.find(r => (r.title ?? '').includes(flowName))
-        ?? firstList.rows[0];
+      const interruptedRow = firstList.rows.find(r => r.waitingFor === 'program');
       expect(interruptedRow).toBeDefined();
-      expect(firstList.groups?.needsYou.some(r => r.id === interruptedRow!.id)).toBeFalsy();
+      expect(firstList.groups.needsYou.map(r => r.id)).not.toContain(interruptedRow!.id);
 
       const page = await mountPage({ chatId: null });
       try {
@@ -1839,8 +1850,9 @@ const ROWS: PromiseRow[] = [
         await flujo.rest();
 
         const afterSecond = await flujo.api().list({});
-        const matchingExt = afterSecond.rows.filter(r => r.id !== interruptedRow!.id);
-        expect(matchingExt.length).toBeGreaterThan(0);
+        const knownBefore = new Set(firstList.rows.map(r => r.id));
+        expect(afterSecond.rows.filter(r => !knownBefore.has(r.id))).toHaveLength(1);
+        expect(afterSecond.rows.find(r => r.id === interruptedRow!.id)?.waitingFor).toBe('program');
       } finally {
         page.unmount();
       }
@@ -1893,7 +1905,7 @@ const ROWS: PromiseRow[] = [
       try {
         const needsList = await untilFound(() => screen.queryByRole('region', { name: /^Needs you/ }), 'Needs you list for failed chat');
         await until(
-          () => /No credit left|credit/i.test(needsList.textContent ?? ''),
+          () => /No credit left/.test(needsList.textContent ?? ''),
           'failed chat stands under Needs you with short credit reason',
         );
 
@@ -1911,6 +1923,8 @@ const ROWS: PromiseRow[] = [
         const tryAgainBtn = await untilFound(() => screen.queryByRole('button', { name: 'Try again' }), 'Try again button on error card');
         await clickButton(tryAgainBtn);
         await until(() => talkMessage('Done.') !== undefined, 'Try again resumes without a new message and finishes');
+        const { messages } = await flujo.api().openChat(chat, { limit: 1_000 });
+        expect(messages.filter(({ role, flujoNotice }) => role === 'user' && !flujoNotice)).toHaveLength(1);
       } finally {
         page.unmount();
       }
@@ -1986,6 +2000,21 @@ const ROWS: PromiseRow[] = [
         const goOnBtn = await untilFound(() => screen.queryByRole('button', { name: 'Go on' }), 'Go on button on Stopped line');
         await clickButton(goOnBtn);
         await until(() => talkMessage('Done.') !== undefined, 'Go on finishes stopped chat');
+        await flujo.rest();
+
+        flujo.ai.thinks = true;
+        await flujo.api().sendMessage(chat, { clientId: 'st-2', text: 'End this with an error', when: 'now', setup: realSetup });
+        await flujo.ai.goOn('End this with an error', { status: 402, refusal: 'Insufficient credits' });
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        await clickButton(await untilFound(() => screen.queryByRole('button', { name: 'Put away' }), 'Put away button on the error card'));
+        const quietLine = await untilFound(() => screen.queryByRole('region', { name: 'Stopped' }), 'quiet Stopped line after Put away');
+        expect(screen.queryByRole('button', { name: 'Put away' })).toBeNull();
+        await clickButton(within(quietLine).getByRole('button', { name: 'Go on' }));
+        await until(
+          async () => (await flujo.api().openChat(chat, { limit: 1_000 })).messages.at(-1)?.role === 'assistant',
+          'Go on finishes the chat that was put away',
+        );
       } finally {
         page.unmount();
       }
@@ -2025,11 +2054,11 @@ const ROWS: PromiseRow[] = [
           'branch chat named Shop 2',
         );
         await until(
-          () => (document.querySelector('header')?.textContent ?? '').includes('Shop'),
+          () => (document.querySelector('header')?.textContent ?? '').includes('Began in “Shop”'),
           'origin chat link shown at top of branch talk',
         );
         const panel = await openDetailsTab('Progress');
-        await until(() => (panel.textContent ?? '').includes('Shop'), 'origin chat listed under Connected chats in Details');
+        await until(() => (panel.textContent ?? '').includes('began with what was said in “Shop”'), 'Details names the chat this one began in');
       } finally {
         page.unmount();
       }
@@ -2065,7 +2094,7 @@ const ROWS: PromiseRow[] = [
 
         await act(async () => { answerEl.focus(); });
         await clickButton(await untilFound(() => within(answerEl).queryByRole('button', { name: 'Copy' }), 'Copy button'));
-        await until(() => writeText.mock.calls.length > 0, 'Copy wrote message text to clipboard');
+        await until(() => writeText.mock.calls.some(([text]) => text.includes('Done.')), 'Copy wrote message text to clipboard');
 
         const openMenuOn = async (msgEl: HTMLElement, itemName: string) => {
           await act(async () => { msgEl.focus(); });
@@ -2083,7 +2112,7 @@ const ROWS: PromiseRow[] = [
         };
 
         await openMenuOn(answerEl, 'Read aloud');
-        expect(speak).toHaveBeenCalled();
+        await until(() => speak.mock.calls.some(([words]) => String(words.text).includes('Done')), 'Read aloud speaks the answer');
 
         writeText.mockClear();
         await openMenuOn(userEl, 'Copy link');
@@ -2097,9 +2126,14 @@ const ROWS: PromiseRow[] = [
 
         await sendFromBox('Second turn after omit');
         await flujo.rest();
-        expect(lastAiHeard('Second turn after omit')).not.toContain('OMIT_TOKEN_881');
+        const heard = lastAiHeard('Second turn after omit');
+        expect(heard).toContain('Second turn after omit');
+        expect(heard).not.toContain('OMIT_TOKEN_881');
       } finally {
         page.unmount();
+        Reflect.deleteProperty(navigator, 'clipboard');
+        Reflect.deleteProperty(window, 'speechSynthesis');
+        Reflect.deleteProperty(globalThis, 'SpeechSynthesisUtterance');
       }
     },
   },
@@ -2204,13 +2238,15 @@ const ROWS: PromiseRow[] = [
         );
         const talkText = document.querySelector('[data-talk]')?.textContent ?? '';
         expect(talkText).toMatch(/You asked Folder Auditor for an opinion/);
-        const opinionLineBtn = [...document.querySelectorAll<HTMLButtonElement>('[data-talk] button')]
-          .find(b => (b.textContent ?? '').includes('Folder Auditor') && b.getAttribute('aria-expanded') === 'false');
-        if (opinionLineBtn) await clickButton(opinionLineBtn);
+        expect(await fs.readFile(path.join(folder, 'plan.txt'), 'utf8')).toBe('Initial plan v1');
+        const opinionLine = () => [...document.querySelectorAll<HTMLButtonElement>('[data-talk] button')]
+          .find(b => (b.textContent ?? '').includes('Answer from Folder Auditor'));
+        await clickButton(await untilFound(opinionLine, 'line of the answered second opinion'));
         const openAsMeetingBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open as meeting' }), 'Open as meeting button');
         expect(openAsMeetingBtn).toBeInTheDocument();
         const putAwayBtn = await untilFound(() => screen.queryByRole('button', { name: 'Put away' }), 'Put away button');
         await clickButton(putAwayBtn);
+        await until(() => opinionLine() === undefined, 'second opinion line leaves the talk after Put away');
       } finally {
         flujo.ai.thinks = false;
         page.unmount();
@@ -2222,7 +2258,7 @@ const ROWS: PromiseRow[] = [
     },
   },
 
-  // 11 & 12. talk-details & talk-executed-steps
+  // 12. talk-executed-steps
   {
     entry: 'talk-executed-steps',
     promise: 'Details Steps shows work tree and Path through the agent even after deletion',
@@ -2369,7 +2405,17 @@ const ROWS: PromiseRow[] = [
         await sendFromBox('Follow-up after held step');
         await flujo.rest();
 
-        await until(() => talkMessage('Done.') !== undefined, 'held step ran first and follow-up message was answered');
+        await until(async () => {
+          const { messages } = await flujo.api().openChat(chat, { limit: 1_000 });
+          const heldStep = messages.findIndex(({ role }) => role === 'tool');
+          const followUp = messages.findIndex(({ content }) => JSON.stringify(content ?? '').includes('Follow-up after held step'));
+          const answer = messages.at(-1);
+          return heldStep >= 0 && heldStep < followUp && answer?.role === 'assistant' && JSON.stringify(answer.content).includes('Done.');
+        }, 'held step ran first and follow-up message was answered');
+        await until(
+          () => ([...document.querySelectorAll('[data-talk] [data-message]')].at(-1)?.textContent ?? '').includes('Done.'),
+          'answer to the follow-up stands at the end of the talk',
+        );
       } finally {
         flujo.ai.thinks = false;
         page.unmount();
@@ -2427,7 +2473,7 @@ const ROWS: PromiseRow[] = [
         await until(async () => (await loadChatGoal(chat))?.state === 'paused', '/goal pause held goal');
 
         await sendFromBox('/goal');
-        await until(() => /Finish migration/.test(document.body.textContent ?? ''), '/goal shows current goal');
+        await until(() => noteSays('Goal of this chat', 'Finish migration'), '/goal shows current goal');
 
         await act(async () => {
           await page.store.changeSetup(chat, {
@@ -2493,7 +2539,7 @@ const ROWS: PromiseRow[] = [
         await until(async () => (await workflowService.getChatUltracode(chat)) === 'on', '/ultracode on saved');
         await sendFromBox('/status');
         await until(
-          () => /ultracode|helpers/i.test(document.body.textContent ?? ''),
+          () => noteSays('Ultracode is on: the AI may let many helpers work.'),
           '/status reports ultracode state',
         );
         await sendFromBox('/ultracode off');
@@ -2555,7 +2601,7 @@ return scan;`,
 
         await sendFromBox('/workflows');
         await until(
-          () => (document.body.textContent ?? '').includes('Module Audit'),
+          () => noteSays('Jobs with many helpers in this chat', 'Module Audit'),
           '/workflows lists the chat runs',
         );
       } finally {

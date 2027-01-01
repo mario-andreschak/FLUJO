@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChatStore } from '@/frontend/chat/store';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+import { PART_BYTES } from '@/frontend/utils/uploadInParts';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { StorageKey, type Settings } from '@/shared/types/storage';
@@ -61,7 +62,8 @@ jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
 
 let holdConversionGate: (() => Promise<void>) | undefined;
-let failFirstUploadChunk = false;
+const uploadedFrom: number[] = [];
+let losesPartFrom: number | undefined;
 
 class FetchXmlHttpRequest {
   method = 'GET';
@@ -92,9 +94,13 @@ class FetchXmlHttpRequest {
   send(body?: Blob | null): void {
     void (async () => {
       try {
-        if (this.url.includes('/api/uploads/') && failFirstUploadChunk) {
-          failFirstUploadChunk = false;
-          throw new Error('upload connection lost');
+        if (this.url.includes('/api/uploads/')) {
+          const offset = Number(new URL(this.url, window.location.href).searchParams.get('offset'));
+          uploadedFrom.push(offset);
+          if (offset === losesPartFrom) {
+            losesPartFrom = undefined;
+            throw new Error('upload connection lost');
+          }
         }
         const bytes = body ? Buffer.from(await body.arrayBuffer()) : undefined;
         if (this.url.includes('/api/chat/attachments/') && holdConversionGate) {
@@ -267,7 +273,7 @@ function handleExtraProvider(req: IncomingMessage, res: ServerResponse): void {
       const parsed = JSON.parse(raw) as { stream?: boolean; messages?: unknown[] };
       const msgText = JSON.stringify(parsed.messages ?? []);
       const isNaming = msgText.includes(CHAT_NAME_INSTRUCTION);
-      const content = isNaming && extraState.replyText === '' ? 'Chat title' : extraState.replyText;
+      const content = extraState.replyText;
       const reason = isNaming ? 'stop' : extraState.finishReason;
       if (parsed.stream) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -491,7 +497,8 @@ afterAll(async () => {
 beforeEach(async () => {
   chat = `promise-talk-1-${chats += 1}`;
   holdConversionGate = undefined;
-  failFirstUploadChunk = false;
+  losesPartFrom = undefined;
+  uploadedFrom.length = 0;
   extraState.transcript = 'Spoken words from microphone';
   extraState.failTranscription = false;
   extraState.finishReason = 'stop';
@@ -506,7 +513,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   holdConversionGate = undefined;
-  failFirstUploadChunk = false;
+  losesPartFrom = undefined;
   delete process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS;
   delete process.env.FLUJO_RUN_ADMISSION_MAX_RSS_BYTES;
   cleanup();
@@ -585,7 +592,8 @@ const PROMISE_ROWS: PromiseRow[] = [
       await flujo.rest();
 
       let releaseConversion!: () => void;
-      holdConversionGate = () => new Promise<void>(resolve => { releaseConversion = resolve; });
+      const released = new Promise<void>(resolve => { releaseConversion = resolve; });
+      holdConversionGate = () => released;
 
       const page = await mountPage({ chatId: chat });
       try {
@@ -624,12 +632,12 @@ const PROMISE_ROWS: PromiseRow[] = [
         holdConversionGate = undefined;
 
         await waitUntil(
-          () => lastAiHeard(`Read attached doc ${tag}`).includes('sample.docx'),
+          () => lastAiHeard(`Read attached doc ${tag}`).includes('Plant tomatoes'),
           { waitingFor: 'converted Word text to reach AI after conversion completes' },
         );
       } finally {
         holdConversionGate = undefined;
-        releaseConversion?.();
+        releaseConversion();
         page.unmount();
       }
     },
@@ -867,6 +875,7 @@ const PROMISE_ROWS: PromiseRow[] = [
           when: 'now',
         });
         await flujo.rest();
+        expect(lastAiHeard(`Use v1 ${tag}`)).toContain(`Version one rule ${tag}`);
 
         const flow = (await flowService.getFlow(savedFlowId))!;
         const proc = flow.nodes.find(n => n.type === 'process')!;
@@ -975,11 +984,19 @@ const PROMISE_ROWS: PromiseRow[] = [
         await typeInField(messageField(), 'Typed while AI works');
         expect(messageField()).toHaveValue('Typed while AI works');
 
-        flujo.way.cuts.push({ way: 'there', share: 0 });
+        for (let i = 0; i < 6; i += 1) flujo.way.cuts.push({ way: 'there', share: 0 });
+        await typeInField(messageField(), `Cut off ${tag}`);
+        await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
+        await waitUntil(
+          () => screen.queryAllByText('Not sent yet. FLUJO keeps trying.').length > 0,
+          { waitingFor: 'the page to notice the lost connection' },
+        );
         await typeInField(messageField(), 'Typed while offline');
         expect(messageField()).toHaveValue('Typed while offline');
         flujo.way.cuts.length = 0;
         flujo.ai.finishAll();
+        await act(async () => { window.dispatchEvent(new Event('online')); });
+        await waitUntil(() => lastAiHeard(`Cut off ${tag}`) !== '', { waitingFor: 'cut-off message to go out again' });
       } finally {
         flujo.way.cuts.length = 0;
         page.unmount();
@@ -1005,12 +1022,14 @@ const PROMISE_ROWS: PromiseRow[] = [
         await typeInField(messageField(), `Line one ${tag}`);
         const preventedShift = !fireEvent.keyDown(messageField(), { key: 'Enter', shiftKey: true });
         expect(preventedShift).toBe(false);
+        expect(messageField()).toHaveValue(`Line one ${tag}`);
         expect(flujo.ai.told.length).toBe(toldBefore);
 
         const undoTouch = stubMatchMedia(query => query.includes('pointer: coarse'));
         try {
           const preventedTouch = !fireEvent.keyDown(messageField(), { key: 'Enter' });
           expect(preventedTouch).toBe(false);
+          expect(messageField()).toHaveValue(`Line one ${tag}`);
           expect(flujo.ai.told.length).toBe(toldBefore);
         } finally {
           undoTouch();
@@ -1067,6 +1086,10 @@ const PROMISE_ROWS: PromiseRow[] = [
         const waitingAgain = await screen.findByRole('list', { name: 'Waiting messages' });
         flujo.ai.thinks = false;
         await clickButton(within(waitingAgain).getByRole('button', { name: 'Send now' }));
+        await waitUntil(
+          async () => (await flujo.api().openChat(chat, { limit: 1 })).outbox.some(({ text, when }) => text === `Wait after ${tag}` && when === 'now'),
+          { waitingFor: 'Send now to reach FLUJO while the AI still works' },
+        );
         flujo.ai.finishAll();
         await waitUntil(() => lastAiHeard(`Wait after ${tag}`).includes(`Wait after ${tag}`), { waitingFor: 'Send now delivers message' });
       } finally {
@@ -1112,6 +1135,8 @@ const PROMISE_ROWS: PromiseRow[] = [
         await clickButton(within(wayEl).getByRole('button', { name: 'Take back' }));
         flujo.way.cuts.length = 0;
         await waitUntil(() => talkMessage(`Travelling ${tag}`) === undefined, { waitingFor: 'taken back from talk' });
+        await flujo.rest();
+        expect(lastAiHeard(`Travelling ${tag}`)).toBe('');
       } finally {
         flujo.way.cuts.length = 0;
         page.unmount();
@@ -1134,11 +1159,14 @@ const PROMISE_ROWS: PromiseRow[] = [
       try {
         await waitUntil(() => talkMessage(`open ${tag}`) !== undefined, { waitingFor: 'opened chat' });
         const toldBefore = flujo.ai.told.length;
-        flujo.way.cuts.push({ way: 'there', share: 0 }, { way: 'there', share: 0 });
+        for (let i = 0; i < 6; i += 1) flujo.way.cuts.push({ way: 'there', share: 0 });
 
         await typeInField(messageField(), `Offline hello ${tag}`);
         await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
-        await waitUntil(() => talkMessage(`Offline hello ${tag}`) !== undefined, { waitingFor: 'message shown in talk while offline' });
+        await waitUntil(
+          () => talkMessage(`Offline hello ${tag}`)?.textContent?.includes('Not sent yet. FLUJO keeps trying.') === true,
+          { waitingFor: 'message shown in talk as not sent while offline' },
+        );
         expect(flujo.ai.told.length).toBe(toldBefore);
 
         flujo.way.cuts.length = 0;
@@ -1259,7 +1287,7 @@ const PROMISE_ROWS: PromiseRow[] = [
         await typeInField(messageField(), `Second AI turn ${tag}`);
         await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
         await waitUntil(
-          () => [...document.querySelectorAll('[data-talk] [data-message]')].some(el => (el.textContent ?? '').includes('Played Two')),
+          () => [...document.querySelectorAll<HTMLElement>('[data-talk] [data-message]')].some(el => within(el).queryByText('Played Two') !== null),
           { waitingFor: 'Played Two named above its first answer' },
         );
       } finally {
@@ -1352,9 +1380,6 @@ const PROMISE_ROWS: PromiseRow[] = [
         );
 
         delete process.env.FLUJO_RUN_ADMISSION_MAX_RSS_BYTES;
-        const admission = (globalThis as { __flujoFlowRunAdmission?: { waiting?: { wake: () => void } } }).__flujoFlowRunAdmission;
-        admission?.waiting?.wake();
-
         await waitUntil(
           () => lastAiHeard(`waits for memory ${tag}`).includes(`waits for memory ${tag}`),
           { waitingFor: 'memory-held chat to go on by itself' },
@@ -1380,13 +1405,11 @@ const PROMISE_ROWS: PromiseRow[] = [
       const page = await mountPage({ chatId: chat });
       try {
         await waitUntil(() => talkMessage(`open ${tag}`) !== undefined, { waitingFor: 'opened chat' });
-        const binBytes = await fs.readFile(path.join(fixturesDir, 'sample.bin'));
-        failFirstUploadChunk = true;
+        losesPartFrom = 2 * PART_BYTES;
 
         await act(async () => {
-          page.store.addDraftFiles(chat, [new File([new Uint8Array(binBytes)], 'sample.bin', { type: 'application/octet-stream' })]);
+          page.store.addDraftFiles(chat, [new File([new Uint8Array(2 * PART_BYTES + 7)], 'sample.bin', { type: 'application/octet-stream' })]);
         });
-        await act(async () => { window.dispatchEvent(new Event('online')); });
 
         await waitUntil(
           () => {
@@ -1395,6 +1418,7 @@ const PROMISE_ROWS: PromiseRow[] = [
           },
           { waitingFor: 'retried upload to finish and show kept-with-chat status' },
         );
+        expect(uploadedFrom).toEqual([0, PART_BYTES, 2 * PART_BYTES, 0, 2 * PART_BYTES]);
 
         await typeInField(messageField(), `Send binary ${tag}`);
         await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
@@ -1460,7 +1484,7 @@ const PROMISE_ROWS: PromiseRow[] = [
           { waitingFor: 'Extra Model to receive no-transcription-model note' },
         );
         const noModelBody = extraState.chatRequests.find(req => req.includes(`No speech model ${tag}`))!;
-        expect(noModelBody).toMatch(/no transcription model|cannot listen|Notifications and sound|Speaking instead of typing/i);
+        expect(noModelBody).toMatch(/second\.mp3[^\]]*this model cannot listen to audio, and no transcription model is set up/);
       } finally {
         page.unmount();
       }
@@ -1547,6 +1571,18 @@ const PROMISE_ROWS: PromiseRow[] = [
         },
       });
       await flujo.rest();
+      const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+      await flowService.saveFlow({
+        id: `flow-${tag}`,
+        name: 'Handbook agent',
+        nodes: [
+          { id: 's', type: 'start', position: { x: 0, y: 0 }, data: { label: 'Start', type: 'start', properties: {} } },
+          { id: 'p', type: 'process', position: { x: 200, y: 0 }, data: { label: 'Reader', type: 'process', properties: { boundModel: 'played', promptTemplate: 'Read.' } } },
+        ],
+        edges: [{ id: 'e1', source: 's', target: 'p', data: { edgeType: 'standard' } }],
+      } as unknown as Flow);
+      const { flowService: agentsOfPage } = require('@/frontend/services/flow') as typeof import('@/frontend/services/flow');
+      await agentsOfPage.loadFlows({ refresh: true });
 
       const page = await mountPage({
         chatId: chat,
@@ -1573,9 +1609,11 @@ const PROMISE_ROWS: PromiseRow[] = [
             if (!box) return false;
             const opts = within(box).queryAllByRole('option');
             return opts.some(o => (o.textContent ?? '').includes('handbook.md'))
-              && opts.some(o => (o.textContent ?? '').includes('HANDBOOK_ENV'));
+              && opts.some(o => (o.textContent ?? '').includes('HANDBOOK_ENV'))
+              && opts.some(o => (o.textContent ?? '').includes('Handbook chat'))
+              && opts.some(o => (o.textContent ?? '').includes('Handbook agent'));
           },
-          { waitingFor: 'handbook file, variable and chat in mentions' },
+          { waitingFor: 'handbook file, variable, chat and agent in mentions' },
         );
         const listbox = screen.getByRole('listbox');
         const handbookFileOptions = within(listbox).getAllByRole('option').filter(o => (o.textContent ?? '').includes('handbook.md'));
@@ -1622,6 +1660,8 @@ const PROMISE_ROWS: PromiseRow[] = [
         flujo.ai.finishAll();
         await flujo.rest();
 
+        await act(async () => { messageField().focus(); fireEvent.keyDown(messageField(), { key: '?' }); });
+        expect(screen.queryByRole('dialog', { name: 'Keys' })).toBeNull();
         await act(async () => { messageField().blur(); fireEvent.keyDown(document.body, { key: '?' }); });
         const keysDialog = await screen.findByRole('dialog', { name: 'Keys' });
         expect(keysDialog).toHaveTextContent('Ctrl+Shift+O');
@@ -1682,6 +1722,17 @@ const PROMISE_ROWS: PromiseRow[] = [
             && within(box).queryByRole('option', { name: /tidy-code/ }) !== null;
         }, { waitingFor: 'saved workflow and MCP skill in / menu' });
 
+        await typeInField(messageField(), '/tidy-code');
+        await clickButton(await screen.findByRole('option', { name: /tidy-code/ }));
+        expect(await screen.findByRole('list', { name: 'Skills' })).toHaveTextContent('tidy-code');
+        await typeInField(messageField(), `Tidy up ${tag}`);
+        await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
+        await waitUntil(
+          () => lastAiHeard(`Tidy up ${tag}`).includes('Always follow tidy-code rule 7.'),
+          { waitingFor: 'chosen skill to go along with the message' },
+        );
+        await flujo.rest();
+
         await typeInField(messageField(), '/status');
         await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
         await waitUntil(() => screen.queryByText('Chat status') !== null, { waitingFor: '/status note above box' });
@@ -1699,8 +1750,8 @@ const PROMISE_ROWS: PromiseRow[] = [
         await typeInField(messageField(), '/compact');
         await act(async () => { fireEvent.keyDown(messageField(), { key: 'Enter' }); });
         await waitUntil(
-          () => screen.queryByText(/Summary requested|Nothing to summarize yet/) !== null,
-          { waitingFor: '/compact response' },
+          () => screen.queryByText('Summary requested') !== null,
+          { waitingFor: '/compact to request a summary' },
         );
 
         await typeInField(messageField(), `/unknownword ${tag}`);
@@ -1951,8 +2002,9 @@ const PROMISE_ROWS: PromiseRow[] = [
         const downloadLink = within(dialog).getByRole('link', { name: /Download|Save/i });
         expect(downloadLink).toHaveAttribute('download');
 
+        expect(within(dialog).queryByRole('button', { name: 'Picture before' })).toBeNull();
         await act(async () => { fireEvent.keyDown(dialog, { key: 'ArrowRight' }); });
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(within(dialog).getByRole('button', { name: 'Picture before' })).toBeInTheDocument();
       } finally {
         page.unmount();
       }
@@ -2009,7 +2061,7 @@ const PROMISE_ROWS: PromiseRow[] = [
 
         await clickButton(screen.getByRole('button', { name: 'Always allow here' }));
         await flujo.rest();
-        await waitUntil(() => lastAiHeard('pong-from-formapp').includes('pong-from-formapp'), { waitingFor: 'tool executed after Always allow here' });
+        await waitUntil(() => lastAiHeard(`Call ping ${tag}`).includes('pong-from-formapp'), { waitingFor: 'tool executed after Always allow here' });
 
         const detailsBtn = screen.getByRole('button', { name: 'Details' });
         if (detailsBtn.getAttribute('aria-expanded') !== 'true') await clickButton(detailsBtn);
@@ -2035,13 +2087,15 @@ const PROMISE_ROWS: PromiseRow[] = [
         const approvalsRes = await fetch('/api/approvals');
         expect(approvalsRes.status).toBe(200);
 
+        const pongsHeard = () => lastAiHeard(`Call ping via api ${tag}`).split('pong-from-formapp').length;
+        const pongsBefore = pongsHeard();
         const answerRes = await fetch(`/api/needs-you/${encodeURIComponent(matterId)}`, {
           method: 'POST',
           headers: OWNER_ACTION_HEADERS,
           body: JSON.stringify({ action: 'approve' }),
         });
         expect(answerRes.ok).toBe(true);
-        await waitUntil(() => lastAiHeard('pong-from-formapp').includes('Call ping via api'), { waitingFor: 'API approval runs tool' });
+        await waitUntil(() => pongsHeard() > pongsBefore, { waitingFor: 'API approval runs tool' });
         await flujo.rest();
       } finally {
         page.unmount();
@@ -2064,7 +2118,7 @@ const PROMISE_ROWS: PromiseRow[] = [
       });
       await flujo.rest();
 
-      const page = await mountPage({ chatId: chat });
+      let page = await mountPage({ chatId: chat });
       try {
         await waitUntil(() => talkMessage(`open ${tag}`) !== undefined, { waitingFor: 'opened chat' });
 
@@ -2084,12 +2138,23 @@ const PROMISE_ROWS: PromiseRow[] = [
         const needsDuringForm = await (await fetch('/api/needs-you')).json() as { matters: Array<{ chat: string; kind: string }> };
         expect(needsDuringForm.matters.some(m => m.chat === chat && m.kind === 'form')).toBe(true);
 
-        await clickButton(screen.getByRole('button', { name: 'Send' }));
-        expect(screen.getByText(/formapp needs something from you/i)).toBeInTheDocument();
+        await waitUntil(async () => {
+          const saved = await fs.readFile(flujo.inDb('conversations', `${chat}.json`), 'utf8').catch(() => '{}');
+          return Boolean((JSON.parse(saved) as { pendingInputs?: unknown[] }).pendingInputs?.length);
+        }, { waitingFor: 'the waiting form to be on disk' });
+        page = await page.restartAndReload(chat);
+        await waitUntil(
+          () => screen.queryByText(/formapp needs something from you/i) !== null,
+          { waitingFor: 'form card after restart' },
+        );
+
+        const formCard = screen.getByRole('region', { name: /formapp needs something from you/i });
+        await clickButton(within(formCard).getByRole('button', { name: 'Send' }));
+        expect(await within(formCard).findByText('Please fill this in.')).toBeInTheDocument();
 
         const cityInput = screen.getByRole('textbox', { name: /city/i });
         await typeInField(cityInput, 'Lisbon');
-        await clickButton(screen.getByRole('button', { name: 'Send' }));
+        await clickButton(within(formCard).getByRole('button', { name: 'Send' }));
         await waitUntil(() => lastAiHeard('Lisbon').includes('Lisbon'), { waitingFor: 'submitted form city reaches AI' });
         await flujo.rest();
 

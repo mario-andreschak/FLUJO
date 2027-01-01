@@ -168,10 +168,11 @@ async function makeTempDir(prefix: string): Promise<string> {
   return dir;
 }
 
-function gitIn(cwd: string, ...args: string[]): void {
-  execFileSync('git', args, {
+function gitIn(cwd: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], {
     cwd,
     stdio: 'pipe',
+    encoding: 'utf8',
     env: {
       ...process.env,
       GIT_AUTHOR_NAME: 'Tester',
@@ -179,7 +180,7 @@ function gitIn(cwd: string, ...args: string[]): void {
       GIT_COMMITTER_NAME: 'Tester',
       GIT_COMMITTER_EMAIL: 'tester@example.com',
     },
-  });
+  }).trim();
 }
 
 async function readStream(stream: AsyncIterable<unknown>): Promise<string> {
@@ -239,8 +240,6 @@ async function addProject(dir: string): Promise<void> {
   });
   expect(res.status).toBe(200);
 }
-
-jest.setTimeout(30_000);
 
 beforeAll(async () => {
   configure({ getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]) });
@@ -408,14 +407,20 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
         { waitingFor: 'the first-words chat name without text marks' },
       );
       const listRegion = screen.getByRole('region', { name: 'Chats' });
-      expect(within(listRegion).getByText('Plan the garden with this guide')).toBeTruthy();
+      await waitUntil(
+        () => within(listRegion).queryByText('Plan the garden with this guide') !== null,
+        { waitingFor: 'the first-words name in the list' },
+      );
 
       await flujo.ai.goOn('Plan', 'Start sowing indoors in March.');
       await waitUntil(
         () => screen.queryByRole('heading', { name: 'Spring garden guide' }) !== null,
         { waitingFor: 'the AI-generated chat name without text marks' },
       );
-      expect(within(listRegion).getByText('Spring garden guide')).toBeTruthy();
+      await waitUntil(
+        () => within(listRegion).queryByText('Spring garden guide') !== null,
+        { waitingFor: 'the AI-generated name in the list' },
+      );
     },
   ],
   [
@@ -442,16 +447,8 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       const openBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open app' }), 'Open app button');
       await act(async () => { fireEvent.click(openBtn); });
 
-      await waitUntil(
-        () => screen.queryByRole('button', { name: 'Always allow' }) !== null
-          || screen.queryByRole('button', { name: 'Beside the chat' }) !== null,
-        { waitingFor: 'consent prompt or Beside the chat button' },
-      );
-      const allowBtn = screen.queryByRole('button', { name: 'Always allow' });
-      if (allowBtn) await act(async () => { fireEvent.click(allowBtn); });
-
       const besideBtn = await untilFound(() => screen.queryByRole('button', { name: 'Beside the chat' }), 'Beside the chat');
-      expect(document.querySelector('[data-talk] iframe')).not.toBeNull();
+      await waitUntil(() => document.querySelector('[data-talk] iframe') !== null, { waitingFor: 'app view in the talk' });
 
       await act(async () => { fireEvent.click(besideBtn); });
       await waitUntil(
@@ -576,8 +573,10 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await waitUntil(() => within(list).queryByText('Solo Talk') !== null, { waitingFor: 'both chats in list' });
 
       await chooseListMore('Connected chats');
-      await waitUntil(() => within(list).queryByText('Solo Talk') === null, { waitingFor: 'solo chat filtered out' });
-      expect(within(list).getByText('Family Root')).toBeTruthy();
+      await waitUntil(
+        () => within(list).queryByText('Family Root') !== null && within(list).queryByText('Solo Talk') === null,
+        { waitingFor: 'only the chat with helpers in the list' },
+      );
       expect(window.location.pathname + window.location.search).toBe('/chat');
     },
   ],
@@ -600,15 +599,32 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
     async () => {
       const { parentId, helperId } = await seedFamily();
       await flujo.api().renameChat(parentId, 'Root Expedition');
+      flujo.ai.thinks = true;
+      const { startHelper } = flujo.part<typeof import('@/backend/execution/flow/helperAgents/startHelper')>(
+        'backend/execution/flow/helperAgents/startHelper',
+      );
+      const slowHelper = startHelper({ parentConversationId: parentId, prompt: 'helper-child-two', label: 'Surveyor', deliverToParent: false });
+      await waitUntil(() => flujo.ai.isThinkingAbout('helper-child-two'), { waitingFor: 'second helper thinking' });
+      const thinksSince = Date.now();
+      await waitUntil(() => Date.now() - thinksSince > 1_000, { waitingFor: 'a helper that works longer than a second' });
+      await flujo.ai.goOn('helper-child-two', 'Surveyor finished.');
+      await slowHelper;
+      await flujo.rest();
+
       await mountPage(`/chat?conversation=${helperId}&details=map`);
       const details = await untilFound(() => screen.queryByRole('complementary', { name: 'Details' }), 'Details');
       await waitUntil(
-        () => (details.textContent ?? '').includes('Root Expedition') && (details.textContent ?? '').includes('Scout'),
+        () => ['Root Expedition', 'Scout', 'Surveyor'].every(name => (details.textContent ?? '').includes(name)),
         { waitingFor: 'family tree in Connected chats' },
       );
       expect(details.textContent).toContain('Main chat');
-      expect(details.textContent).toContain('Done');
-      expect(details.textContent).toContain('1 helper');
+      expect(details.textContent).toContain('2 helpers');
+      const belowRoot = [...details.querySelectorAll('li li')].map(({ textContent }) => textContent ?? '');
+      expect(belowRoot).toHaveLength(2);
+      expect(belowRoot.find(words => words.includes('Scout'))).toContain('Done');
+      const surveyor = belowRoot.find(words => words.includes('Surveyor'));
+      expect(surveyor).toContain('Done');
+      expect(surveyor).toMatch(/\d+ (sec|min)/);
     },
   ],
   [
@@ -634,10 +650,17 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
         'root row link',
       );
       await act(async () => { fireEvent.click(rootLink); });
-      await waitUntil(() => window.location.search.includes(`conversation=${parentId}`), { waitingFor: 'root opened in page' });
+      const rootHeading = () => screen.queryByRole('heading', { name: 'Root Expedition' });
+      await waitUntil(
+        () => window.location.search.includes(`conversation=${parentId}`) && rootHeading() !== null,
+        { waitingFor: 'root opened in page' },
+      );
 
       await act(async () => { window.history.back(); });
-      await waitUntil(() => !window.location.search.includes(`conversation=${parentId}`), { waitingFor: 'browser Back returned' });
+      await waitUntil(
+        () => !window.location.search.includes(`conversation=${parentId}`) && rootHeading() === null,
+        { waitingFor: 'browser Back returned' },
+      );
 
       await act(async () => { window.history.pushState(null, '', `/chat?conversation=${helperId}&details=map`); });
       const details = await untilFound(() => screen.queryByRole('complementary', { name: 'Details' }), 'Details');
@@ -650,6 +673,8 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await waitUntil(() => within(details).queryByText('Coordinate family') !== null, { waitingFor: 'root talk inside panel' });
       await act(async () => { fireEvent.click(within(details).getByRole('button', { name: 'Back' })); });
       await waitUntil(() => (details.textContent ?? '').includes('Main chat'), { waitingFor: 'Back returned to Connected chats' });
+      await act(async () => { fireEvent.click(within(details).getByRole('button', { name: /Scout.*This chat/ })); });
+      await waitUntil(() => details.hidden, { waitingFor: 'pressing the opened chat to close the panel' });
     },
   ],
   [
@@ -753,7 +778,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await waitUntil(() => screen.queryByRole('heading', { name: 'After Menu' }) !== null, { waitingFor: 'renamed via menu' });
 
       const list = screen.getByRole('region', { name: 'Chats' });
-      const rowLink = list.querySelector<HTMLElement>(`[data-chat="${chatId}"] [data-row]`)!;
+      const rowLink = await untilFound(() => list.querySelector<HTMLElement>(`[data-chat="${chatId}"] [data-row]`), 'row in the list');
       await act(async () => {
         rowLink.focus();
         fireEvent.keyDown(rowLink, { key: 'F2' });
@@ -893,7 +918,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       );
       const activeIds = (await flujo.api().list({ limit: 50 })).rows.map(r => r.id);
       expect(activeIds).not.toContain(parentId);
-      expect(activeIds).not.toContain(helperId);
+      await expect(flujo.api().openChat(helperId, {})).rejects.toMatchObject({ status: 410 });
     },
   ],
   [
@@ -1042,7 +1067,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
         clientId: 'f1',
         text: 'Work in repo',
         when: 'now',
-        setup: { ...realSetup, folder: { path: repoDir, name: path.basename(repoDir), branch: 'main' } },
+        setup: { ...realSetup, folder: { path: repoDir, name: path.basename(repoDir) } },
       });
       await flujo.api().sendMessage(withoutFolder, { clientId: 'f2', text: 'Work nowhere', when: 'now', setup: realSetup });
       await flujo.rest();
@@ -1066,6 +1091,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
     'Folder list changes folder, makes worktree copy, switches branch, and copies path',
     async () => {
       const repoDir = await makeTempDir('git-actions');
+      tempFolders.push(`${repoDir}.worktrees`);
       gitIn(repoDir, 'init', '-b', 'main');
       await fs.writeFile(path.join(repoDir, 'app.ts'), 'export const v = 1;\n', 'utf8');
       gitIn(repoDir, 'add', '.');
@@ -1117,6 +1143,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
         () => (document.querySelector('header')?.textContent ?? '').includes('feature-a'),
         { waitingFor: 'switched branch' },
       );
+      expect(gitIn(repoDir, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feature-a');
 
       if (!folderDialog()) {
         const folderBtnAgain = await untilFound(() => screen.queryByRole('button', { name: /^Folder:/i }), 'Folder button again');
@@ -1132,11 +1159,12 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
         'Make copy',
       );
       await act(async () => { fireEvent.click(makeCopyBtn); });
-      await waitUntil(
-        () => Boolean(page.store.getState().chats.get(chatId)?.setup?.folder?.path.includes('.worktrees')),
-        { waitingFor: 'separate worktree copy created' },
-      );
-      tempFolders.push(path.resolve(repoDir, '..', `${path.basename(repoDir)}.worktrees`));
+      const copyDir = await untilFound(() => {
+        const chosen = page.store.getState().chats.get(chatId)?.setup?.folder?.path;
+        return chosen?.includes('.worktrees') && chosen;
+      }, 'separate worktree copy created');
+      expect(gitIn(copyDir, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('wt-branch');
+      expect(gitIn(repoDir, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feature-a');
     },
   ],
   [
@@ -1181,9 +1209,9 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
         const folderBtn = await untilFound(() => screen.queryByRole('button', { name: 'Folder: No folder' }), 'No folder');
         await act(async () => { fireEvent.click(folderBtn); });
         const dialog = () => screen.getByRole('dialog', { name: 'Folder' });
-        await act(async () => {
-          fireEvent.click(await untilFound(() => within(dialog()).queryByRole('button', { name: 'Choose a folder' }), 'Choose a folder'));
-        });
+        await untilFound(() => screen.queryByRole('dialog', { name: 'Folder' }), 'Folder dialog');
+        const chooseBtn = await untilFound(() => within(dialog()).queryByRole('button', { name: 'Choose a folder' }), 'Choose a folder');
+        await act(async () => { fireEvent.click(chooseBtn); });
 
         const group = await untilFound(() => within(dialog()).queryByRole('group', { name: 'Choose a folder' }), 'Choose a folder group');
         await waitUntil(() => within(group).queryByRole('button', { name: 'Documents' }) !== null, { waitingFor: 'home folders listed' });
@@ -1218,12 +1246,41 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await flujo.rest();
       await removeWithRetry(vanishingDir);
 
-      await mountPage(`/chat?conversation=${chatId}`);
+      const page = await mountPage(`/chat?conversation=${chatId}`);
       const chooseBtn = await untilFound(
         () => screen.queryByRole('button', { name: 'Choose a folder' }),
         'Choose a folder action on missing-folder note',
       );
-      expect(chooseBtn.closest('[role="status"]')?.textContent).toContain('vanishing');
+      expect(chooseBtn.closest('[role="status"]')?.textContent).toMatch(/vanishing.*cannot be found/);
+      page.unmount();
+
+      const repoDir = await fs.realpath(await makeTempDir('allowed-project'));
+      const outsideDir = await fs.realpath(await makeTempDir('outside-copy'));
+      gitIn(repoDir, 'init', '-b', 'main');
+      gitIn(repoDir, 'commit', '--allow-empty', '-m', 'init');
+      gitIn(repoDir, 'worktree', 'add', '-b', 'outside', outsideDir);
+      await addProject(repoDir);
+      const outsideChat = uid('disallowed-folder');
+      await flujo.api().sendMessage(outsideChat, {
+        clientId: 'd0',
+        text: 'Work in the outside copy',
+        when: 'now',
+        setup: { ...realSetup, folder: { path: outsideDir, name: 'outside' } },
+      });
+      await flujo.rest();
+      const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      const settings = await loadItem<Record<string, unknown>>(StorageKey.SPEECH_SETTINGS, {});
+      await saveItem(StorageKey.SPEECH_SETTINGS, { ...settings, mcp: { folderAccess: 'always' } });
+      try {
+        await mountPage(`/chat?conversation=${outsideChat}`);
+        const chooseAllowed = await untilFound(
+          () => screen.queryByRole('button', { name: 'Choose a folder' }),
+          'Choose a folder action on disallowed-folder note',
+        );
+        expect(chooseAllowed.closest('[role="status"]')?.textContent).toMatch(/Agents may not work in .*allowed-project/);
+      } finally {
+        await saveItem(StorageKey.SPEECH_SETTINGS, settings);
+      }
     },
   ],
   [
@@ -1248,9 +1305,14 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await mountPage(`/chat?conversation=${chatId}`);
       const openBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open app' }), 'Open app on phone');
       await act(async () => { fireEvent.click(openBtn); });
+      const appView = () => document.querySelector('[data-talk] iframe');
+      await waitUntil(() => appView() !== null, { waitingFor: 'app view in the talk' });
       const hideBtn = await untilFound(() => screen.queryByRole('button', { name: 'Hide' }), 'Hide button on phone app view');
       await act(async () => { fireEvent.click(hideBtn); });
-      expect(await untilFound(() => screen.queryByRole('button', { name: 'Open app' }), 'folded back to head')).toBeTruthy();
+      await waitUntil(
+        () => screen.queryByRole('button', { name: 'Open app' }) !== null && appView() === null,
+        { waitingFor: 'app view folded to its head' },
+      );
     },
   ],
   [
@@ -1271,15 +1333,8 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await flujo.rest();
 
       await mountPage(`/chat?conversation=${chatId}`);
-      await act(async () => {
-        fireEvent.click(await untilFound(() => screen.queryByRole('button', { name: 'Open app' }), 'Open app'));
-      });
-      await waitUntil(
-        () => screen.queryByRole('button', { name: 'Always allow' }) !== null || liveBridges.length > 0,
-        { waitingFor: 'consent or live app bridge' },
-      );
-      const allow = screen.queryByRole('button', { name: 'Always allow' });
-      if (allow) await act(async () => { fireEvent.click(allow); });
+      const openBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open app' }), 'Open app');
+      await act(async () => { fireEvent.click(openBtn); });
       await waitUntil(() => liveBridges.some(b => typeof b.onupdatemodelcontext === 'function'), { waitingFor: 'bridge ready' });
 
       await act(async () => {
@@ -1299,14 +1354,15 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
         { waitingFor: 'next message delivered to AI' },
       );
       await flujo.rest();
-      expect(flujo.ai.told.some(raw => raw.includes('Selected card: Release 4.2'))).toBe(true);
+      expect(flujo.ai.told.find(raw => raw.includes('Summarize my selection'))).toContain('Selected card: Release 4.2');
     },
   ],
   [
     'A newly created chat appears in the list at once',
     async () => {
-      await mountPage('/chat');
+      const page = await mountPage('/chat');
       const list = await untilFound(() => screen.queryByRole('region', { name: 'Chats' }), 'Chats region');
+      await waitUntil(() => page.store.getState().list.loaded, { waitingFor: 'the list to load before the chat exists' });
       const chatId = uid('live-created');
       await flujo.api().sendMessage(chatId, { clientId: 'l1', text: 'Freshly hatched conversation', when: 'now', setup: realSetup });
       await waitUntil(
@@ -1335,8 +1391,8 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await flujo.rest();
       await flujo.api().renameChat(olderId, 'First Deleted');
       await flujo.api().renameChat(newerId, 'Second Deleted');
-      const firstDeletedAt = Date.now();
       await flujo.api().deleteChats([olderId]);
+      const firstDeletedAt = Date.now();
       await waitUntil(() => Date.now() > firstDeletedAt, { waitingFor: 'distinct deletion timestamp' });
       await flujo.api().deleteChats([newerId]);
 
@@ -1351,8 +1407,8 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       expect(rows.map(r => r.dataset.chat)).toEqual([newerId, olderId]);
       expect(rows[0]!.textContent).toMatch(/Kept until/i);
 
-      const searchOpen = screen.queryByRole('button', { name: 'Search chats' });
-      if (searchOpen) await act(async () => { fireEvent.click(searchOpen); });
+      const searchOpen = await untilFound(() => screen.queryByRole('button', { name: 'Search chats' }), 'Search chats');
+      await act(async () => { fireEvent.click(searchOpen); });
       const searchBox = await untilFound(() => screen.queryByRole('searchbox'), 'searchbox');
       await act(async () => { fireEvent.change(searchBox, { target: { value: 'elderberry' } }); });
       await waitUntil(
@@ -1367,6 +1423,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       const samplesDir = path.join(__dirname, '..', 'otherChats', 'samples');
       const [claudeSample, codexSample] = (await fs.readdir(samplesDir)).sort();
       const claudeProjects = path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects');
+      tempFolders.push(claudeProjects, process.env.CODEX_HOME!);
       await fs.mkdir(claudeProjects, { recursive: true });
       await fs.cp(path.join(samplesDir, claudeSample), claudeProjects, { recursive: true });
       await fs.cp(path.join(samplesDir, codexSample), process.env.CODEX_HOME!, { recursive: true });
@@ -1375,6 +1432,10 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await chooseListMore('Bring in chats');
       const dialog = await untilFound(() => screen.queryByRole('dialog'), 'Bring in chats dialog');
       const allBox = await untilFound(() => within(dialog).queryByRole('checkbox', { name: 'All' }), 'All checkbox');
+      await waitUntil(
+        () => dialog.querySelector('button[aria-expanded]') !== null && !(dialog.textContent ?? '').includes('Looking for chats'),
+        { waitingFor: 'FLUJO to finish looking for chats' },
+      );
       for (const folded of dialog.querySelectorAll<HTMLButtonElement>('button[aria-expanded="false"]')) {
         await act(async () => { fireEvent.click(folded); });
       }
@@ -1389,13 +1450,20 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       );
       await act(async () => { fireEvent.click(bringBtn); });
 
+      const broughtRows = async () => (await flujo.api().list({ limit: 20 })).rows.filter(({ broughtIn }) => broughtIn);
       await waitUntil(
-        async () => (await flujo.api().list({ limit: 20 })).rows.length > 0,
-        { waitingFor: 'brought-in chats saved in FLUJO' },
+        async () => {
+          const apps = (await broughtRows()).map(({ broughtIn }) => broughtIn?.app);
+          return apps.includes('claude-code') && apps.includes('codex');
+        },
+        { waitingFor: 'brought-in chats of both apps saved in FLUJO' },
       );
-      expect(screen.getByRole('region', { name: 'Chats', hidden: true })).toBeTruthy();
-      await removeWithRetry(claudeProjects).catch(() => undefined);
-      await removeWithRetry(process.env.CODEX_HOME!).catch(() => undefined);
+      const brought = await broughtRows();
+      const list = screen.getByRole('region', { name: 'Chats', hidden: true });
+      await waitUntil(
+        () => brought.every(({ id }) => list.querySelector(`[data-chat="${id}"]`) !== null),
+        { waitingFor: 'brought-in chats in the list' },
+      );
     },
   ],
   [
@@ -1452,6 +1520,14 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
         checklist: ['Read routes', 'Check auth', 'Write notes', 'Verify types'],
         deliverToParent: true,
       });
+      await waitUntil(() => flujo.ai.isThinkingAbout('child-audit-apis'), { waitingFor: 'child thinking' });
+
+      await mountPage(`/chat?conversation=${parentId}&details=progress`);
+      const details = await untilFound(() => screen.queryByRole('complementary', { name: 'Details' }), 'Details');
+      await waitUntil(
+        () => (details.textContent ?? '').includes('Auditor: 0 of 4 done'),
+        { waitingFor: 'handed-down checklist before the child works' },
+      );
       await flujo.ai.goOn('child-audit-apis', [{
         name: 'todo',
         args: {
@@ -1463,10 +1539,6 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
           ],
         },
       }]);
-      await waitUntil(() => flujo.ai.isThinkingAbout('child-audit-apis'), { waitingFor: 'child after 2 of 4 done' });
-
-      await mountPage(`/chat?conversation=${parentId}&details=progress`);
-      const details = await untilFound(() => screen.queryByRole('complementary', { name: 'Details' }), 'Details');
       await waitUntil(
         () => (details.textContent ?? '').includes('Auditor: 2 of 4 done'),
         { waitingFor: 'live child checklist progress in parent Details Progress' },
@@ -1525,11 +1597,20 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       const memBox = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
       await act(async () => {
         memBox.focus();
-        fireEvent.change(memBox, { target: { value: '/ultrateam' } });
+        fireEvent.change(memBox, { target: { value: '/' } });
       });
-      const disabledOpt = await untilFound(() => screen.queryByRole('option', { name: /\/ultrateam/i }), 'disabled /ultrateam option');
-      expect(disabledOpt.getAttribute('aria-disabled')).toBe('true');
-      expect(disabledOpt.textContent).toContain('Agents with memory do not start teams.');
+      await untilFound(() => screen.queryByRole('option', { name: /\/help/ }), 'commands for MemoryMia');
+      expect(screen.queryByRole('option', { name: /\/ultrateam/ })).toBeNull();
+
+      const toldBefore = flujo.ai.told.length;
+      await act(async () => { fireEvent.change(memBox, { target: { value: '/ultrateam Build release notes' } }); });
+      await act(async () => { fireEvent.keyDown(memBox, { key: 'Enter' }); });
+      await waitUntil(
+        () => screen.queryByText('Agents with memory do not start teams.') !== null,
+        { waitingFor: '/ultrateam to say why memory agents start no team' },
+      );
+      await flujo.rest();
+      expect(flujo.ai.told).toHaveLength(toldBefore);
     },
   ],
   [
