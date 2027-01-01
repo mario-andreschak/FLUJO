@@ -146,6 +146,26 @@ describe('multi-user mode is opt-in', () => {
     }
   });
 
+  it('lets a person in with a new password at once, however often the forgotten one was tried', async () => {
+    await modeRoute(request('POST', '/api/accounts/mode', {}, { enabled: true, name: 'anna', password: PASSWORD }));
+    const signIn = (password: string) => signInRoute(request('POST', '/api/accounts/session', {}, { name: 'anna', password }));
+    let now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      for (let tries = 0; tries < 5; tries += 1) {
+        expect((await signIn('the one I no longer know')).status).toBe(401);
+        now += 2 ** tries * 1_000;
+      }
+      now -= 1_000;
+      expect((await signIn(PASSWORD)).status).toBe(429);
+      const { changeUser } = await import('@/backend/services/accounts/admin');
+      await changeUser((await loadAccountsState()).accounts!.users[0].id, { password: 'nine dry stones on the hill' }, null);
+      expect((await signIn('nine dry stones on the hill')).status).toBe(200);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('keeps owner policy tokens working for the first admin', async () => {
     const policyFile = path.join(dir, 'owner.json');
     const issued = issueOwnerCredential(['openai:execute', 'control:admin', 'secrets:read'], Date.now() + 60_000);
