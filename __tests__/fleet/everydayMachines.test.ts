@@ -17,7 +17,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 }));
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, promises as fsp, mkdirSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, promises as fsp, mkdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
@@ -29,6 +29,7 @@ import { isRunning } from '../helpers/isRunning';
 import { PlayedAi, RealChatServer, removeLocks } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 import { currentDataDir, makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
+import { connectionRefused, dispatchToMachine } from './machineRoutes';
 
 jest.setTimeout(240_000);
 
@@ -164,77 +165,6 @@ const networkState = {
 };
 
 const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string) => waitUntil(reached, { waitingFor });
-
-const appRoot = path.resolve(__dirname, '../../src/app');
-
-function routeOf(pathname: string): { file: string; params: Record<string, string | string[]> } | undefined {
-  let folder = appRoot;
-  const parts = pathname.split('/').filter(Boolean);
-  const params: Record<string, string | string[]> = {};
-  for (let i = 0; i < parts.length; i += 1) {
-    const part = parts[i]!;
-    if (existsSync(path.join(folder, part))) {
-      folder = path.join(folder, part);
-      continue;
-    }
-    const entries = existsSync(folder) ? readdirSync(folder) : [];
-    const single = entries.find(name => /^\[\w+\]$/.test(name));
-    if (single) {
-      params[single.slice(1, -1)] = decodeURIComponent(part);
-      folder = path.join(folder, single);
-      continue;
-    }
-    const catchAll = entries.find(name => /^\[\.\.\.\w+\]$/.test(name));
-    if (catchAll) {
-      params[catchAll.slice(4, -1)] = parts.slice(i).map(decodeURIComponent);
-      folder = path.join(folder, catchAll);
-      break;
-    }
-    return undefined;
-  }
-  return existsSync(path.join(folder, 'route.ts')) ? { file: path.join(folder, 'route.ts'), params } : undefined;
-}
-
-type RouteHandler = (
-  request: Request,
-  context: { params: Promise<Record<string, string | string[]>> },
-) => Promise<Response>;
-
-async function dispatchToMachine(
-  machine: TestMachine,
-  workspace: string,
-  incoming: Request,
-): Promise<Response> {
-  return machine.run(async () => {
-    const { runWithWorkspace } = home.part<typeof import('@/utils/workspace')>('utils/workspace');
-    return runWithWorkspace(workspace, async () => {
-      const { NextRequest } = require('next/server') as typeof import('next/server');
-      const url = new URL(incoming.url);
-      const route = routeOf(url.pathname);
-      const handler = route && (require(route.file) as Record<string, RouteHandler | undefined>)[incoming.method];
-      if (!handler) return new Response('Not found', { status: 404 });
-      const headers = new Headers(incoming.headers);
-      if (!headers.has('x-flujo-workspace')) headers.set('x-flujo-workspace', workspace);
-      if (!headers.has('host')) headers.set('host', url.host);
-      const hasBody = incoming.method !== 'GET' && incoming.method !== 'HEAD' && incoming.body !== null;
-      return handler(
-        new NextRequest(url, {
-          method: incoming.method,
-          headers,
-          signal: incoming.signal,
-          ...(hasBody ? { body: incoming.body as ReadableStream, duplex: 'half' as const } : {}),
-        }),
-        { params: Promise.resolve(route.params) },
-      );
-    });
-  });
-}
-
-function connectionRefused(origin: string): never {
-  throw Object.assign(new TypeError('fetch failed'), {
-    cause: Object.assign(new Error(`connect ECONNREFUSED ${origin}`), { code: 'ECONNREFUSED' }),
-  });
-}
 
 async function seedPeerWorkspace(machine: TestMachine, workspace: string): Promise<void> {
   await machine.run(async () => {

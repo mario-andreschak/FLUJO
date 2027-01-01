@@ -9,6 +9,9 @@ export const nodeItself = () => (Buffer.constructor as FunctionConstructor)('ret
 /** Node itself, outside the page a test lives in. */
 export const nodeItself = () => (Buffer.constructor as FunctionConstructor)('return globalThis')() as typeof globalThis;
 
+/** Node itself, outside the page a test lives in. */
+export const nodeItself = () => (Buffer.constructor as FunctionConstructor)('return globalThis')() as typeof globalThis;
+
 /**
  * For a test in which a page and a real FLUJO run side by side: FLUJO gets Node's own parts instead of those of the page.
  * They come in once. After a restart loads everything anew, they would take the place of the timers `realChatServer.ts`

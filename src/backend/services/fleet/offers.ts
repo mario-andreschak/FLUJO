@@ -114,8 +114,8 @@ async function entryFor(link: FleetLinkRecord, used: FleetUsedHere[] = []): Prom
   }
 }
 
-/** Every linked machine with its state and offers, for fleet tools and the "use here" picker. Sleeping machines are not woken. */
-export async function fleetDirectory(): Promise<FleetDirectoryEntry[]> {
+/** Every linked machine, or only the one asked for, with its state and offers, for fleet tools and the "use here" picker. Sleeping machines are not woken. */
+export async function fleetDirectory(only?: string | null): Promise<FleetDirectoryEntry[]> {
   const [links, used] = await Promise.all([listLinks(), usedHere()]);
-  return Promise.all(links.filter(link => !link.revokedAt).map(link => entryFor(link, used.get(link.machineId))));
+  return Promise.all(links.filter(link => !link.revokedAt && (!only || link.machineId === only)).map(link => entryFor(link, used.get(link.machineId))));
 }
