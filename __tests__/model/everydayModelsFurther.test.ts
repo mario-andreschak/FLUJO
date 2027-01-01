@@ -17,6 +17,7 @@ import { act, cleanup, configure, fireEvent, render, screen, within } from '@tes
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
+import { chooseOption } from '../helpers/chooseOption';
 import { RealChatServer } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { SignInAiStandIns } from '../helpers/signInAiStandIns';
@@ -458,6 +459,26 @@ async function mountShell(children: React.ReactNode, options?: { container?: HTM
   });
   return view;
 }
+
+/** What a person clicks on the page that is open. */
+async function press(name: string | RegExp, role = 'button'): Promise<void> {
+  const target = await screen.findByRole(role, { name });
+  await act(async () => { fireEvent.click(target); });
+}
+
+/** What a person types into the field with this name, in the sheet when one is open. */
+async function typeInto(field: string, value: string): Promise<void> {
+  const input = () => (screen.queryByRole('dialog') ?? document).querySelector(`input[name="${field}"]`);
+  await wait(() => input() !== null, `the field ${field}`);
+  await act(async () => { fireEvent.change(input()!, { target: { value } }); });
+}
+
+async function choose(name: string, option: string): Promise<void> {
+  await screen.findByRole('combobox', { name });
+  await chooseOption(name, option);
+}
+
+const noSheet = () => wait(() => screen.queryByRole('dialog') === null, 'the sheet to close');
 
 beforeAll(async () => {
   restoreMedia = stubMatchMedia(query => query.includes('min-width'));
@@ -2174,6 +2195,87 @@ const rows: FurtherRow[] = [
       } finally {
         await cleanupWorkspace(wsScale);
         await cleanupWorkspace(wsDoomed);
+      }
+    },
+  },
+  {
+    what: 'adds two AIs by address and key, repairs one that does not answer, makes it the one for new chats, copies, deletes, and brings back',
+    state: 'an empty workspace, and a service that lists its models and has one that is out of order',
+    run: async () => {
+      const ws = await makeWorkspace(nextId('every-click'));
+      try {
+        resetBrowserWorkspace(ws, `/models?workspace=${encodeURIComponent(ws)}`);
+        const { modelService } = require('@/frontend/services/model') as typeof import('@/frontend/services/model');
+        const AiModelsPage =
+          (require('@/frontend/components/models/page/AiModelsPage') as typeof import('@/frontend/components/models/page/AiModelsPage')).default;
+        const view = await mountShell(h(AiModelsPage));
+        const saved = async (name: string) => (await modelService.readModels()).find(model => model.displayName === name);
+        const rowOf = (name: string) => within(
+          [...document.querySelectorAll<HTMLElement>('[data-model-id]')].find(row => row.textContent?.includes(name))!,
+        );
+        const says = (name: string, words: string) => wait(() => rowOf(name).queryByText(words) !== null, `the row of ${name} to say "${words}"`);
+        const names = () => [...document.querySelectorAll<HTMLElement>('[data-model-id]')].map(row => row.textContent);
+        const add = async (name: string) => {
+          await press('Add an AI');
+          await press(/^Another provider or address/);
+          await choose('Service', 'LiteLLM Chat Completions');
+          await typeInto('displayName', name);
+          await typeInto('baseUrl', keyProvider.baseUrl);
+          await typeInto('ApiKey', 'sk-live-good');
+          const model = screen.getByRole('dialog').querySelector<HTMLInputElement>('input[name="name"]')!;
+          await act(async () => { fireEvent.mouseDown(model); });
+          await press(/^custom-gpt/, 'option');
+          await press('Add');
+          await screen.findByRole('region', { name });
+          await noSheet();
+        };
+        const test = async (answer: string) => {
+          await press('Test it');
+          await screen.findByText(answer);
+          await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]); });
+          await noSheet();
+        };
+        await add('Writer');
+        await add('Reader');
+        await press('Sign-in and technical details');
+        await test('The AI answered.');
+        await says('Reader', 'Works');
+
+        keyProvider.scriptedByModel.set('broken-gpt', Array.from({ length: 40 }, () => ({
+          status: 500, headers: { 'retry-after-ms': '1' }, errorBody: { error: { message: 'This model is out of order' } },
+        })));
+        await typeInto('name', 'broken-gpt');
+        await says('Reader', 'Not saved yet');
+        await press('Save');
+        await wait(async () => (await saved('Reader'))?.name === 'broken-gpt', 'the wrong model to be saved');
+        await test('The AI did not answer.');
+        await says('Reader', 'Does not answer');
+        await typeInto('name', 'custom-gpt');
+        await press('Save');
+        await wait(async () => (await saved('Reader'))?.name === 'custom-gpt', 'the right model to be saved');
+        await wait(() => rowOf('Reader').queryByText('Does not answer') === null, 'the row to forget what the old connection did');
+
+        await choose('When it cannot answer', 'Use Writer instead');
+        const writer = (await saved('Writer'))!;
+        await wait(async () => (await saved('Reader'))?.standInId === writer.id, 'the stand-in to be saved');
+        await press('More for Reader');
+        expect(screen.getByRole('menuitem', { name: 'Start a chat with it' })).toHaveAttribute('href', `/?ai=${(await saved('Reader'))!.id}`);
+        await press('Use for new chats', 'menuitem');
+        await says('Reader', 'Answers new chats');
+        await wait(async () => (await modelService.readModels())[0].displayName === 'Reader', 'Reader to stand first');
+        await press('More for Reader');
+        await press('Duplicate', 'menuitem');
+        await screen.findByRole('region', { name: /copy/i });
+        expect(window.location.search).toContain(`edit=${(await saved('Reader (copy)'))!.id}`);
+        await press(/^More for .*copy/i);
+        await press('Delete', 'menuitem');
+        await wait(() => names().length === 2, 'the copy to go');
+        await press('Undo');
+        await wait(() => names().length === 3, 'the copy to be back');
+        expect(names()[2]).toContain('Reader (copy)');
+        view.unmount();
+      } finally {
+        await cleanupWorkspace(ws);
       }
     },
   },
