@@ -142,14 +142,14 @@ const ROWS: readonly Row[] = [
   ['a file without apps is named where the person is, and does not stop the others', async () => {
     await mountAppsPage('/mcp?add=menu');
     const sheet = await screen.findByRole('dialog', { name: 'Add an app' });
-    const files = [
-      new File(['hello'], 'letter.txt'),
-      new File(['{ // mine\n "mcpServers": { "from-file": { "command": "no-such-program" } }, }'], 'apps.json'),
-      new File(['{}'], 'empty.json'),
-    ];
-    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files } });
+    const take = (...files: File[]) => { fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files } }); };
+    const letter = new File(['hello'], 'letter.txt');
+    take(letter, new File(['{}'], 'empty.json'));
     expect(await within(sheet).findByText(/FLUJO found no apps in letter\.txt and empty\.json\./)).toBeVisible();
-    await waitUntil(async () => (await savedNames()).includes('from-file'), { waitingFor: 'the app of the file that can be read' });
+    take(letter, new File(['{ // mine\n "mcpServers": { "from-file": { "command": "no-such-program" } }, }'], 'apps.json'));
+    await screen.findByRole('heading', { level: 2, name: 'from-file' });
+    await waitUntil(() => !screen.queryByRole('dialog'), { waitingFor: 'the sheet to close' });
+    expect(await screen.findByText(/FLUJO found no apps in letter\.txt\./)).toBeVisible();
   }],
   ['what is typed into the technical details stays until it is saved or taken back', async () => {
     await addApp({ name: 'typed', args: ['one'] });
@@ -300,18 +300,17 @@ const ROWS: readonly Row[] = [
     await says('weather', 'Building');
     await repository.go();
     await says('weather', 'Works');
-    page.unmount();
-
-    await addAgent('forecaster', 'Forecaster', ['weather']);
+    await click('Install and update');
+    await screen.findByText('This is the newest version.');
     await repository.publish('2');
     await repository.hold();
-    const { invalidateUpdateCache } = require('@/frontend/components/mcp/MCPServerManager/utils/serverUpdates') as typeof import('@/frontend/components/mcp/MCPServerManager/utils/serverUpdates');
-    invalidateUpdateCache('weather');
-    const update = await mountAppsPage('/mcp?server=weather');
+    await click('Look for a newer version');
     await screen.findByText('There is a newer version.');
     await click('Update');
     await says('weather', 'Building');
-    update.unmount();
+    page.unmount();
+
+    await addAgent('forecaster', 'Forecaster', ['weather']);
 
     flujo.ai.thinks = true;
     await ask('stopped', 'STOP_THE_WAITING', 'forecaster');
