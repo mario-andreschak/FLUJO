@@ -3,8 +3,8 @@
 FLUJO's `io.modelcontextprotocol/skills` adapter is reconciled with
 [Final SEP-2640](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/b0a66b133ddfaf193a70b526a31bc2aa7172f28a/seps/2640-skills-extension.md).
 The retained methods, entries, digests, 512-file/16MiB limits, nested skill consent,
-and direct `skills/get` retrieval agree with the Final contract. SDK1 and split-SDK
-clients advertise the extension unless the user turned Skills off for the server.
+and direct `skills/get` retrieval agree with the Final contract. FLUJO
+advertises the extension on every MCP connection (both older and newer protocol versions) unless Skills are turned off for that app.
 An empty/partial listing does not prevent direct URI retrieval. See the
 [scoreboard evidence](../engineering/acceptance/mcp-scoreboard/skills.md) for the client flow. Browser and installed
 qualification remain separate from source/fixture results; see
@@ -12,8 +12,8 @@ qualification remain separate from source/fixture results; see
 
 ## Enabling Skills
 
-Skills are on for every MCP server unless the user turns **MCP Skills** off on
-the server card (#1448). A server under an isolation or host-trust policy keeps
+Skills are on for every MCP server unless the user turns **Offer skills** off under
+**What it may do** on the app's page (#1448). A server under an isolation or host-trust policy keeps
 the switch as the person approved it, so there Skills stay off until switched
 on (`mcpSkillsEnabled` in `src/shared/utils/mcpClientFeatures.ts`). FLUJO
 inspects the server-side extension capability and calls `skills/list` or
@@ -32,13 +32,13 @@ takes at most a fiftieth of the AI's context window: long descriptions are
 shortened to fit, and skills whose names do not fit are counted and reached with
 `find`. No skill text is read until the agent calls the tool. Then FLUJO asks
 the person once per conversation and manifest digest ("Allow" / "Do not
-allow"), records the same approval the Skills tab records, reads every file of
+allow"), records the same approval as **Give it to the open chat**, reads every file of
 the skill through the size and SHA-256 verifier, and returns the text as a
 clearly marked untrusted-data tool result. A run nobody watches cannot approve a
 new skill; one already allowed in that conversation still loads.
 
-The server details dialog has a Skills tab. Discovery does not load or activate
-anything. **Use in the chat opened last** is a separate user action: the host
+On **Apps**, open the app and unfold **What it can do, one by one** to see **Skills**. Discovery does not load or activate
+anything. Pressing **Look** on a skill and then **Give it to the open chat** is a separate user action: the host
 records a workspace- and conversation-scoped approval for the exact server,
 normalized URI, and current manifest digest before verifying the content. The
 loaded bytes remain in browser session memory. The message box of that chat then

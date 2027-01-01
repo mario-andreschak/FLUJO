@@ -5,13 +5,13 @@ the chat keeps its own AI.
 
 ## Ask another AI
 
-Open **More** at a message and choose **Ask another AI about this**. Whoever you ask reads the
+Open **More** at an answer from the AI (outside a meeting) and choose **Ask another AI about this**. Whoever you ask reads the
 chat up to that message. Press **Ask**, and FLUJO picks the best other AI you have: a favorite
 first, then one from another company. An AI on another machine comes last, because that machine
 may be off. When you have no second AI yet, FLUJO says so.
 
 To choose yourself, open **Who to ask**: an AI model, an agent or an agent with memory. For
-each one you choose, FLUJO offers one more (**Also ask**). You can also write a question.
+each one you choose, FLUJO offers one more (**Also ask (optional)**). You can also write a question.
 Several are asked at the same time, and none sees what the others answer. An AI of
 [another machine](./fleet.md) and an [outside agent](./a2a.md) are offered here too once they
 are among your AI models.
@@ -133,4 +133,4 @@ Code: `src/backend/execution/meeting/chatConsult.ts` (chat in, answers back), `a
 `remoteAndModelParticipants.ts` (one turn), `meetingTeams.ts` (teams),
 `src/backend/execution/flow/disabledMessages.ts` (the mark), and in the UI
 `src/frontend/chat/talk/places/AskSheet.tsx`, `src/frontend/chat/talk/cards/SecondOpinions.tsx`,
-`RemoteAndA2APicker.tsx` and `src/frontend/chat/details/meeting/TeamsOfMeeting.tsx`.
+`src/frontend/components/Chat/RemoteAndA2APicker.tsx` and `src/frontend/chat/details/meeting/TeamsOfMeeting.tsx`.

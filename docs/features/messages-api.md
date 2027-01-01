@@ -9,10 +9,10 @@ Set these before starting `claude`:
 | Variable | Value |
 |---|---|
 | `ANTHROPIC_BASE_URL` | `http://localhost:4200` (no `/v1`: Claude Code adds `/v1/messages` itself) |
-| `ANTHROPIC_API_KEY` | Any value when owner sign-in is off. With owner sign-in on, set `ANTHROPIC_AUTH_TOKEN` to your `flo_v1_…` credential instead. |
+| `ANTHROPIC_API_KEY` | Any value when sign-in and owner sign-in are both off. When either is on, leave `ANTHROPIC_API_KEY` unset and set `ANTHROPIC_AUTH_TOKEN` to your `flo_v1_…` token instead. |
 | `ANTHROPIC_MODEL` | An id from `GET /v1/models`, such as `model-My Model` |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` | The same id, or another one, so the model menu and background tasks stay on FLUJO |
-| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | The **Context window** value shown for the model in FLUJO, such as `200000`, so Claude Code knows how much history fits |
+| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | The **How much it keeps in mind (tokens)** (Context window) value shown for the model in FLUJO, such as `200000`, so Claude Code knows how much history fits |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `1` (optional, keeps Claude Code from calling Anthropic for anything else) |
 
 PowerShell example:
@@ -44,7 +44,7 @@ A page of another website needs your permission first: [Use FLUJO from a web pag
 - **Tool calls for the client.** Tools with an `input_schema` (and `type` left out or `custom`) are offered to the model, whatever the id names: a model of any provider (the Claude and Codex subscriptions and Antigravity included), a fallback policy or a flow. The model's calls come back as `tool_use` blocks with `stop_reason: "tool_use"`. The client runs them and sends the results back as `tool_result` blocks, including `is_error` results and images. How FLUJO keeps a turn open while the client runs a call is in [caller-tools.md](caller-tools.md).
 - **Tools Anthropic defines and the client runs**, sent with a versioned `type` and no schema: `bash_…`, `text_editor_…`, `memory_…`, `computer_…`, `computer_toolset_…` and `browser_toolset_…`. Every model gets them with the inputs Anthropic documents, not only Claude, and a later date in the `type` works too. Calls come back under the name the client expects; for the two toolsets each tool is offered by itself (`configs` switches single tools on and off) and its calls carry `toolset_name`; a tool of a newer toolset that FLUJO does not know is left out and named, as described below, unless `configs` switches it off). The tabs and downloads a client reports in a `browser_state` block reach the model as text.
 - **Images and documents.** `image` blocks (base64 or url), PDF `document` blocks (base64 or url) and plain-text documents.
-- **System prompt** as a string or an array of text blocks. System notes a client places inside the conversation (`role: "system"` messages, as Claude Code sends them) are kept where they appear.
+- **System prompt** as a string or an array of text blocks for a `model-` or `policy/` id, where system notes inside the conversation (`role: "system"` messages, as Claude Code sends them) are also kept where they appear; a `flow-` id uses its own step instructions instead.
 - **Limits and sampling.** `max_tokens` and `temperature` are passed to the model. `max_tokens` applies to each AI answer in a flow. An answer that reaches it ends with `stop_reason: "max_tokens"`.
 - **Stop sequences.** The answer the client gets ends before the first of the `stop_sequences`, with `stop_reason: "stop_sequence"`, whatever provider the model has.
 - **Answers as JSON.** With `output_config.format`, a `model-` or `policy/` id tells its model to answer only with JSON that matches the schema. The answer is not checked against it.
@@ -62,4 +62,4 @@ A page of another website needs your permission first: [Use FLUJO from a web pag
 - **Thinking blocks** in the history are skipped and no thinking blocks are sent back.
 - An image or video model cannot use tools: a request that offers tools to one is refused with `invalid_request_error` and a message that says to use a chat model. A flow step with such a model is offered no tools, and its answer says so when the step had some.
 
-Errors use the Anthropic shape, `{ "type": "error", "error": { "type", "message" } }`, with `invalid_request_error`, `authentication_error`, `permission_error`, `not_found_error`, `rate_limit_error`, `overloaded_error` or `api_error`. This also applies when sign-in, permission, workspace selection or locked encryption refuses the request.
+Errors use the Anthropic shape, `{ "type": "error", "error": { "type", "message" } }`, with `invalid_request_error`, `authentication_error`, `permission_error`, `not_found_error`, `request_too_large`, `rate_limit_error`, `overloaded_error` or `api_error`. This also applies when sign-in, permission, workspace selection or locked encryption refuses the request.

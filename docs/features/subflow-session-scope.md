@@ -56,13 +56,13 @@ their results are never split.
 
 ## Configuring a node
 
-In the Subflow properties modal, use **Child conversation memory**. New Subflow nodes
-start on **One per session key**.
+In the helper step's panel, open **More options for this step → What it still knows →
+When it gets work again**. New Subflow nodes start on **It goes on for the same topic**.
 
-- **Fresh every visit** stores `sessionScope: "per-visit"`.
-- **One per parent run** stores `sessionScope: "per-run"`.
-- **One per session key** stores `sessionScope: "per-key"`. Leave the fixed-key field
-  blank when the calling Process should choose `sessionKey` on each handoff.
+- **It starts from scratch** stores `sessionScope: "per-visit"`.
+- **It goes on within the same run** stores `sessionScope: "per-run"`.
+- **It goes on for the same topic** stores `sessionScope: "per-key"`. Leave **Name of
+  the topic** empty when the calling Process should choose `sessionKey` on each handoff.
 
 The equivalent JSON for the per-run mode is:
 
@@ -120,10 +120,10 @@ used only for durable correlation.
 ## Session visibility and filtering
 
 Persisted keyed child conversations project optional `sessionKey` and internal
-`sessionIdentity` fields into the v7 conversation-summary sidecar. Historical and
-non-session conversations omit both fields and continue to render normally. The chat
-conversation tree displays only the resolved `sessionKey`; it never displays the
-composite identity.
+`sessionIdentity` fields into the v16 conversation-summary sidecar. Historical and
+non-session conversations omit both fields and continue to render normally. Conversation
+summaries expose only the resolved `sessionKey` (never the composite identity); the chat
+conversation tree displays neither.
 
 `GET /v1/chat/conversations` accepts `sessionKey=<key>` for an exact resolved-key
 match. The filter is applied before cursor pagination and composes with title/content
@@ -131,7 +131,7 @@ search, origin, descendants, limit, and cursor parameters. Keys longer than 128
 characters receive a `400` response. Because query parameters may be retained by a
 browser or proxy, session keys must not contain secrets.
 
-Live child-job rows display `session: <key> (visit N)`. `N` is the current 1-based
+Subflow execution events record `sessionKey` and `sessionVisit` (`N`), though live child-job rows do not display them. `N` is the current 1-based
 visit: a newly created session starts at visit 1, while a resumed session uses the
 number of completed visits plus one. The registry increments its completed count only
 when that visit reaches a terminal outcome.

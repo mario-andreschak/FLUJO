@@ -4,7 +4,7 @@ Several people can use one FLUJO with their own sign-in and private workspaces. 
 
 ## Turn on sign-in
 
-Open **Settings → People and signing in**. Choose a sign-in name and a password of at least 15 characters, then choose **Turn on sign-in**.
+Open **Settings → People → People and signing in**. Choose a sign-in name and a password of at least 15 characters, then choose **Turn on sign-in**.
 
 You become the first administrator. Existing workspaces become yours, and this browser stays signed in. This also protects a FLUJO that only one person uses.
 
@@ -20,9 +20,9 @@ Without a global installation, run `npx flujo-ai@latest users init anna`. In a s
 
 Sign-in must be on before FLUJO will open to another computer.
 
-1. Open **Settings → Who can open FLUJO**.
+1. Open **Settings → Privacy and access → Who can open FLUJO**.
 2. Choose **Devices in this network** for people at home or in the office.
-3. Choose **Start again** when FLUJO asks. The page returns by itself.
+3. Choose **Start FLUJO again now** when FLUJO asks. The page returns by itself.
 4. On the other computer, open this FLUJO's network address in a browser and sign in.
 
 Everyone on that network can open the sign-in page, but only the people you add can enter. Windows may ask once about the firewall; allow FLUJO on private networks.
@@ -31,7 +31,7 @@ For access from elsewhere, choose **The internet** only after putting FLUJO behi
 
 ## Add people and teams
 
-Administrators add, rename, turn off, or remove people under **Settings → People and signing in**. A new person with no workspace gets one at first sign-in.
+Administrators add, rename, turn off, or remove people under **Settings → People → People and signing in**. A new person with no workspace gets one at first sign-in.
 
 A team shares whole workspaces:
 
@@ -47,7 +47,7 @@ When somebody loses access, their next action stops and live views close. Text t
 
 ## Shared values in a team
 
-A secret shared value (**Settings → Values apps share**) goes only to places that an owner of the team or an administrator agreed to: the address of an app, an AI model, or an outside agent, or the program that gets the value as a setting.
+A secret shared value (**Settings → Running and limits → Values apps share**) goes only to places that an owner of the team or an administrator agreed to: the address of an app, an AI model, or an outside agent, or the program that gets the value as a setting.
 
 - What an owner or an administrator saves counts as agreed. So does everything that was in use before FLUJO had this rule, or before the workspace became a team's.
 - When a member uses the value at a new address, it waits. An owner sees on **Apps** or **AI models**, and in **Settings**, who wants to use which value, in which app, and at which address, and answers once with yes or no.
@@ -59,7 +59,7 @@ A secret shared value (**Settings → Values apps share**) goes only to places t
 
 ## Who may use the computer FLUJO runs on
 
-Some things run programs on the computer FLUJO runs on, or read its files. Whoever can do that can read every person's files. So only administrators, and people for whom an administrator chose **Let them use the computer FLUJO runs on** under **Settings → People and signing in**, may:
+Some things run programs on the computer FLUJO runs on, or read its files. Whoever can do that can read every person's files. So only administrators, and people for whom an administrator chose **Let them use the computer FLUJO runs on** under **Settings → People → People and signing in**, may:
 
 - add an app that is a program on this computer, or change what it starts: its command, arguments, folder, or environment. Copying one from another workspace, bringing back an earlier version, and restoring a backup count as well.
 - use a sign-in to Claude Code, Codex, or Antigravity that belongs to the computer
@@ -89,8 +89,8 @@ The pages for agents, AI models, and apps show who else is there.
 
 - If two people change different fields, both changes stay.
 - If both change the same field, the last saved value counts.
-- **Versions** shows earlier saved text and settings, who changed them, and when.
-- Restoring a version keeps today's keys and passwords. Keys and passwords are never stored in version history.
+- **Versions** (on agents) and **Who changed what** (on AI models and apps) show earlier saved text and settings, who changed them, and when.
+- Restoring a version keeps today's keys and passwords, except when an earlier AI model version used another address or provider (then enter the key again). Keys and passwords are never stored in version history.
 
 There is no three-choice conflict window. The page saves the field changes and keeps earlier versions.
 
@@ -117,13 +117,13 @@ What an agent with memory does without anybody asking counts as the work of the 
 
 An automation acts with the rights of the person who last created or changed it. Moving it to another folder does not count. When somebody deletes an agent or app and chooses a replacement, the automations that used it act for that person from then on. **Run now** uses the rights of the person who presses it, also when the run has to wait. The page of an automation says for whom it runs. If that person later may only look or leaves the team, automatic runs wait and continue when the rights return or another allowed person chooses **Use my rights**. A call or event that arrived while it waited is kept.
 
-A program signs in with an API token from **Settings → People and signing in → Your API tokens**. It names a workspace with `?workspace=NAME` or the `x-flujo-workspace` header. When a person has several workspaces and the program names none, FLUJO returns `WORKSPACE_NOT_NAMED` and lists the choices.
+A program signs in with an API token from **Settings → People → People and signing in → Your API tokens**. It names a workspace with `?workspace=NAME` or the `x-flujo-workspace` header. When a person has several workspaces and the program names none, FLUJO returns `WORKSPACE_NOT_NAMED` and lists the choices.
 
 An automation starts programs on the computer, or uses an app that reaches the whole computer, only when that person [may use the computer](#who-may-use-the-computer-flujo-runs-on), whoever owns the workspace. **When files change** can watch the folders of the workspace; any other folder needs the same right, when it is saved and each time it looks. Without it the automation pauses and says why.
 
 ## Turn sign-in off
 
-Open **Settings → People and signing in** and choose **Turn off sign-in for several people**. If other computers can open FLUJO, it closes for them and starts again so nobody is left outside without a sign-in.
+Open **Settings → People → People and signing in** and choose **Turn off sign-in for several people**. If other computers can open FLUJO, it closes for them and starts again so nobody is left outside without a sign-in.
 
 Nothing is deleted. People, teams, and workspace ownership remain for the next time sign-in is turned on.
 
@@ -157,7 +157,7 @@ The first line says where the list belongs. The page offers the same choices whe
 - FLUJO notes in `workspaces/.sign-in.json` that people sign in here. The note holds no names and no passwords.
 - `accounts.json.bak` is the last good copy. FLUJO uses it by itself when `accounts.json` alone is missing or damaged.
 - What is running goes on with the rights it had. After a restart without the list, everything that was at work stays as it is: chats, automations, AI teams, and apps. It goes on by itself once the list is back.
-- A new first person gets the first workspace. The other workspaces keep everything and wait for an owner: **Settings → People and signing in**, or `flujo users assign <workspace> <name>`.
+- A new first person gets the first workspace. The other workspaces keep everything and wait for an owner: **Settings → People → People and signing in**, or `flujo users assign <workspace> <name>`.
 
 ## Boundary
 

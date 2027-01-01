@@ -10,9 +10,9 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
   messages a person types count; automations, `/v1` and other apps never switch it on.
 - **For a chat:** `/ultracode on` keeps workflows on and lets the AI decide when one helps; `/ultracode off` switches
   them off again. `/status` says which.
-- **For an agent:** open the agent's AI step and pick "Ultracode": "Off" (the default for saved agents), "When asked"
-  (only when the person asks for a workflow or parallel helpers, or typed "ultracode") or "Always (the AI decides)".
-  A chat with an AI uses "When asked". In a FlowSpec this is the step field `ultracode`.
+- **For an agent:** open the agent's AI step, open **More options for this step**, and pick **Many helpers at once**: **Never** (the default for saved agents), **When I ask for it**
+  (only when the person asks for a workflow or parallel helpers, or typed "ultracode") or **Whenever it helps**.
+  A chat with an AI uses **When I ask for it**. In a FlowSpec this is the step field `ultracode`.
 
 ## What happens
 
@@ -33,7 +33,7 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
 ## Nothing waits for a restart
 
 - Helpers never get "limit reached". When many work at once, a new one waits for a free place ("waiting for a free
-  place") and starts by itself. How many work at once grows with the computer (up to 16) and follows each AI: an agent
+  place") and starts by itself. How many work at once grows with the computer (one per 2 GiB of memory and half a processor, at least 2) and follows each AI: an agent
   program such as Claude Code or Codex, or a model on this computer, gets a smaller share. Settings →
   "Running and limits" shows and changes the numbers.
 - A helper that waits for an answer of its AI, for an app or for its own helpers is never cut off, however long that
