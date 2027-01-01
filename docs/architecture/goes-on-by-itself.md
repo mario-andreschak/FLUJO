@@ -22,6 +22,11 @@ person is described in [human-input-waiting.md](human-input-waiting.md).
 off, a run that was cut off says that it stopped. A chat that waited for a person or for
 the plan of its AI still goes on once that is over.
 
+A run gets another number each time it goes on, and a page that was open all the time still
+names the one before. So Stop counts for every number the work has had (`goesOnFrom` in
+`chatWork.ts`), also when it was pressed while FLUJO was away. Work that was asked for after
+that one had ended goes on.
+
 ## What is written down
 
 - **Each step.** A checkpoint before and after each step says where the run stands and
@@ -264,6 +269,8 @@ AI its check that it still works.
 - `__tests__/flow/waitingForPerson.test.ts`: what each kind of call gets after a restart,
   a pause and its end, helpers, other AIs, Stop, and a kill after every single write.
 - `__tests__/chat/memoryAgentGoesOn.test.ts`: the same for agents with memory.
+- `__tests__/chat/stopAfterRestart.test.ts`: Stop while FLUJO is away, and on a page that shows the work as it was
+  before, for chats, agents with memory and meetings.
 - `__tests__/chat/linkedMachineAway.test.ts`: a step on a linked machine and `fleet_ask` when the
   line breaks, and after a restart on either side. `scripts/fleet-line-out.mjs` does it with two
   real FLUJOs.

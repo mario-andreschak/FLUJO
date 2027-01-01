@@ -1,5 +1,6 @@
 import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
+import { removeFolder } from './remove-folder.mjs';
 
 /**
  * What FLUJO keeps beside each other in its data folder, and so what comes along into another one. The folder can hold more: the
@@ -98,7 +99,7 @@ export const holdsData = async (folder) => {
 /** The way is not finished, and nothing of it stays. @param {string} folder */
 export async function dropWhatCame(folder) {
   if (!await isOnItsWay(folder)) return;
-  for (const part of DATA_PARTS) await fs.rm(path.join(folder, part), { recursive: true, force: true, maxRetries: 5 });
+  for (const part of DATA_PARTS) await removeFolder(path.join(folder, part));
   await fs.rm(path.join(folder, ON_ITS_WAY), { force: true });
 }
 

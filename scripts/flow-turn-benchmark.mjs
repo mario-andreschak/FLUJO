@@ -63,6 +63,7 @@ import { asksForChatName } from './first-journey/stub-model.mjs';
 import { createSmokeOperator } from './smoke-bundled-operator.mjs';
 import { readTraceLines } from './turn-trace-lines.mjs';
 import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 // ---------------------------------------------------------------- arguments
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -733,7 +734,7 @@ try {
   await operator?.restore().catch(() => undefined);
   // Remove the links first so cleanup can never reach the linked build or dependencies.
   if (!keep) for (const name of LINKED) await fs.rmdir(path.join(runtimeApp, name)).catch(() => undefined);
-  if (!keep) await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(error => say(`Cleanup left ${root}: ${error.message}`));
+  if (!keep) await removeFolder(root).catch(error => say(`Cleanup left ${root}: ${error.message}`));
   else say(`Kept ${root}`);
 }
 

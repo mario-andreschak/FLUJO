@@ -9,6 +9,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const server = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'mcp-servers', 'bash', 'dist', 'index.js');
 const onWindows = process.platform === 'win32';
@@ -153,7 +154,7 @@ after(async () => {
   await client?.close();
   // Windows cannot remove a folder that a program still works in.
   await gone(everyPid, 10_000).catch(() => {});
-  await fs.rm(sandbox, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeFolder(sandbox);
 });
 
 describe('every program a command started ends with it', { concurrency: 4 }, () => {
