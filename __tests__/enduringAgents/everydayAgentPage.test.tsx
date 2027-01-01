@@ -77,6 +77,7 @@ describe('an agent with memory on its pages', () => {
     await words(/the lab closes at six/);
     await words('Have a look (2)');
     await from(/^More for The person likes tea/, 'Forget');
+    await words('Have a look (1)');
     await undo('1 note forgotten');
     await words('Have a look (2)');
     await press('Choose all');
