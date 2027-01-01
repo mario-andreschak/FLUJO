@@ -4,7 +4,7 @@
  */
 import '../../jest.setup.jsdom';
 import { newBrowser, openPage, pageSays, press } from '../helpers/pageBesideServer';
-import { cleanup, configure, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 
 import { wordsOf } from '../helpers/browserParts';
 import { chooseOption } from '../helpers/chooseOption';
@@ -13,9 +13,6 @@ import { waitUntil } from '../helpers/waitFor';
 
 const mockSaved: Blob[] = [];
 jest.mock('@/frontend/utils/saveFile', () => ({ saveFile: ({ blob }: { blob: Blob }) => mockSaved.push(blob) }));
-
-jest.setTimeout(60_000);
-configure({ asyncUtilTimeout: 20_000 });
 
 let flujo: RealChatServer;
 const openChats = (address: string) => openPage('(chats)/layout', address);

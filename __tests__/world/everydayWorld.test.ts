@@ -4,14 +4,11 @@
  */
 import '../../jest.setup.jsdom';
 import { newBrowser, openPage, pageSays, press } from '../helpers/pageBesideServer';
-import { cleanup, configure, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { personasService } from '@/frontend/services/personas';
 import { rolesService } from '@/frontend/services/roles';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
-
-jest.setTimeout(180_000);
-configure({ asyncUtilTimeout: 60_000 });
 
 let flujo: RealChatServer;
 const openWorld = () => openPage('world/page', '/world');

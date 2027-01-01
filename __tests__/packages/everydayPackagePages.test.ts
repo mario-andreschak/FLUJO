@@ -4,15 +4,12 @@
  */
 import '../../jest.setup.jsdom';
 import { newBrowser, openPage, pageSays, press } from '../helpers/pageBesideServer';
-import { act, cleanup, configure, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { wordsOf } from '../helpers/browserParts';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
 
-
-jest.setTimeout(60_000);
-configure({ asyncUtilTimeout: 20_000 });
 
 let flujo: RealChatServer;
 let saved: Blob | undefined;
