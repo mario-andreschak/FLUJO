@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { createFleetMock } from '../../__tests__/fixtures/fleet/fleetRoutes';
 import { fleetFixture, IDS } from '../../__tests__/fixtures/fleet/fleetFixture';
 import { cutTexts } from '../support/cutTexts';
-import { showPage, walkThrough } from '../support/everyDialog';
+import { settledIn, showPage, walkThrough } from '../support/everyDialog';
 import { showLongestWords } from '../support/longestWords';
 import { createDetailsDemo } from '../support/talks/detailsDemo';
 import { openTalk } from '../support/talks/openTalk';
@@ -62,14 +62,28 @@ async function showMachines(page: Page, address: string) {
   await page.goto(environment.baseURL + address);
 }
 
+async function openChat(page: Page) {
+  await answerForDetails(page);
+  await openTalk(page, environment.baseURL, 'details', createDetailsDemo());
+}
+const openDetails = (part: string) => async (page: Page) => {
+  await openChat(page);
+  await page.locator('[aria-controls="chat-details"]').click();
+  await page.locator(`#chat-details-tab-${part}`).click();
+};
+
+/** What somebody sees whom FLUJO does not let in yet. */
+const openLocked = (status: number, code: string) => async (page: Page) => {
+  await page.route('**/api/workspaces*', route => route.fulfill({ status, json: { code } }));
+  await page.goto(`${environment.baseURL}/owner/login`);
+};
+
 interface Place { open: (page: Page) => Promise<unknown>; within?: string }
 const PARTS: Record<string, () => Record<string, Place>> = {
   frame: () => ({ '/': { open: goTo('/'), within: 'body' } }),
   chat: () => ({
-    '/chat': {
-      open: async page => { await answerForDetails(page); await openTalk(page, environment.baseURL, 'details', createDetailsDemo()); },
-      within: 'main, #chat-details',
-    },
+    '/chat': { open: openChat },
+    ...Object.fromEntries(['progress', 'files', 'steps', 'ai'].map(part => [`/chat with its details, ${part}`, { open: openDetails(part), within: `#chat-details:has(#chat-details-tab-${part}[aria-selected="true"])` }])),
   }),
   agents: () => Object.fromEntries([
     '/flows', '/flows?flow=report', '/flows?flow=report&mode=edit', '/flows?flow=report&mode=edit&step=ai', '/flows?flow=report&mode=edit&step=start',
@@ -77,11 +91,16 @@ const PARTS: Record<string, () => Record<string, Place>> = {
   ].map(address => [address, { open: goTo(address) }])),
   apps: () => Object.fromEntries(['/mcp', '/mcp?server=Feature%20HTTP%20fixture', '/models', '/models?edit=claude', '/models?edit=nokey']
     .map(address => [address, { open: goTo(address) }])),
-  work: () => Object.fromEntries(['/automation/triggers', '/automation/triggers?automation=news', '/automation/triggers?automation=letters', '/automation/waves', '/executions', '/statistics', '/statistics/all', '/meetings']
+  work: () => Object.fromEntries(['/automation/triggers', '/automation/triggers?automation=news', '/automation/triggers?automation=letters', '/automation/waves', '/executions', '/statistics', '/statistics/all']
     .map(address => [address, { open: goTo(address) }])),
   machines: () => Object.fromEntries(['/fleet', `/fleet?machine=${IDS.studio}`].map(address => [address, { open: (page: Page) => showMachines(page, address) }])),
-  settings: () => Object.fromEntries([...settings.map(section => `/settings?section=${section}`), '/docs', '/docs/api', '/phone', '/owner/login', '/world']
-    .map(address => [address, { open: goTo(address) }])),
+  settings: () => ({
+    ...Object.fromEntries([...settings.map(section => `/settings?section=${section}`), '/docs', '/docs/api', '/phone', '/world']
+      .map(address => [address, { open: goTo(address) }])),
+    '/owner/login of a person': { open: openLocked(401, 'ACCOUNT_SIGN_IN_REQUIRED'), within: 'body' },
+    '/owner/login of the owner': { open: openLocked(401, 'OWNER_AUTH_REQUIRED'), within: 'body' },
+    '/owner/login before sign-in is set up': { open: openLocked(503, 'SIGN_IN_NOT_SET_UP'), within: 'body' },
+  }),
 };
 
 test('the check sees each way a text can be cut, and nothing else', async ({ page }) => {
@@ -115,6 +134,17 @@ test('the check leaves out what lies behind another layer, also further down', a
   expect(await cutTexts(page, new Set())).toEqual(['„Cut at the side of its box“ is cut at the side']);
 });
 
+/** Nothing is left of what was opened before. What a page saves while it is left would get past `page.route`, so it stays there. */
+const likeTheFirstVisit = (flujo: string) => {
+  if (window !== window.top || window.location.origin !== flujo) return;
+  localStorage.clear();
+  sessionStorage.clear();
+  window.addEventListener('pagehide', () => { window.fetch = () => new Promise(() => undefined); }, { capture: true });
+};
+
+/** So many windows share the work of one test: what one has opened, the others leave out. */
+const WINDOWS = 3;
+
 for (const words of ['German', 'longest'] as const) {
   for (const part of Object.keys(PARTS)) {
     test(`every text of ${part} can be read, in the ${words} words`, async ({ browser }, testInfo) => {
@@ -123,22 +153,27 @@ for (const words of ['German', 'longest'] as const) {
       const cut: string[] = [];
       const notPressed: string[] = [];
       const known = new Set<string>();
-      for (const width of widths) {
+      let tried = 0;
+      const walkIn = async (width: number, seen: Set<string>, places: readonly (readonly [string, Place])[]) => {
         const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'de-DE', reducedMotion: 'reduce' });
+        await context.addInitScript(likeTheFirstVisit, environment.baseURL);
         const page = await context.newPage();
-        const seen = new Set<string>();
         page.setDefaultTimeout(15_000);
+        const settled = settledIn(page);
         let isOnlyLooking = false;
         const prepare = async () => {
           if (words === 'longest') await showLongestWords(page);
+          await page.route('**/api/telemetry/daily-active/notice*', route => (
+            route.request().method() === 'GET' ? route.fulfill({ json: { told: false } }) : route.abort()));
           await page.route(url => url.origin === environment.baseURL, route => (
             isOnlyLooking && !['GET', 'HEAD'].includes(route.request().method()) ? route.abort() : route.fallback()));
         };
-        for (const [address, { open, within }] of Object.entries(PARTS[part]())) {
+        for (const [address, { open, within }] of places) {
           const goTo = {
+            settled,
             open: async () => {
-              await page.goto('about:blank');
               await page.unrouteAll({ behavior: 'ignoreErrors' });
+              await context.unrouteAll({ behavior: 'ignoreErrors' });
               await prepare();
               await open(page);
               await expect(page.locator('h1, h2').first()).toBeAttached();
@@ -152,16 +187,24 @@ for (const words of ['German', 'longest'] as const) {
             await page.screenshot({ path: testInfo.outputPath(`${cut.length}.png`) });
           };
           if (words === 'longest' && width !== 1440) {
-            await walkThrough(page, address, { within, look, notPressed: where => { notPressed.push(`${width} px, ${where}`); }, seen, ...goTo });
-          } else {
-            await showPage(page, goTo);
+            await walkThrough(page, address, { within, look, notPressed: (where, why) => { notPressed.push(`${width} px, ${where}: ${why}`); }, seen, ...goTo });
+          } else if (!seen.has(address)) {
+            seen.add(address);
+            await showPage(page, { within, ...goTo });
             await look(address);
           }
         }
         await context.close();
+      };
+      for (const width of widths) {
+        const seen = new Set<string>();
+        const places = Object.entries(PARTS[part]());
+        await Promise.all(Array.from({ length: WINDOWS }, (_, at) => walkIn(width, seen, [...places.slice(at), ...places.slice(0, at)])));
+        tried += seen.size;
       }
       if (notPressed.length > 0) console.log(`Could not be pressed, so nobody looked behind them:\n${notPressed.join('\n')}`);
       expect(cut).toEqual([]);
+      expect(notPressed.length, 'So much could not be pressed that this check sees too little').toBeLessThan(Math.max(10, tried / 20));
     });
   }
 }

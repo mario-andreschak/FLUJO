@@ -16,7 +16,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { Field } from '@/frontend/components/ui';
+import { CutText, Field, Reason } from '@/frontend/components/ui';
 import FolderIcon from '@mui/icons-material/Folder';
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
@@ -24,7 +24,6 @@ import HomeIcon from '@mui/icons-material/Home';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { RequestError } from '@/frontend/utils/request';
-import { Reason } from '@/frontend/components/ui';
 
 const log = createLogger('frontend/components/shared/FolderPicker');
 
@@ -211,10 +210,7 @@ export default function FolderPicker({
                     <InsertDriveFileOutlinedIcon fontSize="small" />
                   )}
                 </ListItemIcon>
-                <ListItemText
-                  primary={entry.name}
-                  slotProps={{ primary: { noWrap: true } }}
-                />
+                <ListItemText disableTypography primary={<CutText variant="body2">{entry.name}</CutText>} />
               </ListItemButton>
             ))}
           </List>
