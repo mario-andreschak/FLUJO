@@ -59,7 +59,7 @@ it('forgets a refusal of "Check again" once a later read finds the account worki
   expect(await within(sheet).findByText('Modal refused this key.')).toBeInTheDocument();
   mock.overview().accounts.find(({ accountId }) => accountId === 'acc-modal')!.checkedAt = new Date(Date.now() + 1_000).toISOString();
   FakeEventSource.push({ id: 'again', at: new Date().toISOString(), kind: 'machine.state', machineId: IDS.modal, text: 'Modal worker woke up.' });
-  await waitFor(() => expect(within(sheet).queryByText('Modal refused this key.')).toBeNull(), { timeout: 4_000 });
+  await waitFor(() => expect(within(sheet).queryByText('Modal refused this key.')).toBeNull());
 });
 
 it('says from when a balance is that was read earlier', async () => {

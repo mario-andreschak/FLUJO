@@ -2,10 +2,10 @@ import type { MessageRow } from '../schema';
 
 /** Texts for the system key that protects saved credentials (#1443). Order: en, es, de, fr, it, pt, zh. */
 export const systemKeyMessageRows = {
-  'settings.systemKey.status': ['Protected by {store}', 'Protegido por {store}', 'Geschützt durch: {store}', 'Protégé par {store}', 'Protetto da {store}', 'Protegido por {store}', '由{store}保护'],
+  'settings.systemKey.status': ['Protected by {store}', 'Protegido por {store}', 'Geschützt durch: {store}', 'Protégé par {store}', 'Protetto da: {store}', 'Protegido por: {store}', '由{store}保护'],
   'settings.systemKey.store.windows': ['Windows', 'Windows', 'Windows', 'Windows', 'Windows', 'Windows', 'Windows'],
   'settings.systemKey.store.macos': ['the macOS Keychain', 'el llavero de macOS', 'macOS-Schlüsselbund', 'le trousseau macOS', 'Portachiavi di macOS', 'Chaves do macOS', 'macOS 钥匙串'],
-  'settings.systemKey.store.linux': ['the system keyring', 'el llavero del sistema', 'Schlüsselbund des Systems', 'le trousseau du système', 'portachiavi di sistema', 'chaveiro do sistema', '系统密钥环'],
+  'settings.systemKey.store.linux': ['the system keyring', 'el llavero del sistema', 'Schlüsselbund des Systems', 'le trousseau du système', 'portachiavi di sistema', 'cofre de chaves do sistema', '系统密钥环'],
   'settings.systemKey.help': [
     'Your saved keys are locked with a key that {store} keeps for your user account. Someone who copies the FLUJO data folder cannot read them, and you do not need a password.',
     'Tus claves guardadas están cerradas con una clave que {store} guarda para tu cuenta de usuario. Quien copie la carpeta de datos de FLUJO no puede leerlas, y no necesitas contraseña.',
@@ -91,7 +91,7 @@ export const systemKeyMessageRows = {
   ],
   'encryption.systemKey.problem.missing': [
     'The system ({store}) no longer has the key of FLUJO for this user. This happens after a password reset, or when the data folder of FLUJO comes from another computer. Unlock with your recovery key.',
-    'El sistema ({store}) ya no tiene la clave de FLUJO para este usuario. Ocurre después de restablecer la contraseña o cuando la carpeta de datos de FLUJO viene de otra computadora. Desbloquea con tu clave de recuperación.',
+    'El sistema ({store}) ya no tiene la clave de FLUJO para este usuario. Ocurre después de restablecer la contraseña o cuando la carpeta de datos de FLUJO viene de otro ordenador. Desbloquea con tu clave de recuperación.',
     'Das System ({store}) hat den Schlüssel von FLUJO für diesen Benutzer nicht mehr. Das passiert, wenn das Passwort zurückgesetzt wurde oder der Datenordner von FLUJO von einem anderen Computer kommt. Entsperre mit deinem Wiederherstellungsschlüssel.',
     'Le système ({store}) n’a plus la clé de FLUJO pour cet utilisateur. Cela arrive après une réinitialisation du mot de passe, ou quand le dossier de données de FLUJO vient d’un autre ordinateur. Déverrouillez avec votre clé de récupération.',
     'Il sistema ({store}) non ha più la chiave di FLUJO per questo utente. Succede dopo aver reimpostato la password o quando la cartella dei dati di FLUJO viene da un altro computer. Sblocca con la chiave di ripristino.',

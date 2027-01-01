@@ -227,7 +227,7 @@ describe('standalone stdio MCP packages', () => {
       await client.close();
       await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-  }, 45_000);
+  });
 
   itWithRealShell('executes bash commands from an independent child process', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-bash-'));
@@ -322,10 +322,7 @@ describe('standalone stdio MCP packages', () => {
       expect(secondSessionId).toBeTruthy();
       expect(secondSessionId).not.toBe(sessionId);
 
-      const screenshot = await client.callTool({
-        name: 'browser_screenshot',
-        arguments: { timeoutMs: 60_000 },
-      });
+      const screenshot = await client.callTool({ name: 'browser_screenshot', arguments: {} });
       if (screenshot.isError) throw new Error(`browser_screenshot failed: ${JSON.stringify(screenshot.structuredContent)}`);
       const screenshotArtifact = screenshot.structuredContent as { path: string; artifactId: string };
       const screenshotPath = screenshotArtifact.path;

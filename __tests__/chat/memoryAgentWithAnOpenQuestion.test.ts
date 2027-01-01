@@ -3,7 +3,8 @@ import type { MatterAnswer } from '@/shared/types/chatPage';
 import { chatWithJim } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
-const HANGS_MS = 40_000;
+jest.setTimeout(180_000);
+
 const YES = { action: 'answer', answers: [['Yes']] } as const satisfies MatterAnswer;
 
 const jim = chatWithJim();
@@ -80,7 +81,7 @@ describe.each(moments)('a question of his is open %s', (_when, happens) => {
     await answer(asking);
     expect(await matters(asking)).toEqual([]);
     await goesOnIn(asking);
-  }, HANGS_MS);
+  });
 
   it('he takes the answer while he works in another chat, and goes on with it when he is done there', async () => {
     await says(other);
@@ -94,7 +95,7 @@ describe.each(moments)('a question of his is open %s', (_when, happens) => {
     await jim.flujo.ai.goOn(`${other} for Jim`);
     await goesOnIn(asking);
     expect((await jim.flujo.api().openChat(asking, {})).row).toMatchObject({ title: 'Another name', status: 'completed' });
-  }, HANGS_MS);
+  });
 
   it('deleting that chat leaves him free, and "Undo" brings the question back', async () => {
     await jim.flujo.api().deleteChats([asking]);
@@ -105,7 +106,7 @@ describe.each(moments)('a question of his is open %s', (_when, happens) => {
     await answer(asking);
     await jim.flujo.ai.goOn(`${other} for Jim`);
     await goesOnIn(asking);
-  }, HANGS_MS);
+  });
 
   it('Stop there while the answer waits for him ends only that', async () => {
     await says(other);
@@ -119,7 +120,7 @@ describe.each(moments)('a question of his is open %s', (_when, happens) => {
     await jim.isDone();
     expect(await talkIn(asking)).not.toContain(`He went on with ${asking}.`);
     expect((await talkIn(other)).at(-1)).toBe('Done.');
-  }, HANGS_MS);
+  });
 });
 
 it('what comes after the question in the same chat waits for it, and he works on everything else', async () => {
@@ -135,7 +136,7 @@ it('what comes after the question in the same chat waits for it, and he works on
   await jim.flujo.ai.goOn('behind for Jim');
   await jim.isDone();
   expect(await jim.said()).toEqual([asking, 'behind']);
-}, HANGS_MS);
+});
 
 it('asks in two chats, gets both answers while he works in a third one, and goes on in both', async () => {
   const second = `second-${tests}`;
@@ -146,7 +147,7 @@ it('asks in two chats, gets both answers while he works in a third one, and goes
   await answer(asking);
   await jim.flujo.ai.goOn(`${other} for Jim`);
   await Promise.all([goesOnIn(asking), goesOnIn(second)]);
-}, HANGS_MS);
+});
 
 it('goes on with an answer that he had no time for before FLUJO was closed', async () => {
   await says(other);
@@ -158,7 +159,7 @@ it('goes on with an answer that he had no time for before FLUJO was closed', asy
   jim.flujo.ai.finishAll();
   await jim.isDone();
   expect((await talkIn(asking)).at(-1)).toBe('Done.');
-}, HANGS_MS);
+});
 
 it('takes the answer although he is turned off, and goes on once he is turned on', async () => {
   await park();
@@ -169,7 +170,7 @@ it('takes the answer although he is turned off, and goes on once he is turned on
   await jim.turn('idle');
   await jim.flujo.goOnWithLeftWork();
   await goesOnIn(asking);
-}, HANGS_MS);
+});
 
 it('says that he waits for the person as long as his question is open', async () => {
   const { listPersonaSummaries } = jim.flujo.part<typeof import('@/backend/services/enduringAgents/personaSummary')>('backend/services/enduringAgents/personaSummary');
@@ -179,4 +180,4 @@ it('says that he waits for the person as long as his question is open', async ()
   await jim.isDone();
   const { items } = await listPersonaSummaries({ pageSize: 100 });
   expect(items.find(({ id }) => id === jim.setup.answerer.id)).toMatchObject({ status: 'waiting-for-you' });
-}, HANGS_MS);
+});

@@ -192,7 +192,7 @@ Keep the final substituted `argumentsJson` valid JSON. The modal validates the a
 Static messages, mock results, and JSON argument values also resolve dynamic
 references such as `@current.conversation.id`, `@current.flow.id`, and `@current.node.id` from the current
 execution. JSON values resolve after parsing, preserving nested objects and quoted
-names. Conversation IDs retain their original form, including Slack thread IDs.
+names. Conversation IDs retain their original form.
 
 For real MCP calls, server parameter presets apply first and connected MCP node
 presets override them per parameter. These presets override the authored call's

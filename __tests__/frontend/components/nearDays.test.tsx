@@ -32,7 +32,7 @@ it.each<[SupportedLocale, string, string, string, string]>([
   ['en', 'full again at 11:00 PM', 'full again on Dec 28, 2:00 AM', 'Used up until Dec 28', 'Since Dec 26'],
   ['es', 'completo de nuevo a las 23:00', 'completo de nuevo el 28 dic, 2:00', 'Agotado hasta el 28 dic', 'Desde el 26 dic'],
   ['de', 'wieder voll um 23:00', 'wieder voll am 28. Dez., 2:00', 'Aufgebraucht bis 28. Dez.', 'Seit 26. Dez.'],
-  ['fr', 'de nouveau complet à 23:00', 'de nouveau complet : 28 déc., 2:00', 'Épuisé jusqu’à 28 déc.', 'Depuis le 26 déc.'],
+  ['fr', 'de nouveau complet à 23:00', 'de nouveau complet : 28 déc., 2:00', 'Épuisé jusqu’au 28 déc.', 'Depuis le 26 déc.'],
   ['it', 'di nuovo pieno alle 23:00', 'di nuovo pieno: 28 dic, 2:00', 'Esaurito fino a 28 dic', 'Dal 26 dic'],
   ['pt', 'completo de novo às 23:00', 'completo de novo: 28 de dez., 2:00', 'Esgotado até 28 de dez.', 'Desde 26 de dez.'],
   ['zh-CN', '23:00 恢复全部额度', '12月28日 2:00 恢复全部额度', '已用完，12月28日恢复', '自12月26日起'],

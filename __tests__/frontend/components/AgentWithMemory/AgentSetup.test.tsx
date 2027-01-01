@@ -266,7 +266,7 @@ it('tells which tools it started from, so what another window changed meanwhile 
   fireEvent.click(await screen.findByRole('button', { name: 'Allow none' }));
   await waitFor(() => expect(change).toHaveBeenCalledWith('ada', 'grant-1', {
     mcpServerName: 'mail', enabledTools: [], toolParameterPresets: {}, before: { enabledTools: ['read', 'send'], toolParameterPresets: {} },
-  }), { timeout: 3_000 });
+  }));
 });
 
 it('keeps a refused suggestion usable, and the refusal can be undone', async () => {

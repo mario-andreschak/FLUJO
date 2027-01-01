@@ -207,6 +207,7 @@ function offlineCompletion(directory: string) {
             restarted = true;
           }
           return ['completed', 'needs_input', 'stopped', 'paused'].includes(current.goal?.state ?? '');
+          // eslint-disable-next-line flujo/test-waits-without-times -- stops within the acceptance phase budget so the run writes its report before Jest ends the process
         }, { timeoutMs: Math.max(0, timeoutMs - (Date.now() - startedAt)), waitingFor: 'the goal to settle' })
           .catch((error: Error) => { if (!error.message.startsWith('Gave up waiting')) throw error; });
         const external = await acceptanceFixture.verifyFixture(fixtureDir);

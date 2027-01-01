@@ -47,7 +47,7 @@ afterAll(async () => {
 describe('holding an inbox', () => {
   it('fails at once when the machine keeps no inbox here', async () => {
     const other = 'm_' + 'c'.repeat(26);
-    expect(await codeOf(holder.run(() => sendThroughInbox(other, envelope().envelope, { timeoutMs: 1000 })))).toBe('PEER_UNREACHABLE');
+    expect(await codeOf(holder.run(() => sendThroughInbox(other, envelope().envelope, { timeoutMs: LONGEST_CALL_MS })))).toBe('PEER_UNREACHABLE');
   });
 
   it('writes the call into the open inbox and builds the answer from pieces in any order', async () => {
@@ -55,7 +55,7 @@ describe('holding an inbox', () => {
     const stream = holder.run(() => openInboxStream(PEER, stop.signal));
     expect(holder.run(() => hasOpenInbox(PEER))).toBe(true);
     const { envelope: call, id } = envelope();
-    const answer = holder.run(() => sendThroughInbox(PEER, call, { timeoutMs: 2000 }));
+    const answer = holder.run(() => sendThroughInbox(PEER, call, { timeoutMs: LONGEST_CALL_MS }));
     const [frame] = await readFrames(stream.body!, 1);
     expect(JSON.parse(frame)).toEqual(call);
     const pieces = holder.run(() => acceptReplyChunks(PEER, [
@@ -77,7 +77,7 @@ describe('holding an inbox', () => {
     const stop = new AbortController();
     holder.run(() => openInboxStream(PEER, stop.signal));
     const { envelope: call, id } = envelope();
-    const answer = holder.run(() => sendThroughInbox(PEER, call, { timeoutMs: 2000 }));
+    const answer = holder.run(() => sendThroughInbox(PEER, call, { timeoutMs: LONGEST_CALL_MS }));
     holder.run(() => acceptReplyChunks(PEER, [{ id, seq: 0, problem: { code: 'SCOPE_DENIED', message: 'no', at: new Date().toISOString() } }]));
     expect(await codeOf(answer)).toBe('SCOPE_DENIED');
     stop.abort();
@@ -86,6 +86,7 @@ describe('holding an inbox', () => {
   it('gives up with PEER_TIMEOUT when no answer starts in time', async () => {
     const stop = new AbortController();
     holder.run(() => openInboxStream(PEER, stop.signal));
+    // eslint-disable-next-line flujo/test-waits-without-times -- giving up with PEER_TIMEOUT after timeoutMs is what is tested here
     expect(await codeOf(holder.run(() => sendThroughInbox(PEER, envelope().envelope, { timeoutMs: 50 })))).toBe('PEER_TIMEOUT');
     stop.abort();
   });
@@ -94,7 +95,7 @@ describe('holding an inbox', () => {
     const stop = new AbortController();
     holder.run(() => openInboxStream(PEER, stop.signal));
     const { envelope: call, id } = envelope();
-    const answer = holder.run(() => sendThroughInbox(PEER, call, { timeoutMs: 2000 }));
+    const answer = holder.run(() => sendThroughInbox(PEER, call, { timeoutMs: LONGEST_CALL_MS }));
     expect(holder.run(() => acceptReplyChunks(PEER, [{ id: 'gone', seq: 0, done: true }])).unknown).toEqual(['gone']);
     expect(holder.run(() => acceptReplyChunks('m_' + 'd'.repeat(26), [{ id, seq: 0, status: 200 }])).unknown).toEqual([id]);
     holder.run(() => acceptReplyChunks(PEER, [{ id, seq: 0, status: 204, done: true }]));
@@ -108,7 +109,7 @@ describe('holding an inbox', () => {
     first.abort();
     expect(holder.run(() => hasOpenInbox(PEER))).toBe(true);
     const { envelope: call, id } = envelope();
-    const answer = holder.run(() => sendThroughInbox(PEER, call, { timeoutMs: 2000 }));
+    const answer = holder.run(() => sendThroughInbox(PEER, call, { timeoutMs: LONGEST_CALL_MS }));
     const next = new AbortController();
     const stream = holder.run(() => openInboxStream(PEER, next.signal));
     const [frame] = await readFrames(stream.body!, 1);
@@ -260,7 +261,7 @@ describe('keys and logins on an open line', () => {
     holder.run(() => openInboxStream(SECRET_PEER, plain.signal, { encrypted: false }));
     expect(holder.run(() => hasOpenInbox(SECRET_PEER))).toBe(true);
     expect(holder.run(() => hasOpenInbox(SECRET_PEER, { encrypted: true }))).toBe(false);
-    const refused = await holder.run(() => sendThroughInbox(SECRET_PEER, envelope().envelope, { timeoutMs: 1000, need: { encrypted: true } }))
+    const refused = await holder.run(() => sendThroughInbox(SECRET_PEER, envelope().envelope, { timeoutMs: LONGEST_CALL_MS, need: { encrypted: true } }))
       .catch((caught: unknown) => caught);
     expect((refused as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', message: expect.stringContaining('not encrypted') });
     expect(wasNeverDelivered(refused)).toBe(true);
@@ -269,7 +270,7 @@ describe('keys and logins on an open line', () => {
     const stream = holder.run(() => openInboxStream(SECRET_PEER, safe.signal, { encrypted: true }));
     expect(holder.run(() => hasOpenInbox(SECRET_PEER, { encrypted: true }))).toBe(true);
     const { envelope: call, id } = envelope();
-    const answer = holder.run(() => sendThroughInbox(SECRET_PEER, call, { timeoutMs: 2000, need: { encrypted: true } }));
+    const answer = holder.run(() => sendThroughInbox(SECRET_PEER, call, { timeoutMs: LONGEST_CALL_MS, need: { encrypted: true } }));
     const [frame] = await readFrames(stream.body!, 1);
     expect(JSON.parse(frame)).toEqual(call);
     holder.run(() => acceptReplyChunks(SECRET_PEER, [{ id, seq: 0, status: 200, done: true }]));
@@ -280,10 +281,11 @@ describe('keys and logins on an open line', () => {
 
   it('a call the line never took is marked so another route may still carry a change', async () => {
     const unknown = 'm_' + 'g'.repeat(26);
-    const error = await holder.run(() => sendThroughInbox(unknown, envelope().envelope, { timeoutMs: 1000 })).catch((caught: unknown) => caught);
+    const error = await holder.run(() => sendThroughInbox(unknown, envelope().envelope, { timeoutMs: LONGEST_CALL_MS })).catch((caught: unknown) => caught);
     expect(wasNeverDelivered(error)).toBe(true);
     const stop = new AbortController();
     holder.run(() => openInboxStream(SECRET_PEER, stop.signal, { encrypted: true }));
+    // eslint-disable-next-line flujo/test-waits-without-times -- giving up with PEER_TIMEOUT after timeoutMs is what is tested here
     const timedOut = await holder.run(() => sendThroughInbox(SECRET_PEER, envelope().envelope, { timeoutMs: 50 })).catch((caught: unknown) => caught);
     expect((timedOut as FleetError).problem.code).toBe('PEER_TIMEOUT');
     expect(wasNeverDelivered(timedOut)).toBe(false);

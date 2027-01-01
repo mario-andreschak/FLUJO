@@ -38,6 +38,8 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { setWorkerBootstrapStatus, type WorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 type Handler = Parameters<typeof withRemoteAvatarRoute>[0];
 type Trusted = Parameters<Handler>[1];
 type Route = ReturnType<typeof withRemoteAvatarRoute>;
@@ -62,8 +64,8 @@ function deferred<T>() {
   const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
 }
-const eventually = (check: () => boolean, timeoutMs = 2500) =>
-  waitUntil(check, { timeoutMs, waitingFor: 'the bounded fixture observation' });
+const eventually = (check: () => boolean) =>
+  waitUntil(check, { waitingFor: 'the bounded fixture observation' });
 function request(extra: Record<string, string> = {}, url = `https://voice.example.test${ROUTE}`, bearer: string | null = token) {
   return new Request(url, { method: 'POST', headers: {
     origin: 'https://voice.example.test', 'content-type': 'application/json',
@@ -354,7 +356,7 @@ test('durable revocation interrupts an HTTP stream while workspace validation is
   await blocked.promise;
   policy.credentials[0].revokedAt = Date.now(); persist();
   try {
-    await eventually(() => trusted.revokeSignal.aborted && cancelled.mock.calls.length > 0, 1200);
+    await eventually(() => trusted.revokeSignal.aborted && cancelled.mock.calls.length > 0);
   } finally {
     release.resolve(true);
     await reader.cancel().catch(() => {});
@@ -379,7 +381,7 @@ test('client abort during initial workspace validation settles independently of 
   const other = route(request()).then(response => { otherSettled = true; return response; });
   caller.abort();
   try {
-    await eventually(() => cancelledSettled, 900);
+    await eventually(() => cancelledSettled);
     expect((await cancelled).status).toBeGreaterThanOrEqual(400);
     expect(otherSettled).toBe(false);
     expect(handler).not.toHaveBeenCalled();

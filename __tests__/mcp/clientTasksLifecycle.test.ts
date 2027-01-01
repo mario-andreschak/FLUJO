@@ -35,6 +35,7 @@ const result = { resultType: 'complete', content: [{ type: 'text', text: 'Synthe
 
 function run(task: McpTask = baseTask, extra: Partial<Parameters<typeof runRemoteTaskLifecycle>[0]> = {}) {
   return runRemoteTaskLifecycle({ client, serverName: 'synthetic-server', serverIdentity: 'stable-config', toolName: 'task-tool',
+    // eslint-disable-next-line flujo/test-waits-without-times -- required task lifecycle deadline field driven by fake timers
     task, timeoutMs: 10_000, ownership: { conversationId: attended.conversationId }, supportsCancel: true, ...extra });
 }
 async function advance(ms = 50) { await jest.advanceTimersByTimeAsync(ms); }
@@ -154,6 +155,7 @@ test('caller deadline aborts an in-flight request and returns timeout with a sin
   jest.mocked(fetchTaskStatus).mockImplementation((_client, _taskId, options) => new Promise((_resolve, reject) => {
     options?.signal?.addEventListener('abort', () => reject(new DOMException('deadline', 'AbortError')), { once: true });
   }));
+  // eslint-disable-next-line flujo/test-waits-without-times -- task deadline expiry under fake timers is what is tested here
   const pending = run(baseTask, { timeoutMs: 30 }); await advance(31);
   expect(await pending).toMatchObject({ errorType: 'timeout', statusCode: 408 });
   expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
@@ -288,6 +290,7 @@ test('without a replacement connection within the task lifetime the task stays r
     Object.assign(client, { transport: undefined }); throw new Error('connection closed');
   });
   const reacquireClient = jest.fn().mockResolvedValue(undefined);
+  // eslint-disable-next-line flujo/test-waits-without-times -- task lifetime bound under fake timers is what is tested here
   const done = run(baseTask, { reacquireClient, timeoutMs: 400 });
   for (let step = 0; step < 20; step++) await advance();
   expect(await done).toMatchObject({ success: false, errorType: 'task-transport-error' });

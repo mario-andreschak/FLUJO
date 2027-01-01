@@ -1,4 +1,4 @@
-import { act, configure, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
 import { ChatWithDetails } from '@/frontend/chat/ChatWithDetails';
 import { DetailsButton } from '@/frontend/chat/details/Details';
@@ -11,8 +11,6 @@ import { StandInApiError, StandInDevice, StandInNetwork, StandInServer } from '.
 
 export const CHAT = 'a';
 
-/** The parts are loaded when somebody opens them, and the first time that takes as long as compiling them. */
-configure({ asyncUtilTimeout: 30_000 });
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 

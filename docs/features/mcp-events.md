@@ -3,8 +3,8 @@
 An automation can start the moment an MCP server reports something, such as a new
 message, instead of checking a tool on a timer.
 
-Choose **A connected app reports an event** in the automation editor, then pick a server
-and one of its events. Servers that do not report events show a note, and "Watch a tool"
+Choose **When an app reports something** in the automation editor, then pick an app
+and **What the app reports**. Apps that report nothing by themselves show a note, and **When something is new in an app**
 remains the alternative for them.
 
 FLUJO follows the [MCP events extension](https://github.com/modelcontextprotocol/ext-events)
@@ -17,10 +17,10 @@ Beta since 2026-11-19). A server opts in by declaring the extension in
 `events/*` are protocol requests rather than tools on purpose: a model can call a tool, but
 it cannot create a subscription.
 
-## How events arrive
+## How the reports arrive
 
 The extension has three delivery modes. Each event lists the ones it offers, and the
-editor shows them under **How events arrive**. FLUJO picks the first one the event offers
+editor shows them under **How the reports arrive → Way** (**The app keeps a line open and tells at once** for push, **FLUJO asks the app regularly** for poll, and **The app calls an address of this FLUJO** for webhook). FLUJO picks the first one the event offers
 in this order:
 
 | Mode | How it works | Why this place in the order |
@@ -120,7 +120,7 @@ it was accepted.
 
 ## Claude channel messages (no delivery guarantee)
 
-Under **What the server sends**, choose **Claude channel messages (no delivery guarantee)**
+Under **How the reports arrive**, turn on **Take chat messages instead of reports**
 for a server built as a [Claude Code channel](https://code.claude.com/docs/en/channels-reference).
 Such a server declares `experimental['claude/channel']` and sends
 `notifications/claude/channel` with `content` (text) and optional `meta` (text values).
@@ -141,7 +141,7 @@ Like Claude Code, FLUJO keeps only `meta` keys made of letters, digits and under
 
 Channels have no acknowledgement and no replay. A message sent while FLUJO or the server
 is off is lost, and so are messages held when the automation is changed or switched off.
-Choose **Events (delivery guaranteed)** whenever the server offers them. Only automations
+Leave **Take chat messages instead of reports** off whenever the server offers events. Only automations
 that chose this source listen; without one, channel messages are ignored and nothing runs.
 
 Permission relay (`claude/channel/permission`) is not supported: anyone who can write to a
@@ -149,7 +149,7 @@ channel could then approve tool use.
 
 ## Steer a running conversation
 
-Fill in **Send to a running conversation (optional)** with a conversation id or a
+Under **How the reports arrive**, fill in **Send it into a chat that is working** with a conversation id or a
 pasted chat link (`/chat?conversation=<id>`). While that conversation is running, each
 event is added to it as a new message instead of starting a run. When it is not running,
 the automation starts a run as usual.

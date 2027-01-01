@@ -47,7 +47,7 @@ const outFile = process.env.FLUJO_TURN_BENCH_OUT;
 const traceFile = process.env.FLUJO_TURN_TRACE_FILE;
 const RUNS = outFile ? Number(process.env.FLUJO_TURN_BENCH_RUNS ?? 12) : 2;
 const WARMUP = outFile ? Number(process.env.FLUJO_TURN_BENCH_WARMUP ?? 8) : 0;
-jest.setTimeout(outFile ? 900_000 : 120_000);
+if (outFile) jest.setTimeout(900_000);
 
 const ENV = ['FLUJO_DATA_DIR', 'FLUJO_ENCRYPTION_SECRET_FILE', 'FLUJO_WRITER_LEASE_IDLE_MS'] as const;
 const STUB_KEY = 'bench-stub-key';
@@ -248,19 +248,16 @@ afterAll(async () => {
 /** Runs keep saving their state briefly after the reply ends; let them finish. */
 async function settle(): Promise<void> {
   const { getFlowRunAdmissionDiagnostics } = await import('@/backend/execution/flow/runAdmission');
-  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { timeoutMs: 30_000, waitingFor: 'the runs to finish saving' });
+  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { waitingFor: 'the runs to finish saving' });
 }
 
 let traceLinesSeen = 0;
 /** Sums the spans of the trace lines the last turn wrote (a streamed run writes its line when it ends). */
 async function readTrace(): Promise<Record<string, number> | undefined> {
   if (!traceFile) return undefined;
-  let lines: string[] = [];
-  // A turn that wrote no line leaves its spans out rather than failing the measurement.
-  await waitUntil(async () => {
-    lines = (await fs.readFile(traceFile, 'utf8').catch(() => '')).split('\n').filter(Boolean);
-    return lines.length > traceLinesSeen;
-  }, { timeoutMs: 3_000, waitingFor: "the turn's trace line" }).catch(() => undefined);
+  const { flushTurnTraces } = await import('@/backend/execution/flow/turnTrace');
+  await flushTurnTraces();
+  const lines = (await fs.readFile(traceFile, 'utf8').catch(() => '')).split('\n').filter(Boolean);
   const totals: Record<string, number> = {};
   for (const line of lines.slice(traceLinesSeen)) {
     for (const span of (JSON.parse(line) as { spans?: Array<{ name: string; start: number; end: number }> }).spans ?? []) {
@@ -319,8 +316,8 @@ async function turn(mode: 'stream' | 'json', scenario: Scenario) {
     if (continued) expect(conversationId).toBe(continued);
     continued ??= conversationId;
   }
-  const trace = await readTrace();
   await settle();
+  const trace = await readTrace();
   const cpu = process.cpuUsage(cpuStart);
   const ms = (value: number | undefined) => value === undefined ? undefined : Math.round(value * 10) / 10;
   const [first] = record.model;

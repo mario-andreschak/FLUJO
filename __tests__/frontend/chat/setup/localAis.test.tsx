@@ -37,7 +37,7 @@ test('from no Ollama to an AI: FLUJO notices the program, loads the AI and conne
   expect(screen.queryByRole('button', { name: 'Qwen3.5 4B: Load' })).not.toBeInTheDocument();
 
   become({});
-  fireEvent.click(await screen.findByRole('button', { name: 'Qwen3.5 4B: Load' }, { timeout: 5000 }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Qwen3.5 4B: Load' }));
   act(() => say({ loadedBytes: 1.65e9, totalBytes: 3.3e9 }));
   expect(screen.getByRole('progressbar', { name: 'Qwen3.5 4B' })).toHaveAttribute('aria-valuenow', '50');
   expect(screen.getByText(/^1.7 of 3.3 GB loaded/)).toBeInTheDocument();
@@ -177,10 +177,10 @@ test('nothing is called free or private when Ollama only passes on', async () =>
   expect(await screen.findByRole('region', { name: 'On the internet, through Ollama' })).toBeInTheDocument();
   expect(screen.queryByText(/It is free/)).not.toBeInTheDocument();
   become({ passedOn, offers: [] });
-  await waitFor(() => expect(screen.getByText(/needs a computer with 7 GB of memory/)).toBeInTheDocument(), { timeout: 5000 });
+  await waitFor(() => expect(screen.getByText(/needs a computer with 7 GB of memory/)).toBeInTheDocument());
   expect(screen.queryByText(/nothing you write leaves this computer/)).not.toBeInTheDocument();
   become({ passedOn });
-  expect(await screen.findByText(/nothing you write leaves this computer/, undefined, { timeout: 5000 })).toBeInTheDocument();
+  expect(await screen.findByText(/nothing you write leaves this computer/)).toBeInTheDocument();
 });
 
 test('an AI that Ollama passes on stands apart and says where the chat goes', async () => {

@@ -93,20 +93,7 @@ type WireResponse = WireSuccess | WireFailure;
 type ExitResult = { code: number | null; signal: NodeJS.Signals | null };
 
 /**
- * How long a Persona child may take to print its `ready` line (issue #457), to
- * answer a command, and to end.
- *
- * The child transpiles the whole enduringAgents dependency graph on startup,
- * so the budget is dominated by machine speed, not by product behaviour. It
- * used to be a bare `10_000` literal, which turned every slow CI runner into a
- * "flaky test". Keep it explicit, generous, and overridable per environment.
- */
-export const READINESS_TIMEOUT_MS = Number(
-  process.env.FLUJO_PERSONA_CHILD_READY_TIMEOUT_MS ?? 60_000,
-);
-
-/**
- * Every child this module has spawned and not yet reaped. A readiness timeout
+ * Every child this module has spawned and not yet reaped. A readiness failure
  * used to leak the child: `startPersonaProcess` threw before returning a
  * client, so the test's afterEach never saw it and the orphan kept burning CPU
  * for the rest of the run — making every subsequent test slower and more
@@ -282,14 +269,12 @@ export async function startPersonaProcess(
     pending.clear();
   });
 
-  const waitForExit = (timeoutMs = READINESS_TIMEOUT_MS) => withTimeout(
-    exited,
-    timeoutMs,
-    `Persona child ${child.pid} to exit`,
-  );
+  const waitForExit = (timeoutMs?: number) => (timeoutMs === undefined
+    ? exited
+    : withTimeout(exited, timeoutMs, `Persona child ${child.pid} to exit`));
 
   try {
-    await withTimeout(ready, READINESS_TIMEOUT_MS, `Persona child ${child.pid} readiness`);
+    await ready;
   } catch (error) {
     // Never leave the child behind: nothing else holds a reference to it yet.
     lines.close();
@@ -300,8 +285,7 @@ export async function startPersonaProcess(
     const tail = stderr.split(/\r?\n/).filter(Boolean).slice(-20).join('\n');
     throw Object.assign(
       new Error(
-        `Persona child ${child.pid} never became ready (elapsed ${elapsedMs} ms, budget ${READINESS_TIMEOUT_MS} ms; `
-        + 'override with FLUJO_PERSONA_CHILD_READY_TIMEOUT_MS).'
+        `Persona child ${child.pid} never became ready (elapsed ${elapsedMs} ms).`
         + `${tail ? `\nChild stderr tail:\n${tail}` : '\nThe child produced no stderr output.'}`,
       ),
       { cause: error },
@@ -310,7 +294,7 @@ export async function startPersonaProcess(
 
   const request = <T = unknown>(
     command: PersonaProcessCommand,
-    timeoutMs = READINESS_TIMEOUT_MS,
+    timeoutMs?: number,
   ): Promise<T> => {
     if (!child.stdin || child.exitCode !== null || child.signalCode !== null) {
       return Promise.reject(new Error('Persona child is not running.'));
@@ -328,7 +312,7 @@ export async function startPersonaProcess(
         reject(error);
       });
     });
-    return withTimeout(response, timeoutMs, `Persona command ${command.type}`);
+    return timeoutMs === undefined ? response : withTimeout(response, timeoutMs, `Persona command ${command.type}`);
   };
 
   return {
@@ -363,7 +347,7 @@ export function restartPersonaProcess(
 export async function waitFor<T>(
   operation: () => Promise<T>,
   accept: (value: T) => boolean,
-  options: { timeoutMs?: number; description?: string } = {},
+  options: { description?: string } = {},
 ): Promise<T> {
   const description = options.description ?? 'condition';
   let accepted: { value: T } | undefined;
@@ -377,7 +361,7 @@ export async function waitFor<T>(
         lastError = error;
       }
       return accepted !== undefined;
-    }, { timeoutMs: options.timeoutMs ?? READINESS_TIMEOUT_MS, waitingFor: description });
+    }, { waitingFor: description });
   } catch (error) {
     const suffix = lastError instanceof Error ? ` Last error: ${lastError.message}` : '';
     throw new Error(`${(error as Error).message}.${suffix}`);

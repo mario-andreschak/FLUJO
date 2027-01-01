@@ -12,7 +12,7 @@ switch on: every agent that has children, is a child or is a helper can do this.
 - **Everyone at once.** The target `"family"` sends one message to every agent of the family that is still working.
   Writing `@name` in the text points at someone: that agent sees "mentioning you" above the message.
 - **Did it arrive?** Each message gets a receipt: "queued" until the other agent has read it, then "delivered" with the
-  time. A message to an agent that ended before reading it shows "not delivered". `subflow_list` shows the latest
+  time. A message to an agent that ended before reading it shows "not_delivered". `subflow_list` shows the latest
   receipt for each agent.
 - **A helper that is done can go on.** A message to a child, brother or sister that has ended starts it again, with
   everything it knew, and its answer comes back. One that was stopped stays stopped.
@@ -27,7 +27,7 @@ helpers). The child's own to-do list starts with those items, and the child can 
 to-do list switch is off. One item of the parent's list follows the child, and the parent sees its list too, also
 without the switch:
 
-- the live checklist under the chat shows, for example, "Research the market (2 of 4 done by researcher)";
+- the live checklist in **Details → Progress** shows, for example, "Research the market" with "researcher: 2 of 4 done" (and the parent agent sees "(2 of 4 done by researcher)" in its own list);
 - the item is ticked once the child finished everything;
 - items the child left open come back with its result ("Unfinished checklist items: …"), so the parent can pick them up.
 

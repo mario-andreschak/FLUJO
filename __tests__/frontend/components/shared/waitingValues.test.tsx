@@ -51,7 +51,7 @@ describe('a shared value that waits for a yes', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     waiting = [asked];
     act(() => { changes.open()[0].hello(); changes.changed('values'); });
-    expect(await screen.findByText(/Cleo wants to use/, undefined, { timeout: 5_000 })).toBeInTheDocument();
+    expect(await screen.findByText(/Cleo wants to use/)).toBeInTheDocument();
   });
 
   it('shows a no only where it can be changed', async () => {

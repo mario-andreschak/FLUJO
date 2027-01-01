@@ -58,13 +58,13 @@ Automatic work needs FLUJO to be running. When a run needs an answer, it waits. 
 
 An administrator can turn on sign-in under **Settings → People**. Each person has private workspaces. A team shares whole workspaces with owners, members, or people who may only look.
 
-When two people change different fields of an agent, AI model, or app, both changes stay. For the same field, the last change counts. Earlier text and settings remain under **Versions**.
+When two people change different fields of an agent, AI model, or app, both changes stay. For the same field, the last change counts. Earlier text and settings remain under **Versions** on agents and **Who changed what** on AI models and apps.
 
 [Several people](../guides/multi-user.md)
 
 ## Use another view or another program
 
-**World** is a spatial view of the same work in your FLUJO. You can talk, open agents, see places for apps and automations, and return to the regular pages. It does not connect unrelated public installations.
+**World** (**Settings → General → Open the world**, or `/world`) is a spatial view of the same work in your FLUJO. You can talk, open agents, see places for apps and automations, and return to the regular pages. It does not connect unrelated public installations.
 
 Other programs can call agents through the OpenAI-compatible API or use configured apps through the MCP proxy. The in-app **Addresses for other programs (API)** page shows common examples; the repository has the complete reference.
 

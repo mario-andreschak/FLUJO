@@ -111,7 +111,7 @@ describe('spoken work handoff', () => {
     const { result, unmount } = renderHook(() => useNativeRouterVoice({ avatar: 'moss', locale: 'en', workInput: true, onTranscript: jest.fn(), onObservedTranscript: observed }));
     await act(() => result.current.connect(true));
     act(() => { speak(180); silence(); });
-    await waitFor(() => expect(observed).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    await waitFor(() => expect(observed).toHaveBeenCalledTimes(1));
     const parts = sent('native-input');
     expect(parts.length).toBeGreaterThan(7);
     expect(observed.mock.calls[0][1].match(/Part \d+\./g)).toHaveLength(parts.length - 1);

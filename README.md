@@ -1,6 +1,6 @@
 # FLUJO
 
-[![Version](https://img.shields.io/badge/version-3.52.3-green.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-3.52.5-green.svg)](package.json)
 
 FLUJO gives you one place to ask an AI for work, see what it did, and come back when it needs you.
 
@@ -77,7 +77,7 @@ Questions wait under **Needs you**. Work that can safely continue goes on after 
 | **Machines** | Link another FLUJO, send work there, and copy selected setup. |
 | **Usage** | See calls, tokens, time, and estimated cost that providers report. |
 | **Settings** | Choose language, storage, backup, privacy, access, updates, and limits. |
-| **World** | Talk to FLUJO and open the same agents, apps, automations, and work in a spatial view. |
+| **World** | Talk to FLUJO and open the same agents, apps, automations, and work in a spatial view (**Settings → General → Open the world**, or `/world`). |
 
 ![The AI models page](githubpages/assets/screens/ai-models.png)
 
@@ -90,7 +90,7 @@ World is another view of your own FLUJO. It does not publish your work or join u
 - The visual debugger can pause before each step so you can inspect what the AI gets and let it go on. A paused step is still there after a restart.
 - An automation can keep running while FLUJO is running. A run that is safe to resume is recovered after a restart.
 - An administrator can turn on sign-in for several people. People have private workspaces, and teams can share whole workspaces.
-- Two people can edit an agent, AI model, or app. Changes to different fields are kept together; the last save wins for the same field. Earlier versions remain under **Versions**.
+- Two people can edit an agent, AI model, or app. Changes to different fields are kept together; the last save wins for the same field. Earlier versions remain under **Versions** on agents and **Who changed what** on AI models and apps.
 - Deleting an agent, app, or automation from its page happens at once and offers **Undo**. Programs may send a replacement plan when they need a controlled change.
 - FLUJO cannot promise that an AI answer is correct or that an outside provider will be available. Check important results.
 
@@ -98,7 +98,7 @@ World is another view of your own FLUJO. It does not publish your work or join u
 
 ## For people building on FLUJO
 
-The app includes **Addresses for other programs (API)** at `/docs`. It shows the common addresses and examples, including the OpenAI-compatible API and the MCP proxy. A page of another website is turned away until you [allow it in Settings](docs/start-here/network.md#use-flujo-from-a-web-page). The repository keeps the full developer reference:
+The app includes **Addresses for other programs (API)** at `/docs/api` (also linked from **Help** at `/docs`). It shows the common addresses and examples, including the OpenAI-compatible API and the MCP proxy. A page of another website is turned away until you [allow it in Settings](docs/start-here/network.md#use-flujo-from-a-web-page). The repository keeps the full developer reference:
 
 - [Developer API reference](docs/api-reference/README.md)
 - [Complete API routes](docs/api-reference/routes.md)

@@ -60,7 +60,7 @@ import { handleKeptAppCallRequest } from '@/backend/services/fleet/keptAppCalls'
 export const runtime = 'nodejs';
 
 const log = createLogger('app/mcp-proxy/[server]/route');
-const PROXY_VERSION = '3.52.3';
+const PROXY_VERSION = '3.52.5';
 
 function jsonError(status: number, message: string): Response {
   return new Response(JSON.stringify({ error: message }), {

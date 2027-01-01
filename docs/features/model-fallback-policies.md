@@ -52,7 +52,7 @@ Successful responses include the provider model actually used in `model`, plus a
 }
 ```
 
-The receipt is also included in the direct endpoint's emulated SSE chunks. When all eligible members fail or are cooling down, the endpoint returns HTTP 503 with `fallback_exhausted` and a receipt. Direct API completions keep client-owned tool execution: subscription agents with client tool definitions are skipped. Process execution retains FLUJO's existing tool loop, approval gates and execution fences. Its provider statistics and model-turn inspector attribute dispatches to the actual member.
+The receipt is also included in the direct endpoint's emulated SSE chunks. When all eligible members fail or are cooling down, the endpoint returns HTTP 503 with `fallback_exhausted` and a receipt. Direct API completions keep client-owned tool execution across members, including subscription agents, and skip members that do not support tools. Process execution retains FLUJO's existing tool loop, approval gates and execution fences. Its provider statistics and model-turn inspector attribute dispatches to the actual member.
 
 ## Limit a flow to certain models
 

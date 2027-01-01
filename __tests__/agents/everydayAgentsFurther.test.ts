@@ -373,16 +373,16 @@ interface EverydayRow {
   run: () => Promise<void>;
 }
 
-async function wait(check: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number): Promise<void> {
-  await waitUntil(check, { waitingFor, timeoutMs });
+async function wait(check: () => boolean | Promise<boolean>, waitingFor: string): Promise<void> {
+  await waitUntil(check, { waitingFor });
 }
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string): Promise<T> {
   let found: T | null | undefined | false;
   await waitUntil(() => {
     found = find();
     return Boolean(found);
-  }, { waitingFor, timeoutMs });
+  }, { waitingFor });
   return found as T;
 }
 
@@ -579,7 +579,6 @@ const rows: EverydayRow[] = [
       await wait(
         () => aiCombo.value === 'played',
         'AI model field to show stand-in AI "played" instead of blank',
-        4_000,
       );
 
       // 2. Person switches to zz-backup-ai, then explicitly chooses played (the first/stand-in AI), names the agent, and clicks Create.
@@ -1145,7 +1144,6 @@ const rows: EverydayRow[] = [
       const showBtn = await untilFound(
         () => screen.queryByRole('button', { name: 'Show it' }),
         'Release Watcher is ready banner with Show it button',
-        5_000,
       );
       await act(async () => {
         fireEvent.click(showBtn);

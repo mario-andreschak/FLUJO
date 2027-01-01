@@ -13,7 +13,6 @@ export async function stopBackgroundWorkers(): Promise<void> {
   const workers = (globalThis as { __flujoHarnessWorkers?: HarnessWorkers }).__flujoHarnessWorkers;
   for (const worker of workers?.values() ?? []) if (worker.timer) clearInterval(worker.timer);
   await waitUntil(() => ![...workers?.values() ?? []].some(worker => worker.running), {
-    timeoutMs: 30_000,
     waitingFor: 'the background harness worker to finish its pass',
   });
 }

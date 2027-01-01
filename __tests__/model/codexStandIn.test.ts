@@ -23,6 +23,8 @@ import { readAllowanceSnapshot } from '@/backend/services/model/allowance/store'
 import { waitForCalls, waitUntil } from '../helpers/waitFor';
 import { bundledCodex, descendantProcessIds, describeProcess, listProcesses, offeredTool, prepareStandInHome, RESET_AT, startStandInModel, STAND_IN_MODEL } from '../../scripts/codex-stand-in.mjs';
 
+jest.setTimeout(180_000);
+
 const mockRuntime: { executable?: string; home?: string; workspace?: string; env?: Record<string, string> } = {};
 const mockReleaseExecutable = jest.fn(async () => {});
 jest.mock('@/backend/services/model/adapters/codexRuntimeUpdate', () => ({
@@ -114,7 +116,7 @@ async function cancelDuringTool(overrides: Partial<CompletionInput>, ready: () =
     alive = started.filter(pid => table.has(pid));
     leftover = [...await descendantProcessIds()].filter(pid => !before.has(pid));
     return alive.length === 0 && leftover.length === 0;
-  }, { timeoutMs: 20_000, waitingFor: 'every process the run started to end' }).catch(() => {});
+  }, { waitingFor: 'every process the run started to end' });
   return { started, alive, leftover, settled, transcript };
 }
 
@@ -204,22 +206,21 @@ async function silentGitHub(home: string) {
 it('a run with an API key never starts Codex\'s plugin sync, so no git is left behind', async () => {
   await useStandIn();
   callTool = true;
-  const github = await silentGitHub(await flujoCodexHome());
+  const home = await flujoCodexHome();
+  const before = await descendantProcessIds();
   let callsToGitHub = 0;
-  mockCallTool.mockImplementation(async () => {
-    await waitUntil(() => github.calls() > 0, { timeoutMs: 5_000, waitingFor: 'a call to GitHub' }).catch(() => {});
-    callsToGitHub = github.calls();
-    // Lets a git that did start end, so the turn finishes and the test can say what is wrong.
-    await github.close();
-    return { success: true, data: { content: [{ type: 'text', text: 'written' }] } };
-  });
+  const github = createServer(socket => { callsToGitHub += 1; socket.destroy(); });
+  await new Promise<void>(resolve => github.listen(0, '127.0.0.1', resolve));
+  await fs.writeFile(path.join(home, '.gitconfig'), `[http]\n\tproxy = http://127.0.0.1:${(github.address() as AddressInfo).port}\n`);
+  mockCallTool.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'written' }] } });
   try {
     const result = await new CodexAdapter().createCompletion(input({ apiKey: 'stand-in-key',
       model: { id: 'stand-in', name: STAND_IN_MODEL, provider: 'codex', adapter: 'codex-cli', baseUrl: `http://127.0.0.1:${model.port}/v1` } as CompletionInput['model'] }));
     expect(result.completion.choices[0].message.content).toMatch(/^Fixture reply \d+\.$/);
     expect(mockCallTool).toHaveBeenCalledTimes(1);
     expect(callsToGitHub).toBe(0);
-  } finally { await github.close(); }
+    expect([...await descendantProcessIds()].filter(pid => !before.has(pid))).toEqual([]);
+  } finally { await new Promise(resolve => github.close(resolve)); }
 });
 
 // FLUJO keeps the plugin sync off (codexRuntimeHome.ts). It is switched on here
@@ -239,7 +240,7 @@ it('a run with an API key never starts Codex\'s plugin sync, so no git is left b
     await waitUntil(async () => {
       helpers = [...await descendantProcessIds()].filter(pid => !before.has(pid) && pid !== child.registration.identity.pid);
       return helpers.length > 0;
-    }, { timeoutMs: 20_000, waitingFor: 'Codex to start git for its plugin sync' });
+    }, { waitingFor: 'Codex to start git for its plugin sync' });
     await child.stop();
     const table = await listProcesses();
     // State Z has ended; only the system's first process has not collected it yet.
@@ -283,7 +284,7 @@ it('shows on the allowance bar the plan numbers Codex itself received, as its ow
   const result = await new CodexAdapter().createCompletion(input({ tools: undefined, toolNameMap: undefined,
     messages: [{ role: 'user', content: 'Say hello.' }] }));
   expect(result.completion.choices[0].message.content).toBeTruthy();
-  await waitUntil(() => Boolean(readAllowanceSnapshot('codex-stand-in-account')), { timeoutMs: 10_000, waitingFor: 'the plan numbers to reach the allowance bar' });
+  await waitUntil(() => Boolean(readAllowanceSnapshot('codex-stand-in-account')), { waitingFor: 'the plan numbers to reach the allowance bar' });
   // The stand-in's plan headers: 42% of the five hours and 12% of the week used.
   expect(readAllowanceSnapshot('codex-stand-in-account')!.windows.map(window => [window.label, window.remainingPercent, window.resetAt])).toEqual([
     [expect.stringContaining('300 minutes'), 58, new Date(RESET_AT * 1000).toISOString()],

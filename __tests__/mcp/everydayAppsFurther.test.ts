@@ -1511,7 +1511,7 @@ createInterface({ input: process.stdin }).on('line', line => {
         expect(await screen.findByRole('link', { name: new RegExp(yearOldName) })).toBeInTheDocument();
         await waitUntil(
           () => screen.queryByText(new RegExp(`“${yearOldName}” was deleted somewhere else`)) === null,
-          { timeoutMs: 5_000, waitingFor: 'deleted-somewhere-else banner to clear once the app is restored' },
+          { waitingFor: 'deleted-somewhere-else banner to clear once the app is restored' },
         );
 
         // Also verify concurrent rename (with '/' so givenName !== name) + env update + DELETE under the former name
@@ -2076,7 +2076,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 
           await waitUntil(
             () => latestToolResultFor('start nowait-1 work') !== undefined && flujo.ai.isThinkingAbout('start nowait-1 work'),
-            { timeoutMs: 60_000, waitingFor: 'interrupted call result to reach the AI' },
+            { waitingFor: 'interrupted call result to reach the AI' },
           );
 
           const interrupted = latestToolResultFor('start nowait-1 work')!;
@@ -2338,7 +2338,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
               && latestToolResultFor('HELPER_BETA_MARKER') !== undefined
               && flujo.ai.isThinkingAbout('HELPER_ALPHA_MARKER')
               && flujo.ai.isThinkingAbout('HELPER_BETA_MARKER'),
-            { timeoutMs: 60_000, waitingFor: 'both helpers to receive interrupted call results' },
+            { waitingFor: 'both helpers to receive interrupted call results' },
           );
 
           expectReadableInterruptedResult(latestToolResultFor('HELPER_ALPHA_MARKER')!, appName);

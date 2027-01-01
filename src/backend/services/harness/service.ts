@@ -172,30 +172,35 @@ export async function deleteHarnessRunsOfProfile(profileId: string) {
 /** Uses the better instructions: in the agent they were made for, or as a new agent when there was none. */
 export async function promoteHarnessRun(id: string, automatic = false) {
   await assertHarnessEnabled();
-  return harnessRunLock(id, async lock => {
-    const run = await getHarnessRun(id);
-    if (run.status !== 'completed' || !run.decision?.eligible || !run.selectedId) {
-      throw new HarnessError('This test found no better version.', 409, 'no-better-version');
-    }
-    if (run.promotedPromptHash) return run;
-    const selected = run.candidates.find(candidate => candidate.id === run.selectedId)!;
-    if (run.runtime) {
-      const profile = await publishHarnessVersion(run, automatic);
-      run.activatedVersionId = profile.versions.find(version => version.experimentId === run.id)!.id;
-    } else {
-      // The id is kept first, so that a second click after a lost answer does not make a second agent.
-      if (!run.promotedFlowId) { run.promotedFlowId = randomUUID(); await saveHarnessRun(run); }
-      if (!await flowService.readFlowExecutionSnapshot(run.promotedFlowId)) {
-        const saved = await flowService.saveFlow(agentWith(run, run.promotedFlowId, selected.prompt));
-        if (!saved.success) throw new HarnessError('The agent could not be saved. Try it again.', 500, 'not-saved');
+  const found = await getHarnessRun(id);
+  if (!found.decision?.eligible || !found.selectedId) throw new HarnessError('This test found no better version.', 409, 'no-better-version');
+  // Only the lesson for later tests can still be missing. It may take minutes, so nobody waits for it: it is written afterwards.
+  await stopHarnessDriver(id);
+  try {
+    return await harnessRunLock(id, async lock => {
+      const run = await getHarnessRun(id);
+      if (run.promotedPromptHash) return run;
+      const selected = run.candidates.find(candidate => candidate.id === run.selectedId)!;
+      if (run.runtime) {
+        const profile = await publishHarnessVersion(run, automatic);
+        run.activatedVersionId = profile.versions.find(version => version.experimentId === run.id)!.id;
+      } else {
+        // The id is kept first, so that a second click after a lost answer does not make a second agent.
+        if (!run.promotedFlowId) { run.promotedFlowId = randomUUID(); await saveHarnessRun(run); }
+        if (!await flowService.readFlowExecutionSnapshot(run.promotedFlowId)) {
+          const saved = await flowService.saveFlow(agentWith(run, run.promotedFlowId, selected.prompt));
+          if (!saved.success) throw new HarnessError('The agent could not be saved. Try it again.', 500, 'not-saved');
+        }
       }
-    }
-    run.promotedPromptHash = selected.promptHash;
-    await lock.assertOwned();
-    await saveHarnessRun(run);
-    await keepHarnessLesson(run);
-    return run;
-  });
+      run.promotedPromptHash = selected.promptHash;
+      await lock.assertOwned();
+      await saveHarnessRun(run);
+      await keepHarnessLesson(run);
+      return run;
+    });
+  } finally {
+    if (found.status === 'pending' && !found.paused) void driveHarnessRun(id);
+  }
 }
 
 const agentWith = (run: HarnessRun, id: string, prompt: string): Flow => ({

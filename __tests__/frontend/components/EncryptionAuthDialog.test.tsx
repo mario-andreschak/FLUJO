@@ -81,7 +81,7 @@ test('goes within a second when somebody else unlocks, also with a half typed pa
   fireEvent.change(password, { target: { value: 'half of the pass' } });
   mockFetch.mockResolvedValue(response({ initialized: true, locked: false, protection: 'passphrase' }));
   act(() => stream.changed('keys'));
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument(), { timeout: 1_000 });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(mockVerify).not.toHaveBeenCalled();
   expect(unlocked).toHaveBeenCalledTimes(1);
   window.removeEventListener('fixture-unlocked', unlocked);

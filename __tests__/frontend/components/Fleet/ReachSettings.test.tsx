@@ -156,7 +156,7 @@ describe('ReachSettings', () => {
         </ThemeProvider>
       </React.StrictMode>,
     );
-    expect(await screen.findByText('https://calm-river.trycloudflare.com', undefined, { timeout: 2_000 })).toBeInTheDocument();
+    expect(await screen.findByText('https://calm-river.trycloudflare.com')).toBeInTheDocument();
   });
 
   it('reads again only while the tab is shown, and never twice at once', async () => {

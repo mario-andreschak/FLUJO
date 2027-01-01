@@ -414,15 +414,15 @@ async function answerOfficeAi(needle: string, said: Parameters<PlayedAi['goOn']>
   await officeAi.goOn(needle, said);
 }
 
-const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string, timeoutMs?: number) =>
-  waitUntil(reached, { waitingFor, timeoutMs });
+const wait = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
+  waitUntil(reached, { waitingFor });
 
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string, timeoutMs?: number): Promise<T> {
+async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string): Promise<T> {
   let latest: T | null | undefined | false;
   await waitUntil(() => {
     latest = find();
     return Boolean(latest);
-  }, { waitingFor, timeoutMs });
+  }, { waitingFor });
   return latest as T;
 }
 

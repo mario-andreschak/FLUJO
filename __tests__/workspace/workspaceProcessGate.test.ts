@@ -7,6 +7,8 @@ import {
 } from '../enduringAgents/personaProcessBoundaryHarness';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 let environment: PersonaProcessEnvironment;
 let clients: PersonaProcessClient[];
 
@@ -70,6 +72,7 @@ it('recovers a crashed capture owner without leaving write admission closed', as
 it('fails a capture deadline without stealing a live writer or blocking subsequent work', async () => {
   const [writer, reader] = clients;
   await writer.request({ type: 'captureGateEnter', mode: 'writer', token: 'writer' });
+  // eslint-disable-next-line flujo/test-waits-without-times -- enforcing the capture deadline is what is tested here
   await expect(reader.request({ type: 'captureGateEnter', mode: 'snapshot', token: 'capture', timeoutMs: 150 }))
     .rejects.toThrow('Timed out waiting for workspace processes');
   expect(await writer.request({ type: 'captureGateStatus', token: 'writer' })).toMatchObject({ held: true });

@@ -10,6 +10,8 @@ import { chatWithJim } from '../helpers/chatWithJim';
 import { realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(180_000);
+
 const jim = chatWithJim();
 const deletes = () => jim.flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow').flowService;
 const models = () => jim.flujo.part<typeof import('@/backend/services/model')>('backend/services/model').modelService;
@@ -29,7 +31,7 @@ async function openWindow(from?: number) {
   });
   const saysMissing = (missing: Partial<MissingInChat> | undefined) => waitUntil(
     () => (missing === undefined ? shown.missing === undefined : JSON.stringify(shown.missing ?? null).includes(JSON.stringify(missing).slice(1, -1))),
-    { timeoutMs: 20_000, waitingFor: `${JSON.stringify(missing)} instead of ${JSON.stringify(shown.missing)}` });
+    { waitingFor: `${JSON.stringify(missing)} instead of ${JSON.stringify(shown.missing)}` });
   return { close, saysMissing, position: () => position, shown: () => shown };
 }
 

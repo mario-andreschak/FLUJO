@@ -59,7 +59,7 @@ async function reached(id: string, ...states: BackupJob['state'][]): Promise<Bac
     const { backups } = await (await LIST(request('/api/backups'))).json() as { backups: BackupJob[] };
     job = backups.find(entry => entry.id === id);
     return !!job && [...states, 'failed'].includes(job.state);
-  }, { timeoutMs: 200_000 });
+  }, { waitingFor: `backup ${id} to finish` });
   expect(states).toContain(job!.state);
   return job!;
 }
