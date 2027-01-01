@@ -22,7 +22,7 @@
 // `cleanup` is safe to run more than once. Needs a production build (node scripts/run-next-build.mjs) and, for
 // the screenshots, FLUJO_DRIVE_CHROMIUM (an installed Chromium; this script never downloads browsers).
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile, appendFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile, appendFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { freePort, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { oneLine, pathOn } from './fleet-proof.mjs';
 import { seedCredentials } from './harness-eval/run.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = releaseVersion(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
@@ -948,7 +949,7 @@ async function cleanup(check, options) {
   const stopped = await nodeScript(['scripts/flujo-drive.mjs', 'stop']);
   await check.log(`L stopped (${stopped.code})`);
   if (state.dataDir && existsSync(state.dataDir)) {
-    await rm(state.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 });
+    await removeFolder(state.dataDir);
     await check.result('L\'s throwaway data folder is removed', !existsSync(state.dataDir), state.dataDir);
   }
   await check.time('cleanup', started);

@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const STAND_IN_MODEL = 'flujo-fixture-model';
@@ -193,7 +194,7 @@ export async function prepareStandInHome(port, { config = [] } = {}) {
     CODEX_HOME: codexHome, NODE_ENV: 'production' };
   return {
     home, codexHome, workspace, env,
-    async remove() { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); },
+    async remove() { await removeFolder(home).catch(() => {}); },
   };
 }
 

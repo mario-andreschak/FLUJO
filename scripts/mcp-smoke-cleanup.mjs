@@ -21,7 +21,7 @@ export async function cleanupSmokeSandbox({ stop, remove, sandbox }) {
   catch (error) {
     throw new Error(`MCP artifact smoke stop unresolved; sandbox retained at ${sandbox}.`, { cause: error });
   }
-  try { await remove(sandbox, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
+  try { await remove(sandbox); }
   catch (error) {
     throw new Error(`MCP artifact smoke removal failed; remaining sandbox retained at ${sandbox}.`, { cause: error });
   }

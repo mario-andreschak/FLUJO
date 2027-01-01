@@ -6,7 +6,7 @@
 // operator provides (test data, a job that failed, a stand-in model, a local
 // registry that offers the release under test) and checks what each step
 // promises. See "How CI follows this page" in the runbook.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,6 +18,7 @@ import { changeValues, createFlujoProbe, sendChanges } from './packaged-acceptan
 import { startStandIns } from './packaged-acceptance/stand-ins.mjs';
 import { createHostTarget, createRequester, packCandidate, readCandidateTarballs, resolveNpmCli, runCommand, unusedPort, waitForPortClosed } from './packaged-acceptance/targets.mjs';
 import { syntheticIdentifiers } from './maintainer-synthetic-state.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_RUNBOOK = path.join(root, 'docs', 'operations', 'operator-runbook.md');
@@ -322,7 +323,7 @@ export async function main(argv = process.argv.slice(2)) {
       await writeFile(options.report, `${JSON.stringify(report, null, 2)}\n`);
     }
     if (options.keep) console.log(`Kept the test folder: ${sandbox}`);
-    else await rm(sandbox, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(error => console.warn(`Could not remove ${sandbox}: ${error.message}`));
+    else await removeFolder(sandbox).catch(error => console.warn(`Could not remove ${sandbox}: ${error.message}`));
   }
   if (report.result !== 'passed') {
     console.error(`\nThe operator runbook failed: ${report.failure ?? report.cleanup}`);

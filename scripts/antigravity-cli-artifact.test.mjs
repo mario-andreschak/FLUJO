@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const require = createRequire(import.meta.url);
 const source = readFileSync(new URL('../bin/antigravity-runtime.cjs', import.meta.url), 'utf8');
@@ -85,7 +86,7 @@ test('release pre-flight launches the installed official CLI with the required A
     const saved = Object.fromEntries(['LOCALAPPDATA', 'HOME', 'USERPROFILE', ...Object.keys(OFFLINE_AGY)].map(key => [key, process.env[key]]));
     t.after(async () => {
       for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
-      await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeFolder(folder);
     });
     const { target: expected, env } = await useCheckedAgy(checkedAgy(folder), folder);
     Object.assign(process.env, env, OFFLINE_AGY);

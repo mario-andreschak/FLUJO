@@ -7,7 +7,7 @@
 // "Checks on the shipped forms" section of docs/operations/production-operations.md.
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,6 +23,7 @@ import {
   hostEnvironment, hostLaunch, installNpmPackages, isImageReference, packCandidate, prepareDockerImage, prepareHostSandbox,
   readCandidateTarballs, resolveNpmCli, unusedPort, versionBefore,
 } from './packaged-acceptance/targets.mjs';
+import { removeFolder } from '../bin/remove-folder.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -246,7 +247,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
     if (options.keep) console.log(`Kept the test folder: ${sandbox}`);
     else {
-      await rm(sandbox, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
+      await removeFolder(sandbox)
         .catch(error => console.warn(`Could not remove the test folder ${sandbox}: ${error.message}`));
     }
   }
