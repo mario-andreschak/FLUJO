@@ -1154,10 +1154,9 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       );
       expect(gitIn(repoDir, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feature-a');
 
-      if (!folderDialog()) {
-        const folderBtnAgain = await untilFound(() => screen.queryByRole('button', { name: /^Folder:/i }), 'Folder button again');
-        await act(async () => { fireEvent.click(folderBtnAgain); });
-      }
+      await waitUntil(() => folderDialog() === null, { waitingFor: 'the folder choice to close' });
+      const folderBtnAgain = await untilFound(() => screen.queryByRole('button', { name: /^Folder:/i }), 'Folder button again');
+      await act(async () => { fireEvent.click(folderBtnAgain); });
       const newBranch = await untilFound(() => {
         const d = folderDialog();
         return d && within(d).queryByLabelText<HTMLInputElement>('New branch');
