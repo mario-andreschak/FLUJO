@@ -70,6 +70,7 @@ import { DELETED_ROLES_COLLECTION, ENDURING_AGENT_COLLECTIONS } from './collecti
 import { lockOfPersona } from './filesOfPersona';
 import {
   type BasePersonaIndexEntry,
+  type PersonaActivityIndexEntry,
   deleteIndexedCollectionItem,
   getActivityIndex,
   getLeaseHistoryIndex,
