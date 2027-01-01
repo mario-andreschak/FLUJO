@@ -2,39 +2,8 @@ import type OpenAI from 'openai';
 
 type JsonObject = Record<string, unknown>;
 
-export interface RequestedJsonSchema {
-  name: string;
-  description?: string;
-  strict?: boolean;
-  schema: JsonObject;
-}
-
-export type RequestedResponseFormat =
-  | { type: 'json_object' }
-  | { type: 'json_schema'; json_schema: RequestedJsonSchema };
-
-export type RequestedAnthropicThinking =
-  | { type: 'enabled'; budget_tokens: number }
-  | { type: 'adaptive' }
-  | { type: 'disabled' };
-
-export type RequestedThinking =
-  | { kind: 'effort'; effort: string; param: string }
-  | {
-      kind: 'anthropic';
-      thinking: RequestedAnthropicThinking;
-      effort?: string;
-      thinkingParam?: string;
-      effortParam?: string;
-    };
-
-export function ignoredParamsOfThinking(thinking: RequestedThinking): string[] {
-  if (thinking.kind === 'effort') return [thinking.param];
-  return [
-    ...(thinking.thinkingParam ? [thinking.thinkingParam] : []),
-    ...(thinking.effortParam ? [thinking.effortParam] : []),
-  ];
-}
+/** The form a request wants its answer in, as a Chat Completions request writes it. */
+export type AnswerFormat = OpenAI.ResponseFormatText | OpenAI.ResponseFormatJSONObject | OpenAI.ResponseFormatJSONSchema;
 
 export function runsOneModel(modelId: string): boolean {
   return modelId.startsWith('model-') || modelId.startsWith('policy/');
@@ -52,9 +21,30 @@ export function mustCallTool(name?: string): string {
   return name ? `Answer with a call of your tool ${name}, not with text.` : 'Answer with a call of one of your tools, not with text.';
 }
 
-export function mustAnswerInJson(schema?: JsonObject): string {
-  return 'Write your answer as JSON only, with no other text and no code fence around it. '
-    + (schema ? `It must match this JSON Schema:\n${JSON.stringify(schema)}` : 'It must be one JSON object.');
+const isSchema = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** JSON of this schema, or any JSON object when the request has none. */
+export function jsonFormat(schema: unknown, isStrict: boolean): AnswerFormat {
+  return isSchema(schema)
+    ? { type: 'json_schema', json_schema: { name: 'answer', strict: isStrict, schema } }
+    : { type: 'json_object' };
+}
+
+function schemaOf(format: AnswerFormat): JsonObject | undefined {
+  const schema = format.type === 'json_schema' ? format.json_schema?.schema : undefined;
+  return isSchema(schema) ? schema : undefined;
+}
+
+/** The schema the answer has to follow to the letter. */
+export function strictSchemaOf(format: AnswerFormat | null | undefined): JsonObject | undefined {
+  return format?.type === 'json_schema' && format.json_schema?.strict === true ? schemaOf(format) : undefined;
+}
+
+export function wordsForFormat(format: AnswerFormat | null | undefined): string[] {
+  if (format?.type !== 'json_object' && format?.type !== 'json_schema') return [];
+  const schema = schemaOf(format);
+  return ['Write your answer as JSON only, with no other text and no code fence around it. '
+    + (schema ? `It must match this JSON Schema:\n${JSON.stringify(schema)}` : 'It must be one JSON object.')];
 }
 
 /** Says to the model what the request asks of its answer: every model understands words, few providers have a setting. */

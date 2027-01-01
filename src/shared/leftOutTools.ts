@@ -15,11 +15,6 @@ function headerSafe(value: string): string {
   return value.replace(/[^\w.-]/g, '_').slice(0, 64);
 }
 
-export function mergeIgnoredSettings(base: readonly string[], headerValue: string | null | undefined): string[] {
-  const extra = headerValue ? headerValue.split(',').map(part => part.trim()).filter(Boolean) : [];
-  return [...new Set([...base, ...extra])];
-}
-
 export function leftOutToolLabels(tools: readonly LeftOutTool[]): string[] {
   return [...new Set(tools.map(({ type, name }) => headerSafe(type) + (name && !type.startsWith(name) ? ` (${headerSafe(name)})` : '')))];
 }

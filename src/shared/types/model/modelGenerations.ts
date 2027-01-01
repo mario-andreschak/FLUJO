@@ -30,16 +30,6 @@ const ADAPTIVE_FROM: Readonly<Record<ClaudeFamily, Version>> = {
   opus: [4, 7], sonnet: [5, 0], haiku: [5, 0], fable: [5, 0], mythos: [5, 0],
 };
 
-const THINKING_BUDGET_FROM: Readonly<Record<ClaudeFamily, Version>> = {
-  opus: [4, 0], sonnet: [3, 7], haiku: [4, 5], fable: [5, 0], mythos: [5, 0],
-};
-
-const STRUCTURED_OUTPUT_FROM: Readonly<Record<ClaudeFamily, Version>> = {
-  opus: [4, 5], sonnet: [4, 5], haiku: [4, 5], fable: [5, 0], mythos: [5, 0],
-};
-
-const CLAUDE_3_7_SONNET = /(?:^|[/_-])claude-3[.-]7-sonnet(?:$|-)/i;
-
 function claudeVersion(name: string): { family: ClaudeFamily; version: Version | 'newest' } | undefined {
   const trimmed = name.trim();
   const alias = CLAUDE_CODE_ALIAS.exec(trimmed);
@@ -67,17 +57,6 @@ export function claudeTakesEffort(name: string): boolean {
 /** True for a Claude model that only thinks adaptively and refuses sampling fields. */
 export function claudeThinksAdaptively(name: string): boolean {
   return claudeFrom(name, ADAPTIVE_FROM);
-}
-
-/** True for a Claude model that accepts a numeric thinking token budget. */
-export function claudeTakesThinkingBudget(name: string): boolean {
-  return !claudeThinksAdaptively(name)
-    && (CLAUDE_3_7_SONNET.test(name.trim()) || claudeFrom(name, THINKING_BUDGET_FROM));
-}
-
-/** True for a Claude model that accepts `output_config.format` JSON schemas. */
-export function claudeHasStructuredOutput(name: string): boolean {
-  return claudeFrom(name, STRUCTURED_OUTPUT_FROM);
 }
 
 /**

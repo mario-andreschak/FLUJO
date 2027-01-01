@@ -1,13 +1,6 @@
 import type OpenAI from 'openai';
 import { demandedToolMessage, leftOutToolLabels, withLeftOutToolsNote, type LeftOutTool } from '../leftOutTools';
-import {
-  mustCallTool,
-  runsOneModel,
-  settingsWithoutEffect,
-  withWordsForModel,
-  type RequestedResponseFormat,
-  type RequestedThinking,
-} from '../requestSettings';
+import { jsonFormat, mustCallTool, runsOneModel, settingsWithoutEffect, withWordsForModel, type AnswerFormat } from '../requestSettings';
 import { providerCallOf, providerCallOutput, providerToolKind, providerToolName, providerToolSchema } from './providerTools';
 import { customToolArguments, ToolBindings } from './toolBindings';
 import { ResponsesRequestError, type ResponseEcho } from './wire';
@@ -30,8 +23,8 @@ export interface TranslatedResponsesRequest {
     temperature?: number;
     max_tokens?: number;
     tools?: ChatFunctionTool[];
-    requestedResponseFormat?: RequestedResponseFormat;
-    requestedThinking?: RequestedThinking;
+    response_format?: AnswerFormat;
+    reasoning_effort?: unknown;
   };
   bindings: ToolBindings;
   echo: ResponseEcho;
@@ -60,11 +53,11 @@ const SKIPPED_HISTORY_ITEMS = new Set([
 ]);
 const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
 const SETTINGS: ReadonlySet<string> = new Set([
-  'input', 'instructions', 'max_output_tokens', 'metadata', 'model', 'previous_response_id',
-  'reasoning', 'stream', 'temperature', 'text', 'tool_choice', 'tools',
+  'input', 'instructions', 'max_output_tokens', 'metadata', 'model', 'previous_response_id', 'reasoning',
+  'stream', 'temperature', 'text', 'tool_choice', 'tools',
 ]);
-const REASONING_SETTINGS: ReadonlySet<string> = new Set(['effort']);
 const TEXT_SETTINGS: ReadonlySet<string> = new Set(['format']);
+const REASONING_SETTINGS: ReadonlySet<string> = new Set(['effort']);
 const PLAIN_TEXT = { type: 'text' };
 
 function isObject(value: unknown): value is JsonObject {
@@ -117,57 +110,8 @@ function refuseUnreadableSettings(body: JsonObject): void {
   }
 }
 
-function parseTextFormat(
-  value: unknown,
-  isDirect: boolean,
-): { echoFormat?: JsonObject; responseFormat?: RequestedResponseFormat; ignored: string[] } {
-  if (value === undefined || value === null) return { ignored: [] };
-  if (!isObject(value)) return { ignored: ['text'] };
-  const extraIgnored = settingsWithoutEffect(value, TEXT_SETTINGS, 'text.');
-  if (value.format === undefined || value.format === null) return { ignored: extraIgnored };
-  if (!isObject(value.format)) return { ignored: ['text.format', ...extraIgnored] };
-  const format = value.format;
-  if (format.type === 'text') return { ignored: extraIgnored };
-  if (!isDirect) return { ignored: ['text.format', ...extraIgnored] };
-  if (format.type === 'json_object') {
-    return { echoFormat: format, responseFormat: { type: 'json_object' }, ignored: extraIgnored };
-  }
-  if (isObject(format.schema)) {
-    const name = text(format.name)?.trim() || 'response';
-    return {
-      echoFormat: format,
-      responseFormat: {
-        type: 'json_schema',
-        json_schema: {
-          name,
-          ...(typeof format.description === 'string' ? { description: format.description } : {}),
-          ...(typeof format.strict === 'boolean' ? { strict: format.strict } : {}),
-          schema: format.schema,
-        },
-      },
-      ignored: extraIgnored,
-    };
-  }
-  if (format.type === 'json_schema') {
-    return { echoFormat: format, responseFormat: { type: 'json_object' }, ignored: extraIgnored };
-  }
-  return { ignored: ['text.format', ...extraIgnored] };
-}
-
-function parseReasoning(
-  value: unknown,
-  isDirect: boolean,
-): { requestedThinking?: RequestedThinking; ignored: string[] } {
-  if (value === undefined || value === null) return { ignored: [] };
-  if (!isDirect || !isObject(value)) return { ignored: ['reasoning'] };
-  const extraIgnored = settingsWithoutEffect(value, REASONING_SETTINGS, 'reasoning.');
-  if (value.effort === undefined || value.effort === null) return { ignored: extraIgnored };
-  const effort = text(value.effort)?.trim();
-  if (!effort) return { ignored: ['reasoning.effort', ...extraIgnored] };
-  return {
-    requestedThinking: { kind: 'effort', effort, param: 'reasoning.effort' },
-    ignored: extraIgnored,
-  };
+function jsonFormatOf(value: unknown): JsonObject | undefined {
+  return isObject(value) && isObject(value.format) && value.format.type !== 'text' ? value.format : undefined;
 }
 
 function isPresent(value: unknown): boolean {
@@ -476,7 +420,7 @@ function chosenTools(choice: unknown, tools: ChatFunctionTool[], bindings: ToolB
   return { tools, calls: [mustCallTool(demanded.function.name)] };
 }
 
-function echoOf(body: JsonObject, instructions: string | undefined, format: JsonObject, effort?: string): ResponseEcho {
+function echoOf(body: JsonObject, instructions: string | undefined, format: JsonObject): ResponseEcho {
   const metadata: Record<string, string> = {};
   if (isObject(body.metadata)) {
     for (const [key, value] of Object.entries(body.metadata)) if (typeof value === 'string') metadata[key] = value;
@@ -489,7 +433,7 @@ function echoOf(body: JsonObject, instructions: string | undefined, format: Json
     topP: null,
     maxOutputTokens: positiveInteger(body.max_output_tokens) ?? null,
     metadata,
-    reasoning: { effort: effort ?? null, summary: null },
+    reasoning: { effort: null, summary: null },
     text: { format },
     user: null,
   };
@@ -529,9 +473,8 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   refuseDemandedLeftOutTool(body.tool_choice, converted);
   const { tools, calls } = chosenTools(body.tool_choice, converted.tools, bindings);
   const isDirect = runsOneModel(model);
-  const parsedFormat = parseTextFormat(body.text, isDirect);
-  const parsedReasoning = parseReasoning(body.reasoning, isDirect);
-  const requestedThinking = parsedReasoning.requestedThinking;
+  const format = jsonFormatOf(body.text);
+  const effort = isDirect && isObject(body.reasoning) ? body.reasoning.effort : undefined;
   const ignoredTools = leftOutToolLabels(converted.leftOut);
 
   const temperature = finiteNumber(body.temperature);
@@ -547,22 +490,18 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
       ...(temperature !== undefined ? { temperature } : {}),
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
       ...(tools.length > 0 ? { tools } : {}),
-      ...(isDirect && parsedFormat.responseFormat ? { requestedResponseFormat: parsedFormat.responseFormat } : {}),
-      ...(isDirect && requestedThinking ? { requestedThinking } : {}),
+      ...(format && isDirect ? { response_format: jsonFormat(format.schema, format.strict === true) } : {}),
+      ...(isPresent(effort) ? { reasoning_effort: effort } : {}),
     },
     bindings,
-    echo: echoOf(
-      body,
-      instructions,
-      isDirect && parsedFormat.echoFormat ? parsedFormat.echoFormat : PLAIN_TEXT,
-      isDirect && requestedThinking?.kind === 'effort' ? requestedThinking.effort : undefined,
-    ),
+    echo: echoOf(body, instructions, isDirect && format ? format : PLAIN_TEXT),
     exposesClientTools: isDirect || converted.tools.length > 0,
     ignoredTools,
     ignoredSettings: [
       ...settingsWithoutEffect(body, SETTINGS),
-      ...parsedReasoning.ignored,
-      ...parsedFormat.ignored,
+      ...settingsWithoutEffect(body.reasoning, isDirect ? REASONING_SETTINGS : new Set(), 'reasoning.'),
+      ...settingsWithoutEffect(body.text, TEXT_SETTINGS, 'text.'),
+      ...(format && !isDirect ? ['text.format'] : []),
       ...(calls.length > 0 && !isDirect ? ['tool_choice'] : []),
     ],
     approvalResponses,

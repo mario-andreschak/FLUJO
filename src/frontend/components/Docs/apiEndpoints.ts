@@ -113,6 +113,9 @@ const answer = await post('/v1/chat/completions', {
 });
 console.log(answer.choices[0].message.content);`;
 
+const THINKING_NOTE = 'How much the AI thinks: a request to an AI itself can say it with reasoning_effort, reasoning.effort or output_config.effort. FLUJO takes the nearest level this AI is known to have. When it is not known to have any, or refuses the level, the AI answers as it is set in FLUJO and the response header x-flujo-ignored-settings names the setting. An agent and a fallback policy always answer as they are set in FLUJO.';
+const FORMAT_NOTE = 'An answer as JSON: FLUJO tells an AI asked directly in words which JSON the program wants. It also hands a strict schema to an AI that is known to keep to one, unless the request offers tools. FLUJO does not check the answer. An agent is not told.';
+
 const CURATED_GROUPS: ApiGroup[] = [
   {
     id: 'workspaces',
@@ -184,8 +187,11 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'metadata', type: 'object', description: 'FLUJO\'s own settings, every value a string. conversationId: continue this conversation. appendMessages "true": messages holds only what is new, FLUJO adds it to the saved conversation. requireApproval "true": ask a person before every tool, "false": never ask; with approvalLevel "matters" and "true": ask only when it matters. It is saved for later runs. Left out, the saved choice stays, and a new conversation does not ask. A request can make a conversation ask more, never less. flujodebug "true": run in the visual debugger (single-step). flujo "true": the request comes from FLUJO itself.' },
         ],
         notes: [
+          THINKING_NOTE,
+          FORMAT_NOTE,
           'An Antigravity model without an API key runs on the Google sign-in of the computer running FLUJO, which Google does not allow other apps to use. A request without the flujo flag that reaches one, directly or through a flow, answers 403 antigravity_sign_in_not_for_outside_apps before the CLI starts. Give the model a Gemini API key to use it from another app.',
         ],
+        noteKeys: ['docs.endpoint.thinking', 'docs.endpoint.format'],
         response: 'OpenAI ChatCompletion object, or an SSE stream of chunks when stream=true.',
       },
       {
@@ -223,12 +229,16 @@ const CURATED_GROUPS: ApiGroup[] = [
         notes: [
           'Responses are not stored. Only a response that waits for the client\'s tool results is kept, for previous_response_id and POST /v1/responses/{id}/cancel.',
           'A direct model or policy answer streams as the provider writes when that provider supports streaming. Otherwise it arrives in one piece. An agent streams as its AI writes.',
-          'text.format and reasoning.effort go on to an AI model that takes them, and text.format is asked for in words when it does not. Settings left out for the chosen AI model or agent, such as top_p, do not stop a request: the response header x-flujo-ignored-settings names them. Only conversation, prompt and background are refused, with a sentence that says what to send instead.',
+          'Settings that change nothing in FLUJO do not stop a request: the response header x-flujo-ignored-settings names them. Only conversation, prompt and background are refused, with a sentence that says what to send instead.',
+          THINKING_NOTE,
+          FORMAT_NOTE,
         ],
         noteKeys: [
           'docs.endpoint.responses.storage',
           'docs.endpoint.responses.streaming',
           'docs.endpoint.responses.settings',
+          'docs.endpoint.thinking',
+          'docs.endpoint.format',
         ],
         response: 'A Response object, or an SSE stream of response events ending in response.completed or response.incomplete when stream=true.',
         responseKey: 'docs.endpoint.responses.response',
@@ -257,9 +267,11 @@ const CURATED_GROUPS: ApiGroup[] = [
         ],
         notes: [
           'POST /v1/messages/count_tokens takes the same body and answers { input_tokens } with an estimate.',
-          'The answer ends at the first of the stop_sequences. thinking and output_config go on to an AI model that takes them, and output_config.format is asked for in words when it does not. Settings left out for the chosen AI model or agent, such as top_p, do not stop a request: the response header x-flujo-ignored-settings names them. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
+          'The answer ends at the first of the stop_sequences. Settings that change nothing in FLUJO, such as top_p, do not stop a request: the response header x-flujo-ignored-settings names them. Errors use the Anthropic shape { type: "error", error: { type, message } }.',
+          THINKING_NOTE,
+          FORMAT_NOTE,
         ],
-        noteKeys: ['docs.endpoint.messages.countTokens', 'docs.endpoint.messages.settings'],
+        noteKeys: ['docs.endpoint.messages.countTokens', 'docs.endpoint.messages.settings', 'docs.endpoint.thinking', 'docs.endpoint.format'],
         response: 'A Message object, or an SSE stream of message_start, content_block_start, content_block_delta, content_block_stop, message_delta and message_stop events when stream=true.',
       },
       {

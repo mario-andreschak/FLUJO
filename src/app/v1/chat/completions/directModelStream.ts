@@ -1,11 +1,9 @@
 import type { DirectCompletionResult } from '@/backend/services/model';
 import type { ModelStreamDelta } from '@/backend/services/model/adapters/types';
 import { StopSequences } from '@/shared/anthropicMessages/stopSequences';
-import { leftOutHeaders } from '@/shared/leftOutTools';
 
 export interface DirectModelStreamHooks {
   onModelDelta: (delta: ModelStreamDelta) => void;
-  onIgnoredSettings?: (settings: readonly string[]) => void;
   signal: AbortSignal;
 }
 
@@ -40,7 +38,6 @@ export function streamDirectModelCompletion(
   /** Extra fields of the first chunk. */
   opening: Record<string, unknown> = {},
   stopSequences: readonly string[] = [],
-  baseIgnoredSettings: readonly string[] = [],
 ): Promise<Response> {
   const encoder = new TextEncoder();
   const abort = new AbortController();
@@ -50,7 +47,6 @@ export function streamDirectModelCompletion(
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   let streamedText = '';
   let closed = false;
-  let modelIgnoredSettings: readonly string[] = [];
 
   const frame = (payload: unknown) => encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
   const chunk = (delta: unknown, finishReason: string | null, extra: Record<string, unknown> = {}) => ({
@@ -83,12 +79,7 @@ export function streamDirectModelCompletion(
           abort.abort();
         },
       });
-      resolve(new Response(body, {
-        headers: {
-          ...SSE_HEADERS,
-          ...leftOutHeaders({ tools: [], settings: [...new Set([...baseIgnoredSettings, ...modelIgnoredSettings])] }),
-        },
-      }));
+      resolve(new Response(body, { headers: SSE_HEADERS }));
     };
 
     const onModelDelta = (delta: ModelStreamDelta) => {
@@ -119,8 +110,7 @@ export function streamDirectModelCompletion(
     };
 
     const signal = callerSignal ? AbortSignal.any([abort.signal, callerSignal]) : abort.signal;
-    const onIgnoredSettings = (settings: readonly string[]) => { modelIgnoredSettings = settings; };
-    start({ onModelDelta, onIgnoredSettings, signal }).then(result => {
+    start({ onModelDelta, signal }).then(result => {
       if (!controller) {
         resolve(settled(result));
         return;
