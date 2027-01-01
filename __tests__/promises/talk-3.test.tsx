@@ -508,7 +508,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
     },
   ],
   [
-    'Family messages show Message from sender with to the family or mentioning you',
+    'Family messages show Message from sender with to everyone or with a mention',
     async () => {
       const parentId = uid('family-parent');
       flujo.ai.thinks = true;
@@ -552,14 +552,14 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
 
       const page = await mountPage(`/chat?conversation=${editorId}`);
       await waitUntil(
-        () => screen.queryByText('Message from Researcher to the family, mentioning you') !== null,
+        () => screen.queryByText('Message from Researcher to everyone, with a mention') !== null,
         { waitingFor: 'family mention header in Editor chat' },
       );
       expect(screen.getByText('Outline ready, @Editor please polish.')).toBeTruthy();
 
       await act(async () => { window.history.pushState(null, '', `/chat?conversation=${parentId}`); });
       await waitUntil(
-        () => screen.queryByText('Message from Researcher to the family') !== null,
+        () => screen.queryByText('Message from Researcher to everyone') !== null,
         { waitingFor: 'family broadcast header in parent chat' },
       );
       page.unmount();

@@ -84,15 +84,17 @@ export function replaceLinkedNames(text: string, change: (name: string, words: s
 /** What a meeting on another machine asks an AI here begins with the rules of the meeting; its name is in there. */
 const meetingAsked = /^<meeting_context\b[^>]*>\s[\s\S]*?\n(Meeting: .+)/;
 
+/** More than a name ever needs, also behind long addresses. A message can hold many megabytes. */
+const NAMED_FROM_CHARS = 4_000;
+
+/** Headings, links, code and bold words without their marks. Stars that multiply or stand for any file are none: 2*3*4, *.tmp. */
 function withoutTextMarks(text: string): string {
   return text
     .replace(/^\s*#{1,6}\s+/gm, '')
     .replace(/```[\w-]*(?=\s|$)|```/g, ' ')
-    .replace(/!?\[([^\][\\]+)\]\(([^()\s]+)\)/g, '$1')
+    .replace(/!?\[([^\][\\]+)\]\([^()\s]+\)/g, '$1')
     .replace(/`([^`\n]+)`/g, '$1')
-    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
-    .replace(/\*([^*\s][^*\n]*?[^*\s]|[^*\s])\*/g, '$1')
-    .replace(/__([^_\n]+)__/g, '$1');
+    .replace(/(?<![\w*])(\*{1,3})(?=[^\s*.,])([^*\n]*[^\s*])\1(?![\w*])/g, '$2');
 }
 
 /**
@@ -101,7 +103,8 @@ function withoutTextMarks(text: string): string {
  */
 export function buildConversationTitle(firstUserMessage: string | null | undefined): string {
   const message = firstUserMessage ?? '';
-  const normalized = withoutTextMarks(replaceLinkedNames(meetingAsked.exec(message)?.[1] ?? message, name => `@${name}`)).replace(/\s+/g, ' ').trim();
+  const start = (meetingAsked.exec(message)?.[1] ?? message).trimStart().slice(0, NAMED_FROM_CHARS);
+  const normalized = withoutTextMarks(replaceLinkedNames(start, name => `@${name}`)).replace(/\s+/g, ' ').trim();
   if (!normalized) return DEFAULT_CONVERSATION_TITLE;
 
   let candidate = normalized;
@@ -140,7 +143,9 @@ export function chatToName(firstMessage: string, answer: string): string {
   return `${inTag('first_message', firstMessage)}\n\n${inTag('chat_answer', answer)}`;
 }
 
-const WRAPPED_QUOTES = /^["'“”„«»‘’「」《》]+([^"'“”„«»‘’「」《》]*)["'“”„«»‘’「」《》]+$/;
+const LONGEST_REPLY_CHARS = 4 * MAX_TITLE_CHARS;
+/** One pair of quotes around all of it, where the only other ones are apostrophes. */
+const WRAPPED_QUOTES = /^["'_“”„«»‘’「」《》]+((?:[^"'“”„«»‘’「」《》]|(?<=\p{L})['’](?=\p{L}))*?)["'_“”„«»‘’「」《》]+$/u;
 const WRAPPED_BRACKETS = /^\[([^\][]*)\]$/;
 
 const WRITTEN_THINKING = /^[^]*<\/think(?:ing)?>/i;
@@ -148,8 +153,7 @@ const WRITTEN_THINKING = /^[^]*<\/think(?:ing)?>/i;
 /** The name in an AI's reply to the question for one, or undefined when the reply is something else. */
 export function chatNameFrom(reply: string): string | undefined {
   const line = reply.replace(WRITTEN_THINKING, '').trim();
-  if (line.includes('\n')) return undefined;
-  const withoutDot = line.replace(/[.。]$/, '');
-  const name = withoutTextMarks(withoutDot).replace(WRAPPED_QUOTES, '$1').replace(WRAPPED_BRACKETS, '$1').replace(/\s+/g, ' ').trim();
+  if (line.includes('\n') || line.length > LONGEST_REPLY_CHARS) return undefined;
+  const name = withoutTextMarks(line.replace(/[.。]$/, '')).replace(WRAPPED_QUOTES, '$1').replace(WRAPPED_BRACKETS, '$1').replace(/\s+/g, ' ').trim();
   return isDefaultConversationTitle(name) || buildConversationTitle(name) !== name || name.search(NAMING_TAG) >= 0 ? undefined : name;
 }
