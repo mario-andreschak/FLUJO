@@ -37,11 +37,12 @@ try {
   const port = await unusedPort(), sandboxPort = await unusedPort();
   const base = `http://127.0.0.1:${port}`;
   const env = {};
-  for (const key of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT']) if (process.env[key] !== undefined) env[key] = process.env[key];
+  for (const key of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'GITHUB_TOKEN']) if (process.env[key] !== undefined) env[key] = process.env[key];
   for (const name of ['data', 'home', 'temp']) await fs.mkdir(path.join(root, name));
   const ready = new Promise((resolve, reject) => {
     child = fork(path.join(application, 'scripts/persona-browser-acceptance/next-process.cjs'), [String(port)], {
       cwd: application, execPath: process.execPath, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      execArgv: ['--import', new URL('ask-github-signed-in.mjs', import.meta.url).href],
       env: { ...env, ...operator.env, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1',
         DOCKER_HOST: context.stdout.trim(), FLUJO_SKILLSPECTOR_IMAGE: image,
         HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), TEMP: path.join(root, 'temp'), TMP: path.join(root, 'temp'),
