@@ -939,7 +939,7 @@ export function assertReleaseSweepRunsByDefault(workflow) {
   if (!/--total-timeout \d+/.test(text)) fail('must pass --total-timeout to run.mjs, so the sweep writes its report before the job time runs out.');
 }
 
-/** More than twice as long as the longest check has ever taken. */
+/** About twice as long as the longest check takes, now that the long ones run in parts. */
 const LONGEST_CHECK_MINUTES = 45;
 /** Runs only when a person asks for it, and nothing waits for it. */
 const isOnRequest = (job) => job.if?.includes('inputs.persona_memory_profile');

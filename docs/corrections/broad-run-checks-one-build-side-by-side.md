@@ -19,7 +19,7 @@ Windows, starts it and lets it answer one chat. It is the only other place that 
 
 The kept build stays for a week, so a failed job can run again days later.
 
-Every check has a time limit of at most 45 minutes, more than twice what the longest one has ever taken. On January 1, 2027
+Every check has a time limit of at most 45 minutes, about twice what the longest one takes now that the long ones run in parts. On January 1, 2027
 a check on Windows stood still for more than an hour, and would have held up the whole run for three.
 
 Enforced by:
