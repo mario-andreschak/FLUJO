@@ -11,6 +11,8 @@ import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { ChoiceRow, Field, MainButton, QuietButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { endedWords } from '@/frontend/utils/waitingWords';
+import { isModelGone } from '@/shared/noSuchAi';
 import type { Model } from '@/shared/types/model';
 import AiField from '../AiField';
 import { Toggle } from '../steps/forms/parts';
@@ -35,12 +37,15 @@ export interface DescribeAgentProps {
 }
 
 export default function DescribeAgent({ wish, onWish, building, models, onConnectAi, onEmpty, onFile, onOther }: DescribeAgentProps) {
-  const { t, formatList } = useI18n();
+  const { t, formatList, locale } = useI18n();
   const empty = useDoing();
   const picker = useRef<HTMLInputElement>(null);
   const text = wish.text ?? '';
   const model = models?.find(({ id }) => id === wish.modelId) ?? models?.[0];
-  const { isBusy, steps, failed } = building;
+  const { isBusy, steps, failed, refused } = building;
+  const asked = refused && models?.find(({ id }) => id === refused.modelId);
+  const isGone = refused && asked && isModelGone(asked.name, refused.lastError);
+  const why = refused && endedWords({ lastError: refused.lastError, source: 'chat' }, { t, locale });
 
   return (
     <Stack component="form" spacing={3} onSubmit={event => {
@@ -64,7 +69,14 @@ export default function DescribeAgent({ wish, onWish, building, models, onConnec
           <>
             <AiField label={t('agents.new.by')} models={models} value={model?.id} disabled={isBusy} onPick={({ id }) => onWish({ ...wish, modelId: id })} />
             <Toggle label={t('agentEdit.mayInstall')} help={t('agentEdit.mayInstall.help')} checked={wish.mayInstall ?? false} onChange={mayInstall => onWish({ ...wish, mayInstall })} />
-            <Failed reason={failed}>{t('agents.new.failed')}</Failed>
+            <Failed
+              reason={failed}
+              action={refused && why?.isInAi && (
+                <QuietButton href={`/models?edit=${encodeURIComponent(refused.modelId)}`}>{t('chat.card.openAi')}</QuietButton>
+              )}
+            >
+              {why && `${isGone ? t('chat.missing.aiGone', { name: asked.displayName || asked.name }) : why.title}. `}{t('agents.new.failed')}
+            </Failed>
             <Typography role="status" variant="body2" color="textSecondary">
               {isBusy && (steps.length ? t('agents.new.steps', { steps: formatList(steps) }) : t('agents.new.building'))}
             </Typography>
