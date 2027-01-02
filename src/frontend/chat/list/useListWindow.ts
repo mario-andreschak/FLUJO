@@ -100,7 +100,7 @@ export function useListWindow(scroller: HTMLElement | null, { name, isWhole, lay
     const { from, to } = lookAt(scroller, list);
     const { rows, groups } = last.current.shown.layout;
     const { top: groupTop, first } = groups[row.group];
-    const top = row.top - (rows[first].top - groupTop);
+    const top = row.heading ? row.top : row.top - (rows[first].top - groupTop);
     if (top < from || where) scrollOn(scroller, top - from);
     else if (row.top + row.height > to) scrollOn(scroller, row.top + row.height - to);
     look(scroller, list);

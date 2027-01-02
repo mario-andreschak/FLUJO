@@ -8,12 +8,14 @@ import {
   choose,
   chooseMore,
   closeBrowser,
+  headingOf,
   hoursAgo,
   linkOf,
   menuOf,
   openBrowser,
   openPage,
   pass,
+  press,
   rowOf,
   searchFor,
   serverWith,
@@ -190,7 +192,7 @@ describe('under the pointer', () => {
     server.changeRow('Old', { deletedAt: 5 });
     server.addChat({ id: 'Next', title: 'Next', createdAt: hoursAgo(2), updatedAt: hoursAgo(2) });
     await pass();
-    expect([...document.querySelectorAll('section h3')].map(heading => heading.textContent)).toEqual(['Today', 'Yesterday', 'Today']);
+    expect([...document.querySelectorAll('section h3 button > :first-child')].map(name => name.textContent)).toEqual(['Today', 'Yesterday', 'Today']);
     expect(said).not.toHaveBeenCalled();
     said.mockRestore();
   });
@@ -240,6 +242,18 @@ describe('what is done with a chat', () => {
     const menu = screen.getByRole('menu');
     expect(within(menu).getByRole('menuitem', { name: 'Star' })).toBeInTheDocument();
     expect(menu.querySelector('svg')).toBeNull();
+  });
+
+  it('a star is given on the row itself, and no row moves while the pointer is there', async () => {
+    const { server } = await openPage(threeChats());
+    fireEvent.pointerMove(screen.getByRole('region', { name: 'Chats' }));
+    await press(within(rowOf('Third')).getByRole('button', { name: 'Star Third' }));
+    expect(server.row('Third').pinned).toBe(true);
+    expect(shownNames()).toEqual(['First', 'Second', 'Third']);
+    expect(within(rowOf('Third')).getByRole('button', { name: 'Unstar Third' })).toBeInTheDocument();
+    fireEvent.pointerLeave(screen.getByRole('region', { name: 'Chats' }));
+    await pass();
+    expect(shownGroups()).toEqual({ Starred: ['Third'], Today: ['First', 'Second'] });
   });
 
   it('a new name is written in the row', async () => {
@@ -571,7 +585,7 @@ describe('the search in what was said', () => {
     await pass();
     expect(shownGroups()).toEqual({ Today: ['Lighthouse'], 'Said in the chat': ['Holiday', 'Trip'] });
     expect(rowOf('Holiday')).toHaveTextContent('We met near the lighthouse.');
-    expect(screen.getByText('3 chats')).toBeInTheDocument();
+    expect(screen.getByText(/^3 of \d+ chats$/)).toBeInTheDocument();
     fireEvent.click(linkOf('Trip'));
     expect(window.location.search).toBe('?conversation=Scout&message=in+Scout');
 
@@ -667,7 +681,7 @@ describe('the search in what was said', () => {
 
 it('a search says how many it found, also when a letter is typed and taken back', async () => {
   await openPage(serverWith({ id: 'Invoice March' }, { id: 'Invoice May' }, { id: 'Holiday' }));
-  for (const [text, found] of [['invoice', '2 chats'], ['invoice mar', '1 chat'], ['invoice', '2 chats']]) {
+  for (const [text, found] of [['invoice', '2 of 3 chats'], ['invoice mar', '1 of 3 chats'], ['invoice', '2 of 3 chats']]) {
     await searchFor(text);
     expect(screen.getByText(found)).toBeInTheDocument();
   }
@@ -684,7 +698,7 @@ describe('filter and groups', () => {
     expect(shownNames()).toEqual(['Old']);
   });
 
-  it('shows the chats of an automation, grouped by folder, and remembers the grouping', async () => {
+  it('shows the chats of an automation, grouped by folder, and remembers both', async () => {
     const folder = (name: string) => ({ folder: { name, path: `/work/${name}` } });
     const { view, server } = await openPage(serverWith(
       { id: 'A', ...folder('shop') }, { id: 'B', ...folder('site'), createdAt: hoursAgo(2) },
@@ -699,7 +713,156 @@ describe('filter and groups', () => {
     expect(shownGroups()).toEqual({ 'Without a folder': ['Nightly'] });
     view.unmount();
     await openPage(server);
+    expect(shownGroups()).toEqual({ 'Without a folder': ['Nightly'] });
+    await press(screen.getByRole('button', { name: 'Show all chats' }));
     expect(Object.keys(shownGroups())).toEqual(['shop', 'site', 'Without a folder']);
+  });
+
+  it('is one press away, also while somebody searches, and says what it lets through', async () => {
+    const { view, server } = await openPage(serverWith(
+      { id: 'New' }, { id: 'Fails', status: 'error' }, { id: 'Failed long ago', status: 'error', createdAt: hoursAgo(24 * 20) },
+    ));
+    const button = () => screen.getByRole('button', { name: 'Filter and group', hidden: true });
+    expect(button()).toHaveAttribute('title', 'Filter and group');
+    fireEvent.click(button());
+    fireEvent.change(screen.getByRole('combobox', { name: 'State' }), { target: { value: 'failed' } });
+    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    await pass();
+    expect(shownNames()).toEqual(['Fails']);
+    expect(screen.getByText('Failed, 7 days · 1 of 3 chats')).toBeInTheDocument();
+    expect(button()).toHaveAttribute('title', 'Failed, 7 days');
+    fireEvent.click(screen.getByRole('button', { name: '30 days' }));
+    await pass();
+    expect(shownNames()).toEqual(['Fails', 'Failed long ago']);
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-10' } });
+    await pass();
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Failed, Until Dec 10 · 1 of 3 chats')).toBeInTheDocument();
+    view.unmount();
+
+    await openPage(server);
+    expect(shownNames()).toEqual(['Failed long ago']);
+    await searchFor('fail');
+    expect(button()).toBeInTheDocument();
+    await press(screen.getByRole('button', { name: 'Show all chats' }));
+    expect(shownNames()).toHaveLength(3);
+  });
+
+  it('days that follow the clock begin later on the next day', async () => {
+    const { store } = await openPage(serverWith({ id: 'Morning', createdAt: hoursAgo(3) }));
+    await press(screen.getByRole('button', { name: 'Filter and group' }));
+    await press(screen.getByRole('button', { name: 'Today' }));
+    expect(shownNames()).toEqual(['Morning']);
+    act(() => { jest.setSystemTime(today + 24 * 60 * 60 * 1000); });
+    await pass(61_000);
+    expect(store.getState().list.query.from).toBe(new Date(2026, 11, 24).getTime());
+    expect(shownNames()).toEqual([]);
+  });
+
+  it('the deleted chats and what a link leads to are only looked at: the next visit shows what the person filtered by', async () => {
+    const { view, server } = await openPage(serverWith({ id: 'Talk' }, { id: 'Meeting', source: 'meeting' }, { id: 'Gone', deletedAt: today }));
+    await chooseMore('All meetings');
+    await chooseMore('Deleted chats');
+    expect(shownNames()).toEqual(['Gone']);
+    view.unmount();
+    await openPage(server);
+    expect(shownNames()).toEqual(['Meeting']);
+  });
+
+  it('the menu says how many chats there are', async () => {
+    await openPage(threeChats());
+    fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
+    expect(within(screen.getByRole('menu')).getByText('3 chats')).toBeInTheDocument();
+  });
+
+  it('a chat that the filter hides has its row above the others while it is open, and is not chosen with them', async () => {
+    const { store } = await openPage(serverWith({ id: 'Talk' }, { id: 'Meeting', source: 'meeting' }));
+    await press(linkOf('Talk'));
+    await chooseMore('All meetings');
+    expect(shownGroups()).toEqual({ 'Open now': ['Talk'], Today: ['Meeting'] });
+    fireEvent.keyDown(linkOf('Meeting'), { key: 'a', ctrlKey: true });
+    await pass();
+    expect(within(rowOf('Talk')).getByRole('checkbox')).not.toBeChecked();
+    expect(within(rowOf('Meeting')).getByRole('checkbox')).toBeChecked();
+    expect(store.getState().list.order).toEqual(['Meeting']);
+  });
+
+  it('that no chat fits is said also above the one that is open', async () => {
+    await openPage(threeChats());
+    await press(linkOf(shownNames()[0]));
+    const opened = shownNames()[0];
+    await chooseMore('Filter and group…');
+    fireEvent.change(screen.getByRole('combobox', { name: 'State' }), { target: { value: 'paused' } });
+    await pass();
+    expect(shownGroups()).toEqual({ 'Open now': [opened] });
+    expect(screen.getByText('No chat fits.')).toBeVisible();
+  });
+});
+
+describe('the headings', () => {
+  const week = () => serverWith({ id: 'A' }, { id: 'B', createdAt: hoursAgo(2) }, { id: 'C', createdAt: hoursAgo(26) }, { id: 'D', createdAt: hoursAgo(74) });
+
+  it('say how many chats stand below them, and a press opens and closes the group, also after a reload', async () => {
+    const { view, server } = await openPage(week());
+    expect(headingOf('Today')).toHaveTextContent('Today· 2');
+    await press(headingOf('Today'));
+    expect(shownGroups()).toEqual({ Today: [], Yesterday: ['C'], 'Last 7 days': ['D'] });
+    expect(headingOf('Today')).toHaveAttribute('aria-expanded', 'false');
+    view.unmount();
+    await openPage(server);
+    expect(shownGroups()).toEqual({ Today: [], Yesterday: ['C'], 'Last 7 days': ['D'] });
+    expect(headingOf('Today')).toHaveTextContent('Today· 2');
+    await press(headingOf('Today'));
+    expect(shownGroups()).toEqual({ Today: ['A', 'B'], Yesterday: ['C'], 'Last 7 days': ['D'] });
+  });
+
+  it('close and open all together, and the opened chat stays in sight', async () => {
+    await openPage(week());
+    fireEvent.click(linkOf('C'));
+    await pass();
+    await chooseMore('Filter and group…');
+    await press(screen.getByRole('button', { name: 'Close all' }));
+    expect(shownGroups()).toEqual({ Today: [], Yesterday: ['C'], 'Last 7 days': [] });
+    await press(screen.getByRole('button', { name: 'Open all' }));
+    expect(shownNames()).toEqual(['A', 'B', 'C', 'D']);
+  });
+
+  it('close all together also when it is pressed before the server has named them', async () => {
+    await openPage(week());
+    await chooseMore('Filter and group…');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Group by' }), { target: { value: 'source' } });
+    await press(screen.getByRole('button', { name: 'Close all' }));
+    expect(Object.values(shownGroups())).toEqual([[]]);
+  });
+
+  it('belong to the rows for the keyboard: left goes up to them and closes, right opens', async () => {
+    await openPage(week());
+    linkOf('B').focus();
+    fireEvent.keyDown(linkOf('B'), { key: 'ArrowLeft' });
+    expect(headingOf('Today')).toHaveFocus();
+    fireEvent.keyDown(headingOf('Today'), { key: 'ArrowLeft' });
+    await pass();
+    expect(shownGroups()).toMatchObject({ Today: [] });
+    expect(headingOf('Today')).toHaveFocus();
+    fireEvent.keyDown(headingOf('Today'), { key: 'ArrowDown' });
+    expect(headingOf('Yesterday')).toHaveFocus();
+    fireEvent.keyDown(headingOf('Yesterday'), { key: 'ArrowUp' });
+    fireEvent.keyDown(headingOf('Today'), { key: 'ArrowRight' });
+    await pass();
+    expect(shownGroups()).toMatchObject({ Today: ['A', 'B'] });
+  });
+
+  it('follow what happens: a number the server counted is right again when a chat comes, goes and moves', async () => {
+    const { server } = await openPage(serverWith(
+      ...Array.from({ length: 900 }, (_, index) => ({ id: `Chat ${index}`, createdAt: hoursAgo(1) - index })), { id: 'Old', createdAt: hoursAgo(26) },
+    ));
+    expect(headingOf('Today')).toHaveTextContent('Today· 900');
+    server.addChat({ id: 'New', title: 'New', createdAt: today, updatedAt: today });
+    await pass(1_000);
+    expect(headingOf('Today')).toHaveTextContent('Today· 901');
+    act(() => void server.delete(['Chat 800']));
+    await pass(1_000);
+    expect(headingOf('Today')).toHaveTextContent('Today· 900');
   });
 });
 

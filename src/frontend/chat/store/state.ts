@@ -11,6 +11,7 @@ import {
   type OutboxEntry,
   type SeenMessage,
 } from '@/shared/types/chatPage';
+import type { ChatSection, GroupBy } from '@/shared/chat/chatSections';
 import type { I18nContextValue } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -69,14 +70,27 @@ export interface ChatContent {
   unplacedSeq?: number;
 }
 
+export interface SectionInList extends ChatSection {
+  /** All its chats are here. */
+  isRead: boolean;
+}
+
 export interface ChatList {
   query: ChatListQuery;
   /** Chat ids in the order of `compareChats`: first those that need the person, then the working ones. */
   order: readonly string[];
   needsYou: number;
   working: number;
+  by: GroupBy;
+  /** The headings the server has counted, by key. Those on top, whose chats are all here, are not among them. */
+  sections: ReadonlyMap<string, SectionInList>;
   /** All chats of this list on the server, loaded or not. */
   total: number;
+  /** So many chats there would be without the search and the filters, when it has any. */
+  outOf?: number;
+  /** All chats there are, whatever this list shows. */
+  whole?: number;
+  /** An open section has chats that are not loaded. */
   more: boolean;
   loaded: boolean;
   /** The server is still reading chats that belong here. They come by themselves. */

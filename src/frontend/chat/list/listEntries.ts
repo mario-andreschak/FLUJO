@@ -1,22 +1,9 @@
 import groupBy from 'lodash/groupBy';
-import partition from 'lodash/partition';
 import isEqual from 'lodash/isEqual';
 import sumBy from 'lodash/sumBy';
-import { chatGroupOf, chatStateOf, chatTimeOf, sourceOf, troubleOf, type ChatListQuery, type ConversationListItem } from '@/shared/types/chatPage';
-import { startOfDay } from '../store/timeWords';
-
-export type GroupBy = 'day' | 'folder' | 'agent' | 'source';
-
-type GroupKind = 'needs-you' | 'working' | 'paused' | 'working-and-paused' | 'pinned' | 'automations' | 'said' | 'today' | 'yesterday' | 'week' | 'month' | Exclude<GroupBy, 'day'>;
-
-export interface ListGroup {
-  key: string;
-  kind: GroupKind;
-  /** The folder, the agent or where the chats come from. Missing for chats that have none. */
-  name?: string;
-  /** A time in this month. */
-  month?: number;
-}
+import { compareSections, type ListGroup } from '@/shared/chat/chatSections';
+import { chatStateOf, chatTimeOf, troubleOf, type ConversationListItem } from '@/shared/types/chatPage';
+import type { ChatList } from '../store/state';
 
 export interface ListEntry {
   id: string;
@@ -28,100 +15,54 @@ export interface ListEntry {
   all?: number;
   /** Chats with the same trouble are one row. */
   trouble?: string;
+  /** The heading of its group, which opens and closes it, and whether all its chats are loaded. */
+  heading?: 'whole' | 'goes on';
 }
 
-export const chatsOf = ({ id, runs, all }: Pick<ListEntry, 'id' | 'runs' | 'all'>): readonly string[] =>
-  all === undefined ? runs ?? [id] : [];
+export const chatsOf = ({ id, runs, all, heading }: Pick<ListEntry, 'id' | 'runs' | 'all' | 'heading'>): readonly string[] =>
+  all === undefined && !heading ? runs ?? [id] : [];
 
 type Rows = ReadonlyMap<string, ConversationListItem>;
 
-const plainGroup = (kind: GroupKind): ListGroup => ({ key: kind, kind });
-const working: ListGroup = { key: 'working', kind: 'working' };
-const paused: ListGroup = { key: 'working', kind: 'paused' };
-const workingAndPaused: ListGroup = { key: 'working', kind: 'working-and-paused' };
-const needsYou = plainGroup('needs-you');
-const pinned = plainGroup('pinned');
-const automations = plainGroup('automations');
-/** The groups that stand first however the list is grouped. */
-const standing: ReadonlySet<ListGroup> = new Set([needsYou, working, paused, workingAndPaused, pinned, automations]);
-const groupsOnTop = { 'needs-you': needsYou, working, pinned, automations };
-const said = plainGroup('said');
-const today = plainGroup('today');
-const yesterday = plainGroup('yesterday');
-const week = plainGroup('week');
-
-function dayGroups(startOfToday: number): (row: ConversationListItem) => ListGroup {
-  const startOfYesterday = startOfDay(startOfToday, 1);
-  const startOfWeek = startOfDay(startOfToday, 6);
-  const months = new Map<string, ListGroup>();
-  return row => {
-    const time = chatTimeOf(row);
-    if (time >= startOfToday) return today;
-    if (time >= startOfYesterday) return yesterday;
-    if (time >= startOfWeek) return week;
-    const date = new Date(time);
-    const key = `month ${date.getFullYear()}-${date.getMonth()}`;
-    if (!months.has(key)) months.set(key, { key, kind: 'month', month: time });
-    return months.get(key)!;
-  };
-}
-
-function whoseOrSource(row: ConversationListItem): NonNullable<ChatListQuery['source']> {
-  const source = sourceOf(row);
-  return source === 'chat' && row.author ? row.author.isMe ? 'me' : 'others' : source;
-}
-
-function namedGroups(kind: Exclude<GroupBy, 'day'>): (row: ConversationListItem) => ListGroup {
-  const groups = new Map<string, ListGroup>();
-  return row => {
-    const [id, name] = {
-      folder: [row.folder?.path, row.folder?.name],
-      agent: [row.agentName, row.agentName],
-      source: [whoseOrSource(row), whoseOrSource(row)],
-    }[kind];
-    const key = `${kind} ${id ?? ''}`;
-    if (!groups.has(key)) groups.set(key, { key, kind, ...(name ? { name } : {}) });
-    return groups.get(key)!;
-  };
-}
+const working = 'working';
+const paused: ListGroup = { key: working, kind: 'paused' };
+const workingAndPaused: ListGroup = { key: working, kind: 'working-and-paused' };
+const said: ListGroup = { key: 'said', kind: 'said' };
+const opened: ListGroup = { key: 'opened', kind: 'opened' };
 
 /**
  * Finds the place of one chat after the other. A chat that changes is another object, so of thousands of chats only the changed
  * ones are looked at again.
  */
-export function createPlacing({ by, startOfToday, hasTwoLines }: {
-  by: GroupBy;
-  startOfToday: number;
+export function createPlacing({ groupOf, hasTwoLines }: {
+  groupOf: (row: ConversationListItem) => ListGroup;
   hasTwoLines: (row: ConversationListItem) => boolean;
 }): (row: ConversationListItem) => ListEntry {
-  const otherGroup = by === 'day' ? dayGroups(startOfToday) : namedGroups(by);
   const known = new WeakMap<ConversationListItem, ListEntry>();
   return row => {
     const before = known.get(row);
     if (before) return before;
-    const group = chatGroupOf(row);
-    const entry = {
-      id: row.id, group: group === 'others' ? otherGroup(row) : groupsOnTop[group], twoLines: hasTwoLines(row), trouble: troubleOf(row),
-    };
+    const entry = { id: row.id, group: groupOf(row), twoLines: hasTwoLines(row), trouble: troubleOf(row) };
     known.set(row, entry);
     return entry;
   };
 }
 
 /** The chats in the order of the store, each with the group it stands in. Those that are found by what was said come last. */
-export function entriesOf({ order, foundIn, rows, by, placeOf }: {
+export function entriesOf({ beside, order, foundIn, rows, placeOf }: {
+  /** The opened chat, when the filter hides it. */
+  beside?: string;
   order: readonly string[];
   foundIn: readonly string[];
   rows: Rows;
-  by: GroupBy;
   placeOf: ReturnType<typeof createPlacing>;
 }): ListEntry[] {
   const chats = order.map(id => placeOf(rows.get(id)!));
-  const states = new Set(chats.filter(({ group }) => group === working).map(({ id }) => chatStateOf(rows.get(id)!)));
-  const atWork = states.size > 1 ? workingAndPaused : states.has('paused') ? paused : working;
-  const entries = byTrouble(chats.map(entry => entry.group === working && atWork !== working ? { ...entry, group: atWork } : entry));
+  const states = new Set(chats.filter(({ group }) => group.key === working).map(({ id }) => chatStateOf(rows.get(id)!)));
+  const atWork = states.size > 1 ? workingAndPaused : states.has('paused') ? paused : undefined;
   return [
-    ...(by === 'day' ? entries : together(entries)),
+    ...(beside === undefined ? [] : [{ ...placeOf(rows.get(beside)!), group: opened }]),
+    ...byTrouble(chats.map(entry => atWork && entry.group.key === working ? { ...entry, group: atWork } : entry)),
     ...foundIn.map(id => ({ ...placeOf(rows.get(id)!), group: said })),
   ];
 }
@@ -138,35 +79,63 @@ function byTrouble(entries: ListEntry[]): ListEntry[] {
   });
 }
 
-const ROWS_AT_MOST: Readonly<Record<string, number>> = { [needsYou.key]: 5, [working.key]: 3, [automations.key]: 5 };
+const ROWS_AT_MOST: Readonly<Record<string, number>> = { 'needs-you': 5, [working]: 3, automations: 5 };
 
 /** How much of a group the person wants to see: its first rows, all of them, or only its heading. */
 export type GroupShows = 'first' | 'all' | 'none';
 
-export const GROUPS_THAT_FOLD = Object.keys(ROWS_AT_MOST);
+/** What needs the person, what works and the opened chat are never only a heading. */
+export const canClose = ({ key }: Pick<ListGroup, 'key'>): boolean => !['needs-you', working, opened.key].includes(key);
 /** The line that shows the rest needs as much room as one row, so it stands only for more than one. */
 const isWorthALine = (hidden: number) => hidden > 1;
 
 export const canFold = (group: ListGroup, rows: number): boolean => isWorthALine(rows - (ROWS_AT_MOST[group.key] ?? Infinity));
 
-/** The groups on top with their first rows only, except those the person opened or closed. The opened chat is always there. */
-export function foldedEntries(entries: ListEntry[], shows: (group: string) => GroupShows, openedChat?: string): ListEntry[] {
-  return Object.values(groupBy(entries, entry => entry.group.key)).flatMap(rows => {
-    const [{ group }] = rows;
-    const isClosed = shows(group.key) === 'none';
-    if (!isClosed && (!canFold(group, rows.length) || shows(group.key) === 'all')) return rows;
-    const atMost = isClosed ? 0 : ROWS_AT_MOST[group.key];
-    const [first, rest] = [rows.slice(0, atMost), rows.slice(atMost)];
-    const opened = rest.filter(row => openedChat !== undefined && chatsOf(row).includes(openedChat));
-    if (!isClosed && !isWorthALine(rest.length - opened.length)) return rows;
-    return [...first, ...opened, { id: `all ${group.key}`, group, twoLines: false, all: sumBy(rows, row => chatsOf(row).length) }];
-  });
+interface Shown {
+  rows: Rows;
+  sections: ChatList['sections'];
+  shows: (group: string) => GroupShows;
+  /** The opened chat is always there. */
+  openedChat?: string;
+  /** Neither a search nor a filter: then the groups on top show their first rows only. */
+  isWhole: boolean;
 }
 
-/** Groups in the order of their newest chat; the chats that have no such name come last. */
-function together(entries: ListEntry[]): ListEntry[] {
-  const groups = Object.values(groupBy(entries, entry => entry.group.key));
-  return partition(groups, ([{ group }]) => group.name !== undefined || standing.has(group)).flat(2);
+function rowsOfGroup(group: ListGroup, own: ListEntry[], { shows, openedChat, isWhole }: Shown): ListEntry[] {
+  const isOpened = (entry: ListEntry) => openedChat !== undefined && chatsOf(entry).includes(openedChat);
+  if (canClose(group) && shows(group.key) === 'none') return own.filter(isOpened);
+  if (!isWhole || !canFold(group, own.length) || shows(group.key) === 'all') return own;
+  const [first, rest] = [own.slice(0, ROWS_AT_MOST[group.key]), own.slice(ROWS_AT_MOST[group.key])];
+  const opened = rest.filter(isOpened);
+  if (!isWorthALine(rest.length - opened.length)) return own;
+  return [...first, ...opened, { id: `all ${group.key}`, group, twoLines: false, all: sumBy(own, entry => chatsOf(entry).length) }];
+}
+
+export const headingOf = (group: string): string => `heading ${group}`;
+
+/**
+ * The chats under their headings, also under those of which no chat is loaded. What has the newest chat stands first, and the
+ * chats that have no such name come last.
+ */
+export function groupedEntries(entries: ListEntry[], shown: Shown): ListEntry[] {
+  const own = groupBy(entries, entry => entry.group.key);
+  const newestOf = ([entry]: ListEntry[]) => chatTimeOf(shown.rows.get(chatsOf(entry)[0])!);
+  const groups = Object.values(own).map(rows => ({ group: rows[0].group, rows, newest: newestOf(rows) }));
+  const unread = [...shown.sections.values()].filter(({ key, isRead }) => !isRead && !own[key]).map(section => ({ group: section, rows: [], newest: section.newest }));
+  return [...groups, ...unread]
+    .sort((left, right) => compareSections({ ...left.group, newest: left.newest }, { ...right.group, newest: right.newest }))
+    .flatMap(({ group, rows }) => [
+      ...(canClose(group) ? [{ id: headingOf(group.key), group, twoLines: false, heading: shown.sections.get(group.key)?.isRead === false ? 'goes on' as const : 'whole' as const }] : []),
+      ...rowsOfGroup(group, rows, shown),
+    ]);
+}
+
+/** How many chats stand under each heading. What is not loaded to its end was counted by the server. */
+export function countsOf(entries: readonly ListEntry[], sections: ChatList['sections']): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const { group, ...entry } of entries) counts.set(group.key, (counts.get(group.key) ?? 0) + chatsOf(entry).length);
+  for (const { key, count, isRead } of sections.values()) if (!isRead) counts.set(key, Math.max(count, counts.get(key) ?? 0));
+  return counts;
 }
 
 /** Whether every chat stands where it stood, under the same heading and as high. */
@@ -174,19 +143,27 @@ export function isSameList(before: readonly ListEntry[], after: readonly ListEnt
   return before === after || (before.length === after.length && before.every((entry, place) => {
     const other = after[place];
     return entry === other || (entry.id === other.id && entry.group.key === other.group.key && entry.group.kind === other.group.kind
-      && entry.twoLines === other.twoLines && entry.all === other.all && isEqual(entry.runs, other.runs));
+      && entry.heading === other.heading && entry.twoLines === other.twoLines && entry.all === other.all && isEqual(entry.runs, other.runs));
   }));
 }
 
 /**
- * The list while the pointer is over it: every chat keeps its place, its group and its height. Only chats that stand
- * behind all of these come behind them, so that scrolling goes on.
+ * The list while the pointer is over it: every chat keeps its place, its group and its height. New chats come behind all of
+ * these, and the next ones of a group that was not loaded to its end behind those of it, so that scrolling goes on.
  */
 export function heldEntries(shown: readonly ListEntry[], next: readonly ListEntry[]): readonly ListEntry[] {
   if (!shown.length) return next;
   if (isSameList(shown, next)) return shown;
   const known = new Set(shown.map(entry => entry.id));
   const chats = new Set(shown.flatMap(chatsOf));
-  const further = next.slice(next.findLastIndex(entry => known.has(entry.id)) + 1).filter(entry => !chatsOf(entry).some(id => chats.has(id)));
-  return further.length ? [...shown, ...further] : shown;
+  const newBehind = (entries: readonly ListEntry[]) => entries.slice(entries.findLastIndex(entry => known.has(entry.id)) + 1)
+    .filter(entry => !known.has(entry.id) && !chatsOf(entry).some(id => chats.has(id)));
+  const nextOf = groupBy(next, entry => entry.group.key);
+  const further = new Map(shown.filter(({ heading }) => heading === 'goes on').map(({ group: { key } }) => [key, newBehind(nextOf[key] ?? [])]));
+  const held = shown.flatMap((entry, place) => {
+    const { key } = entry.group;
+    return further.get(key)?.length && shown[place + 1]?.group.key !== key ? [entry, ...further.get(key)!] : entry;
+  });
+  const all = [...held, ...newBehind(next).filter(({ group }) => !further.has(group.key))];
+  return all.length > shown.length ? all.map(entry => entry.heading ? nextOf[entry.group.key]?.find(({ id }) => id === entry.id) ?? entry : entry) : shown;
 }

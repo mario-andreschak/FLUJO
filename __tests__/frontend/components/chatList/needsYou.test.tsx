@@ -134,7 +134,7 @@ describe('since the last visit', () => {
     act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
     await pass();
     expect(Object.values(shownGroups()).flat().sort()).toEqual(['Asks', 'Done 1', 'Done 2', 'Trip']);
-    expect(screen.getByText(/^Since Dec 20 · 4 chats/)).toBeTruthy();
+    expect(screen.getByText(/^Since Dec 20 · 4 of \d+ chats/)).toBeTruthy();
   });
 
   it('says nothing to somebody who was here a moment ago, on a first visit, and when all of it was seen', async () => {

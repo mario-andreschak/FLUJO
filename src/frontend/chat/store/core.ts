@@ -8,7 +8,9 @@ import {
   type ConversationListItem,
   type Matter,
 } from '@/shared/types/chatPage';
+import { chatGroupIn, comesWhole, isBehind, placeOfChat, type ChatSection } from '@/shared/chat/chatSections';
 import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
+import { listGrouping, type ListGrouping } from './listGrouping';
 import { findMessage } from './messagePages';
 import {
   problemId,
@@ -18,17 +20,27 @@ import {
   type ChatProblem,
   type ProblemAbout,
 } from './state';
+import { startOfToday } from './timeWords';
+
+/** How much of a section the server has given so far. */
+interface ReadSection {
+  rows: number;
+  /** The last of these chats. Everything in front of it is known, what stands behind it is still to come. Missing when nothing is. */
+  end?: ConversationListItem;
+}
 
 /** How much of a list the server has given so far. */
 export interface LoadedList {
   query: ChatListQuery;
-  /** The last chat of the last page. Everything in front of it is known, what stands behind it is still to come. */
-  end?: ConversationListItem;
-  cursor?: string;
-  /** How many chats the server gave. */
-  read?: number;
+  grouping: ListGrouping;
+  sections: ReadonlyMap<string, ChatSection>;
+  read: ReadonlyMap<string, ReadSection>;
   total: number;
+  outOf?: number;
+  whole?: number;
   loaded: boolean;
+  /** Of these sections nobody sees the chats. */
+  closed?: readonly string[];
   isReading?: true;
 }
 
@@ -47,7 +59,7 @@ export interface OwnChange {
 const emptyState: ChatPageState = {
   rows: new Map(),
   onTop: new Map(),
-  list: { query: {}, order: [], needsYou: 0, working: 0, total: 0, more: false, loaded: false },
+  list: { query: {}, order: [], needsYou: 0, working: 0, by: 'day', sections: new Map(), total: 0, more: false, loaded: false },
   chats: new Map(),
   doing: new Map(),
   matters: new Map(),
@@ -65,18 +77,27 @@ const emptyState: ChatPageState = {
 
 type Rows = ReadonlyMap<string, ConversationListItem>;
 
-function stands(row: ConversationListItem | undefined, list: LoadedList): boolean {
-  return row !== undefined
-    && isInChatList(row, list.query)
-    && (list.end === undefined || compareChats(row, list.end) <= 0);
+/** Whether a chat stands in the part of the list that is known. Every chat of a section the server did not count came with its words. */
+export function stands(row: ConversationListItem | undefined, { query, grouping, sections, read, loaded }: LoadedList): boolean {
+  if (!row || !isInChatList(row, query)) return false;
+  if (!loaded) return true;
+  const group = grouping.groupOf(row);
+  if (comesWhole(group)) return true;
+  const own = read.get(group.key);
+  return own ? !own.end || !isBehind(row, placeOfChat(own.end)) : !sections.has(group.key);
 }
 
-function placeIn(order: readonly string[], row: ConversationListItem, rows: Rows): number {
+const compareIn = ({ grouping: { by } }: LoadedList) => {
+  const groupOf = (row: ConversationListItem) => chatGroupIn(by, row);
+  return (left: ConversationListItem, right: ConversationListItem) => compareChats(left, right, groupOf);
+};
+
+function placeIn(order: readonly string[], row: ConversationListItem, rows: Rows, compare: ReturnType<typeof compareIn>): number {
   let low = 0;
   let high = order.length;
   while (low < high) {
     const middle = (low + high) >>> 1;
-    if (compareChats(row, rows.get(order[middle])!) < 0) high = middle;
+    if (compare(row, rows.get(order[middle])!) < 0) high = middle;
     else low = middle + 1;
   }
   return low;
@@ -84,15 +105,16 @@ function placeIn(order: readonly string[], row: ConversationListItem, rows: Rows
 
 function orderAgain(before: readonly string[], changed: ReadonlySet<string>, rows: Rows, list: LoadedList) {
   const order = before.filter(id => !changed.has(id));
+  const compare = compareIn(list);
   for (const id of changed) {
     const row = rows.get(id);
-    if (row && stands(row, list)) order.splice(placeIn(order, row, rows), 0, id);
+    if (row && stands(row, list)) order.splice(placeIn(order, row, rows, compare), 0, id);
   }
   return isEqual(order, before) ? before : order;
 }
 
 function orderAll(before: readonly string[], rows: Rows, list: LoadedList) {
-  const order = [...rows.values()].filter(row => stands(row, list)).sort(compareChats).map(row => row.id);
+  const order = [...rows.values()].filter(row => stands(row, list)).sort(compareIn(list)).map(row => row.id);
   return isEqual(order, before) ? before : order;
 }
 
@@ -127,7 +149,7 @@ export function createCore() {
   const contents = new Map<string, ChatContent>();
   let matters: ReadonlyMap<string, Matter> = new Map();
   let elsewhere: Rows = new Map();
-  let list: LoadedList = { query: {}, total: 0, loaded: false };
+  let list: LoadedList = { query: {}, grouping: listGrouping('day', startOfToday()), sections: new Map(), read: new Map(), total: 0, loaded: false };
   const ownChanges = new Set<OwnChange>();
 
   let changedRows = new Set<string>();
@@ -173,17 +195,26 @@ export function createCore() {
       : orderAgain(before.list.order, changedRows, now, list);
     const groups = { 'needs-you': 0, working: 0 };
     for (const id of order) {
-      const group = chatGroupOf(now.get(id)!);
+      const group = chatGroupIn(list.grouping.by, now.get(id)!);
       if (group !== 'needs-you' && group !== 'working') break;
       groups[group] += 1;
     }
+    const sections = new Map([...list.sections].map(([key, section]) => {
+      const read = list.read.get(key);
+      return [key, { ...section, isRead: read !== undefined && !read.end }];
+    }));
+    const unread = list.loaded ? [...sections.values()].filter(({ isRead }) => !isRead) : [];
     const shown = {
       query: list.query,
       order,
       needsYou: groups['needs-you'],
       working: groups.working,
-      total: list.loaded && list.cursor === undefined ? order.length : list.total,
-      more: list.cursor !== undefined,
+      by: list.grouping.by,
+      sections,
+      total: list.loaded && !unread.length ? order.length : list.total,
+      ...(list.outOf === undefined ? {} : { outOf: list.outOf }),
+      ...(list.whole === undefined ? {} : { whole: list.whole }),
+      more: unread.some(({ key }) => !list.closed?.includes(key)),
       loaded: list.loaded,
       ...(list.isReading ? { isReading: list.isReading } : {}),
     };
@@ -304,7 +335,7 @@ export function createCore() {
         publishSoon();
       },
       setList(next: LoadedList) {
-        rangeChanged ||= next.query !== list.query || next.end !== list.end;
+        rangeChanged ||= (['query', 'grouping', 'sections', 'read', 'loaded'] as const).some(key => next[key] !== list[key]);
         listChanged = true;
         list = next;
         publishSoon();

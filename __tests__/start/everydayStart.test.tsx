@@ -124,7 +124,7 @@ describe('everyday work that begins on Start', () => {
     window.localStorage.setItem(note, JSON.stringify({ hereAt: hereAt - HOUR_MS }));
     await openApp('/');
     await follow(/^Since .*: 2 finished, 1 waits for you$/);
-    await wordsOf(/^Since .* · 3 chats$/);
+    await wordsOf(/^Since .* · 3 of \d+ chats$/);
     for (const { id: chat } of await chatsHere()) {
       await linkOf(/^Since/);
       await openApp(`/chat?conversation=${chat}`);

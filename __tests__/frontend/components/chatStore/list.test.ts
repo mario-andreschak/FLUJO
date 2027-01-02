@@ -114,7 +114,7 @@ describe('the chat list', () => {
     const server = new StandInServer();
     server.addChats(1_000);
     const page = await openWindow(server);
-    await page.store.showAll();
+    while (page.state().list.more) await page.store.showMore();
     expect(page.state().list.order).toEqual(server.wholeList());
     expect(page.network.count('list')).toBe(6);
   });

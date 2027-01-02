@@ -1,5 +1,8 @@
-import { createPlacing, entriesOf, foldedEntries, heldEntries, isSameList, type GroupBy, type GroupShows, type ListEntry } from '@/frontend/chat/list/listEntries';
+import { countsOf, createPlacing, entriesOf, groupedEntries, heldEntries, isSameList, type GroupShows, type ListEntry } from '@/frontend/chat/list/listEntries';
 import { layoutOf, rowsBetween, shiftOf } from '@/frontend/chat/list/listLayout';
+import { listGrouping } from '@/frontend/chat/store/listGrouping';
+import type { SectionInList } from '@/frontend/chat/store/state';
+import { chatGroupIn, type GroupBy } from '@/shared/chat/chatSections';
 import { compareChats, type ChatHelper, type ConversationListItem } from '@/shared/types/chatPage';
 
 const now = new Date(2026, 11, 23, 15).getTime();
@@ -8,13 +11,22 @@ const chat = (id: string, at: number, more: Partial<ConversationListItem> = {}):
   id, title: id, flowId: null, status: 'completed', createdAt: at, updatedAt: at, ...more,
 });
 
+const entriesFor = (chats: ConversationListItem[], by: GroupBy = 'day') => entriesOf({
+  order: [...chats].sort((left, right) => compareChats(left, right, row => chatGroupIn(by, row))).map(row => row.id),
+  foundIn: [],
+  rows: new Map(chats.map(row => [row.id, row])),
+  placeOf: createPlacing({ groupOf: listGrouping(by, today).groupOf, hasTwoLines: () => false }),
+});
+/** The list as it is drawn, without the headings. */
+const rowsFor = (chats: ConversationListItem[], { by, ...shown }: Partial<Parameters<typeof groupedEntries>[1]> & { by?: GroupBy } = {}) => groupedEntries(entriesFor(chats, by), {
+  rows: new Map(chats.map(row => [row.id, row])), sections: new Map(), shows: () => 'first', isWhole: true, ...shown,
+}).filter(({ heading }) => !heading);
+
 function groups(chats: ConversationListItem[], by: GroupBy = 'day') {
-  const rows = new Map(chats.map(row => [row.id, row]));
-  const order = [...chats].sort(compareChats).map(row => row.id);
-  const entries = entriesOf({ order, foundIn: [], rows, by, placeOf: createPlacing({ by, startOfToday: today, hasTwoLines: () => false }) });
   const found: Array<[string, string[]]> = [];
-  for (const { id, group } of entries) {
-    if (found.at(-1)?.[0] !== group.key) found.push([group.key, []]);
+  for (const { id, group } of rowsFor(chats, { by })) {
+    const name = group.kind === by ? group.name ?? '' : group.key;
+    if (found.at(-1)?.[0] !== name) found.push([name, []]);
     found.at(-1)![1].push(id);
   }
   return found;
@@ -23,9 +35,9 @@ function groups(chats: ConversationListItem[], by: GroupBy = 'day') {
 it('looks only at the chat that changed, however many there are', () => {
   const chats = Array.from({ length: 1_000 }, (_, index) => chat(`chat ${index}`, now - index));
   const looked: string[] = [];
-  const placeOf = createPlacing({ by: 'day', startOfToday: today, hasTwoLines: ({ id }) => looked.push(id) > 0 });
+  const placeOf = createPlacing({ groupOf: listGrouping('day', today).groupOf, hasTwoLines: ({ id }) => looked.push(id) > 0 });
   const place = (list: ConversationListItem[]) =>
-    entriesOf({ order: list.map(({ id }) => id), foundIn: [], rows: new Map(list.map(row => [row.id, row])), by: 'day', placeOf });
+    entriesOf({ order: list.map(({ id }) => id), foundIn: [], rows: new Map(list.map(row => [row.id, row])), placeOf });
   const before = place(chats);
   expect(looked).toHaveLength(1_000);
   const after = place(chats.with(500, { ...chats[500], title: 'Renamed' }));
@@ -52,8 +64,8 @@ describe('the groups of the list', () => {
       ['today', ['midnight']],
       ['yesterday', ['yesterday']],
       ['week', ['this week']],
-      ['month 2026-10', ['november 30', 'november 1']],
-      ['month 2025-11', ['last year']],
+      ['month 2026-11', ['november 30', 'november 1']],
+      ['month 2025-12', ['last year']],
     ]);
   });
 
@@ -64,17 +76,25 @@ describe('the groups of the list', () => {
       chat('a2', now - 3, folder('a')), chat('asks', now - 9, { ...folder('b'), waitingFor: 'form' }),
     ], 'folder')).toEqual([
       ['needs-you', ['asks']],
-      ['folder /work/a', ['a1', 'a2']],
-      ['folder /work/b', ['b']],
-      ['folder ', ['none']],
+      ['a', ['a1', 'a2']],
+      ['b', ['b']],
+      ['', ['none']],
+    ]);
+  });
+
+  it('by automation hold all its runs, and above stand only those that need somebody or work', () => {
+    const run = (id: string, minutesAgo: number, more: Partial<ConversationListItem> = {}) => chat(id, now - minutesAgo * 60_000, {
+      title: 'Daily', source: 'schedule', plannedExecutionId: 'daily', automation: { tell: 'always', newest: 'run 1' }, ...more,
+    });
+    expect(groups([
+      run('run 1', 1), run('run 2', 2), run('run 3', 3, { pinned: true }), run('asks', 4, { waitingFor: 'question' }), run('works', 5, { status: 'running' }),
+      run('weekly', 0, { title: 'Weekly', plannedExecutionId: 'weekly' }), chat('mine', now),
+    ], 'automation')).toEqual([
+      ['needs-you', ['asks']], ['working', ['works']], ['Weekly', ['weekly']], ['Daily', ['run 1', 'run 2', 'run 3']], ['', ['mine']],
     ]);
   });
 });
 
-const entriesFor = (chats: ConversationListItem[]) => entriesOf({
-  order: [...chats].sort(compareChats).map(row => row.id), foundIn: [], rows: new Map(chats.map(row => [row.id, row])), by: 'day',
-  placeOf: createPlacing({ by: 'day', startOfToday: today, hasTwoLines: () => false }),
-});
 const failure = (id: string, minutesAgo: number, more: Partial<ConversationListItem> = {}) =>
   chat(id, now - minutesAgo * 60_000, { status: 'error', finishedAt: now - minutesAgo * 60_000, ...more });
 
@@ -124,7 +144,7 @@ describe('the groups on top', () => {
     chat('done', now),
   ];
   const shown = (open: string[] = [], openedChat?: string) =>
-    foldedEntries(entriesFor(many), group => open.includes(group) ? 'all' : 'first', openedChat).map(({ id, all }) => all === undefined ? id : `all ${all}`);
+    rowsFor(many, { shows: group => open.includes(group) ? 'all' : 'first', openedChat }).map(({ id, all }) => all === undefined ? id : `all ${all}`);
 
   it('show five and three rows, and how many there are', () => {
     expect(shown()).toEqual([
@@ -138,8 +158,8 @@ describe('the groups on top', () => {
   });
 
   it('show the last one instead of a line that says there is one more', () => {
-    const rowsOf = (count: number) => foldedEntries(
-      entriesFor(Array.from({ length: count }, (_, index) => chat(`works ${index}`, now - index, { status: 'running' }))), () => 'first', 'works 4',
+    const rowsOf = (count: number) => rowsFor(
+      Array.from({ length: count }, (_, index) => chat(`works ${index}`, now - index, { status: 'running' })), { openedChat: 'works 4' },
     ).map(({ id, all }) => all === undefined ? id : `all ${all}`);
     expect(rowsOf(4)).toEqual(['works 0', 'works 1', 'works 2', 'works 3']);
     expect(rowsOf(5)).toEqual(['works 0', 'works 1', 'works 2', 'works 3', 'works 4']);
@@ -147,19 +167,30 @@ describe('the groups on top', () => {
   });
 
   it('are no longer than before when there is nothing to fold', () => {
-    const few = entriesFor(many.slice(35));
-    expect(foldedEntries(few.filter(({ group }) => group.key === 'needs-you'), () => 'first')).toHaveLength(5);
+    expect(rowsFor(many.slice(35, 40))).toHaveLength(5);
   });
 
   it('hold sixty automations in one that can be closed, those that seldom start in front', () => {
     const automations = Array.from({ length: 60 }, (_, index) => chat(`${100 + index}`, now + index, {
       source: 'schedule', automation: { tell: 'always', newest: `${100 + index}`, ...(index === 7 ? {} : { isFrequent: true }) },
     }));
-    const idsWhen = (shows: GroupShows) => foldedEntries(entriesFor([...automations, chat('talk', now)]), group => group === 'automations' ? shows : 'first')
+    const idsWhen = (shows: GroupShows) => rowsFor([...automations, chat('talk', now)], { shows: group => group === 'automations' ? shows : 'first' })
       .map(({ group, id, all }) => [group.key, all ?? id]);
     expect(idsWhen('first')).toEqual([...['107', '100', '101', '102', '103', 60].map(id => ['automations', id]), ['today', 'talk']]);
-    expect(idsWhen('none')).toEqual([['automations', 60], ['today', 'talk']]);
+    expect(idsWhen('none')).toEqual([['today', 'talk']]);
     expect(idsWhen('all')).toHaveLength(61);
+  });
+
+  it('of which no chat is loaded are there with their number, and a closed one shows only the opened chat', () => {
+    const section = (key: string, newest: number, count: number, isRead = false): [string, SectionInList] => [key, { key, kind: 'month', newest, count, isRead }];
+    const sections = new Map([section('today', now, 9), section('week', 0, 1, true), section('month 2026-10', 5, 700), section('month 2026-11', 6, 80)]);
+    const chats = [chat('a', now), chat('b', now - 1)];
+    const shown = (shows: GroupShows) => groupedEntries(entriesFor(chats), {
+      rows: new Map(chats.map(row => [row.id, row])), sections, shows: () => shows, openedChat: 'b', isWhole: false,
+    }).map(({ id }) => id);
+    expect(shown('first')).toEqual(['heading today', 'a', 'b', 'heading month 2026-11', 'heading month 2026-10']);
+    expect(shown('none')).toEqual(['heading today', 'b', 'heading month 2026-11', 'heading month 2026-10']);
+    expect(Object.fromEntries(countsOf(entriesFor(chats), sections))).toEqual({ today: 9, 'month 2026-10': 700, 'month 2026-11': 80 });
   });
 
   it('say whether the work goes on or is paused', () => {
@@ -182,6 +213,17 @@ describe('the list under the pointer', () => {
     expect(heldEntries(shown, [entry('c'), entry('a')])).toBe(shown);
     expect(heldEntries([], shown)).toBe(shown);
     expect(heldEntries(shown, [entry('a'), entry('runs', { runs: ['new', 'b'] }), entry('d')])).toEqual([...shown, entry('d')]);
+  });
+
+  it('takes on the next chats of a group that was not loaded to its end, and everything else only behind all others', () => {
+    const inMonth = (id: string, month: string) => entry(id, { group: { key: month, kind: 'month' } });
+    const heading = (group: ListEntry['group'], is: ListEntry['heading']) => entry(`heading ${group.key}`, { group, heading: is });
+    const [today, may] = [entry('a').group, inMonth('b', 'may').group];
+    const shown = [heading(today, 'goes on'), entry('a'), heading(may, 'whole'), inMonth('b', 'may')];
+    const next = [inMonth('x', 'june'), heading(today, 'whole'), entry('new'), entry('a'), entry('a2'), heading(may, 'whole'), inMonth('b', 'may'), inMonth('b2', 'may'), inMonth('c', 'april')];
+    const held = heldEntries(shown, next);
+    expect(held.map(({ id }) => id)).toEqual(['heading today', 'a', 'a2', 'heading may', 'b', 'b2', 'c']);
+    expect(held[0].heading).toBe('whole');
   });
 });
 

@@ -4,6 +4,7 @@ import isEqual from 'lodash/isEqual';
 import mapValues from 'lodash/mapValues';
 import minBy from 'lodash/minBy';
 import orderBy from 'lodash/orderBy';
+import omit from 'lodash/omit';
 import pick from 'lodash/pick';
 import sortBy from 'lodash/sortBy';
 import { choosesConversationsInList, exposeExecutionConversationInList } from '@/backend/execution/extensions';
@@ -11,6 +12,7 @@ import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import { currentAgentNameOf, openListedAgents, openListedPersonas } from '@/backend/services/flow/listedAgents';
 import { isAutomationGone, listedAutomation, openListedAutomations, type ListedAutomation } from '@/backend/services/scheduler/listedAutomations';
+import { localDay, startOfDay } from '@/backend/services/statistics/timeZones';
 import { openWaitingNotes, suggestedAt, waitingNotesByChat } from '@/backend/services/pendingInputs/waitingNotes';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import {
@@ -30,7 +32,9 @@ import {
   type ChatVersion,
   type RunInList,
 } from '@/shared/types/chatPage';
+import { chatGroupIn, readSections, SECTION_SETTINGS, sectionsAskedFor, type Calendar, type GroupBy, type Grouping, type SectionsPage } from '@/shared/chat/chatSections';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import { isTimeZone, ownTimeZone } from '@/utils/shared/timeZone';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { chatRunOf } from './chatWork';
 import { isBeginningAgain, isHeldBeforeItBegan, waitsForItsTurn } from '@/shared/chatRun';
@@ -468,9 +472,11 @@ export async function deletedRowMaker(personas: boolean): Promise<{ chats: Chats
 export async function chatsInList(
   query: ChatListQuery,
   personas: boolean,
-  { eachHelper = false, whole = false } = {},
+  { eachHelper = false, whole = false, by = 'day' as GroupBy } = {},
 ): Promise<{
   rows: ConversationListItem[]; groups: Record<ChatGroup, ConversationListItem[]>; archivedThatWait: ConversationListItem[]; version: number; isReading: boolean; chats: Chats;
+  /** So many chats there are without the search and the filters. */
+  outOf: number;
 }> {
   if (whole) await openWholeConversationIndex();
   const [live, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
@@ -480,15 +486,18 @@ export async function chatsInList(
   const { version, isReading } = live;
   const rows: ConversationListItem[] = [];
   const archivedThatWait: ConversationListItem[] = [];
+  const everyChat = pick(query, 'view', 'runs');
+  let outOf = 0;
   await inShortTurns(chats.ids(), id => {
     if (!chats.get(id) || (!eachHelper && rootOf(chats, id) !== id)) return;
     const row = rowOf(id);
+    if (isInChatList(row, everyChat)) outOf += 1;
     if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
     else if (chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' })) archivedThatWait.push(row);
   });
   await shortTurn();
-  const groups = groupChats(rows);
-  return { rows: Object.values(groups).flat(), groups, archivedThatWait, version, isReading, chats };
+  const groups = groupChats(rows, row => chatGroupIn(by, row));
+  return { rows: Object.values(groups).flat(), groups, archivedThatWait, version, isReading, chats, outOf };
 }
 
 export const isConversationId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -512,11 +521,29 @@ function placeOf(cursor: string): ConversationListItem {
   throw new ChatListQueryError('This page of the list is not known. Read the list from the start.');
 }
 
-export async function readChatList(
-  query: ChatListQuery,
-  page: { limit: number; cursor?: string },
-  personas: boolean,
-): Promise<ChatListAnswer> {
+/** One page of a list: behind a place in it, or by its headings. */
+export interface ChatListPage extends SectionsPage {
+  cursor?: string;
+  grouping?: Grouping;
+}
+
+/** All headings with their numbers, and the chats of the ones that are open. What needs the person and what works always comes whole. */
+async function readBySections(query: ChatListQuery, { grouping, ...page }: ChatListPage & { grouping: Grouping }, personas: boolean): Promise<ChatListAnswer> {
+  const { rows, groups, archivedThatWait, version, isReading, outOf } = await chatsInList(query, personas, { by: grouping.by });
+  await shortTurn();
+  return {
+    groups: { needsYou: groups['needs-you'], working: groups.working, automations: groups.automations },
+    ...readSections([...groups.pinned, ...groups.others], grouping, page),
+    ...(archivedThatWait.length ? { archivedThatWait } : {}),
+    total: rows.length,
+    ...(Object.keys(omit(query, 'view', 'runs')).length ? { outOf } : {}),
+    ...(isReading ? { isReading } : {}),
+    version,
+  };
+}
+
+export async function readChatList(query: ChatListQuery, { grouping, ...page }: ChatListPage, personas: boolean): Promise<ChatListAnswer> {
+  if (grouping) return readBySections(query, { ...page, grouping }, personas);
   const place = page.cursor === undefined ? undefined : placeOf(page.cursor);
   const { rows, groups, archivedThatWait, version, isReading } = await chatsInList(query, personas);
   const others = [...groups.pinned, ...groups.others].filter(row => !place || compareChats(place, row) < 0);
@@ -569,6 +596,7 @@ const CHOICES = {
   state: ['needs-you', 'working', 'paused', 'done', 'failed'],
   source: ['chat', 'api', 'schedule', 'subflow', 'meeting', 'me', 'others'],
   only: ['with-helpers'],
+  runs: ['all'],
 } as const;
 const TEXTS = ['agent', 'triesOf', 'ai', 'folder', 'machine', 'automation', 'q'];
 const TIMES = ['from', 'to', 'newsFrom', 'newsTo'];
@@ -586,14 +614,21 @@ export function chatListQueryOf(input: unknown): ChatListQuery {
   return input as ChatListQuery;
 }
 
-export function chatListQueryOfUrl(params: URLSearchParams): { query: ChatListQuery; limit: number; cursor?: string } {
+/** A time zone this computer does not know is no reason to show no list. */
+function calendarIn(zone: unknown): Calendar {
+  const timeZone = isTimeZone(zone) ? zone : ownTimeZone();
+  return { dayOf: moment => localDay(moment, timeZone), startOf: day => startOfDay(day, timeZone) };
+}
+
+export function chatListQueryOfUrl(params: URLSearchParams): { query: ChatListQuery } & ChatListPage {
   const settings: Record<string, unknown> = {};
   for (const [key, value] of params) {
     if (key === 'workspace') continue;
     if (Object.hasOwn(settings, key)) throw new ChatListQueryError(`"${key}" is given twice.`);
     settings[key] = value !== '' && (key === 'limit' || TIMES.includes(key)) ? Number(value) : value;
   }
-  const { limit = 100, cursor, ...query } = settings;
-  if (!Number.isSafeInteger(limit) || Number(limit) < 1) throw new ChatListQueryError('The number of chats does not fit.');
-  return { query: chatListQueryOf(query), limit: Number(limit), ...(typeof cursor === 'string' ? { cursor } : {}) };
+  const { limit = 100, cursor, ...others } = settings;
+  const bySections = sectionsAskedFor(pick(others, SECTION_SETTINGS), calendarIn, key => { throw new ChatListQueryError(`"${key}" does not fit.`); });
+  if (!Number.isSafeInteger(limit) || Number(limit) < (bySections.grouping ? 0 : 1)) throw new ChatListQueryError('The number of chats does not fit.');
+  return { query: chatListQueryOf(omit(others, SECTION_SETTINGS)), limit: Number(limit), ...(typeof cursor === 'string' ? { cursor } : {}), ...bySections };
 }

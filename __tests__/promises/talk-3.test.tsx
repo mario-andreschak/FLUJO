@@ -597,7 +597,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await flujo.api().renameChat(soloId, 'Solo Talk');
       await mountPage('/?list=connected');
       const list = await untilFound(() => screen.queryByRole('region', { name: 'Chats' }), 'Chats');
-      await waitUntil(() => within(list).queryByText(/Connected chats · 1 chat/) !== null, { waitingFor: 'filter status line' });
+      await waitUntil(() => within(list).queryByText(/Connected chats · 1 of 2 chats/) !== null, { waitingFor: 'filter status line' });
       const showAll = within(list).getByRole('button', { name: 'Show all chats' });
       await act(async () => { fireEvent.click(showAll); });
       await waitUntil(() => within(list).queryByText('Solo Talk') !== null, { waitingFor: 'all chats restored' });
