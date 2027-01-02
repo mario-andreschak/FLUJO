@@ -42,11 +42,12 @@ import SaveNotices from './SaveNotices';
 import { useAddingApps } from './useAddingApps';
 import { useAppAddress } from './useAppAddress';
 import { useAppDeletion } from './useAppDeletion';
-import { useAppValueDrafts } from './useAppValueDrafts';
+import { useAppDrafts } from './useAppDrafts';
 import { useAppLine } from './useAppLine';
 import { useApps } from './useApps';
 import { useWaitingBundles } from './useWaitingBundles';
-import { reasonOf } from '@/frontend/utils/request';
+import { reasonOf, reasonOfAll } from '@/frontend/utils/request';
+import { configIn } from '@/utils/mcp/pastedSource';
 
 function download(fileName: string, text: string) {
   const address = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -56,7 +57,7 @@ function download(fileName: string, text: string) {
 
 /** The apps agents use: the list on the left, the open one on the right. */
 export default function AppsPage() {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   const address = useAppAddress();
   const { store, apps: known, statuses, areStatusesRead, starting, usage, newNames, isLoaded: isListRead, failure: whyNotRead, problems, gone, change } = useApps();
   const isLoaded = useDrawnTogether(isListRead, areStatusesRead && usage !== undefined);
@@ -65,7 +66,7 @@ export default function AppsPage() {
   const lineOf = useAppLine();
   const [focusName, setFocusName] = useState<string>();
   const onFocused = useCallback(() => setFocusName(undefined), []);
-  const drafts = useAppValueDrafts();
+  const drafts = useAppDrafts();
   const deletion = useAppDeletion({ nameOnceSaved: store.nameOnceSaved, save: store.flush, reload: load, onDelete: items => items.forEach(({ name }) => drafts.forget(name)), onBack: ([first]) => setFocusName(first) });
   const { leaving } = deletion;
   const apps = useMemo(() => known.filter(({ name }) => !leaving.has(name)), [known, leaving]);
@@ -119,19 +120,19 @@ export default function AppsPage() {
   const newName = wanted?.name === address.openName ? undefined : wanted?.name;
   useEffect(() => { if (newName !== undefined) followApp(newName); }, [newName, followApp]);
 
-  const takeFile = async (file: File) => {
-    let found: Awaited<ReturnType<typeof appsIn>>;
-    try {
-      found = await appsIn({ kind: 'config', text: await file.text() });
-    } catch (error) {
-      setFailed({ text: t('apps.import.notUnderstood', { file: file.name }), reason: reasonOf(error) });
-      return;
-    }
-    await adding.add(found.apps, found.skipped).catch((error: unknown) => setFailed({ text: t('apps.add.failed'), reason: reasonOf(error) }));
-  };
   const takeFiles = async (files: readonly File[]) => {
+    setFailed(undefined);
     addBundles(files.filter(({ name }) => isMcpbFileName(name)));
-    for (const file of files) if (!isMcpbFileName(file.name)) await takeFile(file);
+    const unread: { name: string; reason: unknown }[] = [];
+    for (const file of files.filter(({ name }) => !isMcpbFileName(name))) {
+      const found = await file.text().then(text => appsIn({ kind: 'config', text: configIn(text) ?? text }))
+        .catch((reason: unknown) => { unread.push({ name: file.name, reason }); });
+      if (found) await adding.add(found.apps, found.skipped).catch((error: unknown) => setFailed({ text: t('apps.add.failed'), reason: reasonOf(error) }));
+    }
+    if (unread.length) setFailed({
+      text: t('apps.import.notUnderstood', { file: formatList(unread.map(({ name }) => name)) }),
+      reason: reasonOfAll(unread.map(({ reason }) => reason)),
+    });
   };
   const isFileOver = useFileDrop(files => void takeFiles(files));
 
@@ -185,6 +186,8 @@ export default function AppsPage() {
   const missingName = wanted ? undefined : address.openName;
   const isMissing = missingName !== undefined && isLoaded && !leaving.has(missingName);
   const failure = failed ?? deletion.failed;
+  const whatFailed = <AddFailed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); }}>{failure?.text}</AddFailed>;
+  const sheetAt = bundle ?? address.addPage;
   const addButton = <MainButton data-tour="add-mcp-server" onClick={() => address.add()}>{t('apps.add')}</MainButton>;
 
   return (
@@ -199,7 +202,7 @@ export default function AppsPage() {
               <div><QuietButton onClick={() => setIsTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton></div>
             </Alert>
           )}
-          <AddFailed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); }}>{failure?.text}</AddFailed>
+          {sheetAt === undefined && whatFailed}
           <AskedApps apps={apps} statuses={statuses} onAnswer={(name, answer) => void answerForPeople(name, answer)} />
           <SaveNotices apps={apps} problems={problems} onTryAgain={() => void store.saveRefusedAgain()} onForget={store.forgetRefused} />
         </Box>
@@ -313,7 +316,8 @@ export default function AppsPage() {
       />
       <AddAppSheet
         onChooseFile={() => picker.current?.click()}
-        at={bundle ?? address.addPage}
+        at={sheetAt}
+        notice={whatFailed}
         onClose={bundle ? () => forgetBundle(bundle) : address.closeAdd}
         onAdd={adding.add}
         onAdded={async name => { await load(); if (bundle) forgetBundle(bundle); showAdded(name); }}

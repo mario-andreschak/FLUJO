@@ -4,32 +4,20 @@ import React, { useRef, useState } from 'react';
 import { Box, Typography } from '@mui/material';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
+import { createChatPageApi } from '@/frontend/chat/api';
+import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useChatModels } from '@/frontend/components/Chat/hooks/useChatModels';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
-import { chatService } from '@/frontend/services/chat';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { request } from '@/frontend/utils/request';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
+import type { OneAnswerer } from '@/shared/types/chatPage';
 
-const TITLE_LENGTH = 60;
 const ITS_AGENT = '/api/flow/built-in';
-
-/** Returns once FLUJO has the question. The answer goes on without this page. */
-async function startAnswer(conversationId: string, text: string): Promise<void> {
-  const response = await fetch('/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'flow-FLUJO',
-      stream: true,
-      messages: [{ id: uuidv4(), role: 'user', content: text }],
-      metadata: { flujo: 'true', conversationId, appendMessages: 'true' },
-    }),
-  });
-  if (!response.ok) throw new Error(`The question was not taken (${response.status})`);
-  await response.body?.cancel();
-}
+const HELPER: OneAnswerer = { kind: 'agent', id: DEFAULT_FLUJO_AGENT_ID, name: 'FLUJO' };
+const api = createChatPageApi();
 
 /** A question for FLUJO's own helper. The answer comes in a chat, where it can be talked about further. */
 export default function AskHelper() {
@@ -40,7 +28,8 @@ export default function AskHelper() {
   const [hasFailed, setHasFailed] = useState(false);
   const { selectable, loading, failed } = useChatModels('');
   const needsAi = !loading && !failed && selectable.length === 0;
-  const emptyChat = useRef<string>(undefined);
+  const { newChat } = useSetupServices();
+  const tried = useRef<{ text: string; chat: string; clientId: string }>(undefined);
   const agent = useReading<{ isDeleted: boolean }>(ITS_AGENT, undefined, ['agents']);
   const isDeleted = agent.value?.isDeleted === true;
 
@@ -49,16 +38,13 @@ export default function AskHelper() {
     if (!text || isSending) return;
     setIsSending(true);
     setHasFailed(false);
-    const chat = emptyChat.current ?? uuidv4();
-    const now = Date.now();
+    if (tried.current?.text !== text) tried.current = { text, chat: uuidv4(), clientId: uuidv4() };
+    const { chat, clientId } = tried.current;
     try {
       if (isDeleted) agent.show(await request(ITS_AGENT, 'POST'));
-      if (!emptyChat.current) {
-        await chatService.createConversation({ id: chat, title: text.slice(0, TITLE_LENGTH), flowId: DEFAULT_FLUJO_AGENT_ID, createdAt: now, updatedAt: now });
-        emptyChat.current = chat;
-      }
-      await startAnswer(chat, text);
-      router.push(`/chat?conversation=${encodeURIComponent(chat)}`);
+      const { level } = await newChat({ answerer: HELPER, folder: undefined });
+      await api.sendMessage(chat, { clientId, text, when: 'now', setup: { answerer: HELPER, apps: [], level }, isTrial: true });
+      router.push(chatAddress(chat));
     } catch {
       setIsSending(false);
       setHasFailed(true);

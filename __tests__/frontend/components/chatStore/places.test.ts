@@ -1,5 +1,5 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { openWindow, settle } from '../../chat/chatWindow';
+import { openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInServer, type StandInNetwork } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
@@ -43,16 +43,32 @@ describe('a place in a talk', () => {
     page.store.readAround('a', 'm-71');
     await settle();
     expect(page.content()!.pages[0].after).toBe('m-100');
-    expect(await done(page.store.firstToTakeOut('a', 'm-100', false))).toBe('m-103');
-    expect(await done(page.store.firstToTakeOut('a', 'm-100', true))).toBe('m-100');
-    expect(await done(page.store.firstToTakeOut('a', 'm-199', false))).toBeUndefined();
+    expect((await done(page.store.previewGoBack('a', 'm-100', false)))!.messageId).toBe('m-103');
+    expect((await done(page.store.previewGoBack('a', 'm-100', true)))!.messageId).toBe('m-100');
+    expect(await done(page.store.previewGoBack('a', 'm-199', false))).toBeUndefined();
+  });
+
+  it.each<[string, (page: ChatWindow) => Promise<unknown>]>([
+    ['goes back again', page => page.store.previewGoBack('a', 'm-2', true)],
+    ['goes on in another chat', page => page.store.branchChat('a', 'm-2')],
+    ['corrects it', page => page.store.sendCorrected('a', 'm-2', { text: 'Better' })],
+  ])('that an "Undo" brings back is there for the person who %s at once', async (_what, work) => {
+    const { page, done } = await openChat(talk(4));
+    await done(page.store.goBack('a', (await done(page.store.previewGoBack('a', 'm-2', true)))!, 'chat-only'));
+    page.network.held = [];
+    void page.store.undo([...page.state().undos.keys()][0]);
+    await settle();
+    const next = work(page);
+    await settle();
+    page.network.release(held => [...held].reverse());
+    await expect(done(next)).resolves.toBeDefined();
   });
 
   it('puts the words of a message in front of what stands in the box, and takes only them out again', async () => {
     const { page, done } = await openChat(talk(4));
     page.store.changeDraft('a', { text: 'Already here' });
-    const preview = await done(page.store.previewGoBack('a', 'm-2'));
-    await done(page.store.goBack('a', preview, 'chat-only', { text: 'Text 2' }));
+    const preview = await done(page.store.previewGoBack('a', 'm-2', true));
+    await done(page.store.goBack('a', preview!, 'chat-only', { text: 'Text 2' }));
     expect(page.state().drafts.get('a')?.text).toBe('Text 2\n\nAlready here');
     expect(page.messages().map(({ id }) => id)).toEqual(['m-0', 'm-1']);
     await done(page.store.undo([...page.state().undos.keys()][0]));

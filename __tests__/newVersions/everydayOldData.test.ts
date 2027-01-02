@@ -769,10 +769,9 @@ const ROWS: readonly Row[] = [
             waitingFor: 'pf1 loaded in store',
           });
           const pf1 = messageOf(page.getState(), `chat-pdf-file-${tag}`, 'pf1')!;
-          const first = await page.firstToTakeOut(`chat-pdf-file-${tag}`, 'pf1', true);
-          expect(first).toBe('pf1');
-          const pdfPrev = await page.previewGoBack(`chat-pdf-file-${tag}`, first!);
-          await page.goBack(`chat-pdf-file-${tag}`, pdfPrev, 'chat-only', {
+          const pdfPrev = await page.previewGoBack(`chat-pdf-file-${tag}`, 'pf1', true);
+          expect(pdfPrev!.messageId).toBe('pf1');
+          await page.goBack(`chat-pdf-file-${tag}`, pdfPrev!, 'chat-only', {
             text: textOf(pf1),
             files: filesOf(pf1),
           });

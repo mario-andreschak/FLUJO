@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import { resetSignInThrottle } from '@/backend/services/accounts/signInThrottle';
+import { withoutEarlierFiles } from '@/backend/services/earlierFiles/earlierFilesWorker';
 
 /** A fresh, empty data folder for one test, with the accounts caches cleared. */
 export async function useTemporaryDataDir(): Promise<{ dir: string; restore: () => Promise<void> }> {
@@ -16,9 +17,11 @@ export async function useTemporaryDataDir(): Promise<{ dir: string; restore: () 
     restore: async () => {
       resetAccountsStoreCache();
       resetSignInThrottle();
-      if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
-      else process.env.FLUJO_DATA_DIR = previous;
-      await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+      await withoutEarlierFiles(async () => {
+        if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
+        else process.env.FLUJO_DATA_DIR = previous;
+        await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+      });
     },
   };
 }

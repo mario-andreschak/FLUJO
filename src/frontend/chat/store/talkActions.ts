@@ -63,6 +63,8 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     return place.found?.id;
   };
 
+  /** What the person did in this chat before comes first: the "Undo" on its way brings messages back. */
+  const workBefore = (chatId: string) => lanes.idle([workLane(chatId)]);
 
   const goBackSays = (operationId: string, chat: string, problem?: ChatProblem) =>
     core.setProblem('go-back', operationId, problem && { ...problem, chats: [chat] });
@@ -130,12 +132,16 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       });
     },
     /**
-     * The first message that goes when the person goes back to this one: their own message goes into the box again, an
-     * answer stays. Nothing means that nothing stands behind it.
+     * What goes when the person goes back to this message: their own message goes into the box again, an answer stays.
+     * Nothing means that nothing stands behind it.
      */
-    firstToTakeOut: async (chatId: string, messageId: string, isMine: boolean) => isMine
-      ? messageId
-      : nextAfter(chatId, messageId, ({ role, depth }) => role !== 'tool' && role !== 'system' && !depth),
+    async previewGoBack(chatId: string, messageId: string, isMine: boolean): Promise<RevertPreview | undefined> {
+      await workBefore(chatId);
+      const first = isMine
+        ? messageId
+        : await nextAfter(chatId, messageId, ({ role, depth }) => role !== 'tool' && role !== 'system' && !depth);
+      return first === undefined ? undefined : api.previewGoBack(chatId, first);
+    },
     /**
      * `words` go from the talk into the message box, before the server is asked: no lost answer takes them away. What
      * the person called off is undone, because the server may have done it. What they send meanwhile waits for that.
@@ -184,6 +190,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       messageId: string,
       { answerer, ...waiting }: Waiting & { answerer?: ChatSetup['answerer'] } = {},
     ) {
+      await workBefore(chatId);
       const setup = core.server.content(chatId)?.setup;
       const id = uuid();
       const branch = await asking.until(() => api.branchChat(chatId, messageId, id), { isFinal: isRefusal, ...waiting });
@@ -202,6 +209,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       chatId: string, messageId: string, words: NewWords,
       { again, answerer, ...waiting }: Waiting & { again?: boolean; answerer?: ChatSetup['answerer'] } = {},
     ) {
+      await workBefore(chatId);
       const setup = core.server.content(chatId)?.setup;
       const id = uuid();
       const skillKeys = [...new Set([

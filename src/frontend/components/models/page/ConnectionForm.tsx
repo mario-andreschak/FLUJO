@@ -22,7 +22,8 @@ import {
   changesOf, draftOf, keyOf, problemsOf, profileOf, usualAddressOf, withService, withSharedKey, withTypedKey, type ConnectionDraft,
 } from './connectionDraft';
 import KeyField, { sharedKeyName } from './KeyField';
-import { factsOfListed, listedModel, useListedModels, type ListedModels } from './useListedModels';
+import { factsOfListed } from '@/shared/types/model/listedFacts';
+import { listedModel, useListedModels, type ListedModels } from './useListedModels';
 
 const SERVICES = groupProviderProfiles(PROVIDER_PROFILES.filter(({ provider }) => !runsElsewhere({ provider, id: '' })));
 

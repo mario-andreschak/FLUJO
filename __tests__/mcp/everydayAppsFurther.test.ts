@@ -10,159 +10,25 @@
  * thousands of apps, reloads, and FLUJO restarts — only the AI is played.
  */
 import '../../jest.setup.jsdom';
-import React from 'react';
+import {
+  encodeTool, flujo, getAppConfig, mountAppsPage, pageMcp, restartFlujo, rootDir, withRealAppsPage, type MountedView,
+} from '../helpers/appsPageStage';
+import { createElement as h } from 'react';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import JSZip from 'jszip';
-import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ChatSetup } from '@/shared/types/chatPage';
-import { RealChatServer } from '../helpers/realChatServer';
-import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 import {
   STDIO_OAUTH_EXTENSION_CAPABILITY,
   STDIO_OAUTH_EXTENSION_ID,
 } from 'mcp-stdio-oauth/protocol';
 
-jest.mock('react', () => {
-  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts('Blob', 'File');
-  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
-});
-jest.mock('react-dom', () => (
-  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??= jest.requireActual('react-dom')
-));
-jest.mock('react-dom/client', () => (
-  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDomClient ??= jest.requireActual('react-dom/client')
-));
-jest.mock('react/jsx-runtime', () => (
-  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??= jest.requireActual('react/jsx-runtime')
-));
-jest.mock('undici', () => {
-  const actual = jest.requireActual('undici');
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
-  return {
-    ...actual,
-    fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
-      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
-      const { dispatcher: _dispatcher, ...rest } = init;
-      return ng.fetch(input, rest);
-    },
-  };
-});
-jest.mock('openai', () => {
-  const actual = jest.requireActual('openai');
-  class ServerOpenAIInJsdom extends actual.default {
-    constructor(opts: Record<string, unknown> = {}) {
-      super({ dangerouslyAllowBrowser: true, ...opts });
-    }
-  }
-  return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
-});
-jest.mock('next/navigation', () => {
-  const listeners = new Set<() => void>();
-  let installed = false;
-  const ensureInstalled = () => {
-    if (installed || typeof window === 'undefined') return;
-    installed = true;
-    const tell = () => listeners.forEach(listener => listener());
-    window.addEventListener('popstate', tell);
-    for (const name of ['pushState', 'replaceState'] as const) {
-      const real = window.history[name].bind(window.history);
-      window.history[name] = (...args: Parameters<History['pushState']>) => {
-        real(...args);
-        tell();
-      };
-    }
-  };
-  return {
-    useRouter: () => {
-      ensureInstalled();
-      return {
-        push: (address: string) => window.history.pushState(null, '', address),
-        replace: (address: string) => window.history.replaceState(null, '', address),
-        back: () => window.history.back(),
-        refresh: () => undefined,
-        prefetch: async () => undefined,
-      };
-    },
-    usePathname: () => {
-      ensureInstalled();
-      const { useSyncExternalStore } = require('react') as typeof import('react');
-      return useSyncExternalStore(
-        listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-        () => window.location.pathname,
-      );
-    },
-    useSearchParams: () => {
-      ensureInstalled();
-      const { useMemo, useSyncExternalStore } = require('react') as typeof import('react');
-      const search = useSyncExternalStore(
-        listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-        () => window.location.search,
-      );
-      return useMemo(() => new URLSearchParams(search), [search]);
-    },
-  };
-});
-jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
-jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
-
-configure({ defaultHidden: true, asyncUtilTimeout: 60_000 });
-jest.setTimeout(240_000);
-
-const h = React.createElement;
-
-let flujo: RealChatServer;
-let rootDir = '';
-let savedHome: string | undefined;
-let restoreMedia: (() => void) | undefined;
-
-function pageMcp() {
-  return (require('@/frontend/services/mcp') as typeof import('@/frontend/services/mcp')).mcpService;
-}
-
-function resetBrowserStores(): void {
-  const { __resetWorkspaceSelectionForTests } =
-    require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection');
-  __resetWorkspaceSelectionForTests();
-  pageMcp().clearToolsCache();
-  pageMcp().clearCapabilitiesCache();
-}
-
-async function restartFlujo(): Promise<void> {
-  cleanup();
-  await flujo.withApps(async () => {
-    await flujo.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
-      .pauseInstallations();
-    await flujo.part<typeof import('@/backend/init')>('backend/init').shutdownBackendServices('test-restart');
-  });
-  await flujo.restart();
-  resetBrowserStores();
-  await flujo.withApps(async apps => {
-    (global as Record<string, unknown>).__flujo_shutdown_hooks_registered = true;
-    await apps.startEnabledServers({ onlyAlwaysOn: true });
-    await flujo.part<typeof import('@/backend/services/mcp/serverRename')>('backend/services/mcp/serverRename')
-      .followServerRenames();
-    await flujo.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
-      .resumeInterruptedInstallations();
-  });
-}
-
-function encodeTool(server: string, tool: string): string {
-  return flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
-    'backend/execution/flow/handlers/toolNamespace',
-  ).encodeToolName(server, tool);
-}
-
-async function getAppConfig(name: string) {
-  return flujo.withApps(async apps => {
-    const configs = await apps.loadServerConfigs();
-    return Array.isArray(configs) ? configs.find(config => config.name === name) : undefined;
-  });
-}
+withRealAppsPage();
 
 async function makeBundleFile(bundleName: string, version: string): Promise<File> {
   const zip = new JSZip();
@@ -214,117 +80,6 @@ createInterface({ input: process.stdin }).on('line', line => {
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
   return new File([bytes as BlobPart], `${bundleName}-${version}.mcpb`, { type: 'application/octet-stream' });
 }
-
-interface MountedView {
-  unmount: () => void;
-  reload: (address?: string) => Promise<MountedView>;
-  restartAndReload: (address?: string) => Promise<MountedView>;
-}
-
-async function mountAppsPage(address = '/mcp'): Promise<MountedView> {
-  window.history.replaceState(null, '', address);
-  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
-  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
-  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
-  const { AskFlujoProvider } = require('@/frontend/contexts/AskFlujoContext') as typeof import('@/frontend/contexts/AskFlujoContext');
-  const LookOnly = (require('@/frontend/access/LookOnly') as typeof import('@/frontend/access/LookOnly')).default;
-  const AppsPage = (require('@/frontend/components/mcp/page/AppsPage') as typeof import('@/frontend/components/mcp/page/AppsPage')).default;
-
-  let view!: ReturnType<typeof render>;
-  await act(async () => {
-    view = render(
-      h(
-        I18nProvider,
-        null,
-        h(
-          ThemeProvider,
-          { theme: createAppTheme('light') },
-          h(AskFlujoProvider, null, h(LookOnly, null, h(AppsPage))),
-        ),
-      ),
-    );
-  });
-
-  const close = () => view.unmount();
-  return {
-    unmount: close,
-    async reload(nextAddress) {
-      const target = nextAddress ?? `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      close();
-      resetBrowserStores();
-      return mountAppsPage(target);
-    },
-    async restartAndReload(nextAddress) {
-      const target = nextAddress ?? `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      close();
-      await restartFlujo();
-      return mountAppsPage(target);
-    },
-  };
-}
-
-beforeAll(async () => {
-  savedHome = process.env.HOME;
-  global.IntersectionObserver = class {
-    observe() {}
-    disconnect() {}
-    unobserve() {}
-  } as unknown as typeof IntersectionObserver;
-  global.ResizeObserver = class {
-    observe() {}
-    disconnect() {}
-    unobserve() {}
-  } as unknown as typeof ResizeObserver;
-  Element.prototype.scrollIntoView = () => undefined;
-  window.scrollTo = () => undefined;
-  if (typeof Blob.prototype.text !== 'function') {
-    Blob.prototype.text = function readBlobAsText() {
-      return new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-        reader.onerror = () => reject(reader.error ?? new Error('FileReader failed'));
-        reader.readAsText(this);
-      });
-    };
-  }
-  const origAnchorClick = HTMLAnchorElement.prototype.click;
-  HTMLAnchorElement.prototype.click = function anchorClick() {
-    if (this.hasAttribute('download')) return;
-    origAnchorClick.call(this);
-  };
-  restoreMedia = stubMatchMedia(query => query.includes('min-width'));
-
-  flujo = await RealChatServer.start();
-  await flujo.withApps(async apps => {
-    (global as Record<string, unknown>).__flujo_shutdown_hooks_registered = true;
-    await apps.startEnabledServers({ onlyAlwaysOn: true });
-  });
-  rootDir = await fs.mkdtemp(path.join(flujo.inDb('..', '..'), 'everyday-apps-further-'));
-  process.env.HOME = path.join(rootDir, 'home');
-  await fs.mkdir(process.env.HOME, { recursive: true });
-});
-
-afterEach(async () => {
-  cleanup();
-  window.localStorage.clear();
-  resetBrowserStores();
-  flujo.ai.thinks = false;
-  flujo.ai.refusesWith = undefined;
-  flujo.ai.finishAll();
-  await flujo.rest();
-});
-
-afterAll(async () => {
-  cleanup();
-  restoreMedia?.();
-  await flujo.withApps(async () => {
-    await flujo.part<typeof import('@/backend/services/mcp/appInstallations')>('backend/services/mcp/appInstallations')
-      .pauseInstallations();
-    await flujo.part<typeof import('@/backend/init')>('backend/init').shutdownBackendServices('test-end');
-  });
-  await flujo.close();
-  process.env.HOME = savedHome;
-});
 
 type Row = readonly [title: string, run: () => Promise<void>];
 
@@ -1605,6 +1360,13 @@ createInterface({ input: process.stdin }).on('line', line => {
         fireEvent.click(await screen.findByRole('button', { name: 'Let an AI look at it' }));
         const findCauseBtn = await screen.findByRole('button', { name: 'Find the cause' });
 
+        // The app is tried again meanwhile -> what the person has open stays
+        const again = screen.getByRole('button', { name: 'Try again' });
+        fireEvent.click(again);
+        await waitUntil(() => again.hasAttribute('disabled'), { waitingFor: 'the app to be tried again' });
+        await waitUntil(() => !again.hasAttribute('disabled'), { waitingFor: 'the app to have failed once more' });
+        expect(findCauseBtn).toBeInTheDocument();
+
         // First attempt: AI fails once with 503 -> error is shown without crashing the page
         flujo.ai.refusesWith = '503 AI temporarily unavailable';
         fireEvent.click(findCauseBtn);
@@ -1635,6 +1397,7 @@ createInterface({ input: process.stdin }).on('line', line => {
         const tokenField = await screen.findByLabelText('REPORT_TOKEN');
         fireEvent.change(tokenField, { target: { value: 'tok-live-77' } });
         fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+        await waitUntil(() => !screen.queryByRole('button', { name: 'Save' }), { waitingFor: 'the key to be saved' });
 
         // 3. App is now healthy -> unfold abilities and run make_report right on AppsPage!
         fireEvent.click(await screen.findByRole('button', { name: 'What it can do, one by one' }));

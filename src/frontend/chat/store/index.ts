@@ -379,8 +379,7 @@ export function createChatStore(
 
     leaveOut: talk.leaveOut,
     findInChat: api.findInChat,
-    firstToTakeOut: talk.firstToTakeOut,
-    previewGoBack: api.previewGoBack,
+    previewGoBack: talk.previewGoBack,
     goBack: talk.goBack,
     branchChat: talk.branchChat,
     sendCorrected: talk.sendCorrected,

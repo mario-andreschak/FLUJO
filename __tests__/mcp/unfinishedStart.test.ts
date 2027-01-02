@@ -1,4 +1,4 @@
-/** An app that is still trying to start stops trying as soon as nobody wants it like that (real programs, real service). */
+/** An app that is still trying to start stops trying as soon as nobody wants it like that, and one that runs starts again with new settings (real programs, real service). */
 import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -15,7 +15,20 @@ import { useTemporaryDataDir } from '../accounts/helpers';
 import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
-jest.mock('@/backend/services/mcp/runtimeHomeIsolation', () => ({ resolveRuntimeHomeIsolation: async () => false }));
+/** Who starts an app or looks whether it runs waits here, with the settings it has read. */
+let mockLooking: { arrived: number; goOn: Promise<void> };
+jest.mock('@/backend/services/mcp/runtimeHomeIsolation', () => ({
+  resolveRuntimeHomeIsolation: async () => { mockLooking.arrived += 1; await mockLooking.goOn; return false; },
+}));
+/** A call with this argument waits here, when it has the app and is not yet sent to it. */
+let mockCalling: { arrived: number; goOn: Promise<void> };
+jest.mock('@/backend/utils/resolveGlobalVars', () => {
+  const actual = jest.requireActual<typeof import('@/backend/utils/resolveGlobalVars')>('@/backend/utils/resolveGlobalVars');
+  return { ...actual, resolveGlobalVars: async (...given: Parameters<typeof actual.resolveGlobalVars>) => {
+    if (given[0] && typeof given[0] === 'object' && 'holds' in given[0]) { mockCalling.arrived += 1; await mockCalling.goOn; }
+    return actual.resolveGlobalVars(...given);
+  } };
+});
 
 /** Far less than an app has to answer (80 seconds), and enough for a busy computer. */
 const AT_ONCE_MS = 15_000;
@@ -44,6 +57,8 @@ async function atOnce<T>(work: Promise<T>): Promise<T> {
 }
 
 beforeEach(async () => {
+  mockLooking = { arrived: 0, goOn: Promise.resolve() };
+  mockCalling = { arrived: 0, goOn: Promise.resolve() };
   data = await useTemporaryDataDir();
   pidFile = path.join(process.env.FLUJO_DATA_DIR!, 'started');
   _resetLifecycleForTests();
@@ -148,4 +163,52 @@ it('of an address that never answers is deleted at once, too', async () => {
   await attempt;
   silent.closeAllConnections();
   await new Promise(resolve => { silent.close(resolve); });
+});
+
+describe('an app that runs and gets other settings', () => {
+  /** Everybody who comes to a place from now on waits there until `goOn`. */
+  const hold = (place: { arrived: number; goOn: Promise<void> }) => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    Object.assign(place, { arrived: 0, goOn: promise });
+    return { goOn: resolve, somebodyWaits: () => waitUntil(() => place.arrived > 0) };
+  };
+  const pidOf = async (name: string, args: Record<string, unknown> = {}) => {
+    const { success, data: result, error } = await service.callTool(name, 'wait', args);
+    if (!success) throw new Error(error);
+    return Number((result as { content: { text: string }[] }).content[0].text);
+  };
+  const isSaved = (name: string, folder: string) => waitUntil(async () =>
+    (await service.loadServerConfigs() as MCPServerConfig[]).some(saved => saved.name === name && saved.folder === folder));
+
+  beforeEach(async () => { await service.updateServerConfig('notes', app('waitingStdioServer.mjs'), { add: true }); });
+
+  it.each(['notes', 'diary'])('runs as %s with settings that are saved while somebody looks whether it runs', async name => {
+    const before = await pidOf('notes');
+    const { goOn, somebodyWaits } = hold(mockLooking);
+    const looking = service.connectServer('notes');
+    await somebodyWaits();
+    const saving = service.updateServerConfig('notes', { name, folder: 'Mine', args: [path.join(__dirname, 'fixtures', 'waitingStdioServer.mjs'), 'again'] });
+    await isSaved(name, 'Mine');
+    goOn();
+
+    expect(await looking).toEqual({ success: true });
+    expect(await saving).toMatchObject({ name });
+    expect(await service.getServerStatus(name)).toEqual(expect.objectContaining({ status: 'connected' }));
+    expect(await started()).toEqual([before, await pidOf(name)]);
+    await waitUntil(() => !isRunning(before));
+  });
+
+  it('answers a call that began before, and the next one with its new settings', async () => {
+    const before = await pidOf('notes');
+    const { goOn, somebodyWaits } = hold(mockCalling);
+    const calling = pidOf('notes', { holds: true });
+    await somebodyWaits();
+    await service.updateServerConfig('notes', { name: 'diary', args: [path.join(__dirname, 'fixtures', 'waitingStdioServer.mjs'), 'again'] });
+    expect(await pidOf('notes')).not.toBe(before);
+    goOn();
+
+    expect(await calling).toBe(before);
+    expect(await started()).toEqual([before, await pidOf('diary')]);
+    await waitUntil(() => !isRunning(before));
+  });
 });

@@ -13,7 +13,7 @@
  *
  * The registry records behind these URLs are fetched once at FLUJO startup
  * (and via the Spotlight tab's Refresh button) and cached in
- * db/spotlight_servers.json — the tab itself never hits the registry.
+ * db/spotlight_servers.json. "Add an app" shows that list.
  */
 
 export interface SpotlightSource {

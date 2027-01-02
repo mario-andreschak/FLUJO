@@ -35,6 +35,7 @@ export default function PickField({ options, value, onPick, placeholder, disable
   const { t } = useI18n();
   return (
     <Autocomplete
+      fullWidth
       options={[...options ?? [], ...(action ? [{ id: ACTION, name: action.label }] : [])]}
       getOptionValue={({ id }) => id}
       value={options?.some(({ id }) => id === value) ? value : null}
@@ -60,7 +61,7 @@ export default function PickField({ options, value, onPick, placeholder, disable
           </Typography>
         </li>
       )}
-      renderInput={params => <Field {...params} {...field} placeholder={placeholder} />}
+      renderInput={params => <Field {...params} {...field} placeholder={options ? placeholder : t('common.loading')} />}
     />
   );
 }

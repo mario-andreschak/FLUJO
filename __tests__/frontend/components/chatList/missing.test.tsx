@@ -77,6 +77,44 @@ describe('an agent that others need was deleted', () => {
     expect(screen.queryByText(/^Changed to/)).not.toBeInTheDocument();
   });
 
+  const terra: MissingThing = {
+    kind: 'ai', id: 'terra', automations: ['Morning'], agents: ['Boss', 'Mail reader'], suggested: 'gpt-6.1-terra',
+    others: [{ id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' }, { id: 'gpt-6-astra', name: 'GPT-6 Astra' }],
+  };
+  const TERRA = '“gpt-5.6-terra” is not offered any more';
+  const openTerra = async (facts: Partial<Matter> = {}, machine?: MatterMachine) => {
+    const server = await open({ title: 'gpt-5.6-terra', options: terra, actions: ['replace', 'let-rest'], ...facts }, machine);
+    fireEvent.click(linkOf('gpt-5.6-terra'));
+    await pass();
+    return server;
+  };
+
+  it('is an AI whose model is gone: one click gives all that uses it the one most like it', async () => {
+    const server = await openTerra();
+    const said = within(screen.getByRole('region', { name: TERRA }));
+    expect(said.getByText('3 agents and automations use this AI and cannot work')).toBeInTheDocument();
+    expect(said.getByText('Morning, Boss, and Mail reader')).toBeInTheDocument();
+    await click('Use GPT-6.1 Terra');
+    expect(server.given.get(REPORT)).toEqual({ action: 'replace', value: 'gpt-6.1-terra' });
+    expect(shownNames()).toEqual(['Shop']);
+  });
+
+  it('is an AI whose model is gone: any other model of the service can be chosen', async () => {
+    const server = await openTerra();
+    await click('Choose another model');
+    fireEvent.change(screen.getByRole('combobox', { name: 'The model to use instead' }), { target: { value: 'astra' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'GPT-6 Astra' }));
+    await pass();
+    expect(server.given.get(REPORT)).toEqual({ action: 'replace', value: 'gpt-6-astra' });
+  });
+
+  it('leads to the settings of the AI when nobody knows what else its service has', async () => {
+    await openTerra({ options: { ...terra, automations: [], agents: [], others: [], suggested: undefined }, actions: ['let-rest'] });
+    const said = within(screen.getByRole('region', { name: TERRA }));
+    expect(said.getByText('It cannot answer in chats any more')).toBeInTheDocument();
+    expect(said.getByRole('link', { name: 'Open the AI' })).toHaveAttribute('href', '/models?edit=terra');
+  });
+
   it('is a person whose automations wait: what helps stands there, and somebody else can let them go on', async () => {
     const person = { kind: 'starter' as const, id: 'u_anna', automations: ['Morning', 'Noon'], agents: [], others: [] };
     const server = await open({ title: 'Anna', options: person, actions: ['take-over', 'let-rest'] });

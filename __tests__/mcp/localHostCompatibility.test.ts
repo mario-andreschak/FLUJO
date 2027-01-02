@@ -44,7 +44,8 @@ it('keeps a running app when only the way FLUJO is reached changes', async () =>
   const transport = { start: jest.fn(async () => undefined) };
   attachLocalHostLaunch(transport, mockConfig, { isolateRuntimeHome: false });
   process.env.FLUJO_EXPOSURE_MODE = 'network';
-  await expect(getLocalHostLaunch(transport)!.assertCurrent(mockConfig)).resolves.toBeUndefined();
+  await expect(getLocalHostLaunch(transport)!.startedWith(mockConfig)).resolves.toBe(true);
+  expect(() => getLocalHostLaunch(transport)!.assertAllowed(mockConfig)).not.toThrow();
 });
 
 it.each([
@@ -61,16 +62,33 @@ it('does not downgrade an explicit server profile', () => {
   expect(localHostMcpAllowed({ ...mockConfig, isolation: {} })).toBe(false);
 });
 
-it('allows dispatch only from its captured local transport and current launch config', async () => {
+it('lets a call end on a connection whose app has other settings meanwhile, and knows that it has', async () => {
   const transport = { start: jest.fn(async () => undefined) };
   const close = jest.fn(async () => undefined);
   attachLocalHostLaunch(transport, mockConfig, { isolateRuntimeHome: false });
   const wrapper = { __flujoInnerTransport: transport };
-  expect(getLocalHostLaunch(wrapper)).toBeDefined();
   const client = { transport: wrapper, close } as unknown as Client;
   await expect(assertMcpIsolationDispatch(client, mockConfig.name)).resolves.toBeUndefined();
+  await expect(getLocalHostLaunch(wrapper)!.startedWith(mockConfig)).resolves.toBe(true);
   mockConfig.args = ['different-server.js'];
-  await expect(assertMcpIsolationDispatch(client, mockConfig.name)).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
+  await expect(assertMcpIsolationDispatch(client, mockConfig.name)).resolves.toBeUndefined();
+  await expect(getLocalHostLaunch(wrapper)!.startedWith(mockConfig)).resolves.toBe(false);
+  expect(close).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['was switched off', { disabled: true }],
+  ['is to run isolated', { isolation: {} }],
+  ['needs an approval', { trustedHost: {} }],
+  ['is another app', { name: 'another-app' }],
+])('refuses a call on the connection of an app that %s since', async (_since, change) => {
+  const transport = { start: jest.fn(async () => undefined) };
+  const close = jest.fn(async () => undefined);
+  attachLocalHostLaunch(transport, mockConfig, { isolateRuntimeHome: false });
+  const name = mockConfig.name;
+  mockConfig = { ...mockConfig, ...change } as MCPStdioConfig;
+  await expect(assertMcpIsolationDispatch({ transport, close } as unknown as Client, name)).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
+  await expect(getLocalHostLaunch(transport)!.startedWith(mockConfig)).resolves.toBe(false);
   expect(close).toHaveBeenCalledTimes(1);
 });
 
@@ -79,17 +97,16 @@ it('compares a secret env by its resolved value, as it was launched', async () =
   const launched = { ...mockConfig, env: { FLY_API_TOKEN: 'resolved-secret' } };
   const transport = { start: jest.fn(async () => undefined) };
   attachLocalHostLaunch(transport, launched, { isolateRuntimeHome: false });
-  const client = { transport, close: jest.fn(async () => undefined) } as unknown as Client;
-  await expect(assertMcpIsolationDispatch(client, mockConfig.name)).resolves.toBeUndefined();
+  await expect(getLocalHostLaunch(transport)!.startedWith(mockConfig)).resolves.toBe(true);
   mockConfig.env = { FLY_API_TOKEN: { value: 'encrypted:rotated', metadata: { isSecret: true } } } as unknown as MCPStdioConfig['env'];
-  await expect(assertMcpIsolationDispatch(client, mockConfig.name)).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
+  await expect(getLocalHostLaunch(transport)!.startedWith(mockConfig)).resolves.toBe(false);
 });
 
 it('revokes a local transport when a protected profile is selected', async () => {
   const transport = { start: jest.fn(async () => undefined) };
   attachLocalHostLaunch(transport, mockConfig, { isolateRuntimeHome: false });
   process.env.FLUJO_OWNER_AUTH_FILE = 'selected-policy';
-  await expect(getLocalHostLaunch(transport)!.assertCurrent(mockConfig)).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
+  expect(() => getLocalHostLaunch(transport)!.assertAllowed(mockConfig)).toThrow(expect.objectContaining({ code: 'HOST_CONSENT_REQUIRED' }));
   await expect(transport.start()).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
 });
 

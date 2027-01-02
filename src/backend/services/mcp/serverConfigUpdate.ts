@@ -4,6 +4,7 @@ import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } fr
 import { maySeeStoredKeys } from '../accounts/workspaceAdminStep';
 import { mayStartHostProgram } from '../accounts/hostAccess';
 import { runWithoutAccountPrincipal } from '../accounts/context';
+import { setTimeout } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
@@ -63,8 +64,18 @@ export type ServerConfigUpdateHost = {
  * `createOnly`: the same, but refuse a name already in use (409) instead of changing that server.
  * `addBeside`: always add a server; when its name is in use, it gets a free `name-2`, and what the person called it stays as `givenName`.
  * `beforeChange`: called when it is this save's turn; when it throws, nothing is saved.
+ * `startsMeanwhile`: answers once the change is saved, also when the app takes long to start. Its status says how that ends.
  */
-export type UpdateServerConfigOptions = { readonly add?: boolean; readonly createOnly?: boolean; readonly addBeside?: boolean; readonly beforeChange?: () => Promise<void> };
+export type UpdateServerConfigOptions = {
+  readonly add?: boolean;
+  readonly createOnly?: boolean;
+  readonly addBeside?: boolean;
+  readonly beforeChange?: () => Promise<void>;
+  readonly startsMeanwhile?: boolean;
+};
+
+/** Most apps run by then, and the answer comes with an app that works. */
+const QUICK_START_MS = 1_000;
 
 /** What a page adds to an app while showing it. None of it belongs to the saved config. */
 const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth', 'tools', 'path'];
@@ -87,12 +98,15 @@ const startsDifferently = (before: MCPServerConfig, after: MCPServerConfig) =>
   (Object.keys({ ...before, ...after }) as (keyof MCPServerConfig)[])
     .some((field) => !NEEDS_NO_START.has(field) && !isDeepStrictEqual(before[field], after[field]));
 
-/** An app that is still trying to start with what it was before gives up at once. */
+/**
+ * An attempt that began before the change knows the app as it was, so another one follows it. An app that is still
+ * trying to start gives up at once; one that runs is only looked at, and that ends by itself.
+ */
 async function endOutdatedStart(host: ServerConfigUpdateHost, before: MCPServerConfig, after: MCPServerConfig): Promise<void> {
   const runtime = peekRuntime(after.name);
-  if (!runtime?.connectPromise || host.getClient(after.name) || !startsDifferently(before, after)) return;
+  if (!runtime?.connectPromise || !startsDifferently(before, after)) return;
   runtime.endConnect?.abort(APP_CHANGED);
-  await host.disconnectServer(after.name);
+  if (!host.getClient(after.name)) await host.disconnectServer(after.name);
 }
 
 /**
@@ -120,6 +134,13 @@ export async function updateServerConfig(
   const { config, updatedConfig, isRename, effectiveRootsChanged, startsAgainWithNewName } = saved;
   forgetRetiringServer(updatedConfig.name);
 
+  const connectAsSaved = async () => {
+    const connecting = host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
+    if (!options.startsMeanwhile) return connecting;
+    connecting.catch((error: unknown) => log.warn(`Saved ${updatedConfig.name}, but could not start it`, error));
+    await Promise.race([connecting, setTimeout(QUICK_START_MS, undefined, { ref: false })]);
+  };
+
   // Remote and Registry package servers have no clone step, so create their
   // managed root explicitly. A failure here must never block the config update.
   await host.ensureManagedServerRootDir(updatedConfig);
@@ -138,12 +159,11 @@ export async function updateServerConfig(
         throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
       }
     }
-    const reconnect = () => host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
     const startedByFlujo = wasRunning && updatedConfig.transport === 'stdio' && !(await mayStartHostProgram());
-    if (wasRunning || needsStart(updates)) await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
+    if (wasRunning || needsStart(updates)) await (startedByFlujo ? runWithoutAccountPrincipal(connectAsSaved) : connectAsSaved());
   } else if (!Object.keys(updates).every((field) => field === 'name') && (host.getClient(updatedConfig.name) || needsStart(updates))) {
     await endOutdatedStart(host, config, updatedConfig);
-    await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
+    await connectAsSaved();
   }
 
   if (isRename || (config.alwaysOn === true) !== (updatedConfig.alwaysOn === true)) {

@@ -107,6 +107,12 @@ const changesRow = new Set<ExecutionEvent['type']>([
 
 const copy = <Value>(value: Value): Value => JSON.parse(JSON.stringify(value)) as Value;
 
+function placeOf(messages: readonly FlujoChatMessage[], messageId: string): number {
+  const place = messages.findIndex(({ id }) => id === messageId);
+  if (place < 0) throw new StandInApiError('This message is gone.', 404);
+  return place;
+}
+
 export class StandInServer {
   pingEvery = 15_000;
   /** How far the clock of the server is ahead of the one of the device. */
@@ -308,8 +314,7 @@ export class StandInServer {
   previewGoBack(chatId: string, messageId: string): RevertPreview {
     const { messages, run } = this.chat(chatId);
     if (run) throw new StandInApiError('Wait for the conversation to stop before restoring it', 409);
-    const from = messages.findIndex(({ id }) => id === messageId);
-    if (from < 0) throw new StandInApiError('This message is gone.', 404);
+    const from = placeOf(messages, messageId);
     return {
       messageId,
       previewId: `${messageId}:${messages.length}`,
@@ -353,7 +358,7 @@ export class StandInServer {
     const { title } = this.row(chatId);
     this.addChat({
       id, title: `${title} 2`, setup, source: 'chat', branchOf: { chat: chatId, title },
-      messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)),
+      messages: copy(messages.slice(0, placeOf(messages, messageId) + 1)),
     });
     return id;
   }
@@ -361,8 +366,7 @@ export class StandInServer {
   correctMessage(chat: string, message: string, id: string, again?: boolean): string {
     if (this.chats.has(id)) return id;
     const { messages, setup } = this.chat(chat);
-    const index = messages.findIndex(known => known.id === message);
-    if (index < 0) throw new StandInApiError('This message is gone.', 404);
+    const index = placeOf(messages, message);
     const { title, versions = [{ chat }], automation, parentConversationId } = this.row(chat);
     const before = copy(messages.slice(0, index));
     if (automation || parentConversationId) {

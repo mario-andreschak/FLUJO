@@ -94,6 +94,10 @@ server must give the same answer again to a request it has already carried out.
 
 Changes of one kind on one chat go out one after the other. As long as the first
 message of a new chat is on its way, a name, marks and deleting wait behind it.
+Going back and its "Undo" share the lane of the messages. Whatever looks at the
+talk to do something with it (the preview of going back, going on in another
+chat, a corrected message) waits for that lane first: an "Undo" on its way
+brings back the messages it needs.
 
 Stop never waits. It names the work the person saw (`StopChat`), because it may
 be asked again much later: the server ends that work or does nothing, and never

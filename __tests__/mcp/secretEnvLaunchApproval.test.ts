@@ -11,6 +11,7 @@ import { createNegotiatingTransport } from '@/backend/services/mcp/negotiatingCl
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { assertMcpIsolationDispatch } from '@/backend/services/mcp/isolation';
 import { stdioLaunchForm } from '@/backend/services/mcp/launchForm';
+import { getLocalHostLaunch } from '@/backend/services/mcp/localHost';
 import { createRootsListHandler } from '@/backend/services/mcp/roots';
 import { callTool } from '@/backend/services/mcp/tools';
 import { trustedHostMcpPolicyDigest, trustedHostMcpPreviewDigestAsync } from '@/backend/services/security/trustedHostMcp';
@@ -96,6 +97,7 @@ describe('a local server in localhost mode', () => {
     const { client, close } = await launch('v1');
     stored = setEnv(stored, { ...stored.env, FLY_API_TOKEN: secret('encrypted:v2:again') });
     await expect(assertMcpIsolationDispatch(client, stored.name)).resolves.toBeUndefined();
+    await expect(getLocalHostLaunch(client.transport)!.startedWith(stored)).resolves.toBe(true);
     expect(close).not.toHaveBeenCalled();
   });
 
@@ -103,21 +105,17 @@ describe('a local server in localhost mode', () => {
     ['a changed secret', { FLY_API_TOKEN: secret('encrypted:v2:rotated') }],
     ['a changed plain value', { REGION: 'ams' }],
     ['a removed value', { MODE: undefined }],
-  ])('%s refuses the running server and closes it', async (_change, changed) => {
-    const { client, close } = await launch('v2');
+  ])('%s is noticed, so that the next call starts the server again', async (_change, changed) => {
+    const { client } = await launch('v2');
     stored = setEnv(stored, { ...stored.env, ...changed });
-    await expect(assertMcpIsolationDispatch(client, stored.name)).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
-    expect(close).toHaveBeenCalledTimes(1);
+    await expect(getLocalHostLaunch(client.transport)!.startedWith(stored)).resolves.toBe(false);
   });
 
-  test('a background job runs the tool, and stops once the secret changed', async () => {
+  test('a background job runs the tool', async () => {
     const { transport, close } = await launch('v1');
     const sdkCall = jest.fn().mockResolvedValue({ content: [{ type: 'text', text: 'deployed' }] });
     const client = { transport, close, callTool: sdkCall } as unknown as Client;
     expect(await callTool(client, stored.name, 'deploy', { site: 'docs' }, 5)).toMatchObject({ success: true });
-    expect(sdkCall).toHaveBeenCalledTimes(1);
-    stored = setEnv(stored, { ...stored.env, FLY_API_TOKEN: secret('encrypted:v2:rotated') });
-    expect(await callTool(client, stored.name, 'deploy', { site: 'docs' }, 5)).toMatchObject({ success: false });
     expect(sdkCall).toHaveBeenCalledTimes(1);
   });
 

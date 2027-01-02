@@ -1,4 +1,4 @@
-// What was deleted although automations or agents need it, and whose rights automations miss, as matters for the person.
+// What was deleted although automations or agents need it, whose rights automations miss, and which AIs have a model that is gone, as matters for the person.
 import groupBy from 'lodash/groupBy';
 import isEqual from 'lodash/isEqual';
 import uniq from 'lodash/uniq';
@@ -9,6 +9,7 @@ import { flowService } from '@/backend/services/flow';
 import { findUsesOfMissingFlows, needingAnotherFlow, putBackHelpers, replaceMissingFlow } from '@/backend/services/flow/flowDeletion';
 import { shownNameOf } from '@/backend/services/fleet/shownServerName';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
+import { findGoneModels, putModelBack, switchModel } from '@/backend/services/model/goneModels';
 import { findAutomationsOfMissingApps, needingAnotherApp, replaceMissingApp } from '@/backend/services/mcp/serverDeletion';
 import { deletedAgentsWithMemory } from '@/backend/services/scheduler/agentsInTrash';
 import { readTrashItems, TRASH_RETENTION_MS, type TrashEntry } from '@/backend/services/trash';
@@ -19,10 +20,11 @@ import type { GoneKind, GoneThing } from '@/shared/types/gone';
 import {
   MISSING, matterOfMissing, type Matter, type MatterAnswer, type MatterOptions, type ChangedPlaces, type MissingThing,
 } from '@/shared/types/chatPage';
-import { agentsWithMemoryOf, awaitedAgentWithMemory, isPersonaControlledPlannedExecution, type FlowEventTriggerConfig, type PlannedExecution } from '@/shared/types/plannedExecution';
+import { agentsWithMemoryOf, aisOfAutomation, awaitedAgentWithMemory, isPersonaControlledPlannedExecution, type FlowEventTriggerConfig, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
+import { stepModelIds } from '@/utils/shared/flowModelBoundary';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import type { AnswerOutcome } from './answerPendingInput';
@@ -31,9 +33,12 @@ const log = createLogger('backend/services/pendingInputs/missingThings');
 
 type Kind = MissingThing['kind'];
 
-interface Missing extends Pick<MissingThing, 'kind' | 'id' | 'automations' | 'agents'> {
-  /** Of a person, who is in no trash. */
+interface Missing extends Pick<MissingThing, 'kind' | 'id' | 'automations' | 'agents' | 'suggested'> {
+  /** Of a person or an AI, which are in no trash. */
   name?: string;
+  /** Where it is known already: since when, and what can take its place. */
+  since?: number;
+  others?: MissingThing['others'];
   /** What names each place that needs it, for a person who lets them rest. */
   places: string[];
   /** Agents with memory are only for the person at this computer. */
@@ -68,6 +73,7 @@ type AtRest = Record<string, string[]>;
 
 const GONE_KIND = { agent: 'agent', 'agent-with-memory': 'memory', app: 'app' } satisfies Partial<Record<Kind, GoneKind>>;
 
+const isStillHere = (kind: Kind): kind is 'starter' | 'owner' | 'ai' => isPerson(kind) || kind === 'ai';
 const isPerson = (kind: Kind): kind is 'starter' | 'owner' => kind === 'starter' || kind === 'owner';
 
 async function scheduler() {
@@ -123,11 +129,27 @@ async function automationsWithoutTheirRights(): Promise<Missing[]> {
   }));
 }
 
+/** The AIs whose service does not have their model any more, with all that uses them. An AI that nothing uses is chosen in chats. */
+async function aisWithoutTheirModel(): Promise<Missing[]> {
+  const gone = await findGoneModels();
+  if (!gone.length) return [];
+  const [flows, executions] = await Promise.all([flowService.loadFlows(), scheduler().then((service) => service.listConfigs())]);
+  return gone.map(({ model: { id, name, displayName }, since, others, suggested }) => {
+    const agents = flows.filter(({ nodes }) => nodes.some(({ type, data }) => stepModelIds(data?.type ?? type, data?.properties).includes(id)));
+    const automations = executions.filter((execution) => execution.enabled && aisOfAutomation(execution).includes(id));
+    return {
+      kind: 'ai', id, name: displayName || name, since, others, suggested, onlyHere: false,
+      automations: automations.map((execution) => execution.name), agents: agents.map((flow) => flow.name),
+      places: [`ai:${id}:${name}`, ...agents.map((flow) => `agent:${flow.id}`), ...automations.map((execution) => `automation:${execution.id}`)],
+    };
+  });
+}
+
 const byName = (left: { name: string }, right: { name: string }) => left.name.localeCompare(right.name);
 
 /** What can take the place of something that is missing. */
 async function othersFor(kind: Kind): Promise<MissingThing['others']> {
-  if (isPerson(kind)) return [];
+  if (isStillHere(kind)) return [];
   if (kind === 'app') {
     const configs = await loadServerConfigs();
     const on = Array.isArray(configs) ? configs.filter(({ disabled }) => !disabled) : [];
@@ -142,12 +164,12 @@ const changeAtRest = (change: (atRest: AtRest) => AtRest) => runInWriteChain(Sto
   saveItem(StorageKey.MISSING_THINGS_AT_REST, change(await readAtRest())));
 
 const allMissing = async (): Promise<Missing[]> => (await Promise.all([
-  missingAgents(), missingAgentsWithMemory(), missingApps(), automationsWithoutTheirRights(),
+  missingAgents(), missingAgentsWithMemory(), missingApps(), automationsWithoutTheirRights(), aisWithoutTheirModel(),
 ])).flat();
 
 /** What it is called, and since when it is gone and where it can come back from, as far as FLUJO still knows. */
 const goneAs = async ({ kind, id, name }: Pick<Missing, 'kind' | 'id' | 'name'>, trash?: readonly TrashEntry[]): Promise<Omit<GoneThing, 'kind' | 'id'>> =>
-  isPerson(kind) ? { name: name ?? '' } : goneThing(GONE_KIND[kind], id, trash);
+  isStillHere(kind) ? { name: name ?? '' } : goneThing(GONE_KIND[kind], id, trash);
 
 /** Since when each thing is missing. The trash forgets that after a while, and never knew it of what was not deleted here. */
 type Since = Record<string, number>;
@@ -164,14 +186,14 @@ export async function missingMatters(): Promise<{ matters: Matter[]; onlyHere: R
   const since = await loadItem<Since>(StorageKey.MISSING_THINGS_SINCE, {});
   const sinceNow: Since = Object.fromEntries(Object.entries(since).filter(([id]) => missing.has(id)));
   const others = new Map<Kind, ReturnType<typeof othersFor>>();
-  const matters = await Promise.all(open.map(async ([id, { places: _places, onlyHere: _onlyHere, name, ...thing }]): Promise<Matter> => {
+  const matters = await Promise.all(open.map(async ([id, { places: _places, onlyHere: _onlyHere, name, since: knownSince, others: known, ...thing }]): Promise<Matter> => {
     const gone = await goneAs({ ...thing, name }, trash);
     if (!others.has(thing.kind)) others.set(thing.kind, othersFor(thing.kind));
-    sinceNow[id] = gone.deletedAt ?? since[id] ?? Date.now();
-    const options = { ...thing, others: await others.get(thing.kind)! } satisfies MatterOptions['missing'];
+    sinceNow[id] = knownSince ?? gone.deletedAt ?? since[id] ?? Date.now();
+    const options = { ...thing, others: known ?? await others.get(thing.kind)! } satisfies MatterOptions['missing'];
     return {
       id, kind: 'missing', source: 'automation', chat: id, title: gone.name || (thing.kind === 'app' ? thing.id : ''),
-      text: `Needed by: ${[...thing.automations, ...thing.agents].join(', ')}`, options,
+      text: thing.automations.length + thing.agents.length > 0 ? `Needed by: ${[...thing.automations, ...thing.agents].join(', ')}` : '', options,
       actions: [
         ...(thing.kind === 'starter' ? ['take-over'] : []), ...(options.others.length > 0 ? ['replace'] : []),
         ...(gone.trashId ? ['bring-back'] : []), 'let-rest',
@@ -204,15 +226,25 @@ async function replaceAgentWithMemory(id: string, personaId: string): Promise<Re
   return replaced;
 }
 
+async function switchAi(id: string, other: string): Promise<Replaced | undefined> {
+  const gone = (await findGoneModels()).find(({ model }) => model.id === id);
+  if (!gone) return undefined;
+  const name = gone.model.displayName || gone.model.name;
+  const switched = await switchModel(gone.model, other);
+  return 'error' in switched ? { automations: [], agents: [], putBack: [], error: switched.error }
+    : { automations: [], agents: [], ais: [name], putBack: [{ kind: 'ai', id, name, ...switched }] };
+}
+
 const isMissing = async (matterId: string) => (await allMissing()).find((missing) => matterOfMissing(missing) === matterId);
 
 async function giveAnother({ kind, id }: Missing, other: string): Promise<Replaced | undefined> {
   if (kind === 'app') return replaceMissingApp(id, other);
+  if (kind === 'ai') return switchAi(id, other);
   return kind === 'agent' ? replaceMissingFlow(id, other, await currentSharedEditor()) : replaceAgentWithMemory(id, other);
 }
 
-const changedBy = ({ automations, agents }: ChangedPlaces): { changed?: ChangedPlaces } =>
-  automations.length + agents.length > 0 ? { changed: { automations, agents } } : {};
+const changedBy = ({ automations, agents, ais }: ChangedPlaces): { changed?: ChangedPlaces } =>
+  automations.length + agents.length + (ais?.length ?? 0) > 0 ? { changed: { automations, agents, ...(ais ? { ais } : {}) } } : {};
 
 /** What an earlier try with the same one changed before it had to stop belongs to it. */
 const replace = (thing: Missing, other: string): Promise<AnswerOutcome> => runInWriteChain(StorageKey.MISSING_THINGS_REPLACED, async () => {
@@ -236,6 +268,7 @@ async function putOneBack(change: PutBack): Promise<boolean> {
     case 'automation': return (await scheduler()).putBack(change.before, change.changed);
     case 'memory': return putBackComposition(change);
     case 'agent': return putBackHelpers(change, await currentSharedEditor());
+    case 'ai': return putModelBack(change.id, change);
   }
 }
 
