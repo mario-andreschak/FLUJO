@@ -112,21 +112,6 @@ describe('guided model bundles', () => {
     expect(models[1]).toMatchObject({ displayName: 'Antigravity Future Gemini', ApiKey: 'key' });
   });
 
-  it('normalizes an Ollama server root to its OpenAI-compatible endpoint', () => {
-    const [model] = buildGuidedModels({
-      kind: 'ollama',
-      ollamaModel: 'qwen2.5:7b',
-      ollamaUrl: 'http://localhost:11434/',
-    });
-
-    expect(model).toMatchObject({
-      name: 'qwen2.5:7b',
-      provider: 'ollama',
-      baseUrl: 'http://localhost:11434/v1',
-      ApiKey: 'ollama',
-    });
-  });
-
   it('creates an Azure deployment model with its endpoint and API version', () => {
     const [model] = buildGuidedModels({
       kind: 'azure',

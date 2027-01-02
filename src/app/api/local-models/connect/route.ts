@@ -1,22 +1,20 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
-import { findOllama, withWholeContext } from '@/backend/services/ollama';
-import { roomForAis } from '@/backend/services/ollama/capability';
+import { connectLocalAi } from '@/backend/services/ollama/connect';
+import { sanitizeModelForFrontend } from '@/app/api/model/frontend-model-adapter';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { isOnThisComputer } from '@/utils/paths';
 
-const log = createLogger('app/api/local-models/whole-context/route');
+const log = createLogger('app/api/local-models/connect/route');
 
 export const runtime = 'nodejs';
 
 const MODEL_NAME = /^[a-zA-Z0-9._:/-]{1,200}$/;
 
 /**
- * POST /api/local-models/whole-context { model } makes an installed model start with the whole context FLUJO works
- * with and answers with the name to use from then on, and with `passedOnTo` when Ollama lets another host answer. Downloads
- * nothing.
+ * POST /api/local-models/connect { model } puts an installed model into the list of AI models, with the whole context
+ * FLUJO works with, and answers with it. Downloads nothing.
  */
 async function POST_handler(request: NextRequest) {
   const locked = await assertUnlocked();
@@ -28,10 +26,9 @@ async function POST_handler(request: NextRequest) {
     return NextResponse.json({ error: 'Missing or invalid model name' }, { status: 400 });
   }
   try {
-    const url = await findOllama();
-    return NextResponse.json({ ...await withWholeContext(url, model, isOnThisComputer(url) ? await roomForAis() : undefined), url });
+    return NextResponse.json(sanitizeModelForFrontend(await connectLocalAi(model)));
   } catch (error) {
-    log.warn('A local model could not be prepared', error);
+    log.warn('A local model could not be connected', error);
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
   }
 }

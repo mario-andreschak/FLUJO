@@ -1,6 +1,6 @@
 import type OpenAI from 'openai';
 import { demandedToolMessage, leftOutToolLabels, withLeftOutToolsNote, type LeftOutTool } from '../leftOutTools';
-import { mustAnswerInJson, mustCallTool, runsOneModel, settingsWithoutEffect, withWordsForModel } from '../requestSettings';
+import { jsonFormat, mustCallTool, runsOneModel, settingsWithoutEffect, withWordsForModel, type AnswerFormat } from '../requestSettings';
 import { providerCallOf, providerCallOutput, providerToolKind, providerToolName, providerToolSchema } from './providerTools';
 import { customToolArguments, ToolBindings } from './toolBindings';
 import { ResponsesRequestError, type ResponseEcho } from './wire';
@@ -23,6 +23,8 @@ export interface TranslatedResponsesRequest {
     temperature?: number;
     max_tokens?: number;
     tools?: ChatFunctionTool[];
+    response_format?: AnswerFormat;
+    reasoning_effort?: unknown;
   };
   bindings: ToolBindings;
   echo: ResponseEcho;
@@ -51,10 +53,11 @@ const SKIPPED_HISTORY_ITEMS = new Set([
 ]);
 const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
 const SETTINGS: ReadonlySet<string> = new Set([
-  'input', 'instructions', 'max_output_tokens', 'metadata', 'model', 'previous_response_id',
+  'input', 'instructions', 'max_output_tokens', 'metadata', 'model', 'previous_response_id', 'reasoning',
   'stream', 'temperature', 'text', 'tool_choice', 'tools',
 ]);
 const TEXT_SETTINGS: ReadonlySet<string> = new Set(['format']);
+const REASONING_SETTINGS: ReadonlySet<string> = new Set(['effort']);
 const PLAIN_TEXT = { type: 'text' };
 
 function isObject(value: unknown): value is JsonObject {
@@ -471,6 +474,7 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   const { tools, calls } = chosenTools(body.tool_choice, converted.tools, bindings);
   const isDirect = runsOneModel(model);
   const format = jsonFormatOf(body.text);
+  const effort = isDirect && isObject(body.reasoning) ? body.reasoning.effort : undefined;
   const ignoredTools = leftOutToolLabels(converted.leftOut);
 
   const temperature = finiteNumber(body.temperature);
@@ -479,13 +483,15 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
     chat: {
       model,
       messages: withLeftOutToolsNote(
-        isDirect ? withWordsForModel(messages, [...calls, ...(format ? [mustAnswerInJson(isObject(format.schema) ? format.schema : undefined)] : [])]) : messages,
+        isDirect ? withWordsForModel(messages, calls) : messages,
         ignoredTools,
       ),
       stream: body.stream === true,
       ...(temperature !== undefined ? { temperature } : {}),
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
       ...(tools.length > 0 ? { tools } : {}),
+      ...(format && isDirect ? { response_format: jsonFormat(format.schema, format.strict === true) } : {}),
+      ...(isPresent(effort) ? { reasoning_effort: effort } : {}),
     },
     bindings,
     echo: echoOf(body, instructions, isDirect && format ? format : PLAIN_TEXT),
@@ -493,6 +499,7 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
     ignoredTools,
     ignoredSettings: [
       ...settingsWithoutEffect(body, SETTINGS),
+      ...settingsWithoutEffect(body.reasoning, isDirect ? REASONING_SETTINGS : new Set(), 'reasoning.'),
       ...settingsWithoutEffect(body.text, TEXT_SETTINGS, 'text.'),
       ...(format && !isDirect ? ['text.format'] : []),
       ...(calls.length > 0 && !isDirect ? ['tool_choice'] : []),

@@ -189,7 +189,7 @@ describe('MCP App sidecar runtime broker', () => {
   });
 
   it('proxies only a proved loopback target and its exact HTTP/WebSocket manifest', async () => {
-    const issued = runWithWorkspace('broker-workspace', () =>
+    const issued = await runWithWorkspace('broker-workspace', () =>
       issueMcpAppRuntimeBrokerEnvironment('mcp-vscode'));
     const token = issued.env[MCP_APP_RUNTIME_REGISTER_TOKEN_ENV];
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -383,7 +383,7 @@ describe('MCP App sidecar runtime broker', () => {
 
     const originKeys: string[] = [];
     for (let index = 0; index < 257; index += 1) {
-      currentToken = issueMcpAppRuntimeBrokerEnvironment(`sidecar-${index}`)
+      currentToken = (await issueMcpAppRuntimeBrokerEnvironment(`sidecar-${index}`))
         .env[MCP_APP_RUNTIME_REGISTER_TOKEN_ENV];
       const registration = await request({
         host: '127.0.0.1', port: brokerPort, path: MCP_APP_RUNTIME_REGISTER_PATH, method: 'POST',
@@ -436,7 +436,7 @@ describe('MCP App sidecar runtime broker', () => {
     });
 
     async function registerSidecar(serverName: string, routePath: string) {
-      const token = issueMcpAppRuntimeBrokerEnvironment(serverName).env[MCP_APP_RUNTIME_REGISTER_TOKEN_ENV];
+      const token = (await issueMcpAppRuntimeBrokerEnvironment(serverName)).env[MCP_APP_RUNTIME_REGISTER_TOKEN_ENV];
       const target = http.createServer((req, res) => {
         if (req.url === MCP_APP_RUNTIME_PROOF_PATH) {
           res.setHeader(MCP_APP_RUNTIME_PROOF_HEADER, createHmac('sha256', token)
@@ -547,7 +547,7 @@ describe('MCP App sidecar runtime broker', () => {
   });
 
   it('rejects a target that cannot prove possession of the child capability', async () => {
-    const issued = runWithWorkspace('broker-workspace', () =>
+    const issued = await runWithWorkspace('broker-workspace', () =>
       issueMcpAppRuntimeBrokerEnvironment('unproved'));
     const token = issued.env[MCP_APP_RUNTIME_REGISTER_TOKEN_ENV];
 

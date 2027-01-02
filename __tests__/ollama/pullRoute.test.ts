@@ -18,8 +18,11 @@ jest.mock('@/backend/services/ollama', () => ({
   formatPullProgress: (p: { status?: string }) => p.status ?? 'pulling',
 }));
 
+jest.mock('@/backend/services/ollama/connect', () => ({ connectLocalAi: jest.fn() }));
+
 import { DELETE, POST } from '@/app/api/local-models/pull/route';
 import * as ollama from '@/backend/services/ollama';
+import { connectLocalAi } from '@/backend/services/ollama/connect';
 import { loadedBefore, loadingNow } from '@/backend/services/ollama/loading';
 
 function postRequest(body: unknown): NextRequest {
@@ -46,7 +49,10 @@ async function drain(res: Response): Promise<CommandStreamEvent[]> {
 }
 
 describe('POST /api/local-models/pull', () => {
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.mocked(connectLocalAi).mockResolvedValue({ id: 'local', name: 'local', ApiKey: '' });
+  });
 
   it('streams progress as stdout then a success result', async () => {
     (ollama.pull as jest.Mock).mockImplementation(
@@ -192,6 +198,7 @@ describe('POST /api/local-models/pull', () => {
     expect((await DELETE(postRequest({ model: 'qwen3.5:2b' }))).status).toBe(200);
     expect((await drain(loading)).at(-1)).toEqual({ type: 'result', success: false, error: 'stopped' });
     expect(loadingNow()).toEqual([]);
+    expect(connectLocalAi).not.toHaveBeenCalled();
     expect(loadedBefore('qwen3.5:2b')).toBe(10);
 
     (ollama.pull as jest.Mock).mockRejectedValue(new Error('no route to host'));

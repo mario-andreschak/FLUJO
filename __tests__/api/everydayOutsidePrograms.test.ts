@@ -21,7 +21,9 @@ import { StorageKey } from '@/shared/types/storage';
 import { createChatStore, messagesAtTheEnd } from '@/frontend/chat/store';
 import { filesOf, mediaOf, textOf } from '@/frontend/chat/talk/messageContent';
 import { StandInDevice } from '../frontend/chat/standInServer';
+import type { Model } from '@/shared/types/model';
 import { RealChatServer } from '../helpers/realChatServer';
+import { SignInAiStandIns, type AiKind, type ObservedTurn, type TurnAction } from '../helpers/signInAiStandIns';
 import { waitUntil } from '../helpers/waitFor';
 
 const ONE_PIXEL_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -1767,5 +1769,205 @@ describe('starting, looking at, stopping and listing work through FLUJO MCP serv
     },
   ])('$name', async ({ run }) => {
     await run();
+  });
+});
+
+describe('how much the AI should think and the form of its answer, as outside programs ask for them', () => {
+  const CITY = { type: 'object', properties: { city: { type: 'string' } }, required: ['city'], additionalProperties: false };
+  const JSON_WORDS = 'It must match this JSON Schema';
+  let standIns: SignInAiStandIns;
+
+  interface Service { model: Partial<Model> & Pick<Model, 'name'>; efforts: readonly string[]; takesSchemas?: boolean; error?: TurnAction }
+  const THREE = ['low', 'medium', 'high'];
+  const FIVE = [...THREE, 'xhigh', 'max'];
+  const SERVICES = {
+    'a service without either': { model: { name: 'plain-1' }, efforts: [] },
+    'a service that lists both and takes neither': { model: { name: 'boastful-1', supportedParameters: ['reasoning', 'structured_outputs'] }, efforts: [] },
+    'an own server with two levels': { model: { name: 'own-1', reasoningEffortOptions: ['low', 'high'] }, efforts: ['low', 'high'] },
+    'a service with levels and schemas': {
+      model: { name: 'able-1', supportedParameters: ['reasoning', 'structured_outputs'] }, efforts: FIVE, takesSchemas: true,
+    },
+    'OpenAI over Responses': { model: { name: 'gpt-5.4', from: 'key-responses', supportedParameters: ['structured_outputs'] }, efforts: [...THREE, 'xhigh'], takesSchemas: true },
+    'a new Claude': { model: { name: 'claude-sonnet-5-6', from: 'key-anthropic' }, efforts: FIVE },
+    'an earlier Claude': { model: { name: 'claude-opus-4-6', from: 'key-anthropic' }, efforts: [...THREE, 'max'] },
+    'a Claude one row asks': { model: { name: 'claude-sonnet-4-6', from: 'key-anthropic' }, efforts: [...THREE, 'max'] },
+    'a Claude without levels': { model: { name: 'claude-haiku-4-5', from: 'key-anthropic', reasoningEffort: undefined }, efforts: [] },
+    'Gemini': { model: { name: 'gemini-4-carbon', from: 'key-gemini' }, efforts: THREE },
+    'Codex': {
+      model: { name: 'gpt-5.4-codex', from: 'codex-sign-in' }, efforts: FIVE, takesSchemas: true, error: { codexError: { kind: 'badRequest', message: 'invalid_json_schema' } },
+    },
+    'a Codex that refuses everything': {
+      model: { name: 'gpt-5.4-codex-small', from: 'codex-sign-in', reasoningEffort: undefined }, efforts: [], error: { codexError: { kind: 'other', message: 'invalid_request_error' } },
+    },
+    'Claude Code': { model: { name: 'sonnet', from: 'claude-sign-in' }, efforts: FIVE },
+  } satisfies Record<string, Service & { model: { from?: AiKind } }>;
+  type Ai = keyof typeof SERVICES;
+  const AIS = Object.keys(SERVICES) as Ai[];
+  const idOf = (ai: Ai) => `asked-${AIS.indexOf(ai)}`;
+
+  const schemaIn = (turn: ObservedTurn): unknown => {
+    const { response_format: chat, text, outputSchema, output_config: messages } = turn.raw as {
+      response_format?: { json_schema?: { schema?: unknown } }; text?: { format?: { schema?: unknown } }; outputSchema?: unknown; output_config?: { format?: unknown };
+    };
+    return chat?.json_schema?.schema ?? text?.format?.schema ?? outputSchema ?? messages?.format;
+  };
+  const isStrict = (schema: unknown): boolean => {
+    const { properties, required, additionalProperties } = schema as { properties?: object; required?: string[]; additionalProperties?: boolean };
+    return additionalProperties === false && Object.keys(properties ?? {}).every(name => required?.includes(name));
+  };
+  const turnsOf = (ai: Ai) => standIns.turns.filter(turn => turn.model === SERVICES[ai].model.name);
+
+  beforeAll(async () => {
+    standIns = await SignInAiStandIns.start(flujo);
+    const { loadItem, saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+    const before = await loadItem<Model[]>(StorageKey.MODELS, []);
+    await standIns.registerModels(flujo);
+    const signedIn = await loadItem<Model[]>(StorageKey.MODELS, []);
+    const asked = AIS.map(ai => {
+      const { from = 'key-openai', ...model }: Partial<Model> & { from?: AiKind } = SERVICES[ai].model;
+      return { ...signedIn.find(({ id }) => id === from)!, ...model, id: idOf(ai), displayName: idOf(ai) };
+    });
+    const choice = { ...signedIn.find(({ id }) => id === 'signin-fallback')!, id: 'asked-choice', name: 'policy/asked', fallbackPolicy: { modelIds: [idOf('a new Claude'), idOf('Gemini')] } };
+    await saveItem(StorageKey.MODELS, [...before, ...asked, choice]);
+    standIns.rules = turn => {
+      const { efforts, takesSchemas, error }: Service = Object.values(SERVICES).find(({ model }) => model.name === turn.model)!;
+      const schema = schemaIn(turn);
+      const isRefused = (turn.effort !== undefined && !efforts.includes(turn.effort)) || (schema !== undefined && !(takesSchemas && isStrict(schema)));
+      return isRefused ? error ?? { httpError: { status: 400, message: 'The request has a value this AI does not take.', type: 'invalid_request_error' } } : undefined;
+    };
+  });
+  beforeEach(() => { standIns.turns.length = 0; });
+  afterAll(async () => { await standIns.close(); });
+
+  interface Way { stream: boolean; tools: boolean }
+  interface Heard { text: string; ignored: string[] }
+  const ignoredOf = ({ headers }: { headers: Headers }) => headers.get('x-flujo-ignored-settings')?.split(', ') ?? [];
+  const PARAMETERS = { type: 'object', properties: { file: { type: 'string' } } };
+
+  async function askResponses(model: string, { stream, tools }: Way, wish: object): Promise<Heard> {
+    const { data, response } = await openAiClient().responses.create({
+      model, stream, instructions: 'You write code.', input: 'What is next?', store: false, include: ['reasoning.encrypted_content'], parallel_tool_calls: true,
+      ...(tools ? { tools: [{ type: 'function', name: 'read_file', parameters: PARAMETERS, strict: false }] } : {}), ...wish,
+    } as OpenAI.Responses.ResponseCreateParams).withResponse();
+    if (!(Symbol.asyncIterator in data)) return { text: data.output_text, ignored: ignoredOf(response) };
+    let text = '';
+    for await (const event of data) if (event.type === 'response.output_text.delta') text += event.delta;
+    return { text, ignored: ignoredOf(response) };
+  }
+  async function askMessages(model: string, { stream, tools }: Way, wish: object): Promise<Heard> {
+    const { data, response } = await anthropicClient().messages.create({
+      model, stream, max_tokens: 16_000, system: 'You write code.', messages: [{ role: 'user', content: 'What is next?' }], metadata: { user_id: 'one' },
+      ...(tools ? { tools: [{ name: 'Read', input_schema: PARAMETERS }] } : {}), ...wish,
+    } as Anthropic.MessageCreateParams).withResponse();
+    if (!(Symbol.asyncIterator in data)) return { text: data.content.map(block => block.type === 'text' ? block.text : '').join(''), ignored: ignoredOf(response) };
+    let text = '';
+    for await (const event of data) if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') text += event.delta.text;
+    return { text, ignored: ignoredOf(response) };
+  }
+  async function askChat(model: string, { stream, tools }: Way, wish: object): Promise<Heard> {
+    const { data, response } = await openAiClient().chat.completions.create({
+      model, stream, messages: [{ role: 'system', content: 'You write code.' }, { role: 'user', content: 'What is next?' }],
+      ...(tools ? { tools: [{ type: 'function', function: { name: 'read_file', parameters: PARAMETERS } }] } : {}), ...wish,
+    } as OpenAI.ChatCompletionCreateParams).withResponse();
+    if (!(Symbol.asyncIterator in data)) return { text: data.choices[0].message.content ?? '', ignored: ignoredOf(response) };
+    let text = '';
+    for await (const chunk of data) text += chunk.choices[0]?.delta.content ?? '';
+    return { text, ignored: ignoredOf(response) };
+  }
+  const strictFormat = (schema: unknown) => ({ response_format: { type: 'json_schema', json_schema: { name: 'city', strict: true, schema } } });
+  const PROGRAMS: Array<(model: string, way: Way) => Promise<Heard>> = [
+    (model, way) => askResponses(model, way, { reasoning: { effort: 'xhigh', summary: 'auto' } }),
+    (model, way) => askResponses(model, way, { reasoning: { effort: 'minimal' }, text: { format: { type: 'json_schema', name: 'city', strict: true, schema: CITY } } }),
+    (model, way) => askMessages(model, way, { thinking: { type: 'adaptive' }, output_config: { effort: 'max' } }),
+    (model, way) => askMessages(model, way, { thinking: { type: 'enabled', budget_tokens: 15_999 } }),
+    (model, way) => askMessages(model, way, { output_config: { format: { type: 'json_schema', schema: { ...CITY, required: [] } } } }),
+    (model, way) => askChat(model, way, { reasoning_effort: 'high' }),
+    (model, way) => askChat(model, way, { reasoning_effort: 'none', ...strictFormat({ type: 'object', properties: {} }) }),
+    (model, way) => askChat(model, way, { reasoning_effort: 5, response_format: { type: 'json_object' } }),
+  ];
+  const PLAIN: Way = { stream: false, tools: false };
+
+  it.each(AIS.filter(ai => ai !== 'a Claude one row asks'))('%s answers whatever a program asks for', async ai => {
+    for (const ask of PROGRAMS) {
+      for (const way of [PLAIN, { stream: true, tools: true }, { stream: true, tools: false }, { stream: false, tools: true }]) {
+        expect((await ask(`model-${idOf(ai)}`, way)).text).toContain('Done.');
+      }
+    }
+  });
+
+  it.each<[Ai, string, string | undefined]>([
+    ['a service without either', 'high', undefined],
+    ['an own server with two levels', 'xhigh', 'high'],
+    ['a service with levels and schemas', 'max', 'max'],
+    ['OpenAI over Responses', 'xhigh', 'high'],
+    ['OpenAI over Responses', 'none', 'low'],
+    ['a new Claude', 'max', 'max'],
+    ['a Claude without levels', 'low', undefined],
+    ['Gemini', 'minimal', 'low'],
+    ['Codex', 'xhigh', 'xhigh'],
+    ['Claude Code', 'high', 'high'],
+  ])('%s, asked for the effort %s, thinks with %s', async (ai, effort, expected) => {
+    const asked = [
+      [askResponses, { reasoning: { effort } }, 'reasoning.effort'],
+      [askMessages, { output_config: { effort } }, 'output_config.effort'],
+      [askChat, { reasoning_effort: effort }, 'reasoning_effort'],
+    ] as const;
+    for (const stream of [true, false]) {
+      for (const [ask, wish, setting] of asked) {
+        const { ignored } = await ask(`model-${idOf(ai)}`, { stream, tools: false }, wish);
+        expect(turnsOf(ai).at(-1)?.effort).toBe(expected);
+        expect(ignored.includes(setting)).toBe(expected === undefined);
+      }
+    }
+    expect(turnsOf(ai)).toHaveLength(6);
+  });
+
+  it('a refused effort is asked for once; then the saved one applies and the program is told', async () => {
+    const model = `model-${idOf('a Claude one row asks')}`;
+    for (const efforts of [['xhigh', 'medium'], ['medium']]) {
+      standIns.turns.length = 0;
+      const { ignored } = await askMessages(model, { stream: true, tools: true }, { output_config: { effort: 'xhigh' } });
+      expect(turnsOf('a Claude one row asks').map(turn => turn.effort)).toEqual(efforts);
+      expect(ignored).toContain('output_config.effort');
+    }
+    const { ignored } = await askMessages(model, PLAIN, { output_config: { effort: 'low' } });
+    expect(turnsOf('a Claude one row asks').at(-1)?.effort).toBe('low');
+    expect(ignored).not.toContain('output_config.effort');
+  });
+
+  it.each<Ai>(['a service with levels and schemas', 'OpenAI over Responses', 'Codex'])('%s holds to a strict schema by itself, and gets every other wish for JSON in words', async ai => {
+    const model = `model-${idOf(ai)}`;
+    const heard = () => turnsOf(ai).map(turn => ({ schema: schemaIn(turn), isInWords: JSON.stringify(turn.raw).includes(JSON_WORDS) }));
+    const isJson = { type: 'json_schema', name: 'city', strict: true, schema: CITY };
+    await askResponses(model, { stream: true, tools: false }, { text: { format: isJson } });
+    await askMessages(model, PLAIN, { output_config: { format: { type: 'json_schema', schema: CITY } } });
+    await askChat(model, PLAIN, strictFormat(CITY));
+    expect(heard()).toEqual(Array(3).fill({ schema: CITY, isInWords: true }));
+
+    standIns.turns.length = 0;
+    await askChat(model, { stream: true, tools: true }, strictFormat(CITY));
+    await askResponses(model, PLAIN, { text: { format: { ...isJson, strict: false } } });
+    expect(heard()).toEqual(Array(2).fill({ schema: undefined, isInWords: true }));
+
+    standIns.turns.length = 0;
+    const loose = { ...CITY, required: [] };
+    await askChat(model, PLAIN, { ...strictFormat(loose), reasoning_effort: 'high' });
+    expect(heard()).toEqual([{ schema: loose, isInWords: true }, { schema: undefined, isInWords: true }]);
+    expect(turnsOf(ai).map(turn => turn.effort)).toEqual(['high', 'high']);
+  });
+
+  it('a choice of several AIs and an agent keep their own settings and say so', async () => {
+    const choice = await askChat('policy/asked', { stream: true, tools: false }, { reasoning_effort: 'low' });
+    expect(choice).toEqual({ text: 'Done.', ignored: ['reasoning_effort'] });
+    expect(turnsOf('a new Claude').map(turn => turn.effort)).toEqual(['medium']);
+    const agent = await askResponses('flow-Agent', PLAIN, { reasoning: { effort: 'low' } });
+    expect(agent.text).toBe('Done.');
+    expect(agent.ignored).toContain('reasoning.effort');
+  });
+
+  it('an error that has nothing to do with the wishes of a program reaches it at once', async () => {
+    standIns.nextAction = { httpError: { status: 401, message: 'This key is not valid.', type: 'authentication_error' } };
+    await expect(askMessages(`model-${idOf('a new Claude')}`, PLAIN, { output_config: { effort: 'high' } })).rejects.toMatchObject({ status: 401 });
+    expect(turnsOf('a new Claude')).toHaveLength(1);
   });
 });

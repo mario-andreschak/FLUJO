@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
-jest.mock('@/backend/mcpApps/sandboxServer', () => ({ getSandboxPort: () => 4201, SANDBOX_PUBLIC_URL_ENV: 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL' }));
+jest.mock('@/backend/mcpApps/sandboxServer', () => ({ SANDBOX_PUBLIC_URL_ENV: 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL' }));
 
 const mockStart: { isPossible: boolean; choose?: () => Promise<void> } = { isPossible: true };
 jest.mock('@/backend/services/newVersions', () => ({

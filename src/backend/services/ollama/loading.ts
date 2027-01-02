@@ -62,14 +62,20 @@ async function load({ now, listeners }: Pick<Loading, 'now' | 'listeners'>, sign
 
 /**
  * Loads an AI in Ollama, once however many people wait for it. It goes on without them, and after a broken connection:
- * Ollama keeps what it has. Somebody who leaves ends only their own waiting.
+ * Ollama keeps what it has. Somebody who leaves ends only their own waiting. `connect` makes it an AI of FLUJO at
+ * the end, whoever is still there.
  */
-export async function loadLocalAi(model: string, listener: Listener, signal?: AbortSignal): Promise<void> {
+export async function loadLocalAi(
+  model: string, connect: (model: string) => Promise<unknown>, listener: Listener, signal?: AbortSignal,
+): Promise<void> {
   let loading = loadings.get(model);
   if (!loading) {
     const stopped = new AbortController();
     const begun = { now: { model, loadedBytes: 0, totalBytes: 0 }, listeners: new Set([listener]) };
-    const isDone = load(begun, stopped.signal).then(() => { parts.delete(model); }, error => {
+    const isDone = load(begun, stopped.signal).then(async () => {
+      parts.delete(model);
+      await connect(model).catch(error => log.warn(`${model} is loaded and could not be connected`, error));
+    }, error => {
       parts.set(model, Math.max(loadedBefore(model), begun.now.loadedBytes));
       throw error;
     }).finally(() => loadings.delete(model));

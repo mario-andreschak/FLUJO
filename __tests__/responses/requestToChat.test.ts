@@ -36,8 +36,8 @@ describe('translateResponsesRequest', () => {
       include: ['reasoning.encrypted_content'], service_tier: 'priority', prompt_cache_key: 'chat-1', text: { verbosity: 'low' }, top_p: null,
       client_metadata: { installation: 'x' },
     });
-    expect(chat).toMatchObject({ messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }], stream: true, tools: [{ type: 'function' }] });
-    expect(ignoredSettings).toEqual(['parallel_tool_calls', 'reasoning', 'store', 'include', 'service_tier', 'prompt_cache_key', 'client_metadata', 'text.verbosity']);
+    expect(chat).toMatchObject({ messages: [{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }], stream: true, tools: [{ type: 'function' }], reasoning_effort: 'high' });
+    expect(ignoredSettings).toEqual(['parallel_tool_calls', 'store', 'include', 'service_tier', 'prompt_cache_key', 'client_metadata', 'reasoning.summary', 'text.verbosity']);
     expect(echo).toMatchObject({ parallelToolCalls: true, reasoning: { effort: null, summary: null }, text: { format: { type: 'text' } } });
   });
 
@@ -63,13 +63,13 @@ describe('translateResponsesRequest', () => {
   it('asks a model for the JSON the app wants, and says when an agent is not asked', () => {
     const format = { type: 'json_schema', name: 'city', strict: true, schema: { type: 'object', properties: { city: { type: 'string' } } } };
     const direct = translateResponsesRequest({ model: 'model-Test', instructions: 'Be brief.', input: 'Hi', text: { format } });
-    expect(direct.chat.messages[0]).toEqual({ role: 'system', content: expect.stringMatching(/^Be brief\.[^]*JSON only[^]*"city":\{"type":"string"\}/) });
+    expect(direct.chat.response_format).toEqual({ type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: format.schema } });
     expect(direct.echo.text).toEqual({ format });
     expect(direct.ignoredSettings).toEqual([]);
-    const agent = translateResponsesRequest({ model: 'flow-Test', input: 'Hi', text: { format } });
-    expect(agent.chat.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+    const agent = translateResponsesRequest({ model: 'flow-Test', input: 'Hi', text: { format }, reasoning: { effort: 'high' } });
+    expect(agent.chat).toEqual({ model: 'flow-Test', messages: [{ role: 'user', content: 'Hi' }], stream: false });
     expect(agent.echo.text).toEqual({ format: { type: 'text' } });
-    expect(agent.ignoredSettings).toEqual(['text.format']);
+    expect(agent.ignoredSettings).toEqual(['reasoning.effort', 'text.format']);
   });
 
   it('tells a model which tool it must call, and offers only the allowed ones', () => {

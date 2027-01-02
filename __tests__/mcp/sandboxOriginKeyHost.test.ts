@@ -6,6 +6,8 @@
  * that key from Host before accepting the corresponding scoped token.
  */
 import http from 'node:http';
+import { issueMcpAppRuntimeBrokerEnvironment, MCP_APP_RUNTIME_REGISTER_URL_ENV } from '@/backend/mcpApps/runtimeBroker';
+import { getSandboxPort } from '@/backend/mcpApps/sandboxPort';
 import { freePort } from '../helpers/freePort';
 
 type SandboxModule = typeof import('@/backend/mcpApps/sandboxServer');
@@ -287,6 +289,33 @@ describe('singleton listener token/hostname isolation', () => {
     } finally {
       await sandbox.stopAllSandboxListeners();
     }
+  });
+
+  it('goes to another port while a program has the wanted one, and tells the servers of apps the same one', async () => {
+    const other = http.createServer((_request, response) => { response.end('another program'); });
+    const taken = await listenEphemeral(other);
+    const sandbox = loadSandboxModule({
+      [EXPOSURE_ENV]: 'localhost',
+      [EXPOSURE_SOURCE_ENV]: undefined,
+      [PUBLIC_URL_ENV]: undefined,
+      [BIND_HOST_ENV]: '127.0.0.1',
+      [PORT_ENV]: String(taken),
+    });
+
+    try {
+      const opening = sandbox.ensureSandboxForOriginKey(APP_A);
+      const told = await issueMcpAppRuntimeBrokerEnvironment('board');
+      const app = await opening;
+      expect(app!.port).not.toBe(taken);
+      expect((await get(app!.port, `${APP_A}.localhost`, `/sandbox.html?token=${app!.token}`)).status)
+        .toBe(200);
+      expect(new URL(told.env[MCP_APP_RUNTIME_REGISTER_URL_ENV]).port).toBe(String(app!.port));
+      expect(getSandboxPort()).toBe(app!.port);
+    } finally {
+      await sandbox.stopAllSandboxListeners();
+      await new Promise(resolve => { other.close(resolve); });
+    }
+    expect(getSandboxPort()).toBe(taken);
   });
 
   it('uses the same singleton and Host-scoped tokens behind a hosted template', async () => {
