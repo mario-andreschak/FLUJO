@@ -10,8 +10,9 @@ export function browserListResources(): { resources: Resource[] } {
     resources: [{
       uri: BROWSER_APP_URI,
       name: 'browser_view',
+      title: 'Browser window',
       mimeType: APP_MIME_TYPE,
-      description: 'Live view of the isolated server-side Patchright browser session.',
+      description: 'Shows a web page live. You can click and type in it, just like your agents.',
     }],
   };
 }
@@ -91,6 +92,12 @@ body{background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system
 #shot img{max-width:100%;max-height:100%;display:block}
 #note{padding:6px 10px;color:var(--muted);font-size:12px}
 #note.error{color:var(--danger)}
+#opening{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:16px;text-align:center;background:var(--bg);color:var(--muted);font-size:14px}
+#opening.show{display:flex}
+/* A browser that is open already is there before the first word, and one that only starts before the second. */
+#opening p{margin:0;opacity:0;animation:appear 0s .6s forwards}
+#opening p+p{animation-delay:6s}
+@keyframes appear{to{opacity:1}}
 </style>
 </head>
 <body>
@@ -106,6 +113,7 @@ body{background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system
   <div id="shot"></div>
   <div id="note"></div>
 </div>
+<div id="opening" role="status"><p></p><p></p></div>
 <script>
 (function(){
   "use strict";
@@ -115,12 +123,23 @@ body{background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system
   var fallback = document.getElementById("fallback");
   var shot = document.getElementById("shot");
   var note = document.getElementById("note");
+  var opening = document.getElementById("opening");
   var fbUrl = document.getElementById("fbUrl");
   var theme = "light", pollTimer = 0, usingFallback = false;
   var standaloneTimer = 0, toolResultTimer = 0, pendingToolInput = null;
   // null = host did not report its sandbox CSP grant (unknown policy);
   // [] = host reported a grant that excludes the gateway (denied).
   var grantedFrameDomains = null, viewReady = false, readyTimer = 0;
+
+  var OPENING = {
+    en: ["Opening the browser…", "The first time, it has to be downloaded. This can take a few minutes."],
+    es: ["Abriendo el navegador…", "La primera vez hay que descargarlo. Puede tardar unos minutos."],
+    de: ["Der Browser wird geöffnet…", "Beim ersten Mal muss er heruntergeladen werden. Das kann ein paar Minuten dauern."],
+    fr: ["Ouverture du navigateur…", "La première fois, il doit être téléchargé. Cela peut prendre quelques minutes."],
+    it: ["Apertura del browser…", "La prima volta deve essere scaricato. Può richiedere qualche minuto."],
+    pt: ["Abrindo o navegador…", "Na primeira vez, ele precisa ser baixado. Isso pode levar alguns minutos."],
+    zh: ["正在打开浏览器…", "首次使用时需要下载浏览器，可能需要几分钟。"]
+  };
 
   function post(m){ parentWin.postMessage(m, "*"); }
   function rpc(method, params){
@@ -152,6 +171,19 @@ body{background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system
     if (usingFallback || !frame.contentWindow) return;
     try { frame.contentWindow.postMessage(Object.assign({ source: "flujo-browser-shell" }, message), "*"); } catch (e) {}
   }
+  /* The host tells only what changed. */
+  function hear(context){
+    if (context && context.theme){
+      theme = context.theme === "dark" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", theme);
+      toView({ type: "theme", theme: theme });
+    }
+    if (context && context.locale){
+      var words = OPENING[String(context.locale).split("-")[0]] || OPENING.en;
+      for (var i = 0; i < words.length; i++) opening.children[i].textContent = words[i];
+    }
+  }
+  function isOpening(is){ opening.classList.toggle("show", is); }
   function setNote(text, isError){
     note.textContent = text || "";
     note.className = isError ? "error" : "";
@@ -185,6 +217,7 @@ body{background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system
   function useFallback(reason){
     if (usingFallback) return;
     usingFallback = true;
+    isOpening(false);
     clearTimeout(readyTimer);
     frame.classList.add("hide");
     fallback.classList.add("show");
@@ -291,7 +324,7 @@ body{background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system
     var m = event.data;
     if (m && m.source === "flujo-browser-view"){
       if (event.source !== frame.contentWindow) return;
-      if (m.type === "ready"){ viewReady = true; clearTimeout(readyTimer); toView({ type: "theme", theme: theme }); }
+      if (m.type === "ready"){ viewReady = true; isOpening(false); clearTimeout(readyTimer); toView({ type: "theme", theme: theme }); }
       else void runViewCommand(m);
       return;
     }
@@ -304,12 +337,7 @@ body{background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system
       else p.resolve(m.result);
       return;
     }
-    if (m.method === "ui/notifications/host-context-changed"){
-      theme = (m.params && m.params.theme) === "dark" ? "dark" : "light";
-      document.documentElement.setAttribute("data-theme", theme);
-      toView({ type: "theme", theme: theme });
-      return;
-    }
+    if (m.method === "ui/notifications/host-context-changed"){ hear(m.params); return; }
     if (m.method === "ui/notifications/tool-input"){
       var a = (m.params && m.params.arguments) || {};
       pendingToolInput = a;
@@ -350,8 +378,8 @@ body{background:var(--bg);color:var(--fg);font:13px/1.45 system-ui,-apple-system
   }).then(function(result){
     var sandboxCaps = result && result.capabilities && result.capabilities.sandbox;
     if (sandboxCaps) grantedFrameDomains = (sandboxCaps.csp && sandboxCaps.csp.frameDomains) || [];
-    theme = (result && result.hostContext && result.hostContext.theme) === "dark" ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", theme);
+    hear(Object.assign({ locale: "en" }, result && result.hostContext));
+    isOpening(true);
     notify("ui/notifications/initialized", {});
     notify("ui/notifications/size-changed", { width: 0, height: 640 });
     standaloneTimer = setTimeout(function(){ if (!starting) void start("", "", true); }, 300);

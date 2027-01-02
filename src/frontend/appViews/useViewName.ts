@@ -3,7 +3,7 @@
 import { nameOfApp } from '@/frontend/components/mcp/page/appFacts';
 import { appNameFromUri } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { appNameInWords } from '@/frontend/utils/shippedApps';
+import { appNameInWords, viewInWords } from '@/frontend/utils/shippedApps';
 import { useKnownApps } from './KnownApps';
 import type { AppView } from './views';
 
@@ -23,7 +23,10 @@ export function useAppName(): (view: Pick<Named, 'serverName'>) => string {
 export function useViewName(): (view: Named, others?: readonly Named[]) => string {
   const { t } = useI18n();
   const appNameOf = useAppName();
-  const nameOf = (view: Named) => view.name ? appNameInWords(view.name, t) : appNameOf(view);
+  const nameOf = (view: Named) => {
+    const { name } = viewInWords(view, t);
+    return name ? appNameInWords(name, t) : appNameOf(view);
+  };
   return (view, others = []) => {
     const name = nameOf(view);
     const alike = others.filter(other => other !== view && nameOf(other) === name);

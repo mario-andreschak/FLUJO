@@ -214,6 +214,28 @@ describe('a view that somebody opens', () => {
     }
   });
 
+  it('says in plain words what the views of FLUJO itself are for, and opens one without asking its app for anything', async () => {
+    await openApp(START);
+    const sheet = await fromTheBox();
+    await countIn(sheet);
+    const buttonsOf = (view: RegExp) => within(within(sheet).getAllByRole('button', { name: view })[0].closest('li')!).getAllByRole('button').map(({ textContent }) => textContent);
+    expect([/^Files and folders/, /^Browser window/, /^Terminal/].map(buttonsOf)).toEqual([
+      ['Files and foldersGo through the folders you allow, look into files, and add or download some.'],
+      ['Browser windowShows a web page live. You can click and type in it, just like your agents.'],
+      ['TerminalType commands for this computer and see what they answer.'],
+    ]);
+    expect(buttonsOf(/^Board/).slice(1)).toEqual(['Show the board', 'Add a card']);
+
+    const calls = jest.spyOn(mcp(), 'callTool');
+    try {
+      await pick(sheet, /^Browser window/);
+      await found(() => screen.queryByRole('tab', { name: 'Browser window' }), 'the browser beside the chat');
+      expect(calls).not.toHaveBeenCalled();
+    } finally {
+      calls.mockRestore();
+    }
+  });
+
   it('has the views of an app that another window adds, and of one that answers only later, without a press', async () => {
     const wall = await startBoardsApp();
     const gone = await startBoardsApp();

@@ -11,8 +11,11 @@ interface BridgeFixture {
   close: jest.Mock;
   sendToolResult: jest.Mock;
   teardownResource: jest.Mock;
+  sendHostContextChange: jest.Mock;
+  hostContext: { locale?: string };
 }
 const mockBridges: BridgeFixture[] = [];
+const mockChosen = { locale: 'de' };
 const mockCallToolFromApp = jest.fn(async () => ({ success: true, data: { content: [] } }));
 const mockReadResourceFromApp = jest.fn(async (_server: string, uri: string) => ({
   success: true, data: { contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: '<p>Browser</p>' }] },
@@ -20,7 +23,7 @@ const mockReadResourceFromApp = jest.fn(async (_server: string, uri: string) => 
 
 jest.mock('@/frontend/contexts/I18nContext', () => {
   const t = (key: string) => key;
-  return { useI18n: () => ({ t }) };
+  return { useI18n: () => ({ t, locale: mockChosen.locale }) };
 });
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => ({ settings: {}, settingsHydrated: true }) }));
 jest.mock('@/frontend/services/mcp', () => ({
@@ -44,7 +47,11 @@ jest.mock('@modelcontextprotocol/ext-apps/app-bridge', () => ({
     connect = jest.fn(async () => undefined);
     getAppVersion = () => ({ name: 'browser', version: '1' });
     getAppCapabilities = () => ({ availableDisplayModes: ['inline', 'pip'] });
-    constructor() { mockBridges.push(this); }
+    hostContext: BridgeFixture['hostContext'];
+    constructor(_client: null, _host: unknown, _can: unknown, { hostContext }: Pick<BridgeFixture, 'hostContext'>) {
+      this.hostContext = hostContext;
+      mockBridges.push(this);
+    }
   },
   PostMessageTransport: class {},
   buildAllowAttribute: () => '',
@@ -106,6 +113,20 @@ it('reloads the current resource after teardown without re-running its tool', as
   expect(mockCallToolFromApp).not.toHaveBeenCalled();
   expect(previous.sendToolResult).toHaveBeenCalledTimes(1);
   expect(mockBridges[1].sendToolResult).toHaveBeenCalledTimes(1);
+  unmount();
+});
+
+it('tells the View the language chosen in FLUJO, whatever the web browser speaks, and hears of another one', async () => {
+  const place = { ...standing, serverName: 'browser', conversationId: 'language', uri: 'ui://browser/language' };
+  const { container, rerender, unmount } = render(<McpAppFrame {...place} />);
+  await readyLatestProxy(container, 1);
+  const [view] = mockBridges;
+  expect(view.hostContext.locale).toBe('de');
+  await act(async () => view.oninitialized?.());
+  mockChosen.locale = 'fr';
+  rerender(<McpAppFrame {...place} onAppMessage={() => true} />);
+  await waitFor(() => expect(view.sendHostContextChange).toHaveBeenLastCalledWith(expect.objectContaining({ locale: 'fr' })));
+  expect(mockBridges).toHaveLength(1);
   unmount();
 });
 
