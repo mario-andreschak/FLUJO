@@ -55,7 +55,6 @@ export const viewsMessageRows = {
   'views.giveFirst': ['Give it to a chat…', 'Dársela a un chat…', 'Einem Chat geben …', 'La donner à un chat…', 'Dalla a una chat…', 'Dar a um chat…', '交给一个聊天…'],
   'views.take': ['Take it out of this chat', 'Sacarla de este chat', 'Aus diesem Chat nehmen', 'La retirer de ce chat', 'Toglila da questa chat', 'Tirar deste chat', '从此聊天中取出'],
   'views.give.title': ['Which chat gets {view}?', '¿Qué chat recibe {view}?', 'Welcher Chat bekommt {view}?', 'Quel chat reçoit {view} ?', 'Quale chat riceve {view}?', 'Qual chat recebe {view}?', '把 {view} 交给哪个聊天？'],
-  'views.give.find': ['Find a chat', 'Buscar un chat', 'Chat suchen', 'Trouver un chat', 'Trova una chat', 'Procurar um chat', '查找聊天'],
   'views.give.new': ['A new chat', 'Un chat nuevo', 'Ein neuer Chat', 'Un nouveau chat', 'Una nuova chat', 'Um novo chat', '新聊天'],
   'views.give.none': ['No chat fits these words.', 'Ningún chat coincide con estas palabras.', 'Kein Chat passt zu diesen Wörtern.', 'Aucun chat ne correspond à ces mots.', 'Nessuna chat corrisponde a queste parole.', 'Nenhum chat corresponde a estas palavras.', '没有聊天与这些词匹配。'],
   'views.says': ['{view} wants to say something in a chat:', '{view} quiere decir algo en un chat:', '{view} möchte in einem Chat etwas sagen:', '{view} veut dire quelque chose dans un chat :', '{view} vuole dire qualcosa in una chat:', '{view} quer dizer algo em um chat:', '{view} 想在聊天中说：'],
