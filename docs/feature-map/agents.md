@@ -36,7 +36,7 @@ All agents stand in one list, also those with memory and those somebody has not 
 
 - Choose "Agents" in the left column (`data-tour="nav-flows"`).
 - Open `http://127.0.0.1:<port>/flows`. `?flow=<id>` opens the details of one agent, `?flow=<id>&mode=edit` its page, with `&tab=improve`, `versions` or `share`, `&view=map` and `&step=<id>` for a place on it. `?new=agent`, `template`, `package` or `memory` opens "New agent"; `?show=memory` lists only agents with memory.
-- Old addresses lead there too: `/flows?create=assistant`, `/roles`, `/packages`, `/personas`.
+- Old addresses lead there too: `/flows?create=assistant`, `/roles`, `/packages`. `/personas` is the page of all [agents with memory](personas.md).
 - "Edit this agent" in a chat, and "Used by" elsewhere, lead to the agent.
 
 ## Driving it with flujo-drive

@@ -76,7 +76,7 @@ async function ensureSurfaceReady(page: Page, address: string): Promise<void> {
     ).toBeVisible({ timeout: 20_000 });
     return;
   }
-  if (address.startsWith('/personas/')) {
+  if (address.startsWith('/personas')) {
     await expect(
       page.locator('main button:not(:disabled):visible, main input:not(:disabled):visible, [role="dialog"] button:visible').first(),
     ).toBeVisible({ timeout: 20_000 });
@@ -264,6 +264,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
         within: '[role="dialog"], main',
         unfoldSelector: '[role="dialog"], main',
       },
+      '/personas': { open: goTo('/personas') },
       [`/personas/${flujo.personaId}`]: { open: goTo(`/personas/${flujo.personaId}`) },
       '/roles': {
         open: async page => {

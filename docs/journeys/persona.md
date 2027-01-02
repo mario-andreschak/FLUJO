@@ -43,7 +43,7 @@ Questions wait under **Needs you**. Work with a safe saved continuation can go o
 
 When you return:
 
-1. Open **Needs you** and answer waiting questions.
+1. Open **Needs you** and answer waiting questions. With several agents, the page [Agents with memory](../features/agents-with-memory.md) shows all of them at once.
 2. Read the latest chat and the agent's activity.
 3. Check its memories and open tasks against the latest decisions.
 4. Read the actual files or drafts, not only the completed label.
