@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import {
   ESSENTIAL_RETRY_DELAYS_MS,
@@ -192,6 +192,61 @@ describe('lazyOptional (decorations and other extras)', () => {
 
     await advance(optionalRetryDelayMs(0));
     expect(screen.getByText('loaded')).toBeInTheDocument();
+  });
+});
+
+describe('a piece with a style file of its own', () => {
+  const files = () => [...document.head.querySelectorAll('link')].map(link => link.getAttribute('href'));
+  const ends = (how: 'load' | 'error') => act(async () => { fireEvent(document.head.querySelector('link[href="/dock.css"]')!, new Event(how)); });
+  const Dock = () => <div>dock</div>;
+  let toReact: jest.Mock;
+
+  /** As webpack does it: the piece is there when its style file is. */
+  const loadsDock = () => jest.fn(async () => {
+    await globalThis._N_E_STYLE_LOAD('/dock.css').catch(() => { throw Object.assign(new Error('Loading CSS chunk 7 failed.'), { code: 'CSS_CHUNK_LOAD_FAILED' }); });
+    return { default: Dock };
+  });
+
+  beforeEach(() => {
+    toReact = jest.fn(async () => {});
+    globalThis._N_E_STYLE_LOAD = toReact;
+    document.head.innerHTML = '<link rel="stylesheet" href="/page.css" data-precedence="next"><style data-emotion="css"></style>';
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, '_N_E_STYLE_LOAD');
+    document.head.replaceChildren();
+  });
+
+  it('waits for the file alone: React, which would hold back the whole page for it, hears nothing of it', async () => {
+    const Piece = lazyOptional(loadsDock(), { name: 'Dock' });
+    await renderScreen(<><Piece /><main>Workspace</main></>);
+    await settle();
+
+    expect(files()).toEqual(['/page.css', '/dock.css']);
+    expect(document.head.lastElementChild!.tagName).toBe('STYLE');
+    expect(screen.queryByText('dock')).not.toBeInTheDocument();
+
+    await ends('load');
+    expect(screen.getByText('dock')).toBeInTheDocument();
+    expect(toReact).not.toHaveBeenCalled();
+  });
+
+  it('asks for the file again when it did not come', async () => {
+    const load = loadsDock();
+    const Piece = lazyOptional(load, { name: 'Dock' });
+    await renderScreen(<><Piece /><main>Workspace</main></>);
+    await settle();
+
+    await ends('error');
+    expect(files()).toEqual(['/page.css']);
+
+    await advance(optionalRetryDelayMs(0));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(files()).toEqual(['/page.css', '/dock.css']);
+
+    await ends('load');
+    expect(screen.getByText('dock')).toBeInTheDocument();
   });
 });
 
