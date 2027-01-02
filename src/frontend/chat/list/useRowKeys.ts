@@ -36,8 +36,15 @@ const steps: Record<string, (place: number, page: number, last: number, first: n
   End: (_place, _page, last) => last,
 };
 
-function rowElement(list: HTMLElement | null, chatId: string): HTMLElement | null {
-  return list?.querySelector<HTMLElement>(`[data-chat="${CSS.escape(chatId)}"] [data-row]`) ?? null;
+/** The row or heading around this element. */
+export function rowAt(target: EventTarget): string | undefined {
+  const row = (target as Element).closest<HTMLElement>('[data-chat], [data-heading]');
+  return row?.dataset.chat ?? row?.dataset.heading;
+}
+
+function rowElement(list: HTMLElement | null, id: string): HTMLElement | null {
+  const named = CSS.escape(id);
+  return list?.querySelector<HTMLElement>(`:is([data-chat="${named}"], [data-heading="${named}"]) [data-row]`) ?? null;
 }
 
 /** The list with the keyboard: one stop for the Tab key, the arrows go through the rows. */
@@ -70,7 +77,7 @@ export function useRowKeys(options: Options) {
 
   return (event: React.KeyboardEvent) => {
     const target = event.target as HTMLElement;
-    const row = layout.byId.get(target.closest<HTMLElement>('[data-chat]')?.dataset.chat ?? '');
+    const row = layout.byId.get(rowAt(target) ?? '');
     if (!row || event.defaultPrevented || event.altKey) return;
     const { rows } = layout;
     const step = steps[event.key];

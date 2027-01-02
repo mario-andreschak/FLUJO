@@ -31,18 +31,18 @@ export interface ChatFrameProps {
 const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { message });
 
 /** A link to a part of the chats shows them in the list, and the list, wherever it is. */
-function PartOfLink({ setFilter, showNeedsYou }: Pick<ListView, 'setFilter' | 'showNeedsYou'>) {
+function PartOfLink({ visit, showNeedsYou }: Pick<ListView, 'visit' | 'showNeedsYou'>) {
   const frame = useFrame();
   const search = useSearchOf(...CHAT_PAGES);
   const show = useEffectEvent(() => {
     const part = listOfLink(search);
     const news = newsOfLink(search);
     if (!part && !news) return;
-    if (news) setFilter(news);
-    else if (part === 'meetings') setFilter({ source: 'meeting' });
-    else if (part === 'answers') setFilter({ source: 'schedule' });
-    else if (part === 'working') setFilter({ state: 'working' });
-    else if (part === 'connected') setFilter({ only: 'with-helpers' });
+    if (news) visit(news);
+    else if (part === 'meetings') visit({ source: 'meeting' });
+    else if (part === 'answers') visit({ source: 'schedule' });
+    else if (part === 'working') visit({ state: 'working' });
+    else if (part === 'connected') visit({ only: 'with-helpers' });
     else if (part) showNeedsYou(part);
     if (frame?.column === 'narrow') frame.setNarrow(false);
     if (frame?.column === 'away') frame.openColumn();
@@ -103,7 +103,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
     <AppFrame
       waiting={waiting}
       isWorld={pathname === WORLD}
-      notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /><PagesAhead /></>}
+      notices={<><Undos /><PartOfLink visit={view.visit} showNeedsYou={view.showNeedsYou} /><PagesAhead /></>}
       above={above}
       below={below}
       column={<ChatColumn view={view} people={people} openedChat={entryToMark} addressOf={addressOf} onOpen={open} />}

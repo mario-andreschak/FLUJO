@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { waitsForPerson } from '@/shared/chat/chatNews';
-import { hasNoChatHere, isInChatList } from '@/shared/types/chatPage';
+import { fitsQuery, hasNoChatHere, isInChatList } from '@/shared/types/chatPage';
 import { areChatsKnown, chatsWhereSaid } from '../store';
 import { useChatStore } from '../store/react';
 import { chatsOf, countsOf, createPlacing, entriesOf, groupedEntries, heldEntries, isSameList } from './listEntries';
@@ -45,11 +45,17 @@ export function useShownChats(view: ListView, held: boolean, openedChat?: string
     const isMissing = row && isInChatList(row, list.query) && !list.order.includes(row.id) && showsOf(groupOf(row).key) === 'none';
     return isMissing ? [...list.order, row.id] : list.order;
   }, [openedChat, rows, list.query, list.order, showsOf, groupOf]);
-  const all = useMemo(
-    () => entriesOf({ order, foundIn, rows, placeOf }),
-    [order, foundIn, rows, placeOf],
-  );
   const isWhole = isWholeList(list.query);
+  /** A link leads to every chat, whatever the person filters by. */
+  const beside = useMemo(() => {
+    const row = openedChat === undefined ? undefined : rows.get(openedChat);
+    const { q, view: part } = list.query;
+    return row && !isWhole && q === undefined && part !== 'deleted' && fitsQuery(row, { view: 'all' }) && !isInChatList(row, list.query) ? row.id : undefined;
+  }, [openedChat, rows, list.query, isWhole]);
+  const all = useMemo(
+    () => entriesOf({ beside, order, foundIn, rows, placeOf }),
+    [beside, order, foundIn, rows, placeOf],
+  );
   const { sections } = list;
   const newest = useMemo(
     () => groupedEntries(all, { rows, sections, shows: showsOf, openedChat, isWhole }),
@@ -58,11 +64,11 @@ export function useShownChats(view: ListView, held: boolean, openedChat?: string
   const counts = useMemo(() => countsOf(all, sections), [all, sections]);
   const name = `${view.by} ${JSON.stringify(list.query)}`;
   const entries = useHeld(newest, { held, of: `${name} ${view.folds}`, hold: heldEntries, isSame: isSameList });
-  const ids = useMemo(() => chatsHere(entries.flatMap(chatsOf)), [entries]);
+  const ids = useMemo(() => chatsHere(entries.flatMap(chatsOf)).filter(id => id !== beside), [entries, beside]);
   const known = useMemo(() => chatsHere([...list.order, ...foundIn]), [list.order, foundIn]);
   const more = list.more || said?.more;
   const read = list.order.length + (said?.places.size ?? 0);
-  return { list, more, read, name, isWhole, held, entries, counts, ids, known, showsOf, groupOf, startOfToday, worthSaying };
+  return { list, more, read, name, isWhole, held, entries, beside, counts, ids, known, showsOf, groupOf, startOfToday, worthSaying };
 }
 
 export type ShownChats = ReturnType<typeof useShownChats>;

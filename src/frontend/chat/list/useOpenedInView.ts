@@ -16,10 +16,11 @@ export function useOpenedInView({ openedChat, shown, layout, showRow }: {
 }) {
   const { showMore } = useChatActions();
   const wasShown = useRef<string>(undefined);
-  const { list, held, read, groupOf, showsOf } = shown;
+  const { list, held, read, beside, groupOf, showsOf } = shown;
   /** The heading it stands under, when it is a chat of this list. */
   const section = useChatStore(({ rows }) => {
     const row = openedChat === undefined ? undefined : rows.get(openedChat);
+    if (row && row.id === beside) return 'opened';
     return row && isInChatList(row, list.query) && (held || !isUnread(row)) ? groupOf(row).key : undefined;
   });
   const isRead = section === undefined || showsOf(section) === 'none' || (list.loaded && list.sections.get(section)?.isRead !== false);

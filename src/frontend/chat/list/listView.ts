@@ -1,4 +1,7 @@
 import difference from 'lodash/difference';
+import isEmpty from 'lodash/isEmpty';
+import isUndefined from 'lodash/isUndefined';
+import omitBy from 'lodash/omitBy';
 import union from 'lodash/union';
 import without from 'lodash/without';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -8,20 +11,31 @@ import type { ChatListQuery } from '@/shared/types/chatPage';
 import { CLOSED_GROUPS, GROUPED_BY } from '../store/firstList';
 import { listGrouping } from '../store/listGrouping';
 import { useChatActions } from '../store/react';
-import { useStartOfToday } from '../store/timeWords';
+import { startOfDay, useStartOfToday } from '../store/timeWords';
 import type { GroupShows } from './listEntries';
 
-export type ListFilter = Omit<ChatListQuery, 'q' | 'runs'>;
+export const PERIODS = [1, 7, 30] as const;
+
+export interface ListFilter extends Omit<ChatListQuery, 'q' | 'runs'> {
+  /** So many days, today included: tomorrow they begin a day later. */
+  days?: typeof PERIODS[number];
+}
 
 const everything: ListFilter = {};
 
 /** Neither a search nor a filter. How the runs of automations stand in it is no filter. */
 export const isWholeList = ({ runs: _runs, ...query }: ChatListQuery): boolean => Object.keys(query).length === 0;
 
+const queryOf = ({ days, ...filter }: ListFilter, startOfToday: number): ChatListQuery =>
+  ({ ...filter, ...(days ? { from: startOfDay(startOfToday, days - 1) } : {}) });
+
 /** What the list shows: all chats, or what the person looks for. It stays while the column is closed. */
 export function useListView() {
   const { showList, closeSections } = useChatActions();
-  const [filter, setFilter] = useState(everything);
+  const [kept, setKept] = useWorkspaceUiPreference('flujo-ui:chat-list:filter', everything);
+  /** What a link leads to, and the deleted chats: somebody has a look at them, and the next visit begins without them. */
+  const [visited, setVisited] = useState<ListFilter>();
+  const filter = visited ?? kept;
   const [text, setText] = useState<string>();
   const [by, setBy] = useWorkspaceUiPreference<GroupBy>(GROUPED_BY, 'day');
   const startOfToday = useStartOfToday();
@@ -37,6 +51,11 @@ export function useListView() {
   const closed = isSearching ? closedInSearch : closedGroups;
   /** What needs the person and comes into view, once, because a link from somewhere else led to it. */
   const [sought, setSought] = useState<'needs-you' | 'failed'>();
+  const setFilter = (next: ListFilter) => {
+    const chosen = omitBy(next, isUndefined);
+    setVisited(chosen.view === 'deleted' ? chosen : undefined);
+    if (chosen.view !== 'deleted') setKept(chosen);
+  };
   const showEverything = () => {
     setFilter(everything);
     setText(undefined);
@@ -52,9 +71,9 @@ export function useListView() {
     setClosed(put(shows === 'none'));
   };
   const query = useMemo<ChatListQuery>(() => {
-    const chosen = Object.fromEntries(Object.entries({ ...filter, runs: by === 'automation' ? 'all' : undefined }).filter(([, value]) => value !== undefined));
+    const chosen: ChatListQuery = { ...queryOf(filter, startOfToday), ...(by === 'automation' ? { runs: 'all' } : {}) };
     return words ? { view: 'all', ...chosen, q: words } : chosen;
-  }, [filter, by, words]);
+  }, [filter, startOfToday, by, words]);
   useEffect(() => closeSections(closed), [closeSections, closed]);
   useEffect(() => showList(query, grouping), [showList, query, grouping]);
 
@@ -62,6 +81,9 @@ export function useListView() {
     query,
     filter,
     setFilter,
+    isFiltered: !isEmpty(filter),
+    /** Shows other chats until the person takes that away or comes back another time. */
+    visit: setVisited,
     /** Missing while nobody searches. */
     text,
     setText(next: string | undefined) {

@@ -4,7 +4,7 @@ import { chatGroupOf, chatStateOf, chatTimeOf, sourceOf, type ChatGroup, type Ch
 export const GROUPINGS = ['day', 'folder', 'agent', 'source', 'automation'] as const;
 export type GroupBy = typeof GROUPINGS[number];
 
-type GroupKind = ChatGroup | 'paused' | 'working-and-paused' | 'said' | 'today' | 'yesterday' | 'week' | 'month' | Exclude<GroupBy, 'day'>;
+type GroupKind = ChatGroup | 'opened' | 'paused' | 'working-and-paused' | 'said' | 'today' | 'yesterday' | 'week' | 'month' | Exclude<GroupBy, 'day'>;
 
 export interface ListGroup {
   /** Short, and the same for the server and the page. */
@@ -130,6 +130,7 @@ type Placed = Pick<ListGroup, 'key' | 'kind' | 'name'> & { newest: number };
 const rankOf = ({ key, kind, name }: Placed): number => {
   if (Object.hasOwn(onTop, key)) return Object.keys(onTop).indexOf(key);
   const isDay = ['today', 'yesterday', 'week', 'month'].includes(kind);
+  if (kind === 'opened') return -1;
   return kind === 'said' ? 6 : name === undefined && !isDay ? 5 : 4;
 };
 /** What has the newest chat stands first; the chats that have no such name come last. */

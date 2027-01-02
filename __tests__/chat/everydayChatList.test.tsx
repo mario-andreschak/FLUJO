@@ -119,6 +119,35 @@ const closeAll = () => inFilter(async dialog => {
   expect(dialog.getByRole('button', { name: 'Close all' })).toHaveProperty('disabled', true);
 });
 
+describe('a filter', () => {
+  it('stays after a reload and in another chat, and a link opens a chat it hides and shows its row', async () => {
+    await saveChat('old', evening - 40 * 24 * HOUR);
+    await saveChat('fine', evening - 30 * HOUR);
+    await saveChat('broken', evening - 31 * HOUR, { status: 'error' });
+    await saveChat('broken-long-ago', evening - 41 * 24 * HOUR, { status: 'error' });
+    await untilRead(4);
+    await openFlujo();
+    await until(() => names().length === 4, 'all four chats');
+    await inFilter(async dialog => {
+      await act(async () => { fireEvent.change(dialog.getByRole('combobox', { name: 'State' }), { target: { value: 'failed' } }); });
+      await click(dialog.getByRole('button', { name: '7 days' }));
+    });
+    const line = () => within(list()).queryByText('Failed, 7 days · 1 of 4 chats') !== null;
+    await until(() => isEqual(names(), ['Chat broken']) && line(), 'the chat that failed this week');
+
+    await openFlujo('/chat?conversation=old');
+    await until(() => isEqual(names(), ['Chat old', 'Chat broken']) && line(), 'the chat of the link above the one that failed');
+    await until(() => screen.queryByText('Hello old') !== null, 'what was said in the chat of the link');
+    await click([...list().querySelectorAll<HTMLElement>('[data-chat="broken"] a')][0]);
+    await until(() => isEqual(names(), ['Chat broken']) && line(), 'only the chats of the filter');
+
+    await click(within(list()).getByRole('button', { name: 'Show all chats' }));
+    await until(() => names().length === 4, 'all four chats again');
+    await openFlujo();
+    await until(() => names().length === 4, 'all four chats after another reload');
+  });
+});
+
 describe('the headings of 300 chats', () => {
   const CHATS = 260;
   const RUNS = 40;

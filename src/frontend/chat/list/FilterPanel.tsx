@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Box, Checkbox, FormControlLabel, Popover, Stack, Typography } from '@mui/material';
+import { Box, Checkbox, FormControlLabel, Popover, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
@@ -10,7 +10,8 @@ import { distinctNames } from '@/utils/shared/distinctNames';
 import { useChatActions, useChatStore } from '../store/react';
 import { stateName } from '../store/stateName';
 import type { GroupBy } from '@/shared/chat/chatSections';
-import type { ListFilter, ListView } from './listView';
+import { folderName, sayPeriod, viewNames } from './filterWords';
+import { PERIODS, type ListFilter, type ListView } from './listView';
 import { dayOf, startOfDay } from '../store/timeWords';
 import { sourceNames } from './rowFacts';
 import { ForOneself } from '@/frontend/access/LookOnly';
@@ -24,14 +25,6 @@ const groupings: Record<GroupBy, TranslationKey> = {
   source: 'chat.list.filter.source',
   automation: 'chat.list.filter.automation',
 };
-const views: Record<NonNullable<ListFilter['view']>, TranslationKey> = {
-  active: 'chat.list.filter.active',
-  archived: 'chat.list.menu.archived',
-  all: 'chat.list.filter.withArchived',
-  deleted: 'chat.list.menu.deleted',
-};
-
-const folderName = (folder: string) => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder;
 
 /** Folders of the same name show where they are. */
 function namesOf(
@@ -132,7 +125,7 @@ function FilterFields({ view }: { view: ListView }) {
       <Choices
         label={t('chat.list.filter.view')}
         value={filter.view ?? 'active'}
-        choices={translated(views)}
+        choices={translated(viewNames)}
         onChoose={value => choose({ view: value === 'active' ? undefined : value as ListFilter['view'] })}
       />
       <Choices
@@ -169,12 +162,22 @@ function FilterFields({ view }: { view: ListView }) {
         )}
         label={t('chat.list.filter.withHelpers')}
       />
+      <ToggleButtonGroup
+        exclusive
+        fullWidth
+        size="small"
+        value={filter.days ?? null}
+        aria-label={t('chat.list.filter.period')}
+        onChange={(_, days: ListFilter['days'] | null) => choose({ days: days ?? undefined, from: undefined, to: undefined })}
+      >
+        {PERIODS.map(days => <ToggleButton key={days} value={days}>{sayPeriod(days, { t })}</ToggleButton>)}
+      </ToggleButtonGroup>
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
-        <DayField label={t('chat.list.filter.from')} time={filter.from} onDay={from => choose({ from })} />
+        <DayField label={t('chat.list.filter.from')} time={filter.from} onDay={from => choose({ from, days: undefined })} />
         <DayField
           label={t('chat.list.filter.to')}
           time={filter.to}
-          onDay={start => choose({ to: start === undefined ? undefined : startOfDay(start, -1) - 1 })}
+          onDay={start => choose({ days: undefined, to: start === undefined ? undefined : startOfDay(start, -1) - 1 })}
         />
       </Box>
       {!view.isWhole && <QuietButton onClick={view.showEverything}>{t('chat.list.filter.clear')}</QuietButton>}

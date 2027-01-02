@@ -18,7 +18,7 @@ import { useOpenHelpers } from './useOpenHelpers';
 import { useWereChatsKnown, type ShownChats } from './useShownChats';
 import type { Choosing } from './useChoosing';
 import { useListWindow } from './useListWindow';
-import { useRowKeys } from './useRowKeys';
+import { rowAt, useRowKeys } from './useRowKeys';
 import type { RowMenuPlace } from './RowMenu';
 import { actionsFor } from './rowActions';
 import { NEEDS_YOU_HEADING } from './NeedsYouNews';
@@ -55,9 +55,6 @@ export interface ChatRowsProps {
   needsYouIsNamed: boolean;
 }
 
-function chatAt(target: EventTarget): string | undefined {
-  return (target as Element).closest<HTMLElement>('[data-chat]')?.dataset.chat;
-}
 
 /** How many automations have an answer nobody has seen, also while their group is closed. */
 function NewAnswers() {
@@ -139,7 +136,7 @@ export function ChatRows(props: ChatRowsProps) {
   });
 
   const onClick = (event: React.MouseEvent) => {
-    const id = chatAt(event.target);
+    const id = rowAt(event.target);
     const control = (event.target as Element).closest<HTMLElement>('a, [data-part]');
     if (id === undefined || !control) return;
     const { part } = control.dataset;
@@ -164,7 +161,7 @@ export function ChatRows(props: ChatRowsProps) {
   };
 
   const onContextMenu = (event: React.MouseEvent) => {
-    const id = chatAt(event.target);
+    const id = rowAt(event.target);
     const row = layout.byId.get(id ?? '');
     if (id === undefined || renaming === id || (row && !chatsOf(row).length)) return;
     event.preventDefault();
@@ -187,7 +184,7 @@ export function ChatRows(props: ChatRowsProps) {
       onClick={onClick}
       onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
-      onFocus={event => reach(chatAt(event.target) ?? '')}
+      onFocus={event => reach(rowAt(event.target) ?? '')}
     >
       {groups.map(({ index, placed, key, rows: inView }) => {
         const { group } = placed;
@@ -198,7 +195,7 @@ export function ChatRows(props: ChatRowsProps) {
         const hasFewer = shown.isWhole && shows === 'all' && canFold(group, placed.own);
         const heading = canClose(group) ? headingOf(group.key) : undefined;
         const name = groupNameOf(group, startOfToday, { t, formatDate });
-        const count = isCounted && <span className={styles.count}>· {formatNumber(counts.get(group.key) ?? placed.chats)}</span>;
+        const count = isCounted && group.kind !== 'opened' && <span className={styles.count}>· {formatNumber(counts.get(group.key) ?? placed.chats)}</span>;
         return (
           <section
             key={key}
@@ -207,7 +204,7 @@ export function ChatRows(props: ChatRowsProps) {
             aria-labelledby={headingId}
           >
             {!isNamed && (
-              <div className={`${styles.heading} ${hasFewer || heading ? styles.stays : ''}`} data-chat={heading}>
+              <div className={`${styles.heading} ${hasFewer || heading ? styles.stays : ''}`} data-heading={heading}>
                 <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
                   {heading ? (
                     <button

@@ -10,6 +10,7 @@ export function groupNameOf(
   { t, formatDate }: Pick<ReturnType<typeof useI18n>, 't' | 'formatDate'>,
 ): string {
   switch (group.kind) {
+    case 'opened': return t('chat.list.group.opened');
     case 'needs-you': return t('chat.list.group.needsYou');
     case 'working': return t('chat.list.group.working');
     case 'paused': return t('chat.list.state.paused');

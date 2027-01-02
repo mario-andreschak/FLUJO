@@ -28,6 +28,7 @@ const working = 'working';
 const paused: ListGroup = { key: working, kind: 'paused' };
 const workingAndPaused: ListGroup = { key: working, kind: 'working-and-paused' };
 const said: ListGroup = { key: 'said', kind: 'said' };
+const opened: ListGroup = { key: 'opened', kind: 'opened' };
 
 /**
  * Finds the place of one chat after the other. A chat that changes is another object, so of thousands of chats only the changed
@@ -48,7 +49,9 @@ export function createPlacing({ groupOf, hasTwoLines }: {
 }
 
 /** The chats in the order of the store, each with the group it stands in. Those that are found by what was said come last. */
-export function entriesOf({ order, foundIn, rows, placeOf }: {
+export function entriesOf({ beside, order, foundIn, rows, placeOf }: {
+  /** The opened chat, when the filter hides it. */
+  beside?: string;
   order: readonly string[];
   foundIn: readonly string[];
   rows: Rows;
@@ -58,6 +61,7 @@ export function entriesOf({ order, foundIn, rows, placeOf }: {
   const states = new Set(chats.filter(({ group }) => group.key === working).map(({ id }) => chatStateOf(rows.get(id)!)));
   const atWork = states.size > 1 ? workingAndPaused : states.has('paused') ? paused : undefined;
   return [
+    ...(beside === undefined ? [] : [{ ...placeOf(rows.get(beside)!), group: opened }]),
     ...byTrouble(chats.map(entry => atWork && entry.group.key === working ? { ...entry, group: atWork } : entry)),
     ...foundIn.map(id => ({ ...placeOf(rows.get(id)!), group: said })),
   ];
@@ -80,8 +84,8 @@ const ROWS_AT_MOST: Readonly<Record<string, number>> = { 'needs-you': 5, [workin
 /** How much of a group the person wants to see: its first rows, all of them, or only its heading. */
 export type GroupShows = 'first' | 'all' | 'none';
 
-/** What needs the person and what works is never only a heading. */
-export const canClose = ({ key }: Pick<ListGroup, 'key'>): boolean => key !== 'needs-you' && key !== working;
+/** What needs the person, what works and the opened chat are never only a heading. */
+export const canClose = ({ key }: Pick<ListGroup, 'key'>): boolean => !['needs-you', working, opened.key].includes(key);
 /** The line that shows the rest needs as much room as one row, so it stands only for more than one. */
 const isWorthALine = (hidden: number) => hidden > 1;
 
