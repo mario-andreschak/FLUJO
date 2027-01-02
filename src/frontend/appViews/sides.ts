@@ -64,6 +64,9 @@ export function changeSide(chatId: string, side: Side, change: Partial<SideOfCha
   });
 }
 
+/** No view has the whole screen of the phone any more. */
+export const foldOnPhone = (): void => appViews.setState({ onPhone: undefined });
+
 /** Brings the view to the front of its side and opens the side. */
 export function showOnSide(id: string): void {
   const view = viewOf(id);

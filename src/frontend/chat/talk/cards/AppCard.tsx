@@ -15,7 +15,9 @@ import { CutText, Face, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
+import { useOpenChat } from '@/frontend/hooks/useOpenChat';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { NEW_CHAT } from '../../store';
 import type { TalkStep } from '../types';
 import styles from './Cards.module.css';
 
@@ -32,6 +34,7 @@ export function AppCard({ chatId, message, step, isNew }: {
   const { t } = useI18n();
   const nameOf = useViewName();
   const isPhone = useIsSmallWindow();
+  const openChat = useOpenChat();
   const { settings, settingsHydrated } = useStorage();
   const opens = isNew && settingsHydrated !== false && !settings?.mcp?.requireAppLaunchClick;
   const asked = useMemo(() => viewOfResult(chatId, message, step), [chatId, message, step]);
@@ -46,6 +49,13 @@ export function AppCard({ chatId, message, step, isNew }: {
 
   if (!asked) return null;
   const name = nameOf(asked);
+  const isElsewhere = view?.chatId !== undefined && view.chatId !== chatId;
+  const show = () => {
+    if (!view) return;
+    if (view.spot === 'window') showWindow(view.id);
+    else showOnSide(view.id);
+    if (isElsewhere && view.spot !== 'window') openChat(view.chatId === NEW_CHAT ? undefined : view.chatId);
+  };
   if (view?.spot === 'talk') {
     return (
       <StandingView
@@ -72,8 +82,8 @@ export function AppCard({ chatId, message, step, isNew }: {
       <CutText className={styles.appName}>{name}</CutText>
       {view ? (
         <>
-          <span className={styles.side}>{t(view.spot === 'window' ? 'views.shown.window' : 'views.shown.beside')}</span>
-          <QuietButton size="small" onClick={() => view.spot === 'window' ? showWindow(view.id) : showOnSide(view.id)}>{t('views.show')}</QuietButton>
+          <span className={styles.side}>{t(view.spot === 'window' ? 'views.shown.window' : isElsewhere ? 'views.shown.elsewhere' : 'views.shown.beside')}</span>
+          <QuietButton size="small" onClick={show}>{t('views.show')}</QuietButton>
         </>
       ) : <QuietButton size="small" onClick={() => openInTalk(asked)}>{t('views.open')}</QuietButton>}
     </div>

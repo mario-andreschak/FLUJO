@@ -9,10 +9,12 @@ import { useChatActions } from '@/frontend/chat/store/react';
 import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
 import type { McpAppFrameHandle } from '@/frontend/components/Chat/McpAppFrame';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
+import { useOpenChat } from '@/frontend/hooks/useOpenChat';
+import { lazyOptional } from '@/frontend/lazy';
 import { boxes, goesOnWhenMoved, openWaitingRoom } from './boxes';
+import { askWhoHears, say } from './giving';
 import { keepOverReload } from './keep';
-import { foldOnPhone } from './PhoneViews';
-import { isSide, putBeside, putInTalk, settleByItself } from './sides';
+import { foldOnPhone, isSide, putBeside, putInTalk, settleByItself } from './sides';
 import { useAppViews } from './useAppViews';
 import { useNewestResult } from './useNewestResult';
 import { useViewName } from './useViewName';
@@ -20,6 +22,8 @@ import { appViews, changeView, closeView, holdFrame, restView, viewOf, viewsKept
 import styles from './views.module.css';
 import { Windows } from './Windows';
 import { putInWindow } from './windows';
+
+const GiveView = lazyOptional(() => import(/* webpackChunkName: "beside" */ './GiveView'), { name: 'GiveView' });
 
 /** What fits the place of a view. The app is told the one it knows that comes closest. */
 const modeOf = ({ spot, isLarge }: Pick<AppView, 'spot' | 'isLarge'>, isPhone: boolean): McpUiDisplayMode => {
@@ -30,7 +34,9 @@ const modeOf = ({ spot, isLarge }: Pick<AppView, 'spot' | 'isLarge'>, isPhone: b
 /** The running page of a view, with its ways to the chat it belongs to now. */
 function LivingView({ view, isPhone }: { view: AppView; isPhone: boolean }) {
   const { id, serverName, uri, beganIn, shown } = view;
-  const { sendBeside, setAppContext } = useChatActions();
+  const chats = useChatActions();
+  const openChat = useOpenChat();
+  const isDeleted = (chatId: string) => chats.getState().rows.get(chatId)?.deletedAt !== undefined;
   const nameOf = useViewName();
   const frame = useRef<McpAppFrameHandle>(null);
   useEffect(() => holdFrame(id, {
@@ -55,14 +61,15 @@ function LivingView({ view, isPhone }: { view: AppView; isPhone: boolean }) {
       displayMode={modeOf(view, isPhone)}
       onAppMessage={text => {
         const chatId = viewOf(id)?.chatId;
-        if (chatId === undefined) return false;
-        sendBeside(chatId, { text, when: 'now' });
+        if (chatId === undefined || isDeleted(chatId)) return askWhoHears(id, text);
+        say(chats, chatId, text);
+        if (chatId === NEW_CHAT) openChat();
         return true;
       }}
-      onUpdateModelContext={(app, context) => {
+      onUpdateModelContext={(app, told) => {
         const chatId = viewOf(id)?.chatId;
-        if (chatId === undefined) return false;
-        setAppContext(chatId, app, context);
+        changeView(id, { told });
+        if (chatId !== undefined) chats.setAppContext(chatId, app, told);
         return true;
       }}
       onRequestDisplayMode={async mode => {
@@ -99,6 +106,8 @@ export default function LivingViews() {
   const isPhone = useIsSmallWindow();
   const living = useAppViews(({ views, leaving }) => [...views, ...leaving]);
   const following = useAppViews(({ views }) => views.filter(({ spot, chatId }) => isSide(spot) && chatId !== NEW_CHAT));
+  const giving = useAppViews(state => state.giving);
+  const given = living.find(({ id }) => id === giving?.id);
   const all = useStore(boxes);
   useLayoutEffect(() => openWaitingRoom(room.current!), []);
   useEffect(keepOverReload, []);
@@ -114,6 +123,7 @@ export default function LivingViews() {
           && createPortal(<LivingView key={box.life} view={view} isPhone={isPhone} />, box.element, view.id);
       })}
       <Windows />
+      {giving && given && <GiveView key={giving.id} view={given} giving={giving} />}
       {following.map(view => <Following key={`${view.id} ${view.chatId}`} view={view} chatId={view.chatId!} />)}
     </>
   );

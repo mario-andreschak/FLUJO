@@ -2,7 +2,7 @@
  * FLUJO with the app "Boards", whose views are played pages. Every row works in a chat of its own, and afterwards nothing of a
  * view may be left. Import it after `pageBesideServer` and `playedAppPage`.
  */
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { StorageKey } from '@/shared/types/storage';
 import { startBoardsApp } from '../../e2e/support/boardsApp.mjs';
 import { playedApps } from './playedAppPage';
@@ -45,6 +45,12 @@ export const pull = (element: Element, x: number, y: number) => {
   fireEvent.pointerUp(window, { pointerId: 1, clientX: 300 + x, clientY: 20 + y });
 };
 
+/** What the World and the setup of an agent do. */
+export const openInWindow = (app: { serverName: string; uri: string; name: string; toolName?: string }) => act(() => {
+  const windows = require('@/frontend/appViews/windows') as typeof import('@/frontend/appViews/windows');
+  windows.openInWindow(app);
+});
+
 /** The choice in the settings that no view opens by itself. */
 export const asksBefore = (requireAppLaunchClick: boolean) => stage.flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend')
   .saveItem(StorageKey.SPEECH_SETTINGS, { mcp: { requireAppLaunchClick } });
@@ -77,7 +83,7 @@ afterEach(async () => {
   cleanup();
   const { appViews, closeView } = views();
   await Promise.all(appViews.getState().views.map(({ id }) => closeView(id)));
-  appViews.setState({ sides: {}, onPhone: undefined });
+  appViews.setState({ sides: {}, onPhone: undefined, giving: undefined, firstWords: undefined });
   expect(playedApps.running.size).toBe(0);
   flujo.ai.finishAll();
   await flujo.rest();

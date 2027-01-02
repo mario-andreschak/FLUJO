@@ -140,6 +140,7 @@ test('no view beside the chat covers the message box, however large the window i
     if (phone) await page.getByRole('button', { name: 'Back', exact: true }).click();
     for (const isFolded of phone ? [false] : [false, true]) {
       if (isFolded) await page.getByRole('button', { name: 'Fold away' }).click();
+      await page.mouse.move(1, 1);
       for (const [width, height] of sizes) {
         await page.setViewportSize({ width, height });
         await expect.poll(isFree, { message: `${place}, ${isFolded ? 'folded' : 'open'}, ${width} x ${height}` }).toBe(true);

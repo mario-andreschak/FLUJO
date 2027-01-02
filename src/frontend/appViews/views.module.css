@@ -66,6 +66,15 @@
   font-weight: 570;
 }
 
+/* The name of the view comes first, and its chat has what is left. */
+.head .chat {
+  flex: 0 1 auto;
+  min-width: 52px;
+  max-width: 46%;
+  color: var(--text-2);
+  font-weight: 450;
+}
+
 /* Out of sight, with the size it had. */
 .standing[data-away] {
   position: absolute;

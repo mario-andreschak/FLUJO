@@ -2,6 +2,7 @@ import { v4 as uuid } from 'uuid';
 import { createStore } from 'zustand/vanilla';
 import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps/app-bridge';
 import type { McpAppFrameHandle } from '@/frontend/components/Chat/McpAppFrame';
+import type { McpAppModelContext } from '@/shared/types/chat';
 import { beginAnew, dropBox, goesOnWhenMoved, makeBox } from './boxes';
 
 /** Around the talk of a chat, below its head. */
@@ -61,6 +62,8 @@ export interface AppView extends ShownResult {
   beganIn?: string;
   /** The chat it talks to. */
   chatId?: string;
+  /** What it told the AI for the next message. */
+  told?: McpAppModelContext;
   spot: ViewSpot;
   window?: WindowOfView;
   /** The part of a page that opened it. It goes with that part as long as it stands there. */
@@ -93,6 +96,15 @@ export interface SideOfChat {
 
 export type SidesOfChat = Partial<Record<Side, SideOfChat>>;
 
+/** The person is asked which chat gets a view. */
+export interface Giving {
+  id: string;
+  /** It goes beside that chat, wherever it stands now. */
+  isBeside: boolean;
+  /** What its app wants to say there. `done` tells the app whether somebody heard it. */
+  says: readonly { text: string; done: (isSaid: boolean) => void }[];
+}
+
 export interface AppViews {
   /** In the order of their tabs. */
   views: readonly AppView[];
@@ -106,6 +118,9 @@ export interface AppViews {
   onPhone?: string;
   /** The chat on this page. */
   chatOnPage?: string;
+  giving?: Giving;
+  /** What a view said beside the page for a new chat. It is the first message there. */
+  firstWords?: string;
 }
 
 /** All views of this window, on every page of it. */

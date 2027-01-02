@@ -43,6 +43,7 @@ import { useSeen } from './useSeen';
 import { useOpenedChat, type MeetingOfLink, type OpenedPlace } from './useOpenedChat';
 import { useStart } from './useStart';
 import { useTellTry } from './useTellTry';
+import { useWordsOfApp } from './useWordsOfApp';
 import { useWhoAnswers } from './useWhoAnswers';
 import styles from './ChatPage.module.css';
 
@@ -120,6 +121,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
   const { open: openDetails } = useDetails();
   const [notExported, setNotExported] = useKeyedState(chatId, false);
   const start = useStart({ isShown: isStart, box, onStarted: onBecome, onOpenChat: onOpen });
+  useWordsOfApp(start, isStart);
   const beginMeeting = useEffectEvent(start.openMeeting);
   useEffect(() => {
     if (!meetingOfLink) return;
@@ -205,7 +207,6 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
             isLooking={isStart && start.isLooking}
             onStarted={started => {
               emitBigTutorialEvent({ type: 'conversation-created', conversationId: started });
-              chatBecame(NEW_CHAT, started);
               start.onStarted(started);
             }}
             onOpenChat={onOpen}
@@ -239,6 +240,10 @@ export function ChatPage() {
   }, [open]));
   const [setupAt, setSetupAt] = useKeyedState<SetupPlace | undefined>(chatHere, undefined);
   const openSetup = useCallback(() => setSetupAt('setup'), [setSetupAt]);
+  const become = useCallback((next?: string) => {
+    chatBecame(chatId ?? NEW_CHAT, next ?? NEW_CHAT);
+    becomes(next);
+  }, [chatId, becomes]);
   const renderTalk = useCallback(
     (other: string) => <TalkHere chatId={other} isInPanel onOpen={open} onFollowUp={followUp} />,
     [open, followUp],
@@ -257,7 +262,7 @@ export function ChatPage() {
               onMeetingBegun={meetingBegun}
               onOpen={open}
               onFollowUp={followUp}
-              onBecome={becomes}
+              onBecome={become}
             />
           )}
       </ChatWithDetails>

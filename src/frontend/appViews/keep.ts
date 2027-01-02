@@ -7,8 +7,8 @@ type Kept = Omit<AppView, 'shown' | 'news' | 'hasNews' | 'isLarge' | 'isResting'
 
 const KEPT = 'flujo-open-views';
 
-const keep = ({ id, serverName, uri, name, number, title, beganIn, chatId, spot, window, result, since }: AppView): Kept =>
-  ({ id, serverName, uri, name, number, title, beganIn, chatId, spot, window, result, since });
+const keep = ({ id, serverName, uri, name, number, title, beganIn, chatId, told, spot, window, result, since }: AppView): Kept =>
+  ({ id, serverName, uri, name, number, title, beganIn, chatId, told, spot, window, result, since });
 
 function read(): { views: Kept[]; sides: AppViews['sides'] } | undefined {
   try {

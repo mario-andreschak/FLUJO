@@ -7,13 +7,11 @@ import { IconButton } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ViewTabs } from './SideBar';
 import { ViewMenu } from './ViewMenu';
-import { tabsOf } from './sides';
+import { foldOnPhone, tabsOf } from './sides';
 import { appViews, SIDES, type AppView, type AppViews } from './views';
 import styles from './views.module.css';
 
-const showOnPhone = (onPhone: string | undefined) => appViews.setState({ onPhone });
-
-export const foldOnPhone = () => showOnPhone(undefined);
+const showOnPhone = (onPhone: string) => appViews.setState({ onPhone });
 
 const lastLookedAt = (views: readonly AppView[]) => views.reduce((last, view) => view.lookedAt > last.lookedAt ? view : last);
 

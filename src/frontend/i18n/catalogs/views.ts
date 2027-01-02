@@ -25,6 +25,7 @@ export const viewsMessageRows = {
   'views.place.dashboard': ['On the dashboard', 'En el panel', 'Auf dem Dashboard', 'Sur le tableau de bord', 'Sulla dashboard', 'No painel', '在仪表板上'],
 
   'views.shown.beside': ['Shown beside the chat', 'Se muestra junto al chat', 'Steht neben dem Chat', 'Affichée à côté du chat', 'Mostrata accanto alla chat', 'Mostrada ao lado do chat', '显示在聊天旁边'],
+  'views.shown.elsewhere': ['Shown beside another chat', 'Se muestra junto a otro chat', 'Steht neben einem anderen Chat', 'Affichée à côté d’un autre chat', 'Mostrata accanto a un’altra chat', 'Mostrada ao lado de outro chat', '显示在另一个聊天旁边'],
   'views.shown.window': ['Shown in a window', 'Se muestra en una ventana', 'Steht in einem Fenster', 'Affichée dans une fenêtre', 'Mostrata in una finestra', 'Mostrada em uma janela', '显示在窗口中'],
   'views.shown.dashboard': ['Shown on the dashboard', 'Se muestra en el panel', 'Steht auf dem Dashboard', 'Affichée sur le tableau de bord', 'Mostrata sulla dashboard', 'Mostrada no painel', '显示在仪表板上'],
 

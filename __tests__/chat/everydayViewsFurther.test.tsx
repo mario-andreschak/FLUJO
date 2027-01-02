@@ -5,17 +5,13 @@
 import '../helpers/pageBesideServer';
 import { playedApps } from '../helpers/playedAppPage';
 import {
-  boardOf, choose, goesOn, letShow, openChat, pagesInSight, pull, shown, sideOf, stage, views, workIn,
+  boardOf, choose, goesOn, letShow, openChat, openInWindow, pagesInSight, pull, shown, sideOf, stage, views, workIn,
 } from '../helpers/viewsStage';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 import { follow, found, openApp, press } from '../helpers/wholeApp';
 
-const openInWindow = (app: { serverName: string; uri: string; name: string; toolName?: string }) => act(() => {
-  const windows = require('@/frontend/appViews/windows') as typeof import('@/frontend/appViews/windows');
-  windows.openInWindow(app);
-});
 const notes = { serverName: 'Boards', uri: 'ui://boards/notes', name: 'Notes' };
 const windowOf = (page: HTMLElement) => page.closest<HTMLElement>('section')!;
 const at = (page: HTMLElement) => {

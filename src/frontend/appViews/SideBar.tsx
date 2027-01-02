@@ -119,7 +119,7 @@ export function SideBar({ chatId, side, tabs, active, isOpen, isSplit, add, befo
         </Tooltip>
       )}
       {isOpen && !isSplit && <ViewMenu view={active} />}
-      <Tooltip title={t(isOpen ? 'views.fold' : 'views.unfold')}>
+      <Tooltip title={t(isOpen ? 'views.fold' : 'views.unfold')} placement="left">
         <IconButton
           size="small"
           aria-expanded={isOpen}

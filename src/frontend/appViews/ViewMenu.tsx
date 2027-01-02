@@ -8,21 +8,30 @@ import BorderBottomRounded from '@mui/icons-material/BorderBottomRounded';
 import BorderLeftRounded from '@mui/icons-material/BorderLeftRounded';
 import BorderRightRounded from '@mui/icons-material/BorderRightRounded';
 import BorderTopRounded from '@mui/icons-material/BorderTopRounded';
+import ChatBubbleOutlineRounded from '@mui/icons-material/ChatBubbleOutlineRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
+import ForwardToInboxRounded from '@mui/icons-material/ForwardToInboxRounded';
 import FullscreenExitRounded from '@mui/icons-material/FullscreenExitRounded';
 import FullscreenRounded from '@mui/icons-material/FullscreenRounded';
 import LayersClearOutlined from '@mui/icons-material/LayersClearOutlined';
+import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import NotesRounded from '@mui/icons-material/NotesRounded';
 import PictureInPictureAltOutlined from '@mui/icons-material/PictureInPictureAltOutlined';
+import { useMay } from '@/frontend/access/rights';
+import { NEW_CHAT } from '@/frontend/chat/store';
+import { useChatActions } from '@/frontend/chat/store/react';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { MenuHeading } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
-import { closeByHand, isSide, neighboursOf, putBeside, putInTalk, shift } from './sides';
+import { useOpenChat } from '@/frontend/hooks/useOpenChat';
+import { askForChat, takeOut } from './giving';
+import { closeByHand, foldOnPhone, isSide, neighboursOf, putBeside, putInTalk, shift } from './sides';
 import { useAppViews } from './useAppViews';
+import { useChatOfView } from './useChatOfView';
 import { useViewName } from './useViewName';
-import { changeView, reloadView, SIDES, type AppView, type Side } from './views';
+import { appViews, changeView, reloadView, SIDES, type AppView, type Side } from './views';
 import { putInWindow } from './windows';
 
 interface Way {
@@ -47,22 +56,43 @@ export function ViewMenu({ view }: { view: AppView }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const isOpen = anchor !== null;
   const { chatId, spot, result } = view;
+  const chats = useChatActions();
+  const openChat = useOpenChat();
+  const mayWrite = useMay('edit');
+  const chat = useChatOfView(isOpen && spot === 'window' ? chatId : undefined);
   const neighbours = useAppViews(({ views }) => isSide(spot) || spot === 'window' ? neighboursOf(views, view) : []);
   const at = isSide(spot) ? neighbours.findIndex(other => other.id === view.id) : -1;
+  /** The person goes along to the chat of the view. */
+  const goTo = (put: Promise<void>) => {
+    void put;
+    if (chatId !== undefined && chatId !== appViews.getState().chatOnPage) openChat(chatId === NEW_CHAT ? undefined : chatId);
+  };
   const sides: Way[] = SIDES.map(side => ({
-    key: side, label: t(`views.place.${side}`), icon: sideIcons[side], isHere: spot === side, onSelect: () => void putBeside(view.id, { side }),
+    key: side, label: t(`views.place.${side}`), icon: sideIcons[side], isHere: spot === side, onSelect: () => goTo(putBeside(view.id, { side })),
   }));
   const beside: Way = {
-    key: 'beside', label: t('views.place.beside'), icon: sideIcons.right, isHere: isSide(spot), onSelect: () => void putBeside(view.id),
+    key: 'beside', label: t('views.place.beside'), icon: sideIcons.right, isHere: isSide(spot), onSelect: () => goTo(putBeside(view.id)),
+  };
+  const besideOne: Way = {
+    key: 'beside', label: t('views.place.besideOne'), icon: sideIcons.right, isHere: false, onSelect: () => askForChat(view.id, true),
   };
   const places: Way[] = [
-    ...(result ? [{ key: 'talk', label: t('views.place.talk'), icon: <NotesRounded />, isHere: spot === 'talk', onSelect: () => void putInTalk(view.id) }] : []),
-    ...(chatId === undefined ? [] : isPhone ? [beside] : sides),
+    ...(result && result.chatId === chatId
+      ? [{ key: 'talk', label: t('views.place.talk'), icon: <NotesRounded />, isHere: spot === 'talk', onSelect: () => goTo(putInTalk(view.id)) }]
+      : []),
+    ...(chatId === undefined ? mayWrite ? [besideOne] : [] : isPhone ? [beside] : sides),
     ...(isPhone ? [] : [{
       key: 'window', label: t('views.place.window'), icon: <PictureInPictureAltOutlined />, isHere: spot === 'window', onSelect: () => void putInWindow(view.id),
     }]),
   ];
   const isWhole = isPhone && (isSide(spot) || spot === 'window');
+  const ofChat: Way[] = !mayWrite || spot === 'page' ? [] : [
+    ...(isPhone && chat !== undefined && spot === 'window'
+      ? [{ key: 'chat', label: t('views.chat', { chat }), icon: <ChatBubbleOutlineRounded />, onSelect: () => goTo(Promise.resolve(foldOnPhone())) }]
+      : []),
+    { key: 'give', label: t(chatId === undefined ? 'views.giveFirst' : 'views.give'), icon: <ForwardToInboxRounded />, onSelect: () => askForChat(view.id) },
+    ...(chatId === undefined ? [] : [{ key: 'take', label: t('views.take'), icon: <LogoutRounded />, onSelect: () => void takeOut(chats, view.id) }]),
+  ];
   const actions: Way[] = [
     ...(isWhole ? [] : [{
       key: 'large', label: t(view.isLarge ? 'views.small' : 'views.large'),
@@ -110,6 +140,8 @@ export function ViewMenu({ view }: { view: AppView }) {
         {places.length > 0 && <MenuHeading>{t('views.where')}</MenuHeading>}
         {places.map(entry)}
         {places.length > 0 && <Divider />}
+        {ofChat.map(entry)}
+        {ofChat.length > 0 && <Divider />}
         {actions.map(entry)}
       </Menu>
     </>

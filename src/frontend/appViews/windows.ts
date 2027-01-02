@@ -23,7 +23,7 @@ const highest = () => appViews.getState().views.reduce((level, view) => Math.max
 const ROOM_FOR_MESSAGE = 170;
 
 /** Another one opens a little further down, so that no window hides the title of the one before. */
-function newWindow(at?: { x: number; y: number }): WindowOfView {
+export function newWindow(at?: { x: number; y: number }): WindowOfView {
   const { width, height: wished } = liked.getState().window;
   const step = (appViews.getState().views.filter(({ spot }) => spot === 'window').length % 8) * 32;
   const corner = at ? { x: at.x - width / 2, y: at.y - TITLE / 2 } : { x: window.innerWidth - width - 32 - step, y: 72 + step };

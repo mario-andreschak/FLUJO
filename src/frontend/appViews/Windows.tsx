@@ -9,6 +9,7 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
+import { ChatOfView } from './ChatOfView';
 import { PhoneRow, viewsOnPhone } from './PhoneViews';
 import { PointerDragShield, ResizeHandles, resizeFloatingRect, usePointerDrag } from './pulling';
 import { closeByHand } from './sides';
@@ -34,8 +35,9 @@ const stepOf = ({ key }: KeyboardEvent): { x: number; y: number } | undefined =>
 }[key]);
 
 /** A view in a window of its own: pulled at its head, resized at every edge, folded to its title. */
-function ViewWindow({ view, at: wished, rank, onPhone }: {
+function ViewWindow({ view, name, at: wished, rank, onPhone }: {
   view: AppView;
+  name: string;
   at: WindowOfView;
   /** How many windows are behind it. */
   rank: number;
@@ -43,7 +45,6 @@ function ViewWindow({ view, at: wished, rank, onPhone }: {
 }) {
   const { t } = useI18n();
   const { id } = view;
-  const name = useViewName()(view);
   const room = { width: useWidth(), height: useHeight() };
   const { activeCursor, startPointerDrag } = usePointerDrag();
   const at = inSight(wished, room);
@@ -65,6 +66,7 @@ function ViewWindow({ view, at: wished, rank, onPhone }: {
     <>
       <StandingView
         view={view}
+        name={name}
         isShown={onPhone ? id === onPhone.shown : true}
         isFolded={isFolded && !onPhone}
         onPhone={onPhone?.tabs}
@@ -80,16 +82,19 @@ function ViewWindow({ view, at: wished, rank, onPhone }: {
           </IconButton>
         )}
         buttons={(
-          <Tooltip title={t(isFolded ? 'views.unfold' : 'views.fold')}>
-            <IconButton
-              size="small"
-              aria-expanded={!isFolded}
-              aria-label={t(isFolded ? 'views.unfold' : 'views.fold')}
-              onClick={() => placeWindow(id, { isFolded: !isFolded })}
-            >
-              <Fold fontSize="small" />
-            </IconButton>
-          </Tooltip>
+          <>
+            {view.chatId !== undefined && <ChatOfView chatId={view.chatId} />}
+            <Tooltip title={t(isFolded ? 'views.unfold' : 'views.fold')}>
+              <IconButton
+                size="small"
+                aria-expanded={!isFolded}
+                aria-label={t(isFolded ? 'views.unfold' : 'views.fold')}
+                onClick={() => placeWindow(id, { isFolded: !isFolded })}
+              >
+                <Fold fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </>
         )}
         last={(
           <Tooltip title={t('views.close')}>
@@ -119,6 +124,7 @@ function ViewWindow({ view, at: wished, rank, onPhone }: {
 /** All windows with views, above every page. */
 export function Windows() {
   const isPhone = useIsSmallWindow();
+  const nameOf = useViewName();
   const windows = useAppViews(({ views }) => views.filter(({ spot }) => spot === 'window'));
   const tabs = useAppViews(viewsOnPhone);
   const shown = useAppViews(({ onPhone }) => onPhone);
@@ -129,7 +135,7 @@ export function Windows() {
     if (view) raise(view);
   }, windows.length > 1 && !isPhone ? 300 : null);
   return windows.toSorted((left, right) => left.id < right.id ? -1 : 1).map(view => (
-    <ViewWindow key={view.id} view={view} at={view.window!} rank={ranked.indexOf(view)} onPhone={isPhone ? { tabs, shown } : undefined} />
+    <ViewWindow key={view.id} view={view} name={nameOf(view, windows)} at={view.window!} rank={ranked.indexOf(view)} onPhone={isPhone ? { tabs, shown } : undefined} />
   ));
 }
 
