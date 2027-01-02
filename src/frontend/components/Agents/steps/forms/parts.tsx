@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
-import { Box, MenuItem, Stack, Switch, Typography } from '@mui/material';
-import { Field, SettingRow } from '@/frontend/components/ui';
+import { useState } from 'react';
+import { MenuItem, Switch } from '@mui/material';
+import { CheckedField, Field, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isValidRunVarName } from '@/utils/shared/resolveRunVars';
 
@@ -63,44 +63,6 @@ export function NeededText({ label, needed, value, onChange, placeholder, minRow
   );
 }
 
-/** A text that must have a certain form. What is typed stays, and is stored once it has it. */
-export function CheckedField<Value>({ label, help, wrong, shown, read, onChange, placeholder, multiline, minRows, mono, inputMode }: {
-  label: string;
-  help?: string;
-  /** What is said while the text cannot be stored. */
-  wrong: string;
-  shown: string;
-  /** The value of a text, `null` when it is none. */
-  read: (text: string) => Value | null;
-  onChange: (value: Value) => void;
-  placeholder?: string;
-  multiline?: boolean;
-  minRows?: number;
-  mono?: boolean;
-  inputMode?: 'numeric' | 'decimal';
-}) {
-  const [typed, setTyped] = useState<string>();
-  const isWrong = typed !== undefined && read(typed) === null;
-  return (
-    <Field
-      label={label}
-      help={help}
-      error={isWrong ? wrong : undefined}
-      value={typed ?? shown}
-      placeholder={placeholder}
-      multiline={multiline}
-      minRows={minRows}
-      slotProps={{ htmlInput: { inputMode, sx: mono ? { fontFamily: 'monospace' } : undefined, spellCheck: mono ? false : undefined } }}
-      onChange={event => {
-        setTyped(event.target.value);
-        const value = read(event.target.value);
-        if (value !== null) onChange(value);
-      }}
-      onBlur={() => { if (!isWrong) setTyped(undefined); }}
-    />
-  );
-}
-
 /** A number, or nothing for what FLUJO does anyway. */
 export function NumberValue({ value, min = 1, max, isWhole = true, isRequired = false, onChange, ...field }: {
   label: string;
@@ -146,15 +108,5 @@ export function SavedName({ value, onChange, ...field }: {
       read={text => !text.trim() ? { name: undefined } : isValidRunVarName(text.trim()) ? { name: text.trim() } : null}
       onChange={({ name }) => onChange(name)}
     />
-  );
-}
-
-/** Settings that belong together, under a small heading. */
-export function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Box role="group" aria-label={title}>
-      <Typography component="h4" variant="h4" sx={{ mb: 1.5 }}>{title}</Typography>
-      <Stack spacing={2.5}>{children}</Stack>
-    </Box>
   );
 }

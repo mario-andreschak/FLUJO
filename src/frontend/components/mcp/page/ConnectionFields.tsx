@@ -5,6 +5,7 @@ import { Alert, Box, MenuItem, Stack, Typography } from '@mui/material';
 import KeyField from '@/frontend/components/models/page/KeyField';
 import { copyText } from '@/frontend/utils/copyText';
 import PathField from '@/frontend/components/shared/PathField';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
@@ -70,6 +71,11 @@ export default function ConnectionFields({ draft, problems, needsClient = false,
 }) {
   const { t, formatList } = useI18n();
   const isProgram = draft.way === 'stdio';
+  useHasControl(
+    'transport',
+    ...(isProgram ? ['command', 'args', 'rootPath', draft.programAddress !== undefined && 'http.url'] : [draft.way === 'websocket' ? 'websocketUrl' : 'serverUrl']),
+    ...(draft.way === 'streamable' ? ['oauthClientId', 'oauthClientSecret', 'oauthIssuer'] : []),
+  );
   return (
     <Stack spacing={2}>
       <Field

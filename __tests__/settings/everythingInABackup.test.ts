@@ -37,6 +37,7 @@ const NOT_IN_A_BACKUP: Readonly<Record<string, readonly StorageKey[]>> = {
     StorageKey.MEMORY_EMBEDDINGS, StorageKey.PERSONA_RUNTIME_RETENTION_STATE, StorageKey.PERSONA_RUNTIME_RETENTION_SET_ASIDE,
   ],
   'settings of other pages': [StorageKey.AVATAR_WORLD, StorageKey.AVATAR_VOICE, StorageKey.SPOTLIGHT_SERVERS, StorageKey.REGISTRY_SETTINGS],
+  'how lists are arranged on this computer, by ids a restored thing may not have': [StorageKey.LIST_ORDERS],
   'what FLUJO notes for itself': [
     StorageKey.PACKAGE_INSTALLS, StorageKey.REFUSED_KEYS, StorageKey.GONE_MODELS, StorageKey.TELEMETRY_STATE, StorageKey.SUBSCRIPTION_AUTO_SETUP, StorageKey.MCP_INTERNAL_OVERRIDES, StorageKey.SAVED_CHATS_TIDIED,
     StorageKey.BUILT_IN_AGENT_DELETED,

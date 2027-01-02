@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { instanceEnv } from './flujo-drive.mjs';
 import { drillEnvironment } from './maintainer-drill.mjs';
 import { hostEnvironment } from './packaged-acceptance/targets.mjs';
-import { UNCOUNTED_CONTAINER, UNCOUNTED_INSTANCE, leaveUncounted } from './uncounted-instance.mjs';
+import { UNCOUNTED_CONTAINER, UNCOUNTED_INSTANCE, leaveUncounted, ownStartValues } from './uncounted-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SWITCH = 'FLUJO_TELEMETRY_URL';
@@ -69,6 +69,20 @@ test('a new script that forgets the switch is found', () => {
     assert.equal(starts.length, 1, text);
     assert.equal(switchedOff(name, starts[0].scope), false, text);
   }
+});
+
+const LAUNCHER = /^(?!\s*(?:\*|\/\/)).*\[(?:path\.join\([^\]]*)?'(?:scripts\/)?launch-next\.mjs'\)?,/m;
+const keepsItsOwnStart = (text) => /\.\.\.ownStartValues\(|\b(?:instanceEnv|hostEnvironment)\(/.test(withoutComments(text));
+
+test('a FLUJO that a script starts from the checkout keeps what it starts with in its own data folder', () => {
+  const starting = files('scripts', /\.[cm]js$/).map((name) => ({ name, text: readFileSync(path.join(ROOT, name), 'utf8').replaceAll('\r\n', '\n') })).filter(({ text }) => LAUNCHER.test(text));
+  for (const known of ['scripts/flujo-drive.mjs', 'scripts/first-journey/production.mjs', 'scripts/release-sweep/run.mjs', 'scripts/fleet-instances.mjs']) {
+    assert.ok(starting.some(({ name }) => name === known), `${known} starts FLUJO, but this check no longer sees it`);
+  }
+  assert.deepEqual(starting.filter(({ text }) => !keepsItsOwnStart(text)).map(({ name }) => name), [],
+    'These FLUJOs read the .env.local of the checkout, and a check that changes something in Settings changes that file. Add ...ownStartValues(<its data folder>) to the environment (scripts/uncounted-instance.mjs).');
+  assert.equal(keepsItsOwnStart("// ...ownStartValues(dataDir)\nspawn(process.execPath, ['scripts/launch-next.mjs', 'start'], { env: { FLUJO_DATA_DIR: dataDir } });"), false);
+  assert.deepEqual(ownStartValues(ROOT), { FLUJO_DATA_DIR: ROOT, FLUJO_BOOTSTRAP_DIR: ROOT, __NEXT_PROCESSED_ENV: 'true' });
 });
 
 test('the shared environments of throwaway instances carry the switch', () => {

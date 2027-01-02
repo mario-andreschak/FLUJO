@@ -169,7 +169,7 @@ describe('a new automation', () => {
   it('says what is missing, names itself after its message and stands in the list at once', async () => {
     await open(`${theList}?add=1`);
     const form = within(await sheet());
-    expect(await form.findByRole('button', { name: 'When it asks you: Ask when it matters' })).toBeInTheDocument();
+    expect(await form.findByRole('radio', { name: /^Ask when it matters/ })).toBeChecked();
     await until(() => form.getByRole<HTMLInputElement>('combobox', { name: 'Who answers' }).value !== '', 'who answers');
     await clickEl(form.getByRole('radio', { name: 'When files change' }));
     await clickEl(form.getByRole('button', { name: 'Create' }));
@@ -196,7 +196,7 @@ describe('a new automation', () => {
   it('asks for a later time when its only start is over', async () => {
     await open(`${theList}?add=1`);
     await chooseOption('How often', 'Once');
-    await says(/Next: /, () => screen.getByRole('status'));
+    await says(/Next: /);
     await typeValue(screen.getByLabelText('Day'), '2026-01-05');
     expect(await screen.findByText('Choose a time that is still to come.')).toBeInTheDocument();
   });

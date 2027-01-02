@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
+import { Box, IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { QuietButton } from '@/frontend/components/ui';
@@ -9,22 +9,26 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { STEP_KINDS } from '@/shared/types/flow/stepKinds';
 import { useAgentEditor } from './editor';
+import { StepIcon } from './stepLook';
 import { addStep, type Place } from './stepEdits';
 import { useGoals, useNewStep } from './useGoals';
 import { addWay, canBranch, setAfterAnswer, type Goal } from './wayEdits';
 
 const WIDTH = { maxWidth: 'min(360px, calc(100vw - 32px))' };
 
-interface Entry { key: string; label: string; about?: string; onSelect: () => void }
+interface Entry { key: string; label: string; about?: string; kind?: NodeType; onSelect: () => void }
 
 /** A menu whose entries can lead to more entries in the same place. */
 function StepMenu({ anchor, title, entries, onClose }: { anchor: HTMLElement | null; title: string; entries: readonly Entry[]; onClose: () => void }) {
   return (
     <Menu key={title} anchorEl={anchor} open={anchor !== null} onClose={onClose} slotProps={{ list: { 'aria-label': title }, paper: { sx: WIDTH } }}>
-      {entries.map(({ key, label, about, onSelect }) => (
-        <MenuItem key={key} onClick={onSelect} sx={{ display: 'block', whiteSpace: 'normal' }}>
-          <Typography component="div">{label}</Typography>
-          {about && <Typography component="div" variant="body2" color="textSecondary">{about}</Typography>}
+      {entries.map(({ key, label, about, kind, onSelect }) => (
+        <MenuItem key={key} onClick={onSelect} sx={{ gap: 1.25, whiteSpace: 'normal' }}>
+          {kind && <StepIcon type={kind} />}
+          <Box sx={{ minWidth: 0 }}>
+            <Typography component="div">{label}</Typography>
+            {about && <Typography component="div" variant="body2" color="textSecondary">{about}</Typography>}
+          </Box>
         </MenuItem>
       ))}
     </Menu>
@@ -47,7 +51,7 @@ export default function AddStep({ place, between }: { place?: Place; between?: s
     change(current => addStep(current, step, place));
     open(step.id);
   };
-  const kinds = STEP_KINDS.map(type => ({ key: type, label: t(`agentEdit.kind.${type}`), about: t(`agentEdit.kind.${type}.about`), onSelect: () => add(type) }));
+  const kinds = STEP_KINDS.map(type => ({ key: type, kind: type, label: t(`agentEdit.kind.${type}`), about: t(`agentEdit.kind.${type}.about`), onSelect: () => add(type) }));
   const branch = from && canBranch(from) ? [{
     key: 'way',
     label: t(from.data.type === 'human' ? 'agentBuild.afterNo' : 'agentBuild.way.add'),
@@ -88,7 +92,7 @@ export function WayMenu({ from, anchor, onClose }: { from: FlowNode; anchor: HTM
     open(edge?.id);
   };
   const entries = isNew
-    ? STEP_KINDS.map(type => ({ key: type, label: t(`agentEdit.kind.${type}`), about: t(`agentEdit.kind.${type}.about`), onSelect: () => lead({ added: newStep(type) }) }))
+    ? STEP_KINDS.map(type => ({ key: type, kind: type, label: t(`agentEdit.kind.${type}`), about: t(`agentEdit.kind.${type}.about`), onSelect: () => lead({ added: newStep(type) }) }))
     : [...goals.map(({ key, label, goal }) => ({ key, label, onSelect: () => lead(goal) })), { key: 'new', label: t('agentBuild.goal.new'), onSelect: () => setIsNew(true) }];
   return <StepMenu anchor={anchor} title={t(isNew ? 'agentEdit.addStep' : 'agentBuild.way.where')} entries={entries} onClose={onClose} />;
 }

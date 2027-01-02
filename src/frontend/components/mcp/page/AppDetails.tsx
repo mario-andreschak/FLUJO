@@ -43,6 +43,7 @@ export interface AppDetailsProps {
   tool?: ToolToTry;
   /** Everything that can be done with the whole app. */
   menu: ReactNode;
+  onSetup?: () => void;
   onTool: (name: string | undefined) => void;
   onSwitch: (isOn: boolean) => void;
   onChange: (changes: AppChanges) => void;
@@ -100,6 +101,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
         name={nameOfApp(app)}
         about={line}
         menu={menu}
+        onSetup={act.onSetup}
         switcher={(
           <FormControlLabel
             label={t('apps.isOn')}

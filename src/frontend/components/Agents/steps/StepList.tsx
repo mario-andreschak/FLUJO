@@ -9,6 +9,7 @@ import type { FlowNode } from '@/shared/types/flow';
 import AddStep from './AddStep';
 import { useAgentEditor } from './editor';
 import { ownWaysOf } from './instructions';
+import { StepIcon } from './stepLook';
 import type { ListItem, Way } from './stepTree';
 import { stepProblem, stepSummary } from './stepSummary';
 import StepState from './StepState';
@@ -40,7 +41,7 @@ function ForEveryStep({ selected }: { selected?: string }) {
   if (!about && !isSelected) return <QuietButton changes startIcon={<AddRounded />} onClick={() => open(start.id)} sx={{ alignSelf: 'flex-start', textAlign: 'left' }}>{t('agentEdit.addForEveryStep')}</QuietButton>;
   return (
     <Card isSelected={isSelected}>
-      <ItemRow roomy selected={isSelected} onSelect={() => open(start.id)} primary={<Box component="span" sx={{ fontWeight: 570 }}>{kindName('start', t)}</Box>} secondary={about && <CutText variant="body2">{about}</CutText>} />
+      <ItemRow roomy selected={isSelected} onSelect={() => open(start.id)} leading={<StepIcon type="start" />} primary={<Box component="span" sx={{ fontWeight: 570 }}>{kindName('start', t)}</Box>} secondary={about && <CutText variant="body2">{about}</CutText>} />
     </Card>
   );
 }
@@ -95,6 +96,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
         roomy
         selected={isSelected}
         onSelect={() => editor.open(step.id)}
+        leading={<StepIcon type={step.data.type} />}
         primary={<CutText lines={2} sx={{ fontWeight: 570 }}>{name}</CutText>}
         secondary={stepSummary(step, editor, { t, formatList }) || undefined}
         state={<StepState id={step.id} atWork={editor.atWork} problem={stepProblem(step, editor, t)} />}

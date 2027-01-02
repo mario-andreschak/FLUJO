@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import { Box, FormHelperText, Stack } from '@mui/material';
-import { Field, Fold, MoreMenu, QuietButton } from '@/frontend/components/ui';
+import { CheckedField, Field, Fold, Group, MoreMenu, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { HUMAN_FIELD_TYPES, humanStepIssues, type HumanField, type HumanFieldType } from '@/utils/shared/humanStep';
 import { withoutEmpty } from '../editor';
 import { moved } from '../stepEdits';
-import { CheckedField, Choice, Group, Toggle } from './parts';
+import { Choice, Toggle } from './parts';
 
 const isFine = (question: HumanField) => humanStepIssues({ mode: 'input', prompt: '?', fields: [question] }).length === 0;
 

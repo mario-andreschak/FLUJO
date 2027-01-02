@@ -3,10 +3,13 @@
 import { useState, type ComponentType } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
+import OpenInFullRounded from '@mui/icons-material/OpenInFullRounded';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { useAgentEditor, useStep } from './editor';
+import { useStepWindow } from './openWindow';
 import AiStepForm from './forms/AiStepForm';
 import AiStepOptions from './forms/AiStepOptions';
 import AppForm, { AppOptions } from './forms/AppForm';
@@ -19,6 +22,7 @@ import { FinishForm, SignalForm, StartForm } from './forms/SmallForms';
 import WayForm from './forms/WayForm';
 import NextSteps from './NextSteps';
 import { ownerOf, renameStep } from './stepEdits';
+import { StepIcon } from './stepLook';
 import { hasOwnName, kindName, stepName } from './stepWords';
 
 type Form = ComponentType<{ step: FlowNode }>;
@@ -36,6 +40,8 @@ const FORMS: Record<NodeType, { form: Form; options?: Form; hasName?: boolean }>
   trigger: { form: AutomationForm },
 };
 
+export const formOf = (step: FlowNode) => FORMS[step.data.type as NodeType] ?? FORMS.process;
+
 /** Everything about the chosen step, or about an app, a helper, a file or a way of it. The list and the map show the same. */
 export default function StepPanel({ id }: { id: string }) {
   const { agent } = useAgentEditor();
@@ -46,16 +52,29 @@ export default function StepPanel({ id }: { id: string }) {
   return <WaySettings key={id} edgeId={id} />;
 }
 
+/** What is open beside the map or the list, and the way to its window. */
+function Head({ id, icon, children }: { id: string; icon?: string; children: string }) {
+  const { t } = useI18n();
+  const openWindow = useStepWindow();
+  return (
+    <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center', minWidth: 0 }}>
+      {icon && <StepIcon type={icon} />}
+      <Typography component="h3" variant="subtitle1" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{children}</Typography>
+      {openWindow && <QuietButton startIcon={<OpenInFullRounded />} aria-haspopup="dialog" onClick={() => openWindow(id)} sx={{ flexShrink: 0 }}>{t('agentStep.allSettings')}</QuietButton>}
+    </Stack>
+  );
+}
+
 function StepSettings({ step }: { step: FlowNode }) {
   const { t } = useI18n();
-  const { agent, apps, open } = useAgentEditor();
+  const { apps } = useAgentEditor();
   const [showsOptions, setShowsOptions] = useState(false);
-  const { form: Form, options: Options, hasName } = FORMS[step.data.type as NodeType] ?? FORMS.process;
-  const owner = ownerOf(agent, step.id);
+  const { form: Form, options: Options, hasName } = formOf(step);
   return (
-    <Stack spacing={2.5} data-tour="agent-step">
-      {owner && <BackTo name={stepName(owner, t, apps)} onClick={() => open(owner.id)} />}
-      {hasName ? <NameField step={step} /> : <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{stepName(step, t, apps)}</Typography>}
+    <Stack data-tour="agent-step" data-agent-step={step.id} spacing={2.5} sx={{ minWidth: 0 }}>
+      <BackToOwner step={step} />
+      <Head id={step.id} icon={step.data.type}>{hasName ? kindName(step.data.type, t) : stepName(step, t, apps)}</Head>
+      {hasName && <NameField step={step} />}
       <Form step={step} />
       <NextSteps step={step} />
       {Options && (
@@ -67,15 +86,24 @@ function StepSettings({ step }: { step: FlowNode }) {
   );
 }
 
-function BackTo({ name, onClick }: { name: string; onClick: () => void }) {
+/** From an app, a helper or a file to the step that uses it. */
+export function BackToOwner({ step }: { step: FlowNode }) {
+  const { t } = useI18n();
+  const { agent, apps, open } = useAgentEditor();
+  const owner = ownerOf(agent, step.id);
+  return owner && <BackTo name={stepName(owner, t, apps)} onClick={() => open(owner.id)} />;
+}
+
+export function BackTo({ name, onClick }: { name: string; onClick: () => void }) {
   const { t } = useI18n();
   return <QuietButton startIcon={<ArrowBackRounded fontSize="small" />} onClick={onClick} sx={{ alignSelf: 'flex-start', textAlign: 'left' }}>{t('agentEdit.backTo', { name })}</QuietButton>;
 }
 
-function NameField({ step }: { step: FlowNode }) {
+export function NameField({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { changeData } = useStep(step);
   const [typed, setTyped] = useState<string>();
+  useHasControl('label', 'properties.name', step.data.type === 'human' && 'properties.title');
   return (
     <Field
       label={t(step.data.type === 'resource' ? 'agentEdit.name' : 'agentEdit.stepName')}
@@ -98,7 +126,7 @@ function WaySettings({ edgeId }: { edgeId: string }) {
   return (
     <Stack spacing={2.5}>
       {from && <BackTo name={stepName(from, t, apps)} onClick={() => open(from.id)} />}
-      {from && to && <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{t('agentEdit.way.title', { from: stepName(from, t, apps), to: stepName(to, t, apps) })}</Typography>}
+      {from && to && <Head id={edgeId}>{t('agentEdit.way.title', { from: stepName(from, t, apps), to: stepName(to, t, apps) })}</Head>}
       <WayForm edge={edge} />
     </Stack>
   );

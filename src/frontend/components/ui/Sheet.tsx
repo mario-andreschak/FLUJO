@@ -4,6 +4,7 @@ import React, { useId } from 'react';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import {
   Box,
+  Dialog,
   Drawer,
   IconButton,
   Stack,
@@ -13,17 +14,20 @@ import {
 } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import NewEachTime from './NewEachTime';
 import { offerToastPlace } from './toastPlace';
 
 export interface SheetProps {
   open: boolean;
   title: React.ReactNode;
-  /** `left`: the column of the app. It brings its own head with a way to close it. */
-  side?: 'left' | 'right';
+  /** `left`: the column of the app. It brings its own head with a way to close it. Everything else is a window in the middle, and the whole screen on a phone. */
+  side?: 'left';
   /** Beside the title, for the whole sheet. */
   action?: React.ReactNode;
-  /** The content brings its own room to the edges, like a page in a frame. */
+  /** The content brings its own room to the edges, like a page in a frame. It gets the whole height there is. */
   isFilled?: boolean;
+  /** Room for two columns. */
+  isWide?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -56,7 +60,7 @@ export function SheetFooter({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function Sheet({ open, title, side = 'right', action, isFilled, onClose, children }: SheetProps) {
+export default function Sheet({ open, title, side, action, isFilled = false, isWide = false, onClose, children }: SheetProps) {
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const { t } = useI18n();
@@ -73,32 +77,23 @@ export default function Sheet({ open, title, side = 'right', action, isFilled, o
         sx={{ '& .MuiDrawer-paper': { width: 'min(340px, calc(100% - 44px))' } }}
       >
         <Box component="h2" id={titleId} sx={visuallyHidden}>{title}</Box>
-        {children}
+        <NewEachTime open={open}>{children}</NewEachTime>
         {toastPlace}
       </Drawer>
     );
   }
 
   return (
-    <Drawer
+    <Dialog
       open={open}
       onClose={onClose}
-      anchor="right"
-      slotProps={{
-        paper: {
-          role: 'dialog',
-          'aria-modal': true,
-          'aria-labelledby': titleId,
-        },
-      }}
-      sx={{
-        '& .MuiDrawer-paper': {
-          width: phone ? '100%' : 'min(480px, 100%)',
-          height: '100%',
-        },
-      }}
+      fullScreen={phone}
+      fullWidth
+      maxWidth={isWide ? 'md' : 'sm'}
+      aria-labelledby={titleId}
+      slotProps={{ paper: { sx: isFilled && !phone ? { height: '100%' } : undefined } }}
     >
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', p: 2, borderBottom: 1, borderColor: 'divider' }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}>
         <Typography id={titleId} component="h2" variant="h2" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           {title}
         </Typography>
@@ -108,9 +103,9 @@ export default function Sheet({ open, title, side = 'right', action, isFilled, o
         </IconButton>
       </Stack>
       <Box sx={{ minHeight: 0, flex: 1, overflow: 'auto', p: isFilled ? 0 : 2 }}>
-        {children}
+        <NewEachTime open={open}>{children}</NewEachTime>
       </Box>
       {toastPlace}
-    </Drawer>
+    </Dialog>
   );
 }

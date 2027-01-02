@@ -44,6 +44,8 @@ import { ticketsMessageRows } from './catalogs/tickets';
 import { trashMessageRows } from './catalogs/trash';
 import { goneMessageRows } from './catalogs/gone';
 import { agentBuildMessageRows } from './catalogs/agentBuild';
+import { agentStepMessageRows } from './catalogs/agentStep';
+import { setupMessageRows } from './catalogs/setup';
 import { agentEditMessageRows } from './catalogs/agentEdit';
 import { agentsMessageRows } from './catalogs/agents';
 import { allAgentsMessageRows } from './catalogs/allAgents';
@@ -185,6 +187,8 @@ export const messageRows = {
   ...trashMessageRows,
   ...goneMessageRows,
   ...agentBuildMessageRows,
+  ...agentStepMessageRows,
+  ...setupMessageRows,
   ...agentEditMessageRows,
   ...agentsMessageRows,
   ...agentPageMessageRows,

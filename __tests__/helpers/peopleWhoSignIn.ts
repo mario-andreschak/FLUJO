@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { fieldsInReach } from './browserParts';
 import { RealChatServer } from './realChatServer';
 import { waitUntil } from './waitFor';
 import { found, keepSignIns, openApp, openBrowser, press } from './wholeApp';
@@ -38,7 +39,7 @@ export async function joinTeam(owner: Send, userId: string, team: string, worksp
 export const isGone = (find: () => unknown, what: string) => waitUntil(() => !find(), { waitingFor: `${what} to go` });
 
 export const PEOPLE = '/settings?section=users';
-export const fieldOf = (name: string | RegExp) => found(() => screen.queryAllByLabelText<HTMLInputElement>(name)[0], `the field "${name}"`);
+export const fieldOf = (name: string | RegExp) => found(() => fieldsInReach(name)[0], `the field "${name}"`);
 export const fill = async (name: string, text: string) => { fireEvent.change(await fieldOf(name), { target: { value: text } }); };
 
 export async function signIn(name: string, password: string): Promise<void> {

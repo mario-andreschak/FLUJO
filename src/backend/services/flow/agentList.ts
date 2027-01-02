@@ -76,6 +76,7 @@ export async function listAgents(personas: boolean): Promise<AgentRow[]> {
     createdAt: flow.createdAt,
     updatedAt: flow.updatedAt,
     personaId: flow.personaOwnership?.personaId,
+    steps: flow.nodes.filter(({ data }) => data.type !== 'start' && data.type !== 'finish').length,
     ...modelsOf(flow, models),
     missingApps: [...new Set(flow.nodes.flatMap(appsOfStep))].flatMap(name => deletedApps.get(name) ?? []),
     ...activity.get(flow.id),

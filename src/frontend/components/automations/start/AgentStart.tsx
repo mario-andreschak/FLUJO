@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { Autocomplete, Checkbox, FormControlLabel, FormGroup, FormLabel, MenuItem, Stack, Typography } from '@mui/material';
 import isEqual from 'lodash/isEqual';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, Fold, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
@@ -81,6 +82,7 @@ export default function AgentStart({ config, onChange, flows = NO_FLOWS, withMem
   const { t } = useI18n();
   const { others, isLoading, isFailed, readAgain } = useOtherAutomations(currentExecutionId);
   const watched = watchedOf(config);
+  useHasControl('trigger.outputMatch.contains');
   const { source, on = [] } = config;
   const agents = useMemo<Choice[]>(() => [
     ...[...distinctFlowNames(flows.filter(({ id }) => id))].map(([id, name]) => ({ id, name, source: { flowId: id }, group: t('automations.form.agents') })),

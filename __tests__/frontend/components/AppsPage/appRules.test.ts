@@ -1,8 +1,9 @@
 import { stateOf } from '@/frontend/components/mcp/page/appFacts';
 import { changesFrom, questionAbout } from '@/frontend/components/mcp/page/appHelp';
-import { sectionsOf } from '@/frontend/components/mcp/page/appOrder';
+import { appLens } from '@/frontend/components/mcp/page/appOrder';
 import { connectionChanges, connectionDraftOf, keysToEnterAgain, problemsOf } from '@/frontend/components/mcp/page/connectionDraft';
 import { offerFromAi, offerFromMarket } from '@/frontend/components/mcp/page/add/offers';
+import { shownIn, t } from '../../list/shownIn';
 import { app } from './app';
 
 const web = (more: Record<string, unknown> = {}) => app('web', { transport: 'streamable', command: undefined, args: undefined, serverUrl: 'https://web.example/mcp', ...more });
@@ -41,9 +42,8 @@ describe('how an app is doing', () => {
 });
 
 it('puts starred apps first, then folders in the order of the alphabet', () => {
-  const names = sectionsOf([app('b2'), app('b10'), app('a', { folder: 'Zoo' }), app('c', { folder: 'Bar' }), app('z', { favorite: true })], 'folders', {
-    stateOf: () => undefined, stateTitle: String, placeTitle: String,
-  }).map(({ title, apps }) => [title, ...apps.map(({ name }) => name)]);
+  const lens = appLens(t, { textsOf: () => [], stateOf: () => undefined, agentsOf: () => undefined });
+  const names = shownIn(lens, [app('b2'), app('b10'), app('a', { folder: 'Zoo' }), app('c', { folder: 'Bar' }), app('z', { favorite: true })]);
   expect(names).toEqual([[undefined, 'z', 'b2', 'b10'], ['Bar', 'c'], ['Zoo', 'a']]);
 });
 

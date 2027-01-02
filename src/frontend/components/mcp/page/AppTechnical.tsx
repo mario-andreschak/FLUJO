@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, MenuItem, Switch } from '@mui/material';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
 import PathField from '@/frontend/components/shared/PathField';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { startedByFlujo } from '@/utils/mcp/registry';
@@ -48,6 +49,7 @@ export default function AppTechnical({ app, needsClient, onChange, onSave }: {
   const { t } = useI18n();
   const [problem, setProblem] = useState<AppProblem>();
   const byFlujo = startedByFlujo(app);
+  useHasControl('alwaysOn', 'roots', runsHere(app) && 'runtimeHomeMode');
   const letFlujoStart = async ({ name: _, ...changes }: AppChanges) => setProblem(await onSave(changes));
   const launch = 'launch' in app ? app.launch : undefined;
   return (

@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { GuidanceField, ReasoningPatternNotice } from '@/frontend/components/models/GuidanceField';
 import { PromptBuilder } from '@/frontend/components/shared/lazyEditors';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
@@ -60,15 +61,25 @@ function ThinkingLevels({ model, onChange }: { model: Model; onChange: (changes:
 }
 
 /** What few people ever change. Every field saves itself. */
-export default function MoreSettings({ model, capabilities, onChange }: {
+export default function MoreSettings({ model, capabilities, onChange, children }: {
   model: Model;
   capabilities: ModelConfigurationCapabilities;
   onChange: (changes: ModelChanges) => void;
+  children?: ReactNode;
 }) {
   const { t, formatNumber } = useI18n();
   const { creativity } = capabilities;
   const unusedCreativity = capabilities.keepsUnusedCreativity && String(model.temperature ?? '').trim();
   const wholeNumber = t('ui.wholeNumber');
+  useHasControl(
+    'description', 'guidance', 'contextWindow', 'maxTurns',
+    creativity ? 'temperature' : undefined,
+    capabilities.thinkingBudget && 'thinkingBudget',
+    capabilities.priority && 'serviceTier',
+    capabilities.customEffortConfig && 'reasoningEffortOptions',
+    capabilities.customEffortConfig && 'reasoningEffortWire',
+    capabilities.maxOutputTokens && 'maxTokens',
+  );
   return (
     <Stack spacing={2}>
       <Field
@@ -155,16 +166,28 @@ export default function MoreSettings({ model, capabilities, onChange }: {
           onNumber={value => onChange({ maxTokens: value })}
         />
       )}
-      <div>
-        <Typography component="h4" sx={{ fontWeight: 570, mb: 0.75 }}>{t('aiModels.alwaysTold.label')}</Typography>
-        <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>{t('aiModels.alwaysTold.help')}</Typography>
-        <PromptBuilder
-          value={model.promptTemplate ?? ''}
-          onChange={text => { if (text !== (model.promptTemplate ?? '')) onChange({ promptTemplate: text || null }); }}
-          label=""
-          height="260px"
-        />
-      </div>
+      {children}
     </Stack>
+  );
+}
+
+/** What the AI is told before every question. */
+export function AlwaysTold({ model, onChange, height = '260px' }: {
+  model: Model;
+  onChange: (changes: ModelChanges) => void;
+  height?: string;
+}) {
+  const { t } = useI18n();
+  useHasControl('promptTemplate');
+  return (
+    <div>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>{t('aiModels.alwaysTold.help')}</Typography>
+      <PromptBuilder
+        value={model.promptTemplate ?? ''}
+        onChange={text => { if (text !== (model.promptTemplate ?? '')) onChange({ promptTemplate: text || null }); }}
+        label=""
+        height={height}
+      />
+    </div>
   );
 }

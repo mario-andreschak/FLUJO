@@ -57,7 +57,7 @@ it('shows starred apps first, then folders, and the first app beside the list', 
   expect(await heading('calendar')).toBeInTheDocument();
   expect(screen.queryByText('What your agents work with: files, the browser, mail and more.')).toBeNull();
   expect(rowNames()).toEqual(['calendar', 'mail', 'search']);
-  expect(screen.getByRole('heading', { level: 2, name: 'Work' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 2, name: 'Work 1' })).toBeInTheDocument();
   expect(window.location.search).toBe('');
   click(rows()[1]);
   expect(await heading('mail')).toBeInTheDocument();
@@ -204,19 +204,20 @@ it('finds apps by name and shows them by state when asked to', async () => {
   type(screen.getByRole('searchbox', { name: 'Search' }), 'sea');
   expect(rowNames()).toEqual(['search']);
   type(screen.getByRole('searchbox', { name: 'Search' }), 'nothing like this');
-  expect(screen.getByText('No app matches.')).toBeInTheDocument();
+  expect(screen.getByText('Nothing found.')).toBeInTheDocument();
   type(screen.getByRole('searchbox', { name: 'Search' }), '');
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Show' }));
-  expect(screen.getAllByRole('option')[0]).toHaveAccessibleName('All');
-  click(await screen.findByRole('option', { name: 'By state' }));
+  click(screen.getByRole('button', { name: 'Sort and group' }));
+  click(await screen.findByRole('radio', { name: 'State' }));
   await waitFor(() => expect(rowNames()).toEqual(['search', 'calendar', 'mail']));
-  expect(screen.getByRole('heading', { level: 2, name: 'Needs you' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 2, name: 'Needs you 1' })).toBeInTheDocument();
 });
 
 it('leaves the open app open while a new state, a search or a new name moves its row', async () => {
-  window.localStorage.setItem('flujo-ui:apps:view', JSON.stringify('state'));
   renderPage(three());
   await heading('calendar');
+  click(screen.getByRole('button', { name: 'Sort and group' }));
+  click(await screen.findByRole('radio', { name: 'State' }));
+  fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sort and group' }), { key: 'Escape' });
   click(screen.getByRole('switch', { name: 'Agents may use it' }));
   await waitFor(() => expect(rowNames()).toEqual(['mail', 'search', 'calendar']));
   expect(await heading('calendar')).toBeInTheDocument();
@@ -322,7 +323,7 @@ it('takes an app out of its folder', async () => {
   choose('Folder');
   click(await screen.findByRole('menuitem', { name: 'Remove from folder' }));
   await waitFor(() => expect(flujo.apps[2].folder).toBe(''));
-  expect(screen.queryByRole('heading', { level: 2, name: 'Work' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { level: 2, name: 'Work 1' })).not.toBeInTheDocument();
 });
 
 it('saves a list of only the chosen apps', async () => {

@@ -153,7 +153,7 @@ for (const option of ['--version', '--help', '--porrt=4200', 'start']) {
     const result = f.run('npm', [option, '--no-open']);
     assert.ifError(result.error);
     assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), `[FLUJO] FLUJO does not know the option “${option}”. Use --port 4200 or --no-open.`);
+    assert.equal(result.stderr.trim(), `[FLUJO] ${terminalText('unknownOption', { option })}`);
     assert.ok(!result.stdout.includes('BOOTSTRAP_CHILD'));
     for (const key of ['FLUJO_BOOTSTRAP_DIR', 'FLUJO_DATA_DIR', 'FLUJO_LOCAL_INSTANCE_DIR']) {
       assert.equal(existsSync(f.env[key]), false, key);
@@ -168,7 +168,7 @@ for (const cliArgs of [['--port'], ['--port=bad']]) {
     const result = f.run('npm', cliArgs);
     assert.ifError(result.error);
     assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), '[FLUJO] Invalid port. Use an integer from 1 to 65535.');
+    assert.equal(result.stderr.trim(), `[FLUJO] ${terminalText('invalidPort')}`);
     assert.equal(existsSync(f.env.FLUJO_BOOTSTRAP_DIR), false);
     assert.equal(existsSync(f.env.FLUJO_DATA_DIR), false);
   });
@@ -238,6 +238,7 @@ for (const [name, launcher] of Object.entries(LAUNCHERS)) {
 
   test(`${name} starts FLUJO again without a saved value it did not start with`, async (t) => {
     const fixed = fixture(t);
+    fixed.env.FLUJO_PORT = PORT;
     fixed.save({ NODE_OPTIONS: '--not-an-option' });
     assert.deepEqual((await startsWith(fixed)).start.leftOut, [{ name: 'NODE_OPTIONS', value: '--not-an-option', why: 'notStarted' }]);
   });
@@ -246,6 +247,7 @@ for (const [name, launcher] of Object.entries(LAUNCHERS)) {
 for (const name of ['npm', 'source']) {
   test(`${name} never tells its keeper that a FLUJO has started which ended because of a chosen value`, async (t) => {
     const { app, env, save } = fixture(t);
+    env.FLUJO_PORT = PORT;
     save({ NODE_OPTIONS: '--not-an-option' });
     const ends = async () => {
       const child = spawn(process.execPath, LAUNCHERS[name].args, {
@@ -261,6 +263,7 @@ for (const [name, launcher] of Object.entries(LAUNCHERS)) {
   const isBack = name === 'desktop' ? 'leaves it to the app to start' : 'starts';
   test(`${name} ends a server that stands still with the tools it started, and ${isBack} FLUJO again`, async (t) => {
     const f = fixture(t);
+    f.env.FLUJO_PORT = PORT;
     const watch = path.join(f.app, 'bin/server-watch.mjs');
     const source = readFileSync(watch, 'utf8');
     const impatient = source.replace(/(LOOK_MS = )[\d_]+/, '$150');

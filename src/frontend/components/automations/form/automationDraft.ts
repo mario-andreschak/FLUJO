@@ -1,8 +1,13 @@
 import defaults from 'lodash/defaults';
 import isEqual from 'lodash/isEqual';
+import isNil from 'lodash/isNil';
+import mapValues from 'lodash/mapValues';
 import omit from 'lodash/omit';
+import omitBy from 'lodash/omitBy';
 import pickBy from 'lodash/pickBy';
 import { v4 as uuid } from 'uuid';
+import { rhythmOf } from '@/utils/shared/cron';
+import { nextStart } from '@/utils/shared/timetable';
 import type { PlannedExecutionInput, PlannedExecutionPatch } from '@/frontend/services/plannedExecutions';
 import {
   automationAiGate,
@@ -44,9 +49,14 @@ export interface AutomationDraft {
   superExclusive: boolean;
   emergency: boolean;
   nonExclusiveBehavior: NonNullable<PlannedExecution['nonExclusiveBehavior']>;
+  /** Changed fields the form has no words of its own for. `undefined` takes one out. */
+  others?: Readonly<Record<string, unknown>>;
 }
 
 export const START_TYPES = ['schedule', 'file-watch', 'mcp-event', 'mcp-poll', 'url-watch', 'flow-event', 'webhook'] as const satisfies readonly TriggerType[];
+
+const isStart = (value: unknown): value is TriggerConfig =>
+  typeof value === 'object' && value !== null && 'type' in value && START_TYPES.some(type => type === value.type);
 
 /** On the clock of the person who makes it, wherever the computer of FLUJO stands. */
 export function newStart(type: TriggerType): TriggerConfig {
@@ -132,6 +142,13 @@ export function missingInStart(trigger: TriggerConfig): MissingInStart | undefin
   }
 }
 
+/** A date that is over by now, so it would never start. One that was saved like that may keep it while the rest is changed. */
+export function isOver({ trigger }: AutomationDraft, now: Date, saved?: PlannedExecution): boolean {
+  if (trigger.type !== 'schedule' || rhythmOf(trigger.cron)?.every !== 'once') return false;
+  if (saved?.trigger.type === 'schedule' && saved.trigger.cron === trigger.cron && saved.trigger.timezone === trigger.timezone) return false;
+  return nextStart(trigger)(now) === null;
+}
+
 /** The first thing FLUJO still needs to know. */
 export function missingIn({ trigger, condition, flowId, modelId }: AutomationDraft): Missing | undefined {
   const start = missingInStart(trigger);
@@ -148,24 +165,43 @@ const NOT_COPIED = [
 ] as const satisfies readonly (keyof PlannedExecution)[];
 
 /** A copy also has what the form does not show, such as its folder, and being switched off. */
-export function inputOf({ condition, personaId, behaviorSlotKey, ...draft }: AutomationDraft, name: string, copied?: PlannedExecution): PlannedExecutionInput {
+export function inputOf({ condition, personaId, behaviorSlotKey, others, ...draft }: AutomationDraft, name: string, copied?: PlannedExecution): PlannedExecutionInput {
   return {
     enabled: true,
     ...(copied && omit(copied, NOT_COPIED)),
     ...draft,
     name,
     aiGate: condition,
+    ...others,
     ...(personaId ? { personaId, ...(behaviorSlotKey ? { behaviorSlotKey } : {}) } : {}),
   };
 }
 
 /** Says also what is no longer there, because a change leaves out what it does not name. */
-export function patchOf({ condition, personaId, behaviorSlotKey, modelId, given, ...draft }: AutomationDraft, name: string): PlannedExecutionPatch {
-  return { ...draft, name, modelId: modelId ?? null, given: given ?? null, aiGate: condition, personaId: personaId ?? null, behaviorSlotKey: (personaId && behaviorSlotKey) || null };
+export function patchOf({ condition, personaId, behaviorSlotKey, modelId, given, others, ...draft }: AutomationDraft, name: string): PlannedExecutionPatch {
+  return { ...mapValues(others, value => value ?? null), ...draft, name, modelId: modelId ?? null, given: given ?? null, aiGate: condition, personaId: personaId ?? null, behaviorSlotKey: (personaId && behaviorSlotKey) || null };
 }
 
 /** Only what differs from what is saved, so what somebody else changed meanwhile stays. */
 export function changesOf(draft: AutomationDraft, name: string, before: PlannedExecution): PlannedExecutionPatch {
   const known: Partial<Record<string, unknown>> = { ...defaults({}, before, patchOf(draftOf(), before.name)) };
   return pickBy(patchOf(draft, name), (value, key) => !isEqual(value, known[key]));
+}
+
+/** The automation as its file would hold it with what is filled in now. */
+export function savedAs(draft: AutomationDraft, name: string, before?: PlannedExecution): object {
+  return omitBy({ ...before, ...patchOf(draft, name) }, isNil);
+}
+
+/** What changes in the form when fields of the file change. */
+export function withSavedFields(draft: AutomationDraft, { aiGate, ...changes }: Readonly<Record<string, unknown>>): Partial<AutomationDraft> {
+  const fresh: Partial<Record<string, unknown>> = { ...draftOf() };
+  const isOfForm = (_value: unknown, field: string) => field in fresh;
+  const { trigger, ...ofForm } = pickBy(changes, isOfForm);
+  return {
+    ...mapValues(ofForm, (value, field) => value ?? fresh[field]),
+    ...(isStart(trigger) ? { trigger } : {}),
+    ...(aiGate === undefined ? {} : { condition: aiGate as AutomationAiGate }),
+    others: { ...draft.others, ...omitBy(changes, isOfForm) },
+  };
 }

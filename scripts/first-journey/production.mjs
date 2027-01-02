@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, isAlive, probe, tail } from '../flujo-drive.mjs';
-import { UNCOUNTED_INSTANCE } from '../uncounted-instance.mjs';
+import { ownStartValues, UNCOUNTED_INSTANCE } from '../uncounted-instance.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const HEAP_MB = 4096;
@@ -61,8 +61,7 @@ export async function startProductionFlujo({ root = ROOT, logFile, log = console
       env: {
         ...process.env,
         NODE_OPTIONS: cappedNodeOptions(process.env.NODE_OPTIONS),
-        FLUJO_DATA_DIR: dataDir,
-        FLUJO_RUNTIME_ENV_DIR: dataDir,
+        ...ownStartValues(dataDir),
         FLUJO_PORT: String(port),
         FLUJO_BASE_URL: baseUrl.slice(0, -1),
         FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1',

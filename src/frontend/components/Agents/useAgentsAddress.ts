@@ -20,6 +20,8 @@ export interface AgentsAddress {
   view?: 'list' | 'map';
   step?: string;
   isTrying: boolean;
+  /** The window with all settings of the agent lies over its page. */
+  isSetup?: boolean;
   creating?: NewPage;
   /** A template that is open in "New agent", or the one an agent with memory is made from. */
   template?: string;
@@ -41,6 +43,7 @@ export function readAddress(params: { get: (name: string) => string | null }): A
     view: oneOf(['list', 'map'] as const, params.get('view')),
     step: params.get('step') ?? undefined,
     isTrying: params.get('try') !== null,
+    isSetup: params.get('settings') !== null,
     creating: oneOf(NEW_PAGES, create || params.get('new')),
     template: params.get('template') ?? undefined,
     unfinished: params.get('unfinished') ?? undefined,
@@ -48,7 +51,7 @@ export function readAddress(params: { get: (name: string) => string | null }): A
   };
 }
 
-export function addressOf({ agent, isPage, tab, view, step, isTrying, creating, template, unfinished, isOnlyMemory }: AgentsAddress): string {
+export function addressOf({ agent, isPage, tab, view, step, isTrying, isSetup, creating, template, unfinished, isOnlyMemory }: AgentsAddress): string {
   const params = new URLSearchParams();
   if (isOnlyMemory) params.set('show', 'memory');
   if (agent) params.set('flow', agent);
@@ -58,6 +61,7 @@ export function addressOf({ agent, isPage, tab, view, step, isTrying, creating, 
     if (view) params.set('view', view);
     if (step) params.set('step', step);
     if (isTrying) params.set('try', '1');
+    if (isSetup) params.set('settings', '1');
   }
   if (creating) params.set('new', creating);
   if (creating && template) params.set('template', template);

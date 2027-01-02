@@ -19,6 +19,8 @@ export interface LongListProps<Item> {
   first?: number;
   /** What the page is about: its rows stand apart without lines, and more come by themselves from the start. */
   main?: boolean;
+  /** Rows touch each other, because the page draws frames around some of them together. */
+  isJoined?: boolean;
   /** This one is there from the start, for example the open one. */
   atLeast?: number;
   /** For `items` that are only the first of more: how many there are, and what gets as many as are to be shown. */
@@ -30,7 +32,7 @@ export interface LongListProps<Item> {
  * Rows under each other, of which only a part is made at first, so 2,000 entries open as fast as three.
  * When the row in use goes away, the focus moves to the one that takes its place.
  */
-export default function LongList<Item>({ items, itemKey, children, label, main = false, first = main ? STEP_OF_MAIN : STEP, atLeast = -1, total = items.length, onMore }: LongListProps<Item>) {
+export default function LongList<Item>({ items, itemKey, children, label, main = false, isJoined = false, first = main ? STEP_OF_MAIN : STEP, atLeast = -1, total = items.length, onMore }: LongListProps<Item>) {
   const { t } = useI18n();
   const [shown, setShown] = useState(first);
   const list = useRef<HTMLUListElement>(null);
@@ -63,7 +65,7 @@ export default function LongList<Item>({ items, itemKey, children, label, main =
         ref={list}
         data-rows={main ? undefined : ''}
         aria-label={label}
-        sx={{ listStyle: 'none', m: 0, p: 0, minWidth: 0, '& > li + li': main ? { mt: 0.25 } : { borderTop: 1, borderColor: 'divider' } }}
+        sx={{ listStyle: 'none', m: 0, p: 0, minWidth: 0, '& > li + li': isJoined ? {} : main ? { mt: 0.25 } : { borderTop: 1, borderColor: 'divider' } }}
       >
         {items.slice(0, shown).map((item, index) => {
           const key = itemKey(item);

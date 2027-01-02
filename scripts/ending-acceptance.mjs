@@ -334,6 +334,7 @@ const ifStillThere = async (press) => { try { await press(); } catch (error) { i
 const kill = (name) => async (flujo) => { process.kill(flujo.programs[name], 'SIGKILL'); };
 const CLOSE_WINDOW = (flujo) => onWindows ? inWindow(flujo.programs.server, 'close') : process.kill(-flujo.group, 'SIGHUP');
 const STAND_STILL = ({ programs: { server } }) => onWindows ? powershell(`
+$env:PSModulePath = "$PSHOME\\Modules"
 $ErrorActionPreference = 'Stop'
 Add-Type -Namespace Flujo -Name Halt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);'
 if ([Flujo.Halt]::NtSuspendProcess((Get-Process -Id ${server}).Handle)) { throw 'Windows did not halt it.' }`) : process.kill(server, 'SIGSTOP');

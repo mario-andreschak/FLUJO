@@ -1,0 +1,47 @@
+import type { PlacesOf } from '@/frontend/components/shared/setup/savedFields';
+import type { FleetMachineView } from '@/shared/types/fleet';
+
+/** What is known about a machine. What only it can say about itself is shown, and nobody changes it from here. */
+export const MACHINE_FIELDS: PlacesOf<FleetMachineView> = {
+  name: 'own',
+  scopesGranted: 'own',
+  managed: {
+    inside: {
+      size: 'own',
+      power: 'own',
+      idleMinutes: 'own',
+      provider: 'kept',
+      accountId: 'kept',
+      providerMachineId: 'kept',
+      region: 'kept',
+      url: 'kept',
+      image: 'kept',
+      createdAt: 'kept',
+    },
+  },
+  machineId: 'kept',
+  kind: 'kept',
+  isThis: 'kept',
+  state: 'kept',
+  route: 'kept',
+  routes: 'kept',
+  flujoVersion: 'kept',
+  newerVersion: 'kept',
+  platform: 'kept',
+  lastSeenAt: 'kept',
+  slowDescriptionAt: 'kept',
+  asOf: 'kept',
+  stillReading: 'kept',
+  scopesHeld: 'kept',
+  cost: 'kept',
+  resources: 'kept',
+  goesOnAfterRestart: 'kept',
+  swarms: 'kept',
+  controls: 'kept',
+  problem: 'kept',
+  told: 'kept',
+  fingerprint: 'kept',
+  homeNetworkNotEncrypted: 'kept',
+  introducedBy: 'kept',
+  notIntroduced: 'kept',
+};

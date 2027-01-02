@@ -14,6 +14,9 @@ import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/api/planned-executions/[id]/route');
 
+/** No folder, and no condition, chosen on purpose. */
+const NULL_IS_A_VALUE: ReadonlySet<string> = new Set(['workFolder', 'aiGate']);
+
 /**
  * GET /api/planned-executions/{id}
  * Fetch one planned execution (config only).
@@ -59,25 +62,9 @@ async function PATCH_handler(
     if (!jsonBody.ok) return jsonBody.response;
     await onceItIsBack('automation', id);
     const patch = jsonBody.value;
-    // JSON has no representation for undefined. Accept an explicit null from
-    // the editor as "remove this Persona route" and hand the scheduler the
-    // undefined value it already canonicalizes by deleting the stored field.
-    if (patch && typeof patch === 'object' && !Array.isArray(patch)) {
-      if (
-        Object.prototype.hasOwnProperty.call(patch, 'personaId')
-        && patch.personaId === null
-      ) {
-        patch.personaId = undefined;
-      }
-      if (
-        Object.prototype.hasOwnProperty.call(patch, 'behaviorSlotKey')
-        && patch.behaviorSlotKey === null
-      ) {
-        patch.behaviorSlotKey = undefined;
-      }
-      if (patch.modelId === null) patch.modelId = undefined;
-      if (patch.pausedUntil === null) patch.pausedUntil = undefined;
-      if (patch.given === null) patch.given = undefined;
+    // JSON has no `undefined`, so `null` takes a field out, except where it is a value of its own.
+    for (const field of Object.keys(patch)) {
+      if (patch[field] === null && !NULL_IS_A_VALUE.has(field)) patch[field] = undefined;
     }
     const scheduler = getSchedulerService();
     const existing = await scheduler.get(id);

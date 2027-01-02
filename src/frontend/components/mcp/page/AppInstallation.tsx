@@ -1,6 +1,7 @@
 'use client';
 
 import { Typography } from '@mui/material';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AppConfig } from './appFacts';
@@ -17,6 +18,7 @@ export default function AppInstallation({ app, updating, isInstalling, onInstall
 }) {
   const { t } = useI18n();
   const { found } = updating;
+  useHasControl('_installCommand', '_buildCommand');
   const hasCommand = Boolean(app._installCommand?.trim() || app._buildCommand?.trim());
   return (
     <>

@@ -83,7 +83,9 @@ interface MachineSheetProps {
   onClose: () => void;
 }
 
-function SizeForm({ managed, actions, onClose }: MachineSheetProps) {
+type FormProps = Pick<MachineSheetProps, 'managed' | 'actions'> & { onClose?: () => void };
+
+export function SizeForm({ managed, actions, onClose }: FormProps) {
   const { t } = useI18n();
   const { info, loading, problem, reload } = useMachinesInfo();
   const [size, setSize] = useState(managed.size);
@@ -96,7 +98,7 @@ function SizeForm({ managed, actions, onClose }: MachineSheetProps) {
       {!loading && sizes.length === 0 && <Typography color="textSecondary">{t('fleet.resize.noOffers')}</Typography>}
       {sizes.length > 0 && <SizeOptions sizes={sizes} value={size} onChange={setSize} name={t('fleet.resize.sizes')} />}
       <SheetButtons>
-        <MainButton disabled={sameSize(size, managed.size)} onClick={() => { onClose(); void actions.act({ action: 'resize', size }); }}>{t('fleet.resize.confirm')}</MainButton>
+        <MainButton disabled={sameSize(size, managed.size)} onClick={() => { onClose?.(); void actions.act({ action: 'resize', size }); }}>{t('fleet.resize.confirm')}</MainButton>
       </SheetButtons>
     </Stack>
   );
@@ -112,14 +114,14 @@ export function SizeSheet(props: MachineSheetProps) {
   );
 }
 
-function PowerForm({ managed, actions, onClose }: MachineSheetProps) {
+export function PowerForm({ managed, actions, onClose }: FormProps) {
   const { t } = useI18n();
   const [{ power, idleMinutes }, setChosen] = useState({ power: managed.power, idleMinutes: managed.idleMinutes });
   return (
     <Stack spacing={2}>
       <PowerOptions provider={managed.provider} power={power} idleMinutes={idleMinutes} onChange={(next, minutes) => setChosen({ power: next, idleMinutes: minutes })} />
       <SheetButtons>
-        <MainButton onClick={() => { onClose(); void actions.act({ action: 'set-power', power, idleMinutes }); }}>{t('fleet.common.save')}</MainButton>
+        <MainButton onClick={() => { onClose?.(); void actions.act({ action: 'set-power', power, idleMinutes }); }}>{t('fleet.common.save')}</MainButton>
       </SheetButtons>
     </Stack>
   );
