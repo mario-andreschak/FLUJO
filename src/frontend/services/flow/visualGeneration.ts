@@ -5,8 +5,16 @@ import type {
   VisualGenerationEvent,
   VisualGenerationResult,
 } from '@/shared/types/flow/visualGeneration';
+import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import { readJsonEventStream } from '@/frontend/utils/jsonEventReader';
 import { answerOf } from '@/frontend/utils/request';
+
+/** The AI did not do its part of the work. */
+export class AiRefusedToBuild extends Error {
+  constructor(readonly lastError: NormalizedChatError) {
+    super(lastError.message);
+  }
+}
 
 export async function startVisualGeneration(
   input: StartVisualGenerationInput,
@@ -21,13 +29,13 @@ export async function startVisualGeneration(
   });
   if (!response.ok) await answerOf(response);
   let result: VisualGenerationResult | null = null;
-  let streamError: string | null = null;
+  let failed: Error | null = null;
   await readJsonEventStream<VisualGenerationEvent>(response, async (event) => {
     await onEvent(event);
     if (event.type === 'complete') result = event.result;
-    if (event.type === 'error') streamError = event.error;
+    if (event.type === 'error') failed = event.lastError ? new AiRefusedToBuild(event.lastError) : new Error(event.error);
   });
-  if (streamError) throw new Error(streamError);
+  if (failed) throw failed;
   if (!result) throw new Error('Visual generation ended without a completed draft.');
   return result;
 }
