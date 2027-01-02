@@ -1373,9 +1373,13 @@ export async function walkPlaceControls(
         }
 
         // Requirement 5d: what was deleted (or archived out of the active view) comes back with "Undo"
-        const deleteRequestWentOut = requestsOut.some(
+        const hasAskedToDelete = () => requestsOut.some(
           r => r.method === 'DELETE' || /\/delete(\?|$)/i.test(r.url),
         );
+        if (target?.meta.isDelete && !openedDeeperLayer) {
+          await expect.poll(hasAskedToDelete, { timeout: 5_000 }).toBe(true).catch(() => undefined);
+        }
+        const deleteRequestWentOut = hasAskedToDelete();
         const archiveAction = /^Archive\b/i.test(ctrl.name) && pendingWrites.length > 0;
         if (target?.meta.isDelete && deleteRequestWentOut && !openedDeeperLayer) {
           const undoBtn = page.getByRole('button', { name: /^(Undo\b|Bring it back$)/i }).first();

@@ -3,7 +3,6 @@ import type { ChatPageApi, ListPageQuery } from '@/frontend/chat/api';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
   addNewsMark,
-  chatTimeOf,
   compareChats,
   hasNoChatHere,
   isInChatList,
@@ -80,13 +79,10 @@ const asked = ({ query, grouping: { by, today } }: ListOf): ListPageQuery => ({ 
 function readOf(before: LoadedList | undefined, { answer, section: goesOnIn }: AnswerFor): LoadedList['read'] {
   const read = new Map(before?.read);
   for (const { key } of answer.sections ?? []) if (before?.loaded && !before.sections.has(key) && !read.has(key)) read.set(key, { rows: 0 });
-  let first = 0;
-  for (const { key, rows, isUnfinished } of answer.read ?? []) {
+  for (const { key, rows, end } of answer.read ?? []) {
     const known = read.get(key);
-    const end = isUnfinished && answer.rows[first + rows - 1];
     const now = { rows: rows + (key === goesOnIn ? known?.rows ?? 0 : 0), ...(end ? { end } : {}) };
     if (!known || key === goesOnIn || (known.end && now.rows > known.rows)) read.set(key, now);
-    first += rows;
   }
   return read;
 }
@@ -217,7 +213,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
         const before = copy.reads();
         const end = section === undefined ? undefined : lists.get(key)?.read.get(section)?.end;
         const answer = await asking.until(
-          () => api.list({ ...asked(of), ...beginning(), limit, section, after: end && `${chatTimeOf(end)} ${end.id}` }),
+          () => api.list({ ...asked(of), ...beginning(), limit, section, after: end && `${end.time} ${end.id}` }),
           { isFinal: () => keyOf(shown) !== key, onTrouble: trouble },
         );
         if (before !== copy.reads()) {

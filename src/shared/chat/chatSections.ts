@@ -161,11 +161,12 @@ export interface SectionsPage {
   closed?: ReadonlySet<string>;
 }
 
-/** How much of a section an answer has. Without `isUnfinished` all of it. */
+/** How much of a section an answer has. */
 export interface SectionRead {
   key: string;
   rows: number;
-  isUnfinished?: true;
+  /** The last of these chats. Everything in front of it is known, what stands behind it is still to come. Missing when nothing is. */
+  end?: ChatPlace;
 }
 
 /** The headings of these chats with their numbers, and the rows of the sections that are asked for, one section behind the other. */
@@ -193,7 +194,7 @@ export function readSections(rows: readonly ConversationListItem[], grouping: Gr
     const rest = after ? all.filter(row => isBehind(row, after)) : all;
     const part = rest.slice(0, limit);
     given.push(...part);
-    read.push({ key, rows: part.length, ...(part.length < rest.length ? { isUnfinished: true } : {}) });
+    read.push({ key, rows: part.length, ...(part.length < rest.length ? { end: placeOfChat(part[part.length - 1]) } : {}) });
   };
   const first = page.section === undefined ? 0 : sections.findIndex(({ key }) => key === page.section);
   for (const { key } of first < 0 ? [] : sections.slice(first)) {

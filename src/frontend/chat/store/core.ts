@@ -8,7 +8,7 @@ import {
   type ConversationListItem,
   type Matter,
 } from '@/shared/types/chatPage';
-import { chatGroupIn, comesWhole, isBehind, placeOfChat, type ChatSection } from '@/shared/chat/chatSections';
+import { chatGroupIn, comesWhole, isBehind, type ChatSection, type SectionRead } from '@/shared/chat/chatSections';
 import { rowsElsewhere } from '@/shared/chat/rowsElsewhere';
 import { listGrouping, type ListGrouping } from './listGrouping';
 import { findMessage } from './messagePages';
@@ -22,19 +22,13 @@ import {
 } from './state';
 import { startOfToday } from './timeWords';
 
-/** How much of a section the server has given so far. */
-interface ReadSection {
-  rows: number;
-  /** The last of these chats. Everything in front of it is known, what stands behind it is still to come. Missing when nothing is. */
-  end?: ConversationListItem;
-}
-
 /** How much of a list the server has given so far. */
 export interface LoadedList {
   query: ChatListQuery;
   grouping: ListGrouping;
   sections: ReadonlyMap<string, ChatSection>;
-  read: ReadonlyMap<string, ReadSection>;
+  /** How much of each section the server has given so far. */
+  read: ReadonlyMap<string, Omit<SectionRead, 'key'>>;
   total: number;
   outOf?: number;
   whole?: number;
@@ -84,7 +78,7 @@ export function stands(row: ConversationListItem | undefined, { query, grouping,
   const group = grouping.groupOf(row);
   if (comesWhole(group)) return true;
   const own = read.get(group.key);
-  return own ? !own.end || !isBehind(row, placeOfChat(own.end)) : !sections.has(group.key);
+  return own ? !own.end || !isBehind(row, own.end) : !sections.has(group.key);
 }
 
 const compareIn = ({ grouping: { by } }: LoadedList) => {
