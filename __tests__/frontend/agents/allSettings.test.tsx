@@ -47,7 +47,7 @@ describe('the window of a step', () => {
     const { flujo, shown } = await openStep({ houseRule: 'quiet' });
     fireEvent.change(shown.getByLabelText('properties.houseRule'), { target: { value: 'loud' } });
     await waitFor(() => expect(propertiesIn(flujo).houseRule).toBe('loud'));
-    fireEvent.click(shown.getByRole('button', { name: /^Take out properties\.houseRule|Remove properties\.houseRule/ }));
+    fireEvent.click(shown.getByRole('button', { name: /^(Take out|Remove) properties\.houseRule$/ }));
     await waitFor(() => expect(propertiesIn(flujo)).not.toHaveProperty('houseRule'));
     fireEvent.click(shown.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(propertiesIn(flujo).houseRule).toBe('loud'));
