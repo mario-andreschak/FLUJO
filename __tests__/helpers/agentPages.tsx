@@ -2,7 +2,7 @@
 import './pageBesideServer';
 import React from 'react';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
-import { letTheBrowserMeasure } from './browserParts';
+import { fieldsInReach, letTheBrowserMeasure } from './browserParts';
 import { RealChatServer } from './realChatServer';
 import { stubMatchMedia } from './scrollStub';
 import { waitUntil } from './waitFor';
@@ -57,7 +57,7 @@ export const press = async (name: string | RegExp) => {
 };
 export const words = (text: string | RegExp) => found(() => screen.queryAllByText(text)[0], `"${text}"`);
 export const gone = (text: string | RegExp) => waitUntil(() => screen.queryAllByText(text).length === 0, { waitingFor: `"${text}" to be gone` });
-export const fieldOf = (name: string | RegExp) => found(() => screen.queryAllByLabelText<HTMLInputElement>(name)[0], `the field "${name}"`);
+export const fieldOf = (name: string | RegExp) => found(() => fieldsInReach(name)[0], `the field "${name}"`);
 export const type = async (name: string | RegExp, value: string) => {
   const field = await fieldOf(name);
   fireEvent.change(field, { target: { value } });

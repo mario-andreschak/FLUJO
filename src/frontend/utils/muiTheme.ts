@@ -115,6 +115,7 @@ export function createAppTheme(mode: PaletteMode) {
       borderRadius: 8,
     },
     shadows: noShadows,
+    motion: { reducedMotion: 'system' },
     transitions: {
       duration: {
         shortest: 100,
