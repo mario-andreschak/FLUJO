@@ -32,12 +32,11 @@ beforeEach(() => { jest.clearAllMocks(); mockLoadConfigs.mockResolvedValue([]); 
 afterEach(() => { global.__mcp_clients?.clear(); });
 
 it.each([undefined, null, false, 0, '', 'unknown-secret', ['stdio']])(
-  'refuses malformed connection/test/update input before decrypting, factories, reuse or saves: %p',
+  'refuses malformed test/update input before decrypting, factories, reuse or saves: %p',
   async (transport) => {
     const service = new MCPService();
     const config = { name: 'admission-test', transport, command: 'node' } as MCPServerConfig;
     const emit = jest.fn();
-    expect(await service.connectServer(config)).toEqual(denied);
     expect(await service.testConnection(config, emit)).toEqual(denied);
     expect(await service.updateServerConfig('admission-test', config)).toEqual(denied);
     expect(mockLoadConfigs).not.toHaveBeenCalled();

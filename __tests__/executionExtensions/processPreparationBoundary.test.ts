@@ -316,7 +316,7 @@ describe('protected Process preparation has no foreign MCP effects', () => {
     } }] }));
     expect(state.currentMCPNodes?.[0].properties.boundServer).toBe('protected-fixture');
     expect(connect).toHaveBeenCalledWith('protected-fixture', state.executionExtensionContext);
-    expect(connect.mock.calls.every(([name]) => (typeof name === 'string' ? name : name.name) !== 'ordinary-server')).toBe(true);
+    expect(connect.mock.calls.every(([name]) => name !== 'ordinary-server')).toBe(true);
   });
 
   test('direct protected execCore requires bindings admitted during prep', async () => {

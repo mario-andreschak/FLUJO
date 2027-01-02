@@ -15,13 +15,24 @@ import { useTemporaryDataDir } from '../accounts/helpers';
 import { isRunning } from '../helpers/isRunning';
 import { waitUntil } from '../helpers/waitFor';
 
+type Place = { arrived: number; goOn: Promise<void> };
+/** Who wants an app to run waits here, before its start begins. */
+let mockWanting: Place;
+jest.mock('@/backend/services/mcp/startRefusal', () => {
+  const actual = jest.requireActual<typeof import('@/backend/services/mcp/startRefusal')>('@/backend/services/mcp/startRefusal');
+  return { ...actual, startRefusal: async (...given: Parameters<typeof actual.startRefusal>) => {
+    mockWanting.arrived += 1;
+    await mockWanting.goOn;
+    return actual.startRefusal(...given);
+  } };
+});
 /** Who starts an app or looks whether it runs waits here, with the settings it has read. */
-let mockLooking: { arrived: number; goOn: Promise<void> };
+let mockLooking: Place;
 jest.mock('@/backend/services/mcp/runtimeHomeIsolation', () => ({
   resolveRuntimeHomeIsolation: async () => { mockLooking.arrived += 1; await mockLooking.goOn; return false; },
 }));
 /** A call with this argument waits here, when it has the app and is not yet sent to it. */
-let mockCalling: { arrived: number; goOn: Promise<void> };
+let mockCalling: Place;
 jest.mock('@/backend/utils/resolveGlobalVars', () => {
   const actual = jest.requireActual<typeof import('@/backend/utils/resolveGlobalVars')>('@/backend/utils/resolveGlobalVars');
   return { ...actual, resolveGlobalVars: async (...given: Parameters<typeof actual.resolveGlobalVars>) => {
@@ -41,6 +52,12 @@ const app = (program: string, more: Partial<MCPServerConfig> = {}) => ({
   name: 'notes', transport: 'stdio', command: process.execPath, args: [path.join(__dirname, 'fixtures', program)],
   env: { PID_FILE: pidFile }, disabled: false, ...more,
 }) as MCPServerConfig;
+/** Everybody who comes to a place from now on waits there until `goOn`. */
+const hold = (place: Place) => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  Object.assign(place, { arrived: 0, goOn: promise });
+  return { goOn: resolve, somebodyWaits: (many = 1) => waitUntil(() => place.arrived >= many) };
+};
 const started = async () => (await fs.readFile(pidFile, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(Number);
 
 async function silentProgram(): Promise<{ pid: number; attempt: Promise<unknown> }> {
@@ -57,6 +74,7 @@ async function atOnce<T>(work: Promise<T>): Promise<T> {
 }
 
 beforeEach(async () => {
+  mockWanting = { arrived: 0, goOn: Promise.resolve() };
   mockLooking = { arrived: 0, goOn: Promise.resolve() };
   mockCalling = { arrived: 0, goOn: Promise.resolve() };
   data = await useTemporaryDataDir();
@@ -112,9 +130,21 @@ it('starts with its new settings at once', async () => {
   expect(await service.getServerStatus('notes')).toMatchObject({ status: 'connected' });
 });
 
+it('starts with the last of two changes that come right after each other', async () => {
+  const { goOn, somebodyWaits } = hold(mockWanting);
+  const broken = service.updateServerConfig('notes', app('', { args: ['--eval', 'process.exit(1)'] }), { add: true });
+  await somebodyWaits();
+  const repaired = service.updateServerConfig('notes', { args: [path.join(__dirname, 'fixtures', 'waitingStdioServer.mjs')] });
+  await somebodyWaits(2);
+  goOn();
+  await Promise.all([broken, repaired]);
+  expect(await service.getServerStatus('notes')).toMatchObject({ status: 'connected' });
+  expect(await started()).toHaveLength(1);
+});
+
 it('who waited for it to start gets the one with the new settings', async () => {
   const { attempt } = await silentProgram();
-  const waiting = [service.connectServer('notes'), service.connectServer(app('silentStdioServer.mjs'))];
+  const waiting = [service.connectServer('notes'), service.connectServer('notes')];
   await atOnce(service.updateServerConfig('notes', { args: [path.join(__dirname, 'fixtures', 'waitingStdioServer.mjs')] }));
   expect(await atOnce(Promise.all(waiting))).toEqual([{ success: true }, { success: true }]);
   await attempt;
@@ -166,12 +196,6 @@ it('of an address that never answers is deleted at once, too', async () => {
 });
 
 describe('an app that runs and gets other settings', () => {
-  /** Everybody who comes to a place from now on waits there until `goOn`. */
-  const hold = (place: { arrived: number; goOn: Promise<void> }) => {
-    const { promise, resolve } = Promise.withResolvers<void>();
-    Object.assign(place, { arrived: 0, goOn: promise });
-    return { goOn: resolve, somebodyWaits: () => waitUntil(() => place.arrived > 0) };
-  };
   const pidOf = async (name: string, args: Record<string, unknown> = {}) => {
     const { success, data: result, error } = await service.callTool(name, 'wait', args);
     if (!success) throw new Error(error);
