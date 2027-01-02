@@ -46,6 +46,7 @@ import { goneMessageRows } from './catalogs/gone';
 import { agentBuildMessageRows } from './catalogs/agentBuild';
 import { agentEditMessageRows } from './catalogs/agentEdit';
 import { agentsMessageRows } from './catalogs/agents';
+import { allAgentsMessageRows } from './catalogs/allAgents';
 import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
@@ -187,6 +188,7 @@ export const messageRows = {
   ...agentEditMessageRows,
   ...agentsMessageRows,
   ...agentPageMessageRows,
+  ...allAgentsMessageRows,
   ...agentMemoryMessageRows,
   ...agentSetupMessageRows,
   ...personasMessageRows,

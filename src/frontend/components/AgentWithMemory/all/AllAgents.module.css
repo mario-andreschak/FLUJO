@@ -1,0 +1,234 @@
+.page {
+  display: grid;
+  min-width: 0;
+  gap: 20px;
+}
+
+.page > button {
+  justify-self: center;
+}
+
+.filter {
+  display: flex;
+  gap: 6px;
+  margin-inline: -4px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.filter button {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-2);
+  background: none;
+  font: inherit;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.filter button:hover {
+  background: var(--hover);
+}
+
+.filter button[aria-pressed="true"] {
+  border-color: transparent;
+  color: var(--accent-text);
+  background: var(--selected);
+}
+
+.filter span {
+  margin-inline-start: 4px;
+  font-weight: 620;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  column-gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grid[data-one] {
+  grid-template-columns: minmax(0, 45rem);
+}
+
+/* One line for the headlines and one for the cards: both are equally high in the whole row. */
+.grid > li {
+  display: grid;
+  min-width: 0;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+}
+
+.grid h2 {
+  margin: 0 0 8px;
+}
+
+.card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  grid-row: 2;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+  overflow-wrap: anywhere;
+}
+
+.card[data-quiet] {
+  align-self: start;
+  border-style: dashed;
+  background: none;
+}
+
+.card h3,
+.card h4,
+.card p {
+  margin: 0;
+}
+
+.card h3 {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 22px;
+}
+
+.card h3 > svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.card a:not([class]) {
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.card a:not([class]):hover {
+  text-decoration: underline;
+}
+
+.card[data-quiet] > p,
+.line > p {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.head > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.head > span:last-child:not(:first-child) {
+  max-width: 45%;
+  flex: none;
+  text-align: end;
+}
+
+.part {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.part h4 {
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 570;
+  line-height: 16px;
+}
+
+.part > h4 + * {
+  margin-top: -4px;
+}
+
+.line {
+  min-width: 0;
+}
+
+.buttons,
+.card .counts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline: -10px;
+}
+
+.card .buttons > *,
+.card .counts > * {
+  min-width: 0;
+}
+
+.card .counts > * {
+  color: var(--text-2);
+  font-weight: 450;
+}
+
+.card .more {
+  min-width: 0;
+  justify-self: start;
+  margin-inline: -10px;
+}
+
+.foot {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nobody {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+}
+
+.nobody > p {
+  max-width: 44rem;
+}
+
+.nobody > ul {
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.noAi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 639.95px) {
+  .filter {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+
+  .actions > :is(a, button):not([aria-haspopup]) {
+    flex: 1 1 auto;
+  }
+}

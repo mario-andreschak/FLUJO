@@ -2,6 +2,7 @@
 import './pageBesideServer';
 import React from 'react';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ApprovalLevel } from '@/shared/types/approval';
 import { letTheBrowserMeasure } from './browserParts';
 import { RealChatServer } from './realChatServer';
 import { stubMatchMedia } from './scrollStub';
@@ -37,12 +38,16 @@ export async function open(address: string): Promise<void> {
   const { AskFlujoProvider } = require('@/frontend/contexts/AskFlujoContext') as typeof import('@/frontend/contexts/AskFlujoContext');
   const { default: AgentWithMemory } = require('@/frontend/components/AgentWithMemory') as typeof import('@/frontend/components/AgentWithMemory');
   const { default: AgentsPage } = require('@/frontend/components/Agents/AgentsPage') as typeof import('@/frontend/components/Agents/AgentsPage');
+  const { default: AllAgents } = require('@/frontend/components/AgentWithMemory/all/AllAgents') as typeof import('@/frontend/components/AgentWithMemory/all/AllAgents');
+  const { ChatStoreProvider } = require('@/frontend/chat/store/react') as typeof import('@/frontend/chat/store/react');
   const { usePathname } = require('next/navigation') as typeof import('next/navigation');
   function Pages() {
-    const id = /^\/personas\/([^/]+)$/.exec(usePathname())?.[1];
+    const pathname = usePathname();
+    const id = /^\/personas\/([^/]+)$/.exec(pathname)?.[1];
+    if (pathname === '/personas') return <AllAgents />;
     return id ? <AgentWithMemory key={id} agentId={decodeURIComponent(id)} /> : <AgentsPage />;
   }
-  await act(async () => { render(<I18nProvider><ThemeProvider><AskFlujoProvider><Pages /></AskFlujoProvider></ThemeProvider></I18nProvider>); });
+  await act(async () => { render(<I18nProvider><ThemeProvider><ChatStoreProvider><AskFlujoProvider><Pages /></AskFlujoProvider></ChatStoreProvider></ThemeProvider></I18nProvider>); });
 }
 
 export async function found<Part>(find: () => Part | null | undefined, what: string): Promise<Part> {
@@ -105,8 +110,8 @@ export async function addNote(text: string): Promise<void> {
   await sheetIsClosed();
 }
 
-export const askIn = (chat: string, page: string, text: string) => flujo.api().sendMessage(chat, {
-  clientId: `${chat}-1`, text, when: 'now', setup: { answerer: { kind: 'memory', id: idOf(page), name: 'it' }, apps: [], level: 'never' },
+export const askIn = (chat: string, page: string, text: string, level: ApprovalLevel = 'never') => flujo.api().sendMessage(chat, {
+  clientId: `${chat}-1`, text, when: 'now', setup: { answerer: { kind: 'memory', id: idOf(page), name: 'it' }, apps: [], level },
 });
 
 export async function isThinkingAbout(text: string): Promise<void> {
