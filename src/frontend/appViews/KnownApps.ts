@@ -4,7 +4,7 @@ import { useStore } from 'zustand';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { mcpService } from '@/frontend/services/mcp';
 import { knownApps } from '@/frontend/services/mcp/knownApps';
-import { appCalled, type MCPServerConfig } from '@/shared/types/mcp';
+import { appCalled, type MCPServerConfig } from '@/shared/types/mcp/mcp';
 
 const read = async () => Array.isArray(await mcpService.loadServerConfigs());
 

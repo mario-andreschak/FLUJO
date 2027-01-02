@@ -1,7 +1,7 @@
 import type { InstallationRefusal, mcpService } from '@/frontend/services/mcp';
 import { renameAppInMcpSkillSessions } from '@/frontend/services/mcp/skillSessionStore';
 import { ChangesStore, type SaveAnswer, type SaveProblem } from '@/frontend/utils/changesStore';
-import { appCalled, type MCPServerConfig } from '@/shared/types/mcp';
+import { appCalled, type MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { appNamed } from './appFacts';
 import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppForPeopleAnswer } from '@/shared/types/mcp/appUse';

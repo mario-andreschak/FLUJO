@@ -67,7 +67,7 @@ request('ui/initialize', {
 </script></html>`;
 
 /** An app with three views. `calls` are the calls of its tools, `lives` the pages it has running, by the name of the view. */
-export async function startBoardsApp() {
+export async function startBoardsApp(port = 0) {
   const calls = [];
   const lives = new Map();
   let origin;
@@ -111,7 +111,7 @@ export async function startBoardsApp() {
     await server.connect(transport);
     await transport.handleRequest(request, response, await json(request));
   });
-  await new Promise(resolve => { http.listen(0, '127.0.0.1', resolve); });
+  await new Promise(resolve => { http.listen(port, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${http.address().port}`;
   return {
     url: `${origin}/mcp`,

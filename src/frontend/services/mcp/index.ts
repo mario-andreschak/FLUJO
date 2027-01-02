@@ -518,7 +518,8 @@ class MCPService {
 
       if (response.ok) {
         log.info(`Successfully updated server config for ${serverName}`);
-        if (updates.enableMcpSkills !== undefined) this.skillsCache.delete(serverName);
+        this.clearToolsCache(serverName);
+        this.clearCapabilitiesCache(serverName);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', {
             detail: { serverName, config: { ...data, ...updates, name: data.name } },

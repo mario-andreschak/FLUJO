@@ -469,9 +469,8 @@ test('the view of an app covers everything else in full screen, and opens in the
 test('"New chat" in the World opens a new chat in its panel', async ({ page }) => {
   await open(page, '/world');
   await page.getByRole('button', { name: 'Explore my world' }).first().click();
-  await page.getByRole('button', { name: /^Connector Harbor/ }).click();
-  await page.getByRole('button', { name: 'Quick actions' }).click();
-  await page.getByRole('menuitem', { name: 'New chat' }).click();
+  await page.getByRole('button', { name: /^Archive/ }).click();
+  await page.getByRole('button', { name: 'New chat ↗' }).click();
   const panel = page.frameLocator('iframe[data-flujo-avatar-panel]');
   await expect(panel.getByRole('heading', { name: 'What should we do?' })).toBeVisible();
   await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();

@@ -104,8 +104,6 @@ export const mcpMessageRows = {
     "（无消息）",
   ],
   'mcp.apps.configFailed': ['Your apps could not be loaded.', 'No se han podido cargar tus apps.', 'Deine Apps konnten nicht geladen werden.', 'Vos apps n’ont pas pu être chargées.', 'Non è stato possibile caricare le tue app.', 'Não foi possível carregar seus apps.', '无法加载你的应用。'],
-  'mcp.apps.discoveryUnavailable': ['This app cannot say which views it has.', 'Esta app no puede decir qué vistas tiene.', 'Diese App kann nicht sagen, welche Ansichten sie hat.', 'Cette app ne peut pas dire quelles vues elle propose.', 'Questa app non può dire quali viste ha.', 'Este app não consegue dizer quais visualizações tem.', '该应用无法说明它有哪些视图。'],
-  'mcp.apps.discoveryFailed': ['The views of this app could not be found.', 'No se han podido encontrar las vistas de esta app.', 'Die Ansichten dieser App ließen sich nicht finden.', 'Les vues de cette app sont introuvables.', 'Non è stato possibile trovare le viste di questa app.', 'Não foi possível encontrar as visualizações deste app.', '找不到该应用的视图。'],
   "mcp.env.renameKept": [
     "The old name {names} is still stored, so anything that uses it keeps working. Remove it once nothing needs it.",
     "El nombre anterior {names} sigue guardado, así que lo que lo usa sigue funcionando. Quítalo cuando ya nada lo necesite.",
