@@ -9,7 +9,7 @@ afterEach(() => closeBrowser());
 
 const chats = () => serverWith(
   { id: 'Trip', createdAt: hoursAgo(1) },
-  { id: 'Launch', source: 'meeting', createdAt: hoursAgo(2), helpers: { total: 3, working: 0, waiting: 0 } },
+  { id: 'Launch', source: 'meeting', createdAt: hoursAgo(2), helpers: { total: 4, working: 0, waiting: 0, takePart: 3 } },
   { id: 'Weekly', source: 'meeting', from: 'Every Monday', createdAt: hoursAgo(3) },
 );
 

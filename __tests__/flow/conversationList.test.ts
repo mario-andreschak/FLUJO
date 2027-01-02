@@ -125,6 +125,14 @@ describe('what needs the person', () => {
 });
 
 describe('how a chat is shown', () => {
+  it('says how many take part in a meeting, without those who only help one of them', async () => {
+    await saveChat(server, 'meeting', { source: 'meeting' });
+    await saveChat(server, 'critic', { parentConversationId: 'meeting' });
+    await saveChat(server, 'planner', { parentConversationId: 'meeting' });
+    await saveChat(server, 'reader', { parentConversationId: 'planner' });
+    expect((await row('meeting')).helpers).toMatchObject({ total: 3, takePart: 2 });
+  });
+
   it('does not say that it works when nobody works on it', async () => {
     const running = { status: 'running' as const, recovery: { classification: 'running' } as never };
     await saveChat(server, 'crashed', running);

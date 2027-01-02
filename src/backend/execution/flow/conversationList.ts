@@ -415,6 +415,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
           total: helpers.length,
           working: helpers.filter(helper => !helper.waiting && helper.chat.status === 'running').length,
           waiting: asking.length,
+          ...(chat.source === 'meeting' ? { takePart: helpers.filter(helper => helper.chat.parentConversationId === id).length } : {}),
         },
       } : {}),
       ...(team ? { team } : {}),

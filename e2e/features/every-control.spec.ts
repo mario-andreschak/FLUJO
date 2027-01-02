@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import {
@@ -134,6 +135,13 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
     }
     await page.goto(flujo.baseURL + address, { waitUntil: 'domcontentloaded' });
     await ensureSurfaceReady(page, address);
+  };
+  /** Takes off what the walk put there before, so the page stays as quick as it was. */
+  const goToDashboard = (...views: Record<string, unknown>[]) => async (page: Page) => {
+    const { tiles } = await flujo.request('/api/dashboard') as { tiles: { id: string }[] };
+    const added = views.map(view => ({ ...view, id: randomUUID(), number: 1, width: 6, height: 2 }));
+    await flujo.request('/api/dashboard', { removed: tiles.map(({ id }) => id), added }, undefined, 'PATCH');
+    await goTo('/dashboard')(page);
   };
 
   return {
@@ -348,7 +356,8 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       },
       '/statistics/all': { open: goTo('/statistics/all') },
       '/statistics': { open: goTo('/statistics') },
-      '/dashboard': { open: goTo('/dashboard') },
+      '/dashboard': { open: goToDashboard() },
+      '/dashboard (with a view)': { open: goToDashboard({ serverName: 'filesystem', uri: 'ui://filesystem/browser' }), dedupeScope: '/dashboard' },
       '/automation/triggers?automation=news': {
         open: goTo('/automation/triggers?automation=news'),
       },

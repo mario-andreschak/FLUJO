@@ -107,6 +107,8 @@ export interface ConversationListItem {
     total: number;
     working: number;
     waiting: number;
+    /** In a meeting: those who take part. The others help them. */
+    takePart?: number;
   };
   /** It works for this chat, or is paused. */
   team?: TeamOfChat;
