@@ -17,8 +17,8 @@ async function inTerminal(t, { nodeArgs = [], work }) {
   const folder = await mkdtemp(path.join(os.tmpdir(), 'flujo-terminal-'));
   const program = path.join(folder, 'program.cjs');
   const report = path.join(folder, 'step');
-  await writeFile(program, `const isAt = (step) => require('node:fs').writeFileSync(${JSON.stringify(report)}, String(step));\n${work}`);
-  const terminal = spawn(process.execPath, [...nodeArgs, program], { cwd: folder, cols: 80, rows: 30, env: process.env });
+  await writeFile(program, `const isAt = (step) => require('node:fs').writeFileSync(process.argv[2], String(step));\n${work}`);
+  const terminal = spawn(process.execPath, [...nodeArgs, program, report], { cwd: folder, cols: 80, rows: 30, env: process.env });
   let said = '';
   terminal.onData((text) => { said += text; });
   const ended = new Promise((resolve) => { terminal.onExit(resolve); });
