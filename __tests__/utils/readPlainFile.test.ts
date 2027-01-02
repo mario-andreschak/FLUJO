@@ -1,7 +1,7 @@
 import { promises as fs, type BigIntStats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readPlainFile } from '@/utils/readPlainFile';
+import { lookAtNamedFile, readNewestPlainFile, readPlainFile } from '@/utils/readPlainFile';
 
 describe('descriptor-bound plain file reads', () => {
   let root: string;
@@ -19,6 +19,18 @@ describe('descriptor-bound plain file reads', () => {
   it('reads the admitted ordinary file and rejects a lower size budget', async () => {
     expect((await readPlainFile(file, { maxBytes: 8 })).toString()).toBe('original');
     await expect(readPlainFile(file, { maxBytes: 7 })).rejects.toMatchObject({ code: 'SIZE_LIMIT' });
+  });
+
+  it('reads the new file when a save replaces the old one on the way', async () => {
+    const expected = await lookAtNamedFile(file);
+    await fs.writeFile(`${file}.new`, 'saved again', { mode: 0o600 });
+    await fs.rename(`${file}.new`, file);
+    const { bytes, stats } = await readNewestPlainFile(file, { expected });
+    expect(bytes.toString()).toBe('saved again');
+    expect(stats.size).toBe(BigInt(bytes.length));
+    await expect(readNewestPlainFile(file, { expected: stats, maxBytes: 3 })).rejects.toMatchObject({ code: 'SIZE_LIMIT' });
+    await fs.rm(file);
+    await expect(readNewestPlainFile(file, { expected: stats })).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('keeps a short read classified as FILE_CHANGED before a failing final descriptor probe', async () => {

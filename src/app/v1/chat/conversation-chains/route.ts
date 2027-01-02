@@ -22,13 +22,12 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
-import { promises as fs } from 'fs';
 import path from 'path';
 import { createLogger } from '@/utils/logger';
 import { conversationStateFiles, savedConversationMessages, type ConversationMetadata } from '@/backend/execution/flow/conversationFiles';
 import { isInModelContext } from '@/backend/execution/flow/shownMessages';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { readPlainFile } from '@/utils/readPlainFile';
+import { lookAtNamedFile, readNewestPlainFile } from '@/utils/readPlainFile';
 import { shortTurn } from '@/utils/shortTurn';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -208,7 +207,7 @@ async function resolvePreview(
 
   const filePath = path.join(conversationsDir(), `${id}.json`);
   try {
-    const stats = await fs.lstat(filePath, { bigint: true });
+    const stats = await lookAtNamedFile(filePath);
     if (stats.size > BigInt(MAX_SNAPSHOT_SCAN_BYTES)) {
       // Never spend an unbounded parse on a preview; the page shows a neutral
       // "preview unavailable" chip instead.
@@ -218,10 +217,10 @@ async function resolvePreview(
         previewUnavailable: true,
       };
     }
-    const state = JSON.parse((await readPlainFile(filePath, {
+    const state = JSON.parse((await readNewestPlainFile(filePath, {
       expected: stats,
       maxBytes: MAX_SNAPSHOT_SCAN_BYTES,
-    })).toString('utf8')) as ConversationMetadata<SharedState>;
+    })).bytes.toString('utf8')) as ConversationMetadata<SharedState>;
     const messages: FlujoChatMessage[] = [];
     const segments = state.messageSegments ?? [];
     let room = MAX_SNAPSHOT_SCAN_BYTES;

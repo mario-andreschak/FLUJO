@@ -1,6 +1,6 @@
 import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import { constants as bufferConstants } from 'node:buffer';
-import { retryTransientFileOperation } from './transientFileRetry';
+import { isNotThere, retryTransientFileOperation } from './transientFileRetry';
 import { grantsOthers } from './privateFileMode';
 
 type IdentityField = 'dev' | 'ino' | 'size' | 'mtimeNs' | 'ctimeNs' | 'mode' | 'uid' | 'gid' | 'nlink';
@@ -44,13 +44,7 @@ export function lookAtNamedFile(file: string): Promise<BigIntStats> {
   }, { label: 'file-being-replaced', delaysMs: nextLookMs, isTransient: (error) => error instanceof PlainFileReadError });
 }
 
-/**
- * Read only from the descriptor whose identity and permissions were admitted.
- * Path checks are repeated after open (including on Windows without NOFOLLOW).
- * Growth cannot increase the allocation beyond the admitted size plus one byte.
- * Parent containment remains the caller's responsibility; this is no OS sandbox.
- */
-export async function readPlainFile(file: string, options: {
+interface PlainFileReadOptions {
   expected?: BigIntStats;
   maxBytes?: number;
   ownerOnly?: boolean;
@@ -58,7 +52,30 @@ export async function readPlainFile(file: string, options: {
   verifyPath?: () => Promise<void>;
   /** Await each borrowed chunk; capture must remain unpublished until final identity checks pass. */
   consume?: (chunk: Buffer) => Promise<void>;
-} = {}): Promise<Buffer> {
+}
+
+/** A file that is saved again and again: when a save replaces it during the read, the new one is read. */
+export async function readNewestPlainFile(file: string, options: Omit<PlainFileReadOptions, 'consume'> & { expected: BigIntStats }):
+Promise<{ bytes: Buffer; stats: BigIntStats }> {
+  for (let stats = options.expected; ;) {
+    try {
+      return { bytes: await readPlainFile(file, { ...options, expected: stats }), stats };
+    } catch (error) {
+      if (!(error instanceof PlainFileReadError) && !isNotThere(error)) throw error;
+      const now = await lookAtNamedFile(file);
+      if (sameFile(now, stats)) throw error;
+      stats = now;
+    }
+  }
+}
+
+/**
+ * Read only from the descriptor whose identity and permissions were admitted.
+ * Path checks are repeated after open (including on Windows without NOFOLLOW).
+ * Growth cannot increase the allocation beyond the admitted size plus one byte.
+ * Parent containment remains the caller's responsibility; this is no OS sandbox.
+ */
+export async function readPlainFile(file: string, options: PlainFileReadOptions = {}): Promise<Buffer> {
   options.signal?.throwIfAborted();
   // Antivirus or the indexer can hold the file for a moment; nothing is read before the open succeeds.
   const handle = await retryTransientFileOperation(() => fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)),

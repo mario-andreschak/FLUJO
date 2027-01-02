@@ -176,20 +176,20 @@ describe('conversation-chain snapshot preview admission', () => {
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['ino', 'size', 'mtimeNs', 'ctimeNs'] as const)('rejects caller-inspected %s replacement before content reads', async field => {
+  it.each(['ino', 'size', 'mtimeNs', 'ctimeNs'] as const)('reads the new file when a save replaced it before reading and changed its %s', async field => {
     const replacement = { ...mockInspected, [field]: mockInspected[field] + BigInt(1) };
     mockFilesystem.lstat.mockResolvedValueOnce(mockInspected).mockResolvedValue(replacement);
     mockHandle.stat.mockResolvedValue(replacement);
-    expectUnavailable((await projectedNode()).node);
-    expect(mockHandle.read).not.toHaveBeenCalled();
-    expect(mockHandle.close).toHaveBeenCalledTimes(1);
+    mockBytes = Buffer.concat([mockBytes, Buffer.from(field === 'size' ? ' ' : '')]);
+    expect((await projectedNode()).node.lastMessage).toMatchObject({ text: 'café preview' });
+    expect(mockHandle.close).toHaveBeenCalledTimes(2);
   });
 
   it('rejects a descriptor/path mismatch before content reads', async () => {
     mockFilesystem.lstat.mockResolvedValueOnce(mockInspected).mockResolvedValue({ ...mockInspected, ino: BigInt(9) });
     expectUnavailable((await projectedNode()).node);
     expect(mockHandle.read).not.toHaveBeenCalled();
-    expect(mockHandle.close).toHaveBeenCalledTimes(1);
+    expect(mockHandle.close).toHaveBeenCalledTimes(2);
   });
 
   it.each(['symlink', 'non-file', 'hard-link'])('declines an unsafe %s leaf without content reads', async kind => {
@@ -229,12 +229,12 @@ describe('conversation-chain snapshot preview admission', () => {
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects named-file replacement after the descriptor read', async () => {
-    mockFilesystem.lstat.mockResolvedValueOnce(mockInspected).mockResolvedValueOnce(mockInspected)
-      .mockResolvedValue({ ...mockInspected, ino: BigInt(9) });
-    expectUnavailable((await projectedNode()).node);
-    expect(mockHandle.read).toHaveBeenCalled();
-    expect(mockHandle.close).toHaveBeenCalledTimes(1);
+  it('reads the new file when a save replaced it during the read', async () => {
+    const replacement = { ...mockInspected, ino: BigInt(9) };
+    mockFilesystem.lstat.mockResolvedValueOnce(mockInspected).mockResolvedValueOnce(mockInspected).mockResolvedValue(replacement);
+    mockHandle.stat.mockResolvedValueOnce(mockInspected).mockResolvedValueOnce(mockInspected).mockResolvedValue(replacement);
+    expect((await projectedNode()).node.lastMessage).toMatchObject({ text: 'café preview' });
+    expect(mockHandle.close).toHaveBeenCalledTimes(2);
   });
 
   it.each(['stat', 'read', 'close'] as const)('keeps a neutral preview when descriptor %s fails', async operation => {
