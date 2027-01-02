@@ -162,12 +162,14 @@ current limitations.
 
 #### Subflow execution queue
 
-A Subflow node references exactly one child flow. One visit is always represented as a
-job queue: an ordinary traversal creates one job, while repeated model handoff calls
-create multiple jobs for that same child.
+One visit of a Subflow node is always represented as a job queue: an ordinary traversal
+creates one job, while repeated model handoff calls create multiple jobs for that same
+child. The step itself can ask for several jobs too, in the editor under
+**What it works on**: a fixed list of jobs (`spawnBriefs`), one job for each entry
+of a list (`mapOverList`), or the same job for several agents (`parallelSubflowIds`).
 
-**How many may work at once** (`concurrencyLimit`) controls active workers, not accepted work. A value of
-`1` runs jobs sequentially; a higher value runs up to that many in parallel. Additional
+**How many may work at once** (`concurrencyLimit`) controls active workers, not accepted work. **One
+after the other** is the value `1` and runs jobs sequentially; a higher value runs up to that many in parallel. Additional
 jobs wait in the queue, available worker slots are kept full, and all results are folded
 in request order after the queue drains.
 

@@ -38,6 +38,13 @@ const FIELD_KEYS: Readonly<Record<string, TranslationKey>> = {
   sessionInputMode: 'agentEdit.helper.earlier',
   sessionTurnCap: 'agentEdit.helper.turns',
   concurrencyLimit: 'agentEdit.helper.atOnce',
+  spawnBriefs: 'agentStep.jobs.written',
+  mapOverList: 'agentStep.jobs.each',
+  itemSplit: 'agentStep.jobs.split',
+  parallelSubflowIds: 'agentStep.several.which',
+  parallelSubflowIdsVar: 'agentStep.several.saved',
+  errorStrategy: 'agentStep.fails',
+  joinSeparator: 'agentStep.between',
   saveConversation: 'agentEdit.helper.saves',
   excludeModelPrompt: 'agentEdit.parts.model',
   excludeStartNodePrompt: 'agentEdit.parts.start',
@@ -56,8 +63,8 @@ const FIELD_KEYS: Readonly<Record<string, TranslationKey>> = {
   outputMode: 'agentEdit.output',
 };
 const VALUE_KEYS: Readonly<Record<string, Readonly<Record<string, TranslationKey>>>> = {
-  inputMode: { 'full-history': 'agentEdit.input.all', 'latest-message': 'agentEdit.input.latest', isolated: 'agentEdit.input.own' },
-  outputMode: { 'full-conversation': 'agentEdit.output.all', 'latest-message': 'agentEdit.output.answer', steps: 'agentEdit.output.all', 'final-only': 'agentEdit.output.answer' },
+  inputMode: { 'full-history': 'agentStep.gets.all', 'latest-message': 'agentStep.gets.latest', isolated: 'agentStep.gets.own' },
+  outputMode: { 'full-conversation': 'agentStep.passes.all', 'latest-message': 'agentStep.passes.answer', steps: 'agentStep.passes.all', 'final-only': 'agentStep.passes.answer' },
   mode: { approval: 'flows.human.mode.approval', input: 'flows.human.mode.input', edit: 'flows.human.mode.edit' },
 };
 const WRAPPERS: ReadonlySet<string> = new Set(['properties', 'value']);

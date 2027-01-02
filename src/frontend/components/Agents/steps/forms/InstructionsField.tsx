@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { Box, FormHelperText, FormLabel } from '@mui/material';
 import GlobalReferenceEditor from '@/frontend/components/shared/GlobalReferenceEditor';
+import { useIsInSetup } from '@/frontend/components/shared/setup/controls';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { promptHandoffsForNode } from '@/utils/shared/handoffPrompt';
@@ -24,6 +25,7 @@ export default function InstructionsField({ step, label, help, value, onChange, 
 }) {
   const { t } = useI18n();
   const { agent, apps } = useAgentEditor();
+  const isInSetup = useIsInSetup();
   const suggestions = useMemo(() => step ? [...appsOf(agent, step.id).flatMap(node => {
     const { boundServer, enabledTools } = node.data.properties ?? {};
     if (typeof boundServer !== 'string' || !Array.isArray(enabledTools)) return [];
@@ -49,7 +51,7 @@ export default function InstructionsField({ step, label, help, value, onChange, 
         enhancedHitlist
         opensWithSlash
         placeholder={placeholder}
-        minRows={minRows}
+        minRows={isInSetup ? minRows * 2 : minRows}
         ariaLabel={label}
         dataTour="agent-instructions"
       />

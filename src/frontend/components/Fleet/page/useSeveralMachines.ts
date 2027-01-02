@@ -19,10 +19,9 @@ export interface FailedOnSome {
   machines: { name: string; problem: FleetProblem }[];
 }
 
-/** The machines a person chose in the list, and one thing done with all of them. */
+/** One thing done with all machines a person chose in the list. */
 export function useSeveralMachines({ actions, refresh, unlessUndone, leave }: Pick<PageParts, 'actions' | 'refresh' | 'unlessUndone' | 'leave'>) {
   const { t, tp } = useI18n();
-  const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const [failed, setFailed] = useState<FailedOnSome | null>(null);
 
   const tell = async (action: FleetMachinesAction, machines: readonly FleetMachineView[]): Promise<void> => {
@@ -43,7 +42,6 @@ export function useSeveralMachines({ actions, refresh, unlessUndone, leave }: Pi
   const act = async (action: FleetMachinesAction, machines: readonly FleetMachineView[]): Promise<void> => {
     const ids = machines.map(({ machineId }) => machineId);
     if (action === 'disconnect') {
-      setChosen(undefined);
       ids.forEach(leave);
       unlessUndone.add({
         id: `several:${ids.join()}`,
@@ -60,15 +58,6 @@ export function useSeveralMachines({ actions, refresh, unlessUndone, leave }: Pi
   };
 
   return {
-    /** Missing while the person does not choose. */
-    chosen,
-    choose: (ids: readonly string[]) => setChosen(new Set(ids)),
-    toggle: (id: string) => setChosen((now) => {
-      const next = new Set(now);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    }),
-    end: () => setChosen(undefined),
     act,
     failed,
     forgetFailed: () => setFailed(null),

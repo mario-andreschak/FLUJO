@@ -126,7 +126,7 @@ export const STAGES = [
         { do: 'click', role: 'button', name: 'Add a step', exact: true },
         { do: 'click', role: 'menuitem', name: 'Ask me' },
       ], baseUrl, log);
-      for (const option of ['Approve', 'Fill in', 'Review and edit']) await doSteps(page, [{ do: 'select', label: 'What should the person do?', option }], baseUrl, log);
+      for (const option of ['Approve', 'Fill in', 'Review and edit']) await doSteps(page, [{ do: 'check', role: 'radio', name: option }], baseUrl, log);
       const question = visible(page.getByLabel('Question for the person'));
       await question.fill('');
       await question.blur();

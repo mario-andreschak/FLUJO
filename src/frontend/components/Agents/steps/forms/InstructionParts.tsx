@@ -4,13 +4,14 @@ import { useState } from 'react';
 import { Checkbox, FormControlLabel, FormGroup, Typography } from '@mui/material';
 import { Loaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
-import { Fold } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { Fold, Group } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import type { FlowNode } from '@/shared/types/flow';
 import { FLUJO_SYSTEM_PROMPT_SECTION_IDS, normalizeExcludedSystemPromptSections } from '@/shared/utils/flujoSystemPrompt';
 import { useAgentEditor, useStep } from '../editor';
-import { Group, Toggle } from './parts';
+import { Toggle } from './parts';
 
 /** Which instructions the AI gets besides those of the step, and what that is in the end. */
 export default function InstructionParts({ step }: { step: FlowNode }) {
@@ -18,6 +19,7 @@ export default function InstructionParts({ step }: { step: FlowNode }) {
   const { agent, save } = useAgentEditor();
   const { values, set } = useStep(step);
   const [showsAll, setShowsAll] = useState(false);
+  useHasControl('properties.excludeModelPrompt', 'properties.excludeStartNodePrompt', 'properties.excludeSystemPrompt', 'properties.systemPromptPolicy', values.excludeSystemPrompt !== true && 'properties.excludeSystemPromptSections');
   const leftOut = normalizeExcludedSystemPromptSections(values.excludeSystemPromptSections);
   const chosen = [leftOut, values.excludeModelPrompt, values.excludeStartNodePrompt, values.excludeSystemPrompt, values.systemPromptPolicy].join();
   const all = useReading(showsAll ? [agent.id, step.id, chosen].join() : null, async () => {

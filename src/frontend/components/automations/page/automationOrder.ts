@@ -1,20 +1,15 @@
+import type { Lens } from '@/frontend/components/shared/list/lens';
+import type { Translator } from '@/frontend/i18n/core';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import type { TriggerType } from '@/shared/types/plannedExecution';
-import { groupItems } from '@/utils/shared/cardGrouping';
-import { compareNames } from '@/utils/shared/compareNames';
-
-/** One choice for what the list shows and how it is grouped. */
-export const LIST_VIEWS = ['all', 'name', 'recent', 'newest', 'state', 'start'] as const;
-export type ListView = typeof LIST_VIEWS[number];
 
 export const STATE_GROUPS = ['problem', 'working', 'on', 'off'] as const;
 export type StateGroup = typeof STATE_GROUPS[number];
 
-export interface AutomationSection {
-  /** Missing for the ones above all headings. */
-  title?: string;
-  entries: PlannedExecutionListEntry[];
-}
+const STARTS: readonly TriggerType[] = ['schedule', 'webhook', 'file-watch', 'mcp-poll', 'mcp-event', 'url-watch', 'flow-event'];
+
+/** When it last began, also while that run still goes on. */
+const lastBegan = ({ lastRun, now = [] }: PlannedExecutionListEntry) => Math.max(time(lastRun?.firedAt), ...now.map(({ since }) => time(since)));
 
 export const folderOf = ({ execution }: PlannedExecutionListEntry): string => execution.folder?.trim() ?? '';
 
@@ -26,39 +21,37 @@ export function stateGroupOf({ execution, status, lastRun, missing, appProblem, 
   return appProblem || status.lastTriggerError || lastRun?.status === 'error' || lastRun?.status === 'needs_approval' ? 'problem' : 'on';
 }
 
-const byName = (a: PlannedExecutionListEntry, b: PlannedExecutionListEntry) => compareNames(a.execution.name, b.execution.name);
 const time = (at: string | undefined) => Date.parse(at ?? '') || 0;
 
-const groupsOf = (entries: PlannedExecutionListEntry[], keyOf: (entry: PlannedExecutionListEntry) => string) =>
-  groupItems(entries, entry => ({ key: keyOf(entry), label: keyOf(entry) }));
-
-/** Starred ones first, then the others, then the folders. */
-function inFolders(entries: PlannedExecutionListEntry[]): AutomationSection[] {
-  const starredFirst = [...entries.filter(({ execution }) => execution.favorite), ...entries.filter(({ execution }) => !execution.favorite)];
-  const loose = starredFirst.filter(entry => !folderOf(entry));
-  const folders = groupsOf(starredFirst.filter(folderOf), folderOf)
-    .map(({ label, items }) => ({ title: label, entries: items }))
-    .sort((a, b) => compareNames(a.title, b.title));
-  return [...(loose.length ? [{ entries: loose }] : []), ...folders];
-}
-
-export function sectionsOf(
-  entries: readonly PlannedExecutionListEntry[],
-  view: ListView,
-  { stateName, startName }: { stateName: (state: StateGroup) => string; startName: (type: TriggerType) => string },
-): AutomationSection[] {
-  const sorted = [...entries].sort(byName);
-  const alone = (items: PlannedExecutionListEntry[]) => items.length ? [{ entries: items }] : [];
-  switch (view) {
-    case 'all': return inFolders(sorted);
-    case 'name': return alone(sorted);
-    case 'recent': return alone(sorted.sort((a, b) => time(b.lastRun?.firedAt) - time(a.lastRun?.firedAt)));
-    case 'newest': return alone(sorted.sort((a, b) => time(b.execution.createdAt) - time(a.execution.createdAt)));
-    case 'state': return STATE_GROUPS
-      .map(state => ({ title: stateName(state), entries: sorted.filter(entry => stateGroupOf(entry) === state) }))
-      .filter(({ entries: found }) => found.length);
-    case 'start': return groupsOf(sorted, ({ execution }) => execution.trigger.type)
-      .map(({ key, items }) => ({ title: startName(key as TriggerType), entries: items }))
-      .sort((a, b) => compareNames(a.title, b.title));
-  }
+/** How the list of automations can be searched, filtered, sorted and put together. */
+export function automationLens(t: Translator, { whenOf, whomOf }: {
+  whenOf: (entry: PlannedExecutionListEntry) => string;
+  /** The agent or AI it starts. */
+  whomOf: (entry: PlannedExecutionListEntry) => string | undefined;
+}): Lens<PlannedExecutionListEntry> {
+  const stateOf = (entry: PlannedExecutionListEntry) => ({ key: stateGroupOf(entry), label: t(`automations.page.group.${stateGroupOf(entry)}`) });
+  const startOf = ({ execution: { trigger } }: PlannedExecutionListEntry) => ({ key: trigger.type, label: t(`automations.page.start.${trigger.type}`) });
+  const agentOf = (entry: PlannedExecutionListEntry) => ({ key: whomOf(entry) ?? '', label: whomOf(entry) ?? t('automations.page.filter.nobody') });
+  return {
+    idOf: ({ execution }) => execution.id,
+    nameOf: ({ execution }) => execution.name,
+    textsOf: entry => [whenOf(entry), whomOf(entry), entry.execution.prompt],
+    folderOf,
+    isStarred: ({ execution }) => execution.favorite === true,
+    facets: [
+      { key: 'state', label: t('ui.list.filter.state'), valuesOf: entry => [stateOf(entry)], order: STATE_GROUPS, quick: ['problem', 'working', 'off'] },
+      { key: 'start', label: t('automations.page.filter.start'), valuesOf: entry => [startOf(entry)], order: STARTS },
+      { key: 'agent', label: t('automations.page.filter.agent'), valuesOf: entry => [agentOf(entry)] },
+    ],
+    sorts: [
+      { key: 'used', label: t('automations.page.sort.ran'), compare: (a, b) => lastBegan(b) - lastBegan(a) },
+      { key: 'next', label: t('automations.page.sort.next'), compare: (a, b) => (time(a.status.nextRun ?? undefined) || Infinity) - (time(b.status.nextRun ?? undefined) || Infinity) || 0 },
+      { key: 'newest', label: t('ui.list.sort.newest'), compare: (a, b) => time(b.execution.createdAt) - time(a.execution.createdAt) },
+    ],
+    groups: [
+      { key: 'state', label: t('ui.list.filter.state'), of: stateOf, order: STATE_GROUPS },
+      { key: 'start', label: t('automations.page.filter.start'), of: startOf, order: STARTS },
+      { key: 'agent', label: t('automations.page.filter.agent'), of: agentOf },
+    ],
+  };
 }

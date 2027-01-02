@@ -8,7 +8,7 @@ import {
   canvasPixelRatioForViewport,
   riverFillBottom,
 } from '@/frontend/components/AmbientWorld/riverRenderer';
-import { flowNodeColors } from '@/frontend/utils/flowPaletteTokens';
+import { riverColors } from '@/frontend/components/AmbientWorld/riverColors';
 
 describe('Living Watershed scene map', () => {
   it.each<[string, RiverSceneId]>([
@@ -45,7 +45,7 @@ describe('Living Watershed scene map', () => {
   });
 
   it('provides complete, renderer-safe metadata for every scene', () => {
-    const productAccents = new Set(Object.values(flowNodeColors).flatMap(Object.values));
+    const productAccents = new Set(Object.values(riverColors).flatMap(Object.values));
 
     for (const [id, scene] of Object.entries(RIVER_SCENES)) {
       expect(scene.id).toBe(id);

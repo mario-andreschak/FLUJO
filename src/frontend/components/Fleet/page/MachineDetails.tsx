@@ -16,6 +16,7 @@ import { PowerSheet, SizeSheet } from '../sheets/SizeAndPower';
 import StartTeamSheet from '../sheets/StartTeamSheet';
 import AboutMachine from './AboutMachine';
 import { chatsAfterUpdate, MACHINE_CAN } from './machineCan';
+import MachineSetup from './MachineSetup';
 import { hasNewer, machineWhat } from './machineWords';
 import { WhatItMayDo } from './MayDo';
 import NameField from './NameField';
@@ -28,7 +29,7 @@ import WhatHappened from './WhatHappened';
 import WhatItHas from './WhatItHas';
 import WorkingThere from './WorkingThere';
 
-type Opened = 'copy' | 'use' | 'size' | 'power' | 'team' | 'delete' | 'name';
+type Opened = 'copy' | 'use' | 'size' | 'power' | 'team' | 'delete' | 'name' | 'setup';
 
 const UPDATE_WORDS = { goOn: 'machines.updateGoesOn', stop: 'machines.updateHelp', unknown: 'machines.updateTakes' } as const;
 
@@ -91,7 +92,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
           onSave={(next) => { void actions.rename(next).then((isSaved) => { if (isSaved) close(); }); }}
         />
       ) : (
-        <DetailsHead id={id} name={name} about={machineWhat(machine, words, thisVersion)} menu={<MoreMenu label={t('machines.more', { name })} items={items} />}>
+        <DetailsHead id={id} name={name} about={machineWhat(machine, words, thisVersion)} onSetup={() => setOpened('setup')} menu={<MoreMenu label={t('machines.more', { name })} items={items} />}>
           <Button variant="outlined" color="inherit" disabled={!controls.open.available || actions.isOpening()} onClick={() => { void actions.open(); }}>{t(CONTROL_KEYS.open)}</Button>
           {MACHINE_CAN.wake(machine, thisVersion) && (
             <Button variant="outlined" color="inherit" disabled={Boolean(doing)} onClick={() => { void act({ action: 'wake' }); }}>{t(CONTROL_KEYS.wake)}</Button>
@@ -147,6 +148,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         </>
       ) : <Spinner className="after-a-second" />}
 
+      {opened === 'setup' && <MachineSetup machine={machine} page={page} onClose={close} />}
       <CopySheet isOpen={opened === 'copy'} machines={[machine]} page={page} onClose={close} />
       <UseHereSheet isOpen={opened === 'use'} machine={machine} page={page} onClose={close} />
       <StartTeamSheet isOpen={opened === 'team'} machine={machine} page={page} onClose={close} />

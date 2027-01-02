@@ -345,3 +345,13 @@ describe('static Authorization header OAuth-scope cleanup', () => {
     expect(saveConfigMock).not.toHaveBeenCalled();
   });
 });
+
+it('takes a field out that is null, and never what every app needs', async () => {
+  loadServerConfigsMock.mockResolvedValue([{ name: 'srv', transport: 'stdio', command: 'x', args: [], env: { A: '1' }, disabled: false, timeout: 9, houseRule: 'quiet' }]);
+  expect(await new MCPService().updateServerConfig('srv', { timeout: null, houseRule: null, env: null } as never)).not.toHaveProperty('error');
+  const [[saved]] = saveConfigMock.mock.calls as unknown as [[{ name: string }[]]];
+  const [app] = [...(saved instanceof Map ? saved.values() : saved)];
+  expect(app).toMatchObject({ name: 'srv', transport: 'stdio', command: 'x', env: { A: '1' }, disabled: false });
+  expect(app).not.toHaveProperty('timeout');
+  expect(app).not.toHaveProperty('houseRule');
+});

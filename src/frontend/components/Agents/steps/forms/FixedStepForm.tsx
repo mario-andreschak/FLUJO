@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { Box, FormHelperText, Stack, Typography } from '@mui/material';
-import { Field, Fold, MoreMenu, QuietButton } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { CheckedField, Field, Fold, Group, MoreMenu, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { decisionRuleIssues, type DecisionRule } from '@/utils/shared/decisionRules';
@@ -14,7 +15,7 @@ import FixedMessage from './FixedMessage';
 import FixedPerson from './FixedPerson';
 import FixedTool from './FixedTool';
 import { NEW_ENTRIES, isUnfinished, type FixedEntry, type Patch } from './fixedEntries';
-import { CheckedField, Group, SavedName, Toggle } from './parts';
+import { SavedName, Toggle } from './parts';
 
 const KINDS = ['message', 'toolCall', 'modelDecision', 'humanGate'] as const;
 
@@ -26,6 +27,7 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { apps, changeWithUndo } = useAgentEditor();
   const { changeData } = useStep(step);
+  useHasControl('properties.entries');
   const entries = entriesOf(step.data);
   const [open, setOpen] = useState<number | undefined>(entries.length === 1 ? 0 : undefined);
   const store = (edit: (entries: FixedEntry[]) => FixedEntry[], field?: string) => changeData(data => withEntries(data, edit), field);
@@ -80,6 +82,7 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
 export function FixedStepOptions({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { values, set } = useStep(step);
+  useHasControl('properties.injectOnce', 'properties.outputTemplate', 'properties.rules', 'properties.decisionVariable');
   const rules = Array.isArray(values.rules) ? values.rules as DecisionRule[] : [];
   return (
     <Stack spacing={4}>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import EnvEditor from '@/frontend/components/mcp/MCPEnvManager/EnvEditor';
 import type { SavedValues, ValuePlace, Values } from '@/frontend/components/shared/values/valuesInRows';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
@@ -62,6 +63,7 @@ export default function AppSettings({ app, onRename, onSave }: {
   const [problem, setProblem] = useState<AppProblem>();
   const place: ValuePlace = runsHere(app) ? 'env' : 'headers';
   const missing = missingRequiredValues(app);
+  useHasControl('name', place);
   const drafts = useAppDrafts();
   const lastName = useRef(app.name);
   useEffect(() => {

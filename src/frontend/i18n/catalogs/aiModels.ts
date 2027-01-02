@@ -30,18 +30,13 @@ export const aiModelsMessageRows = {
     '例如先用 {first}，它无法回答时再用 {then}',
   ],
 
-  'aiModels.nothingFound': [
-    'Nothing found.', 'No se encontró nada.', 'Nichts gefunden.', 'Rien trouvé.', 'Nessun risultato.', 'Nada encontrado.', '没有找到。',
-  ],
-  'aiModels.view.order': ['All', 'Todos', 'Alle', 'Tous', 'Tutti', 'Todos', '全部'],
-  'aiModels.view.name': ['By name', 'Por nombre', 'Nach Name', 'Par nom', 'Per nome', 'Por nome', '按名称'],
-  'aiModels.view.connection': [
-    'By plan or key', 'Por plan o clave', 'Nach Tarif oder Schlüssel', 'Par abonnement ou clé', 'Per piano o chiave', 'Por plano ou chave', '按套餐或密钥',
-  ],
-  'aiModels.view.size': [
-    'By how much they keep in mind', 'Por cuánto recuerdan', 'Danach, wie viel sie sich merken', 'Par capacité de mémoire', 'Per quanto ricordano',
-    'Pelo quanto lembram', '按可记住的内容量',
-  ],
+  'aiModels.filter.connection': ['Connection', 'Conexión', 'Verbindung', 'Connexion', 'Connessione', 'Conexão', '连接'],
+  'aiModels.filter.size': ['How much it can read at once', 'Cuánto puede leer a la vez', 'Wie viel sie auf einmal lesen kann', 'Ce qu’elle peut lire à la fois', 'Quanto può leggere in una volta', 'Quanto pode ler de uma vez', '一次能读取多少'],
+  'aiModels.filter.problem': ['Needs you', 'Te necesita', 'Braucht dich', 'A besoin de vous', 'Ha bisogno di te', 'Precisa de você', '需要你处理'],
+  'aiModels.filter.usedUp': ['Used up', 'Agotadas', 'Aufgebraucht', 'Épuisées', 'Esaurite', 'Esgotadas', '已用完'],
+  'aiModels.filter.away': ['Not reachable', 'No disponibles', 'Nicht erreichbar', 'Injoignables', 'Non raggiungibili', 'Fora de alcance', '无法连接'],
+  'aiModels.filter.unsaved': ['Not saved yet', 'Aún sin guardar', 'Noch nicht gespeichert', 'Pas encore enregistrées', 'Non ancora salvate', 'Ainda não salvas', '尚未保存'],
+  'aiModels.filter.ready': ['Ready', 'Listas', 'Bereit', 'Prêtes', 'Pronte', 'Prontas', '可用'],
   'aiModels.size': [
     '{count} tokens', '{count} tokens', '{count} Tokens', '{count} jetons', '{count} token', '{count} tokens', '{count} 个 token',
   ],
@@ -282,13 +277,7 @@ export const aiModelsMessageRows = {
     'Use letras minúsculas, números, - e _.', '请使用小写字母、数字、- 和 _。',
   ],
 
-  'aiModels.do.more': ['More for {name}', 'Más para {name}', 'Mehr für {name}', 'Plus pour {name}', 'Altro per {name}', 'Mais para {name}', '{name} 的更多操作'],
   'aiModels.do.newChats': ['Use for new chats', 'Usar para chats nuevos', 'Für neue Chats benutzen', 'Utiliser pour les nouveaux chats', 'Usa per le nuove chat', 'Usar em chats novos', '用于新聊天'],
-  'aiModels.do.up': ['Move up', 'Subir', 'Nach oben', 'Monter', 'Sposta in su', 'Mover para cima', '上移'],
-  'aiModels.do.down': ['Move down', 'Bajar', 'Nach unten', 'Descendre', 'Sposta in giù', 'Mover para baixo', '下移'],
-  'aiModels.do.moveTo': ['Move to…', 'Mover a…', 'Verschieben nach…', 'Déplacer vers…', 'Sposta in…', 'Mover para…', '移动到…'],
-  'aiModels.move.title': ['Move {name}', 'Mover {name}', '{name} verschieben', 'Déplacer {name}', 'Sposta {name}', 'Mover {name}', '移动 {name}'],
-  'aiModels.move.help': ['Choose the AI it should stand below.', 'Elige la IA debajo de la cual debe estar.', 'Wähle die KI, unter der sie stehen soll.', 'Choisissez l’IA sous laquelle elle doit se trouver.', 'Scegli l’IA sotto cui deve stare.', 'Escolha a IA abaixo da qual ela deve ficar.', '选择它应排在哪个 AI 下面。'],
   'aiModels.do.test': ['Test it', 'Probar', 'Ausprobieren', 'Tester', 'Prova', 'Testar', '测试'],
   'aiModels.do.chat': ['Start a chat with it', 'Iniciar un chat con ella', 'Einen Chat mit ihr beginnen', 'Commencer un chat avec elle', 'Inizia una chat con questa IA', 'Iniciar um chat com ela', '用它开始聊天'],
   'aiModels.do.agent': ['Make an agent of it', 'Crear un agente con ella', 'Einen Agenten daraus machen', 'En faire un agent', 'Fanne un agente', 'Criar um agente com ela', '用它创建智能体'],

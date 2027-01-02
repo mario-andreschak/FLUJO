@@ -114,7 +114,7 @@ function AboutSheet({ open, name, description, onRename, onDescribe, onClose }: 
   );
 }
 
-export default function AgentHead({ work, isNew, ownerName, back, onTry, onChangeWithAi, onCheck, onDuplicate, onDelete }: {
+export default function AgentHead({ work, isNew, ownerName, back, onTry, onSetup, onChangeWithAi, onCheck, onDuplicate, onDelete }: {
   work: AgentDocument;
   /** It was made a moment ago. */
   isNew: boolean;
@@ -122,6 +122,7 @@ export default function AgentHead({ work, isNew, ownerName, back, onTry, onChang
   ownerName?: string;
   back: { label: string; href?: string; onClick?: () => void };
   onTry: () => void;
+  onSetup: () => void;
   onChangeWithAi: () => void;
   onCheck: () => void;
   onDuplicate: () => void;
@@ -139,6 +140,7 @@ export default function AgentHead({ work, isNew, ownerName, back, onTry, onChang
     ...(canUndo ? [{ key: 'undo', label: t('agentEdit.undo'), onSelect: work.undo }] : []),
     ...(canRedo ? [{ key: 'redo', label: t('agentEdit.redo'), onSelect: work.redo }] : []),
     ...(isPhone ? [{ key: 'about', label: t('agentEdit.about'), onSelect: () => setAboutOpen(true) }] : []),
+    { key: 'settings', label: t('ui.list.allSettings'), onSelect: onSetup, onlyLooks: true },
     { key: 'change', label: t('agentEdit.changeWithAi'), onSelect: onChangeWithAi },
     { key: 'check', label: t('agentEdit.check'), onSelect: onCheck, onlyLooks: true },
     { key: 'duplicate', label: t('agentEdit.duplicate'), onSelect: onDuplicate },

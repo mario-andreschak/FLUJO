@@ -10,6 +10,7 @@ import FleetProblemAlert from '../FleetProblemAlert';
 import { CONTROL_KEYS } from '../fleetText';
 import IntroductionSetting from '../IntroductionSetting';
 import ReachSettings from '../ReachSettings';
+import MachineSetup from './MachineSetup';
 import { machineWhat } from './machineWords';
 import { OthersMayUse } from './MayDo';
 import NameField from './NameField';
@@ -34,6 +35,7 @@ export default function ThisComputer({ page, showsReach, onShowOnMap }: {
   const id = useId();
   const { thisMachine } = page;
   const [isNaming, setIsNaming] = useState(false);
+  const [isSetup, setIsSetup] = useState(false);
   const reach = useRef<HTMLDivElement>(null);
   const actions = useMachineActions(thisMachine, page);
   const there = useMachineResources(thisMachine);
@@ -55,6 +57,7 @@ export default function ThisComputer({ page, showsReach, onShowOnMap }: {
           id={id}
           name={t('machines.thisComputer')}
           about={[machineWhat(thisMachine, words), memory && t('machines.memoryFree', { free: inGb(memory.free), total: inGb(memory.total) })].filter(Boolean).join(' · ')}
+          onSetup={() => setIsSetup(true)}
           menu={(
             <MoreMenu
               label={t('machines.more', { name: t('machines.thisComputer') })}
@@ -66,6 +69,7 @@ export default function ThisComputer({ page, showsReach, onShowOnMap }: {
           )}
         />
       )}
+      {isSetup && <MachineSetup machine={thisMachine} page={page} onClose={() => setIsSetup(false)} />}
       {problem && <FleetProblemAlert dense problem={problem} />}
       {page.isWaitingKnown ? (
         <>

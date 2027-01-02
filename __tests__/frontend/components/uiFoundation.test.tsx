@@ -173,6 +173,24 @@ describe('ListAndDetails', () => {
     expect(row).toHaveFocus();
   });
 
+  it('gets wider and narrower with the keys, and keeps that on this device until the edge is clicked twice', () => {
+    renderUi(<Example openAtFirst />);
+    const edge = screen.getByRole('separator', { name: 'Width of the details', hidden: true });
+    const details = edge.closest<HTMLElement>('[data-pane="details"]')!;
+    const sizes = (width: number) => () => ({ width }) as DOMRect;
+    details.getBoundingClientRect = sizes(400);
+    details.parentElement!.getBoundingClientRect = sizes(1_000);
+    const kept = () => window.localStorage.getItem('flujo-ui:details:width');
+    fireEvent.keyDown(edge, { key: 'ArrowLeft' });
+    expect(kept()).toBe('424');
+    fireEvent.keyDown(edge, { key: 'End' });
+    expect(kept()).toBe('760');
+    fireEvent.keyDown(edge, { key: 'Home' });
+    expect(kept()).toBe('300');
+    fireEvent.doubleClick(edge);
+    expect(kept()).toBe('null');
+  });
+
   describe('in a list that is longer than the window', () => {
     /** The second row stands 3,000 px below the top of the list. */
     function openPage(openAtFirst = false) {
@@ -638,6 +656,12 @@ describe('Sheet', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('is a window of its own, not a panel at the edge', () => {
+    renderUi(<Sheet open title="App details" onClose={jest.fn()}>Details</Sheet>);
+    expect(document.querySelector('.MuiDrawer-root')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'App details' })).toHaveClass('MuiDialog-paper');
+  });
+
   it('gives every form one last row with its main action at the end', () => {
     renderUi(<Sheet open title="New app" onClose={jest.fn()}><SheetFooter><MainButton>Add</MainButton></SheetFooter></Sheet>);
     const footer = screen.getByRole('button', { name: 'Add' }).closest('[data-sheet-footer]');
@@ -655,7 +679,7 @@ describe('ChoiceRow', () => {
   });
 });
 
-it.each(['left', 'right'] as const)('shows a message inside the open sheet at the %s, where the page behind it cannot be reached', side => {
+it.each([['left'], [undefined]] as const)('shows a message inside the open sheet (%s), where the page behind it cannot be reached', side => {
   const items = [{ id: 'a', message: 'Removed', onUndo: jest.fn() }];
   const view = (open: boolean) => (
     <ThemeProvider theme={createAppTheme('light')}>

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Typography } from '@mui/material';
 import ToolPresetFields, { propertiesOf } from '@/frontend/components/mcp/ToolPresetFields';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import AbilityList from './AbilityList';
 import type { AppConfig, AppState } from './appFacts';
@@ -15,6 +16,8 @@ export default function AppPresets({ app, state, onChange }: { app: AppConfig; s
   const [open, setOpen] = useState<string>();
   const canAsk = state?.kind === 'works' || state?.kind === 'sleeps';
   const { value } = useAbilities(canAsk ? app : null, '');
+  const offered = value?.tools.map(({ name }) => name);
+  useHasControl(offered && Object.keys(app.toolParameterPresets ?? {}).every(name => offered.includes(name)) && 'toolParameterPresets');
   if (!canAsk) return <Typography color="textSecondary">{t('apps.presets.notNow')}</Typography>;
   if (!value) return <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>;
   const tools = value.tools.filter(tool => Object.keys(propertiesOf(tool)).length);

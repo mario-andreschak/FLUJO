@@ -31,7 +31,7 @@ export const template = (id: string, name: string): PublicRole => ({
 const stepsWithAi = (flow: Flow) => flow.nodes.filter(node => node.data.type === 'process');
 const rowOf = (flow: Flow): AgentRow => {
   const chosen = stepsWithAi(flow).map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel);
-  return { id: flow.id, name: flow.name, description: flow.description, isShipped: flow.id === DEFAULT_FLUJO_AGENT_ID || undefined, favorite: flow.favorite, models: [...new Set(chosen.filter(id => id !== undefined))], needsAi: chosen.includes(undefined), missingApps: [] };
+  return { id: flow.id, name: flow.name, description: flow.description, isShipped: flow.id === DEFAULT_FLUJO_AGENT_ID || undefined, favorite: flow.favorite, models: [...new Set(chosen.filter(id => id !== undefined))], needsAi: chosen.includes(undefined), steps: flow.nodes.length, missingApps: [] };
 };
 
 interface Flujo {

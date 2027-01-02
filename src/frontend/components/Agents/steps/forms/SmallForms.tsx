@@ -1,6 +1,7 @@
 'use client';
 
 import { Stack, Typography } from '@mui/material';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
@@ -13,6 +14,7 @@ const text = (value: unknown) => typeof value === 'string' ? value : '';
 export function StartForm({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { values, set } = useStep(step);
+  useHasControl('properties.promptTemplate');
   return <InstructionsField label={t('agentEdit.whole')} help={t('agentEdit.whole.help')} value={text(values.promptTemplate)} onChange={promptTemplate => set({ promptTemplate })} />;
 }
 
@@ -26,6 +28,7 @@ export function SignalForm({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { values, set, changeData } = useStep(step);
   const name = text(values.topic);
+  useHasControl('label', 'properties.topic', 'properties.payloadTemplate');
   return (
     <Stack spacing={2.5}>
       <Field
