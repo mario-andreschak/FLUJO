@@ -3,7 +3,7 @@
 import { useId, type ReactNode } from 'react';
 import { Box, ButtonBase, Typography } from '@mui/material';
 
-export interface BigChoice {
+interface BigChoice {
   key: string;
   label: string;
   /** One line that says what it means. */
