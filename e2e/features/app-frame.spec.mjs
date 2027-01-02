@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { connectionsEndOffline } from '../support/connectionsEndOffline.ts';
+import { liesAboveAll } from '../support/liesAboveAll.mjs';
 import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
 import { workWithoutBreak } from './workWithoutBreak.ts';
 
@@ -427,118 +428,42 @@ test('the tour can be followed with the keyboard, also where the column is behin
   await expect(next).toBeFocused();
 });
 
-const openApp = async within => {
+const APPS_PAGE = `/mcp?server=${encodeURIComponent('Feature HTTP fixture')}`;
+/** Opens the list of an app at its view, and gives back where the view stands. */
+const lookAtView = async within => {
   await within.getByRole('button', { name: 'What it can do, one by one', exact: true }).click();
   await within.getByRole('button', { name: 'Look: Synthetic receipt App', exact: true }).click();
-  await within.getByRole('button', { name: 'Open it', exact: true }).click();
-  const app = within.getByTestId('global-mcp-app-host');
-  await expect(app.locator('iframe')).toBeInViewport();
-  return app;
+  return within.locator('section:has(> [data-view])');
 };
-const APPS_PAGE = `/mcp?server=${encodeURIComponent('Feature HTTP fixture')}`;
 
-/** The same app, as one that may stand beside a page. */
-const openDocked = async page => {
-  await page.route('**/resources/read?*', async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: (await response.text()).replace("['inline',", "['inline','pip',") });
-  });
+test('the view of an app covers everything else in full screen, and opens in the panel of the World too', async ({ page }) => {
   await open(page, APPS_PAGE);
-  await openApp(page);
-  const app = page.getByTestId('dev-canvas-dock');
-  await expect(app).toBeVisible();
-  return app;
-};
-const pullEdge = async (page, x, y) => {
-  const edge = await page.getByRole('separator', { name: 'Resize app canvas' }).boundingBox();
-  const from = [edge.x + edge.width / 2, edge.y + edge.height / 2];
-  await page.mouse.move(...from);
-  await page.mouse.down();
-  await page.mouse.move(from[0] + x, from[1] + y, { steps: 4 });
-  await page.mouse.up();
-};
-
-test('an app beside the page takes exactly the room the page leaves, and gets wider by its edge', async ({ page }) => {
-  test.skip(!isWide(page), 'There an app stands under the page.');
-  const room = () => page.evaluate(() => {
-    const app = document.querySelector('[data-testid="dev-canvas-dock"]').getBoundingClientRect();
-    const main = document.querySelector('main');
-    const { left, right } = main.getBoundingClientRect();
-    const { marginLeft, marginRight } = getComputedStyle(main);
-    const [start, end] = [left - parseFloat(marginLeft), right + parseFloat(marginRight)];
-    return { app: Math.round(app.width), between: Math.round(app.left - end), page: Math.round(end - start) };
-  });
-  await page.addInitScript(() => window.localStorage.setItem('flujo-mcp-canvas-placement:app-shell', 'right'));
-  await openDocked(page);
-  await expect.poll(room).toEqual({ app: 560, between: 0, page: 456 });
-  await pullEdge(page, -60, 0);
-  await expect.poll(room).toEqual({ app: 620, between: 0, page: 396 });
-  await pullEdge(page, -500, 0);
-  await expect.poll(room).toEqual({ app: 696, between: 0, page: 320 });
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await expect.poll(room).toEqual({ app: 440, between: 0, page: 320 });
-});
-
-test('an app under the page gets higher by its edge, and leaves the menu button free in a low window', async ({ page }) => {
-  test.skip(isPhone(page), 'There an app is a page of its own.');
-  const app = await openDocked(page);
-  const { height } = await app.boundingBox();
-  await pullEdge(page, 0, -60);
-  await expect.poll(async () => (await app.boundingBox()).height).toBe(height + 60);
-  const usual = page.viewportSize();
-  const isMenuFree = async () => {
-    for (const [width, low] of [[720, 450], [844, 390], [640, 360]]) {
-      await page.setViewportSize({ width, height: low });
-      await menuButton(page).click();
-      await expect(places(page)).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(places(page)).toHaveCount(0);
-    }
-    await page.setViewportSize(usual);
-  };
-  await isMenuFree();
-  await openColumn(page);
-  await rowOf(page, 'chat-0').getByRole('link').click();
-  await expect(page).toHaveURL(/conversation=chat-0/);
-  await isMenuFree();
-  await openColumn(page);
-  await placeOf(page, 'Settings').click();
-  await page.getByRole('main').getByRole('link', { name: 'Open the world' }).click();
-  await expect(page).toHaveURL(/\/world$/);
-  await expect(app).toBeVisible();
-  await isMenuFree();
-});
-
-test('an app in full screen lies above everything else, and an app opens in the panel of the World too', async ({ page }) => {
-  const isOnTop = async () => {
-    const full = page.locator('[data-fullscreen="true"]');
-    await expect(full).toBeVisible();
-    return full.evaluate(element => {
-      const { left, top, width, height } = element.getBoundingClientRect();
-      return [0.01, 0.5, 0.99].flatMap(x => [0.01, 0.5, 0.99].map(y => [left + x * width, top + y * height]))
-        .every(([x, y]) => element.contains(document.elementFromPoint(x, y)));
-    });
-  };
-  await open(page, APPS_PAGE);
-  const app = await openApp(page);
-  if (isPhone(page)) {
-    await expect.poll(isOnTop).toBe(true);
-    await page.goBack();
-    await expect(app.locator('iframe')).toBeHidden();
-    await expect(page).toHaveURL(environment.baseURL + APPS_PAGE);
-    await app.getByRole('button', { name: 'Close', exact: true }).click();
-  } else for (const view of [page.getByRole('main'), app]) {
-    await view.getByRole('button', { name: 'Full screen', exact: true }).click();
-    await expect.poll(isOnTop).toBe(true);
-    await view.getByRole('button', { name: 'Exit full screen', exact: true }).click();
+  const view = await lookAtView(page);
+  if (isPhone(page)) await page.getByRole('main').getByRole('button', { name: 'Open', exact: true }).click();
+  else {
+    await expect(view.locator('iframe')).toBeInViewport();
+    await view.getByRole('button', { name: /^More for / }).click();
+    await page.getByRole('menuitem', { name: 'Full screen', exact: true }).click();
   }
+  await expect(view.locator('iframe')).toBeVisible();
+  await expect.poll(() => liesAboveAll(view)).toBe(true);
+  if (isPhone(page)) await page.goBack();
+  else await view.getByRole('button', { name: 'Exit full screen', exact: true }).click();
+  await expect(page.locator('[data-fullscreen]')).toHaveCount(0);
+  await expect(page).toHaveURL(environment.baseURL + APPS_PAGE);
 
-  await page.evaluate(address => {
-    const panel = Object.assign(document.createElement('iframe'), { src: address, name: 'panel', width: 700, height: 600 });
-    panel.dataset.flujoAvatarPanel = 'true';
-    document.body.replaceChildren(panel);
-  }, environment.baseURL + APPS_PAGE);
-  await openApp(page.frameLocator('iframe[name="panel"]'));
+  for (const height of [700, 500]) {
+    await page.evaluate(([address, high]) => {
+      const frame = Object.assign(document.createElement('iframe'), { src: address, name: `panel-${high}`, width: 700, height: high });
+      frame.dataset.flujoAvatarPanel = 'true';
+      document.body.replaceChildren(frame);
+    }, [environment.baseURL + APPS_PAGE, height]);
+    const panel = page.frameLocator(`iframe[name="panel-${height}"]`);
+    const inPanel = await lookAtView(panel);
+    if (height === 500) await panel.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(inPanel.locator('iframe')).toBeInViewport();
+    if (height === 500) await expect.poll(() => liesAboveAll(inPanel)).toBe(true);
+  }
 });
 
 test('"New chat" in the World opens a new chat in its panel', async ({ page }) => {

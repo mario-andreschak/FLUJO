@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { KnownAnswers, useReading } from '@/frontend/hooks/useReading';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
+import { keepInView } from '@/frontend/utils/bringIntoView';
 import { appNameOf, APPS, type App } from './AppsKeptReadySettings';
 import { addressOf, GroupList, GroupSelect } from './GroupChoice';
 import { placeOf, type GroupId, type SettingsPlace } from './places';
@@ -45,21 +46,6 @@ export default function Settings() {
   return <KnownAnswers value={known}><Groups /></KnownAnswers>;
 }
 
-const LEAVES = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
-
-/** Scrolls to the section and stays there while the ones above it are still being read, until the person does something. */
-function stayAt(section: HTMLElement): () => void {
-  const reading = new ResizeObserver(() => section.scrollIntoView());
-  const leave = () => {
-    reading.disconnect();
-    LEAVES.forEach((act) => window.removeEventListener(act, leave));
-  };
-  LEAVES.forEach((act) => window.addEventListener(act, leave, { passive: true }));
-  if (section.parentElement) reading.observe(section.parentElement);
-  section.scrollIntoView();
-  return leave;
-}
-
 function Groups() {
   const { t, tp } = useI18n();
   const { isLoading } = useStorage();
@@ -84,7 +70,7 @@ function Groups() {
     const section = document.getElementById(addressed);
     if (!section) return;
     section.focus({ preventScroll: true });
-    return stayAt(section);
+    return keepInView(section, 'start');
   }, [addressed, isLoading]);
 
   const choose = (next: GroupId) => {

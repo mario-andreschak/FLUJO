@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { openFlujoWithViews } from '../support/flujoWithViews.mjs';
+import { liesAboveAll } from '../support/liesAboveAll.mjs';
 
 let flujo;
 
@@ -28,11 +29,12 @@ const openCard = async (page, number) => {
   await page.getByRole('button', { name: 'Open', exact: true }).nth(number).click();
   await expect(appIn(talk(page)).getByText('Shows: ')).toBeVisible();
 };
+const inMenu = (page, entry) => page.getByRole('menu').locator('[role^="menuitem"]', { has: page.getByText(entry, { exact: true }) });
 /** Chooses in the menu of the view that can be seen. */
 const choose = async (page, entry) => {
   await page.locator('[data-side], section', { has: page.locator('[data-view]') })
     .getByRole('button', { name: /^More for / }).filter({ visible: true }).first().click();
-  await page.getByRole('menu').getByText(entry, { exact: true }).click();
+  await inMenu(page, entry).click();
   await expect(page.getByRole('menu')).toHaveCount(0);
 };
 const shot = (page, name) => process.env.VIEW_PICTURES
@@ -81,6 +83,7 @@ test('a view goes on with its clicks and its words wherever the person puts it',
   }
   await choose(page, 'Full screen');
   await expect(app.getByText('Place: fullscreen')).toBeVisible();
+  await expect.poll(() => liesAboveAll(page.locator('[data-fullscreen]'))).toBe(true);
   await shot(page, 'large');
   await page.getByRole('button', { name: 'Exit full screen' }).click();
   await goesOn(page);
@@ -182,6 +185,70 @@ test('no view beside the chat covers the message box, however large the window i
       await page.setViewportSize({ width: sizes[phone ? 0 : 1][0], height: sizes[phone ? 0 : 1][1] });
       if (isFolded) await page.getByRole('button', { name: 'Open again' }).click();
     }
+  }
+});
+
+/** How the talk and the views on one side of it share their room, along the line on which the edge between them moves. */
+const sharedRoom = (page, name) => side(page, name).evaluate((view, isUpright) => {
+  const around = view.parentElement;
+  const middle = [...around.children].find(part => part.querySelector('[data-testid="talk-scroller"]'));
+  const [all, talk, views] = [around, middle, view].map(part => part.getBoundingClientRect()).map(({ left, right, top, bottom }) => isUpright ? [left, right] : [top, bottom]);
+  const length = ([from, to]) => Math.round(to - from);
+  return { between: Math.round(Math.max(views[0] - talk[1], talk[0] - views[1])), free: length(all) - length(talk) - length(views), talk: length(talk), views: length(views) };
+}, ['left', 'right'].includes(name));
+
+test('views and the talk share the room exactly, and the edge between them moves with the mouse', async ({ page }) => {
+  test.skip(isPhone(page), 'There a view has the whole screen.');
+  await openChat(page, 'first');
+  await openCard(page, 0);
+  for (const [entry, name, x, y, least] of [
+    ['On the right', 'right', -1, 0, 420], ['On the left', 'left', 1, 0, 420], ['Above the chat', 'top', 0, 1, 280], ['Below the chat', 'bottom', 0, -1, 280],
+  ]) {
+    await choose(page, entry);
+    await expect(side(page, name)).toBeVisible();
+    const room = () => sharedRoom(page, name);
+    const pullEdge = async by => {
+      const edge = side(page, name).getByRole('separator');
+      const box = await edge.boundingBox();
+      await pull(page, edge, box.x + box.width / 2 + x * by, box.y + box.height / 2 + y * by);
+      await page.mouse.up();
+      await page.mouse.move(1, 1);
+    };
+    const before = await room();
+    expect(before, name).toMatchObject({ between: 0, free: 0 });
+    await pullEdge(-40);
+    await expect.poll(room, name).toEqual({ between: 0, free: 0, talk: before.talk + 40, views: before.views - 40 });
+    await pullEdge(900);
+    await expect.poll(room, name).toEqual({ between: 0, free: 0, talk: least, views: before.talk + before.views - least });
+    await page.setViewportSize({ width: 1024, height: 660 });
+    await expect.poll(room, name).toMatchObject({ between: 0, free: 0, talk: least });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+});
+
+test('the button of the menu stays free in a small or low window, wherever a view stands', async ({ page }) => {
+  test.skip(isPhone(page), 'There a view is a row at the bottom.');
+  const places = page.getByRole('navigation', { name: 'Pages', exact: true });
+  const isMenuFree = async () => {
+    for (const [width, height] of [[900, 600], [640, 700], [720, 450], [844, 390], [640, 360]]) {
+      await page.setViewportSize({ width, height });
+      await page.getByRole('button', { name: /^Open the menu/ }).click();
+      await expect(places).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(places).toHaveCount(0);
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+  };
+  await openChat(page, 'first');
+  await openCard(page, 0);
+  for (const place of ['On the left', 'Above the chat', 'In a window']) {
+    await choose(page, place);
+    await isMenuFree();
+  }
+  for (const path of ['/settings', '/world']) {
+    await page.goto(`${flujo.baseURL}${path}`);
+    await expect(appOf(page.getByRole('region', { name: 'Boards' })).getByText('Shows: Alpha')).toBeVisible();
+    await isMenuFree();
   }
 });
 
@@ -339,7 +406,7 @@ test('a view goes on as a tile of the dashboard, every browser shows it, and ano
   await goesOn(board);
 
   await board.getByRole('button', { name: 'More for Boards' }).click();
-  await page.getByRole('menu').getByText('Give it to another chat…', { exact: true }).click();
+  await inMenu(page, 'Give it to another chat…').click();
   await page.getByRole('dialog').getByRole('button', { name: /^About the garden/ }).click();
   await expect(page).toHaveURL(/conversation=second/);
   await page.getByRole('link', { name: 'Dashboard' }).click();
@@ -412,6 +479,7 @@ test('on a phone a row leads to the views, which have the whole screen, and Back
   await choose(page, 'Beside the chat');
   await goesOn(page);
   await expect(appIn(page).getByText('Place: fullscreen')).toBeVisible();
+  await expect.poll(() => liesAboveAll(page.locator('[data-fullscreen]'))).toBe(true);
   await shot(page, 'whole-screen');
   await page.goBack();
   await expect(messageBox(page)).toBeVisible();

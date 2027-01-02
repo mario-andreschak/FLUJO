@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { v4 as uuid } from 'uuid';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
+import { keepInView } from '@/frontend/utils/bringIntoView';
 import { StandingView } from './StandingView';
 import { useAppViews } from './useAppViews';
 import { appViews, changeView, closeView, openView, type ShownCall } from './views';
@@ -29,7 +30,9 @@ export function PageView({ serverName, uri, name, call, opens }: {
   const { t } = useI18n();
   const isPhone = useIsSmallWindow();
   const holder = useId();
+  const place = useRef<HTMLDivElement>(null);
   const view = useAppViews(({ views }) => views.find(one => one.heldBy === holder));
+  const isBeginning = view !== undefined && view.modes === undefined;
   useEffect(() => {
     if (opens) openView({ serverName, uri, name, heldBy: holder, spot: 'page' });
     return () => {
@@ -41,7 +44,8 @@ export function PageView({ serverName, uri, name, call, opens }: {
     const held = heldBy(holder);
     if (held && call) changeView(held.id, { shown: asNewCall(call) });
   }, [holder, call, opens]);
-  if (view) return <StandingView view={view} fills={false} />;
+  useEffect(() => isBeginning ? keepInView(place.current!) : undefined, [isBeginning]);
+  if (view) return <div ref={place}><StandingView view={view} fills={false} /></div>;
   return (
     <QuietButton
       onClick={() => openView({ serverName, uri, name, heldBy: holder, spot: 'page', isLarge: isPhone, shown: call && asNewCall(call) })}
