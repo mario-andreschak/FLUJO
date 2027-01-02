@@ -280,8 +280,10 @@ test(`the column does nothing at rest with ${WORKING} chats that work, and typin
   await page.route('**/v1/chat/conversations/list*', async route => {
     const response = await route.fetch();
     const answer = await response.json();
-    if (!route.request().url().includes('cursor=') && answer.groups.working.length === 0) {
-      answer.groups.working = answer.rows.splice(0, WORKING).map(row => ({ ...row, status: 'running' }));
+    if (!new URL(route.request().url()).searchParams.has('q')) {
+      answer.groups.working = Array.from({ length: WORKING }, (_, index) => ({
+        id: `works-${index}`, title: `Work ${index}`, flowId: 'agent', status: 'running', createdAt: index, updatedAt: index,
+      }));
     }
     await route.fulfill({ response, json: answer });
   });
