@@ -166,7 +166,8 @@ type StartPointerDrag = (
 /**
  * Keeps a drag in the host document even while the pointer crosses an MCP App
  * iframe. The temporary shield is the fallback for browsers that drop pointer
- * capture at a cross-origin frame boundary.
+ * capture at a cross-origin frame boundary. An open menu is drawn elsewhere, but React
+ * tells the element it belongs to what is pressed in it, and that pulls nothing.
  */
 export function usePointerDrag(): {
   activeCursor: React.CSSProperties['cursor'] | null;
@@ -186,6 +187,7 @@ export function usePointerDrag(): {
   }, []);
 
   const startPointerDrag = useCallback<StartPointerDrag>((event, cursor, onMove, { after = 0, onDrop, onEnd } = {}) => {
+    if (!event.currentTarget.contains(event.target as Node)) return;
     cleanupRef.current?.();
     if (after === 0) {
       event.preventDefault();

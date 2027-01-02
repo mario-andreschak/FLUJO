@@ -82,14 +82,21 @@ describe('a view that somebody opens', () => {
       await choose('On the right');
       await waitUntil(() => sideOf(page) === 'right' && asked.length > 0, { waitingFor: 'the view to ask for its tools' });
       const entries = () => ['menuitemradio', 'menuitem'].flatMap(role => screen.getAllByRole(role)).map(({ textContent }) => textContent);
-      await press('More for Boards');
+      const button = await buttonOf('More for Boards');
+      const standsAt = (top: number) => { button.getBoundingClientRect = () => ({ left: 40, top, bottom: top + 20 } as DOMRect); };
+      const placeOfMenu = () => screen.getByRole('menu').closest<HTMLElement>('.MuiPaper-root')!.style.top;
+      standsAt(280);
+      fireEvent.click(button);
       const before = entries();
       expect(before).not.toContain('Show the board');
+      expect(placeOfMenu()).toBe('300px');
+      standsAt(100);
       await act(async () => {
         release.resolve();
         await Promise.all(asked);
       });
       expect(entries()).toEqual(before);
+      expect(placeOfMenu()).toBe('300px');
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
       await waitUntil(() => screen.queryByRole('menu') === null, { waitingFor: 'the menu to close' });
       await press('More for Boards');

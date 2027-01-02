@@ -57,7 +57,7 @@ const NONE: readonly MCPToolResponse[] = [];
 
 /**
  * Everything a person can do with a view, wherever it stands: what can be pulled can be chosen here too. An open menu keeps
- * its entries, so that none moves away under the pointer.
+ * its entries and its place, also while the view below it grows, so that nothing moves away under the pointer.
  */
 export function ViewMenu({ view, ways = [] }: {
   view: AppView;
@@ -69,8 +69,7 @@ export function ViewMenu({ view, ways = [] }: {
   const isPhone = useIsSmallWindow();
   const name = useViewName()(view);
   const label = t('views.more', { view: name });
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const isOpen = anchor !== null;
+  const [isOpen, setIsOpen] = useState(false);
   const { chatId, spot, result } = view;
   const chats = useChatActions();
   const openChat = useOpenChat();
@@ -78,7 +77,7 @@ export function ViewMenu({ view, ways = [] }: {
   const chatNow = useChatOfView(spot === 'window' && isPhone || spot === 'dashboard' ? chatId : undefined);
   /** In the talk it shows one answer of that chat. */
   const { value: toolsNow = NONE } = useToolsOf(mayWrite && spot !== 'talk' ? view : undefined);
-  const [{ chat, tools }, setOpenedWith] = useState({ chat: chatNow, tools: toolsNow });
+  const [{ chat, tools, place }, setOpenedWith] = useState({ chat: chatNow, tools: toolsNow, place: { top: 0, left: 0 } });
   const neighbours = useAppViews(({ views }) => isSide(spot) || spot === 'window' || spot === 'dashboard' ? neighboursOf(views, view) : []);
   const at = isSide(spot) || spot === 'dashboard' ? neighbours.findIndex(other => other.id === view.id) : -1;
   /** The person goes along to the chat of the view. */
@@ -147,7 +146,7 @@ export function ViewMenu({ view, ways = [] }: {
       aria-checked={isHere}
       selected={isHere}
       onClick={() => {
-        setAnchor(null);
+        setIsOpen(false);
         if (!isHere) onSelect();
       }}
     >
@@ -163,14 +162,22 @@ export function ViewMenu({ view, ways = [] }: {
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
-        onClick={event => {
-          setOpenedWith({ chat: chatNow, tools: toolsNow });
-          setAnchor(event.currentTarget);
+        onClick={({ currentTarget }) => {
+          const { bottom: top, left } = currentTarget.getBoundingClientRect();
+          setOpenedWith({ chat: chatNow, tools: toolsNow, place: { top, left } });
+          setIsOpen(true);
         }}
       >
         <MoreHorizRounded fontSize="small" />
       </IconButton>
-      <Menu id={id} anchorEl={anchor} open={isOpen} onClose={() => setAnchor(null)} slotProps={{ list: { dense: !isPhone, 'aria-label': label } }}>
+      <Menu
+        id={id}
+        anchorReference="anchorPosition"
+        anchorPosition={place}
+        open={isOpen}
+        onClose={() => setIsOpen(false)}
+        slotProps={{ list: { dense: !isPhone, 'aria-label': label } }}
+      >
         {places.length > 0 && <MenuHeading>{t('views.where')}</MenuHeading>}
         {places.map(entry)}
         {places.length > 0 && <Divider />}

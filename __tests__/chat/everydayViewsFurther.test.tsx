@@ -59,6 +59,10 @@ describe('a view in a window', () => {
     expect(at(page).y).toBe(0);
 
     const beforePull = at(page);
+    await press('More for Notes');
+    pull(await found(() => screen.queryByRole('menuitem', { name: 'Close' }), 'the menu'), 90, 90);
+    expect(at(page)).toEqual(beforePull);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     pull(windowOf(page).querySelector('header')!, -100, 60);
     expect(at(page)).toMatchObject({ x: beforePull.x - 100, y: 60 });
     pull(corner, 40, 30);
