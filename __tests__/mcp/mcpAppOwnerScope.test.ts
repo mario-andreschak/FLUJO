@@ -26,7 +26,8 @@ import {
   mcpAppOwnerScopeFromResult,
   resolveMcpAppOwnerScope,
 } from '@/shared/utils/mcpAppOwnerScope';
-import { emptyCanvasState, openCanvasApp, updateCanvasApp } from '@/frontend/components/Chat/canvasState';
+import { viewOfResult } from '@/frontend/appViews/results';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { openSession, shutdownBrowserRuntime } from '../../mcp-servers/browser/src/runtime';
 
 const view = { conversationId: 'conversation-1', serverName: 'browser', uri: 'ui://browser/view', frameInstanceId: 'frame-1' };
@@ -73,11 +74,10 @@ it('reattaches the App to a model-owned browser after transcript hydration and a
   expect(link?.toolOwnerScope).toBe('run:first');
   // Actual large snapshots can be replaced by a non-JSON spill preview.
   const saved = JSON.parse(JSON.stringify({ id: 'result-1', content: 'Large tool result saved as a run resource.', ui: link }));
-  const canvas = openCanvasApp(emptyCanvasState, { ...saved.ui, updateId: saved.id, resultContent: saved.content });
-  const entry = canvas.entries[canvas.activeKey!];
+  const { shown } = viewOfResult('conversation-1', saved)!;
 
   await invoke(client, 'run:second', 'model', 'session-2');
-  const appOwner = resolveMcpAppOwnerScope({ ...view, toolOwnerScope: entry.latestToolOwnerScope, toolResultContent: entry.latestResultContent });
+  const appOwner = resolveMcpAppOwnerScope({ ...view, toolOwnerScope: shown!.ownerScope, toolResultContent: shown!.content });
   expect(appOwner).toBe('run:first');
   const attached = await invoke(client, appOwner, 'app');
   expect(attached.success).toBe(true);
@@ -121,12 +121,11 @@ it('retains legacy and standalone namespaces and ignores owner strings in tool c
   expect(mcpAppOwnerScopeFromResult('not JSON')).toBeUndefined();
 });
 
-it('updates the canvas owner per delivery and clears it for a later legacy or standalone result', () => {
-  const input = { serverName: view.serverName, uri: view.uri, toolOwnerScope: 'run:first', updateId: 'result-1', resultContent: 'preview' };
-  let canvas = openCanvasApp(emptyCanvasState, input);
-  const key = canvas.activeKey!;
-  canvas = updateCanvasApp(canvas, { ...input, toolOwnerScope: 'run:second', updateId: 'result-2' });
-  expect(canvas.entries[key].latestToolOwnerScope).toBe('run:second');
-  canvas = updateCanvasApp(canvas, { serverName: view.serverName, uri: view.uri, updateId: 'result-3', resultContent: 'preview' });
-  expect(canvas.entries[key].latestToolOwnerScope).toBeUndefined();
+it('a view acts for the owner of the result it shows, and for no one when the result names none', () => {
+  const ownerOf = (toolOwnerScope?: string) => viewOfResult('conversation-1', {
+    id: 'result', role: 'tool', content: 'preview', timestamp: 1, ui: { serverName: view.serverName, uri: view.uri, toolOwnerScope },
+  } as FlujoChatMessage)!.shown!.ownerScope;
+  expect(ownerOf('run:first')).toBe('run:first');
+  expect(ownerOf('run:second')).toBe('run:second');
+  expect(ownerOf()).toBeUndefined();
 });

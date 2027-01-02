@@ -14,6 +14,7 @@ jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/app/api/init/route', () => ({ GET: async () => Response.json({ success: true }) }));
 
 const PAGES: Record<string, () => { default: React.ComponentType }> = {
+  '/dashboard': () => require('@/app/dashboard/page'),
   '/docs': () => require('@/app/docs/page'),
   '/docs/api': () => require('@/app/docs/api/page'),
   '/fleet': () => require('@/app/fleet/page'),

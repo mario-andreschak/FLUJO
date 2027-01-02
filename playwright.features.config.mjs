@@ -15,5 +15,9 @@ export default defineConfig({
   projects: [
     { name: 'desktop', use: { viewport: { width: 1280, height: 720 } } },
     { name: '360px', use: { viewport: { width: 360, height: 800 } } },
+    ...['firefox', 'webkit'].map(browserName => ({
+      name: browserName, testMatch: '**/app-views.spec.mjs',
+      use: { browserName, viewport: { width: 1280, height: 720 }, launchOptions: { executablePath: process.env[`FEATURE_BROWSER_${browserName.toUpperCase()}_EXECUTABLE`] } },
+    })),
   ],
 });

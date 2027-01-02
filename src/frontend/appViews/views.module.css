@@ -1,0 +1,593 @@
+/* The views that stand in no place go on here. Nothing of them is to be seen, and each keeps the size it had. */
+.waitingRoom {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.place {
+  min-width: 0;
+}
+
+.standing {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--page);
+}
+
+.standing[data-fills],
+.standing[data-fills] > .place > div {
+  height: 100%;
+}
+
+.standing[data-fills] > .place,
+.standing[data-fullscreen] > .place {
+  flex: 1;
+  min-height: 0;
+}
+
+.standing[data-fullscreen] > .place > div {
+  height: 100%;
+}
+
+/* It lies over the whole window without leaving its place in the document. */
+.standing[data-fullscreen] {
+  position: fixed;
+  z-index: 1000;
+  width: 100vw;
+  height: 100dvh;
+  visibility: visible;
+  outline: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  border-radius: 0;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: var(--font-interface);
+}
+
+.head .name {
+  flex: 1 1 auto;
+  font-weight: 570;
+}
+
+/* The name of the view comes first, and its chat has what is left. */
+.head .chat {
+  flex: 0 100000 auto;
+  min-width: 52px;
+  max-width: 46%;
+  color: var(--text-2);
+  font-weight: 450;
+}
+
+/* Out of sight, with the size it had. */
+.standing[data-away] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--last-width, 100%);
+  height: var(--last-height, 100%);
+  visibility: hidden;
+}
+
+/* Above every page, below everything that asks the person something. */
+.window:not([data-fullscreen]) {
+  position: fixed;
+  z-index: calc(900 + var(--rank));
+  top: var(--y);
+  left: var(--x);
+  width: var(--width);
+  height: var(--height);
+  border: 1px solid var(--strong);
+  border-radius: 12px;
+  box-shadow: 0 10px 36px rgb(20 22 40 / 22%);
+}
+
+.window > .head {
+  border-radius: 12px 12px 0 0;
+  background: var(--side);
+}
+
+.window > .place > div {
+  overflow: hidden;
+  border-radius: 0 0 11px 11px;
+}
+
+/* What is folded keeps its size behind the head, so that no app draws itself anew. */
+.standing[data-folded] {
+  height: auto;
+}
+
+.standing[data-folded] > .head {
+  border-bottom: 0;
+  border-radius: 12px;
+}
+
+.standing[data-folded] > .place {
+  position: absolute;
+  top: 40px;
+  width: 100%;
+  height: calc(var(--height) - 42px);
+  visibility: hidden;
+}
+
+.head[data-pulled] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.handle {
+  position: absolute;
+  z-index: 2;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  touch-action: none;
+}
+
+.handle[data-at^="top"] { top: -5px; }
+.handle[data-at^="bottom"] { bottom: -5px; }
+.handle[data-at$="left"] { left: -5px; }
+.handle[data-at$="right"] { right: -5px; }
+
+.handle:is([data-at="top"], [data-at="bottom"]) {
+  right: 9px;
+  left: 9px;
+  width: auto;
+  height: 9px;
+}
+
+.handle:is([data-at="left"], [data-at="right"]) {
+  top: 9px;
+  bottom: 9px;
+  width: 9px;
+  height: auto;
+}
+
+/* The corner everybody looks for. */
+.handle[data-at="bottom-right"]::after {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 7px;
+  height: 7px;
+  border: solid var(--text-3);
+  border-width: 0 2px 2px 0;
+  content: "";
+}
+
+/* The result is still being read, or the app cannot be here. */
+.coming {
+  position: absolute;
+  z-index: 1;
+  top: 45%;
+  right: 0;
+  left: 0;
+  display: grid;
+  gap: 12px;
+  place-items: center;
+  padding: 0 16px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.standing[data-instead] > .place {
+  visibility: hidden;
+}
+
+/* A tool works for a view that goes on. Nothing in the view moves for it. */
+.working {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  left: 0;
+}
+
+.news {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  padding: 2px 6px 2px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+/* The talk, and the views around it. Above and below they have the whole width. */
+.around {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.around[data-beside] {
+  display: grid;
+  grid-template:
+    "top top top" var(--top)
+    "left talk right" minmax(0, 1fr)
+    "bottom bottom bottom" var(--bottom)
+    / var(--left) minmax(0, 1fr) var(--right);
+}
+
+.center {
+  flex: 1;
+  grid-area: talk;
+  min-width: 0;
+}
+
+.side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 0 solid var(--line);
+  background: var(--page);
+}
+
+.side[data-none] {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.side[data-side="top"] {
+  grid-area: top;
+  border-bottom-width: 1px;
+}
+
+.side[data-side="bottom"] {
+  grid-area: bottom;
+  border-top-width: 1px;
+}
+
+.side[data-side="left"] {
+  grid-area: left;
+  border-right-width: 1px;
+}
+
+.side[data-side="right"] {
+  grid-area: right;
+  border-left-width: 1px;
+}
+
+.panels {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panels > .standing:not([data-away], [data-fullscreen]) {
+  flex: 1 1 0;
+  height: 100%;
+}
+
+.side:is([data-side="left"], [data-side="right"]) > .panels[data-split] {
+  flex-direction: column;
+}
+
+.panels[data-split] > .standing:not([data-away], [data-fullscreen]) {
+  height: auto;
+  min-width: 180px;
+  border: 0 solid var(--line);
+}
+
+.side:is([data-side="left"], [data-side="right"]) > .panels[data-split] > .standing:not([data-away], [data-fullscreen]) {
+  min-height: 120px;
+}
+
+.panels[data-split] {
+  gap: 1px;
+  overflow: auto;
+  background: var(--line);
+}
+
+.edge {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+
+.side:is([data-side="left"], [data-side="right"]) > .edge {
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+}
+
+.side:is([data-side="top"], [data-side="bottom"]) > .edge {
+  right: 0;
+  left: 0;
+  height: 9px;
+  cursor: row-resize;
+}
+
+.side[data-side="left"] > .edge {
+  right: -5px;
+}
+
+.side[data-side="right"] > .edge {
+  left: -5px;
+}
+
+.side[data-side="top"] > .edge {
+  bottom: -5px;
+}
+
+.side[data-side="bottom"] > .edge {
+  top: -5px;
+}
+
+.edge:is(:hover, :focus-visible, [data-moving])::after {
+  position: absolute;
+  inset: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  content: "";
+}
+
+.edge:focus-visible {
+  outline: none;
+}
+
+.bar {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 6px 0 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar[data-upright] {
+  flex: 1;
+  flex-direction: column;
+  height: auto;
+  padding: 6px 0;
+  border-bottom: 0;
+}
+
+.side:not([data-open]) > .bar:not([data-upright]) {
+  border-bottom: 0;
+}
+
+.bar[data-upright] > .space {
+  display: none;
+}
+
+.bar[data-upright] > button {
+  order: -1;
+}
+
+.space {
+  flex: 1;
+}
+
+.tabs {
+  display: flex;
+  min-width: 0;
+  gap: 2px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+
+.bar[data-upright] .tabs {
+  flex-direction: column;
+  overflow: hidden auto;
+}
+
+.tab {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 64px;
+  max-width: 200px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+
+.bar[data-upright] .tab {
+  flex: none;
+  min-width: 0;
+}
+
+.tab:hover {
+  background: var(--hover);
+}
+
+.tab[data-front] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.tab > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 7px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.tab > button:focus-visible {
+  outline-offset: -2px;
+}
+
+.bar[data-upright] .tab > button {
+  position: relative;
+  padding: 0 7px;
+}
+
+.tab .tabName {
+  font: inherit;
+}
+
+.tab > .closeTab {
+  flex: none;
+  padding: 0 5px;
+  color: var(--text-3);
+}
+
+.tab > .closeTab:hover {
+  color: var(--text);
+}
+
+.closeTab svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tab[data-drop-before] {
+  box-shadow: -2px 0 0 var(--accent);
+}
+
+.tabs[data-drop-last] > :last-child {
+  box-shadow: 2px 0 0 var(--accent);
+}
+
+.bar[data-upright] .tab[data-drop-before] {
+  box-shadow: 0 -2px 0 var(--accent);
+}
+
+.bar[data-upright] .tabs[data-drop-last] > :last-child {
+  box-shadow: 0 2px 0 var(--accent);
+}
+
+/* Something new came that nobody has seen. */
+.sign {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.bar[data-upright] .sign {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+}
+
+/* Where a pulled view can go. */
+.drops {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  grid-template:
+    "top top top" 1fr
+    "left window right" 2fr
+    "bottom bottom bottom" 1fr
+    / 1fr 1.4fr 1fr;
+  gap: 10px;
+  padding: 50px 10px 10px;
+  background: color-mix(in srgb, var(--page) 75%, transparent);
+}
+
+/* The tabs stay above it: a pulled one can go among them too. */
+.around[data-pulling] .bar {
+  z-index: 4;
+  background: var(--page);
+}
+
+.drops > [data-drop] {
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--page) 70%, transparent);
+  color: var(--text-2);
+  font-weight: 570;
+}
+
+.drops > [data-over] {
+  border-color: var(--accent);
+  border-style: solid;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.drops > [data-drop="top"] { grid-area: top; }
+.drops > [data-drop="bottom"] { grid-area: bottom; }
+.drops > [data-drop="left"] { grid-area: left; }
+.drops > [data-drop="right"] { grid-area: right; }
+.drops > [data-drop="window"] { grid-area: window; }
+
+.phoneRow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-block: 1px solid var(--line);
+  background: var(--side);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.phoneRow > span:first-of-type {
+  flex: 1;
+}
+
+.phoneBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 48px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.phoneBar > .tabs {
+  flex: 1;
+}
+
+.phoneBar .tab {
+  height: 40px;
+}

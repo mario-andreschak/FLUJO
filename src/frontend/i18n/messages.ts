@@ -20,6 +20,7 @@ import { flujoToolMessageRows } from './catalogs/flujoTools';
 import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatCardMessageRows } from './catalogs/chatCards';
 import { chatDetailsMessageRows } from './catalogs/chatDetails';
+import { viewsMessageRows } from './catalogs/views';
 import { filesMessageRows } from './catalogs/files';
 import { chatListMessageRows } from './catalogs/chatList';
 import { chatMeetingMessageRows } from './catalogs/chatMeeting';
@@ -162,6 +163,7 @@ export const messageRows = {
   ...chatBoxMessageRows,
   ...chatCardMessageRows,
   ...chatDetailsMessageRows,
+  ...viewsMessageRows,
   ...filesMessageRows,
   ...chatListMessageRows,
   ...chatMeetingMessageRows,

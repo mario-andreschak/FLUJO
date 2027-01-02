@@ -16,10 +16,29 @@
   flex-direction: column;
 }
 
-.page[data-new] .chat[data-new] {
+.page[data-new] .chat {
   height: auto;
   min-height: calc(var(--page-height) - var(--keyboard-height, 0px));
   overflow-y: visible;
+}
+
+/* The talk and the box, between the views of apps that stand around them. */
+.middle {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* With a view beside it, Start is as high as the window, and only its middle scrolls. */
+.page[data-new]:has([data-beside]),
+.page[data-new]:has([data-beside]) .chat {
+  height: calc(var(--page-height) - var(--keyboard-height, 0px));
+  min-height: 0;
+}
+
+.page[data-new] [data-beside] > .middle {
+  overflow-y: auto;
 }
 
 /* The way to the whole setup stays where it is while the choices scroll. */
@@ -36,7 +55,8 @@
 }
 
 /* On Start the box keeps its place from the moment somebody writes in it. What comes and goes stands below it. */
-.chat[data-new]::before {
+.chat[data-new]::before,
+.middle[data-new]::before {
   flex: 0 0 20dvh;
   content: '';
 }
@@ -47,7 +67,8 @@
 }
 
 .chat[data-new] > *,
-.chat[data-new] > .belowTalk > * {
+.middle[data-new] > *,
+.middle[data-new] > .belowTalk > * {
   flex-shrink: 0;
 }
 
@@ -148,7 +169,7 @@
   width: min(420px, calc(100% - 16px));
 }
 
-.chat[data-new] > .belowTalk > .messages {
+.middle[data-new] > .belowTalk > .messages {
   position: sticky;
   bottom: 8px;
   order: 1;
@@ -273,7 +294,7 @@
 
 /* On a small window whoever answers a question needs the room of the message box. */
 @media (max-width: 599.95px), (max-height: 599.95px) {
-  .chat:has([data-asks]:focus-within :is(input, textarea, [role="combobox"])) > .talk ~ .belowTalk {
+  .middle:has([data-asks]:focus-within :is(input, textarea, [role="combobox"])) > .talk ~ .belowTalk {
     display: none;
   }
 }

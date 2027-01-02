@@ -403,6 +403,7 @@ export function createChatStore(
 
     setAppContext: sending.setAppContext,
     startChat: sending.start,
+    startBeside: sending.startBeside,
     send: sending.send,
     sendBeside: sending.sendBeside,
     areKept: sending.areKept,
@@ -432,6 +433,8 @@ export function createChatStore(
 
     /** What a chat is set to, without opening it. */
     setupOf: async (chatId: string) => (await api.openChat(chatId, { limit: 1 })).setup,
+    /** What the list knows about a chat, without opening it. */
+    rowOf: async (chatId: string) => (await api.openChat(chatId, { limit: 1 })).row,
 
     dismissProblem: (about: ProblemAbout, id?: string) => core.setProblem(about, id, undefined),
   };

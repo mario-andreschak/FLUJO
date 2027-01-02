@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useEffectEvent, type ReactNode } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useEffectEvent, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import { useMyPeopleNews } from '@/frontend/access/PeopleNews';
 import { useGuideTarget } from '@/frontend/components/Tour/useGuideTarget';
 import { AppFrame, useFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { PAGES_AHEAD } from '@/frontend/components/ui/places';
 import { useOnTheWay } from '@/frontend/hooks/useOnTheWay';
+import { useOpenChat } from '@/frontend/hooks/useOpenChat';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import { usePagesAhead } from '@/frontend/hooks/usePagesAhead';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
@@ -80,7 +81,7 @@ function ColumnForGuide({ text, setText }: Pick<ListView, 'text' | 'setText'>) {
 
 /** The frame inside of a `ChatStoreProvider`. */
 export function FrameWithChats({ above, below, children }: ChatFrameProps) {
-  const router = useRouter();
+  const open = useOpenChat();
   const pathname = usePathname();
   const openedChat = useOpenedChatId();
   const chatToMark = useOnTheWay(openedChat, chatOfAddress);
@@ -91,13 +92,6 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   useWindowTitle({ pathname, openedChat, waiting });
   useAway();
   useEffect(() => rememberPage(pathname), [pathname]);
-
-  const open = useCallback((chatId?: string, message?: string) => {
-    const address = addressOf(chatId, message);
-    const here = window.location;
-    if (!isChatPage(here.pathname)) router.push(address);
-    else if (`${here.pathname}${here.search}` !== address) writeAddress('pushState', address);
-  }, [router]);
 
   return (
     <AppFrame

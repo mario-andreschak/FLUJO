@@ -6,7 +6,7 @@ const REFUSED = [401, 403, 423];
 const SETTINGS = ['general', 'notifications', 'access', 'storage', 'people', 'running'];
 
 export const PAGES = [
-  '/', '/flows', '/flows?new=agent', '/automation/triggers', '/mcp', '/models', '/statistics', '/meetings', '/packages', '/harness', '/world', '/docs',
+  '/', '/flows', '/flows?new=agent', '/automation/triggers', '/mcp', '/dashboard', '/models', '/statistics', '/meetings', '/packages', '/harness', '/world', '/docs',
   ...SETTINGS.map((group) => `/settings?section=${group}`),
 ];
 

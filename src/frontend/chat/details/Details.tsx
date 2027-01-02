@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useRef, useState, type ComponentType, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, type ComponentType, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { useMediaQuery } from '@mui/material';
 import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
 import { QuietButton } from '@/frontend/components/ui';
@@ -24,14 +24,12 @@ function Loading() {
 
 const options = (name: string) => ({ name, fallback: () => <Loading /> });
 
-const parts: Record<Exclude<DetailsPart, 'apps'>, ComponentType<PartProps>> = {
+const parts: Record<DetailsPart, ComponentType<PartProps>> = {
   progress: lazyOptional(() => import('./progress/Progress'), options('DetailsProgress')),
   files: lazyOptional(() => import('./files/Files'), options('DetailsFiles')),
   steps: lazyOptional(() => import('./steps/Steps'), options('DetailsSteps')),
   ai: lazyOptional(() => import('./requests/Requests'), options('DetailsRequests')),
 };
-
-const Apps = lazyOptional(() => import('./Apps'), options('DetailsApps'));
 
 const items: Record<Exclude<DetailsItem['kind'], 'chat'>, ComponentType<ItemProps>> = {
   team: lazyOptional(() => import('./progress/TeamDetails'), options('DetailsTeam')),
@@ -91,7 +89,7 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
   page: { current: HTMLDivElement | null };
 }) {
   const { t } = useI18n();
-  const { isOpen, part, path, apps, back, close } = useDetails();
+  const { isOpen, part, path, back, close } = useDetails();
   /** The server knows a chat from its first message on. */
   const isOnItsWay = useChatStore(({ chats }) => {
     const chat = chats.get(chatId);
@@ -101,11 +99,7 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
   const liesOverTalk = useMediaQuery(LIES_OVER_TALK);
   const rememberFocus = useFocus(panel, coversTalk);
   const item = path.at(-1);
-  const Part = part === 'apps' ? undefined : parts[part];
-  /** App views stay alive from the first time somebody looks at them. */
-  const showsApps = isOpen && part === 'apps';
-  const [keepsApps, setKeepsApps] = useState(showsApps);
-  if (showsApps && !keepsApps) setKeepsApps(true);
+  const Part = parts[part];
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
@@ -137,7 +131,7 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
           <OpenedItem key={`${item.kind} ${item.id}`} item={item} chatId={chatId} talk={talk} />
         </div>
       )}
-      {isOpen && Part && (
+      {isOpen && (
         <div
           key={part}
           id={PANE_ID}
@@ -149,17 +143,6 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
           onFocus={event => rememberFocus(event.target)}
         >
           {isOnItsWay ? <Loading /> : <Part chatId={chatId} talk={talk} />}
-        </div>
-      )}
-      {keepsApps && apps.length > 0 && (
-        <div
-          id={part === 'apps' ? PANE_ID : undefined}
-          role="tabpanel"
-          aria-labelledby={tabId('apps')}
-          hidden={!showsApps}
-          className={`${styles.pane} ${styles.filled}`}
-        >
-          <Apps chatId={chatId} />
         </div>
       )}
       {isOpen && <div ref={offerToastPlace} />}

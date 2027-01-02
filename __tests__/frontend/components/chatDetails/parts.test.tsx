@@ -16,9 +16,6 @@ import { changedFile, changesOf } from '../../../helpers/changedFile';
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/Chat/ModelTurnJsonPreview', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
-  __esModule: true, default: ({ toolResultContent }: { toolResultContent: string }) => <p>{`App shows ${toolResultContent}`}</p>,
-}));
 jest.mock('@/frontend/components/Chat/ExecutedFlowPanel', () => ({
   __esModule: true,
   default: ({ flowId, executedNodeIds, workingNodeId }: { flowId: string; executedNodeIds: string[]; workingNodeId?: string }) => (
@@ -61,24 +58,6 @@ function slowly<Answer>(answer: () => Answer) {
 }
 
 const fails = () => { throw new StandInApiError('It broke', 500); };
-
-describe('Apps', () => {
-  it('an open app goes back too when the chat goes back, and says when nothing of it is left', async () => {
-    const drawn = (id: string, content: string) =>
-      ({ id, role: 'tool' as const, content, timestamp: Number(id.slice(1)), ui: { serverName: 'maps', uri: 'ui://map' } });
-    const chat = await openedAt('apps', ({ server }) => {
-      server.addMessage('a', drawn('m1', 'Rome'));
-      server.addMessage('a', drawn('m2', 'Milan'));
-    });
-    await doing(() => chat.page.details().openApp({ serverName: 'maps', uri: 'ui://map', messageId: 'm2' }));
-    expect(await screen.findByText('App shows Milan')).toBeVisible();
-    await doing(() => chat.server.goBack('a', 1));
-    expect(await screen.findByText('App shows Rome')).toBeVisible();
-    await doing(() => chat.server.goBack('a', 1));
-    expect(await screen.findByText('This is no longer there.')).toBeVisible();
-    expect(screen.queryByText(/App shows/)).toBeNull();
-  });
-});
 
 describe('Progress', () => {
   it('leads from a chat with an agent with memory to the goals of the agent', async () => {

@@ -10,7 +10,9 @@ import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import ImageOutlined from '@mui/icons-material/ImageOutlined';
 import ScreenshotMonitorOutlined from '@mui/icons-material/ScreenshotMonitorOutlined';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
+import WebAssetOutlined from '@mui/icons-material/WebAssetOutlined';
 import { Divider, IconButton, ListItemIcon, ListItemText, Menu, MenuItem } from '@mui/material';
+import { chooseView } from '@/frontend/appViews/opening';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -66,6 +68,7 @@ export function PlusMenu({ onFiles, onBegin, isMeeting, onClosed }: PlusMenuProp
       { icon: <GroupsOutlined fontSize="small" />, name: 'chat.box.addTeam' as const, act: () => onBegin('/ultrateam ') },
       { icon: <AccountTreeOutlined fontSize="small" />, name: 'chat.box.addWorkflow' as const, act: () => onBegin('ultracode ') },
     ]),
+    { icon: <WebAssetOutlined fontSize="small" />, name: 'views.choose.title', isApart: isMeeting, act: () => chooseView() },
     { icon: <TerminalRounded fontSize="small" />, name: 'chat.box.allCommands', act: () => onBegin('/') },
   ];
 

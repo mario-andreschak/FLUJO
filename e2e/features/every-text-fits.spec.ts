@@ -89,7 +89,7 @@ const PARTS: Record<string, () => Record<string, Place>> = {
     '/flows', '/flows?flow=report', '/flows?flow=report&mode=edit', '/flows?flow=report&mode=edit&step=ai', '/flows?flow=report&mode=edit&step=start',
     '/personas', `/personas/${persona}`, '/roles', '/roles/new', '/packages', '/harness',
   ].map(address => [address, { open: goTo(address) }])),
-  apps: () => Object.fromEntries(['/mcp', '/mcp?server=Feature%20HTTP%20fixture', '/models', '/models?edit=claude', '/models?edit=nokey']
+  apps: () => Object.fromEntries(['/mcp', '/dashboard', '/mcp?server=Feature%20HTTP%20fixture', '/models', '/models?edit=claude', '/models?edit=nokey']
     .map(address => [address, { open: goTo(address) }])),
   work: () => Object.fromEntries(['/automation/triggers', '/automation/triggers?automation=news', '/automation/triggers?automation=letters', '/automation/waves', '/executions', '/statistics', '/statistics/all']
     .map(address => [address, { open: goTo(address) }])),

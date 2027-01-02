@@ -14,6 +14,8 @@ import { whoIAm } from '@/frontend/access/accessWatch';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { workspacePageUrl } from '@/frontend/utils/workspaceSelection';
+import { BesideChat } from '@/frontend/appViews/BesideChat';
+import { chatBecame } from '@/frontend/appViews/sides';
 import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
 import { useKeyboardHeight } from './box/useKeyboardHeight';
@@ -41,6 +43,7 @@ import { useSeen } from './useSeen';
 import { useOpenedChat, type MeetingOfLink, type OpenedPlace } from './useOpenedChat';
 import { useStart } from './useStart';
 import { useTellTry } from './useTellTry';
+import { useWordsOfApp } from './useWordsOfApp';
 import { useWhoAnswers } from './useWhoAnswers';
 import styles from './ChatPage.module.css';
 
@@ -118,6 +121,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
   const { open: openDetails } = useDetails();
   const [notExported, setNotExported] = useKeyedState(chatId, false);
   const start = useStart({ isShown: isStart, box, onStarted: onBecome, onOpenChat: onOpen });
+  useWordsOfApp(start, isStart);
   const beginMeeting = useEffectEvent(start.openMeeting);
   useEffect(() => {
     if (!meetingOfLink) return;
@@ -146,7 +150,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
   }, [mapOf, openDetails, t]);
 
   return (
-    <div ref={page} className={styles.chat} data-new={isStart || undefined} data-chat={chatId} data-state={state}>
+    <div ref={page} className={styles.chat} data-chat={chatId} data-state={state}>
       {!isStart && (
         <ChatHead
           key={chatId}
@@ -158,61 +162,63 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
           onNotExported={setNotExported}
         />
       )}
-      {!isStart && <EarlierAnswers chatId={chatId} onOpen={onOpen} />}
-      {!isStart && <Problem chatId={chatId} own={notExported ? 'chat.head.notExported' : undefined} onOpen={onOpen} />}
-      {isStart ? start.above : (
-        <div className={styles.talk}>
-          <TalkHere ref={setTalk} chatId={chatId} onOpen={onOpen} onFollowUp={onFollowUp} onMoved={onBecome} onWriteOn={writeOn} />
-        </div>
-      )}
-      <div className={styles.belowTalk}>
-        <div ref={offerToastPlace} className={styles.messages} />
-        {state === 'done' && <div className={styles.notice}><CountingNotice /></div>}
-        {inHand?.missing && (
-          <MissingInChatLine
-            className={styles.problem}
-            missing={inHand.missing}
-            onChoose={() => (isStart ? start.openSetup : setSetupAt)(inHand.missing!.kind === 'app' ? 'apps' : 'who')}
-          />
+      <BesideChat chatId={chatId ?? NEW_CHAT} className={styles.middle} data-new={isStart || undefined}>
+        {!isStart && <EarlierAnswers chatId={chatId} onOpen={onOpen} />}
+        {!isStart && <Problem chatId={chatId} own={notExported ? 'chat.head.notExported' : undefined} onOpen={onOpen} />}
+        {isStart ? start.above : (
+          <div className={styles.talk}>
+            <TalkHere ref={setTalk} chatId={chatId} onOpen={onOpen} onFollowUp={onFollowUp} onMoved={onBecome} onWriteOn={writeOn} />
+          </div>
         )}
-        {inHandOfChat && <VersionNote className={styles.problem} inHand={inHandOfChat} />}
-        {inHand?.setup.folder && (
-          <FolderNote
-            className={styles.problem}
-            folder={inHand.setup.folder}
-            onChoose={() => (isStart ? start.openSetup : setSetupAt)('folder')}
-          />
-        )}
-        {!isStart && <div className={styles.question}>{whoInChat.question}</div>}
-        <MessageBox
-          ref={box}
-          chatId={chatId}
-          setup={inHand?.setup}
-          isFolderOutOfReach={folderThere === 'not-reached'}
-          onChange={change => void inHand?.change(change)}
-          renderChoices={(choice, onDone) => inHand && (
-            <ChoicesOfBox
-              choice={choice}
-              inHand={inHand}
-              onDone={onDone}
-              onOpenSetup={isStart ? start.openSetup : setSetupAt}
-              onMeeting={isStart ? start.openMeeting : undefined}
+        <div className={styles.belowTalk}>
+          <div ref={offerToastPlace} className={styles.messages} />
+          {state === 'done' && <div className={styles.notice}><CountingNotice /></div>}
+          {inHand?.missing && (
+            <MissingInChatLine
+              className={styles.problem}
+              missing={inHand.missing}
+              onChoose={() => (isStart ? start.openSetup : setSetupAt)(inHand.missing!.kind === 'app' ? 'apps' : 'who')}
             />
           )}
-          isLooking={isStart && start.isLooking}
-          onStarted={started => {
-            emitBigTutorialEvent({ type: 'conversation-created', conversationId: started });
-            start.onStarted(started);
-          }}
-          onOpenChat={onOpen}
-          onMoved={onBecome}
-          onMeeting={isStart ? start.openMeeting : undefined}
-          onNoAnswerer={isStart ? start.onNoAnswerer : whoInChat.ask}
-          earlierWords={() => earlierWordsOf(getState(), chatId)}
-          onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
-        />
-        {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}
-      </div>
+          {inHandOfChat && <VersionNote className={styles.problem} inHand={inHandOfChat} />}
+          {inHand?.setup.folder && (
+            <FolderNote
+              className={styles.problem}
+              folder={inHand.setup.folder}
+              onChoose={() => (isStart ? start.openSetup : setSetupAt)('folder')}
+            />
+          )}
+          {!isStart && <div className={styles.question}>{whoInChat.question}</div>}
+          <MessageBox
+            ref={box}
+            chatId={chatId}
+            setup={inHand?.setup}
+            isFolderOutOfReach={folderThere === 'not-reached'}
+            onChange={change => void inHand?.change(change)}
+            renderChoices={(choice, onDone) => inHand && (
+              <ChoicesOfBox
+                choice={choice}
+                inHand={inHand}
+                onDone={onDone}
+                onOpenSetup={isStart ? start.openSetup : setSetupAt}
+                onMeeting={isStart ? start.openMeeting : undefined}
+              />
+            )}
+            isLooking={isStart && start.isLooking}
+            onStarted={started => {
+              emitBigTutorialEvent({ type: 'conversation-created', conversationId: started });
+              start.onStarted(started);
+            }}
+            onOpenChat={onOpen}
+            onMoved={onBecome}
+            onMeeting={isStart ? start.openMeeting : undefined}
+            onNoAnswerer={isStart ? start.onNoAnswerer : whoInChat.ask}
+            earlierWords={() => earlierWordsOf(getState(), chatId)}
+            onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
+          />
+          {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}
+        </div>
+      </BesideChat>
     </div>
   );
 }
@@ -234,6 +240,10 @@ export function ChatPage() {
   }, [open]));
   const [setupAt, setSetupAt] = useKeyedState<SetupPlace | undefined>(chatHere, undefined);
   const openSetup = useCallback(() => setSetupAt('setup'), [setSetupAt]);
+  const become = useCallback((next?: string) => {
+    chatBecame(chatId ?? NEW_CHAT, next ?? NEW_CHAT);
+    becomes(next);
+  }, [chatId, becomes]);
   const renderTalk = useCallback(
     (other: string) => <TalkHere chatId={other} isInPanel onOpen={open} onFollowUp={followUp} />,
     [open, followUp],
@@ -252,7 +262,7 @@ export function ChatPage() {
               onMeetingBegun={meetingBegun}
               onOpen={open}
               onFollowUp={followUp}
-              onBecome={becomes}
+              onBecome={become}
             />
           )}
       </ChatWithDetails>

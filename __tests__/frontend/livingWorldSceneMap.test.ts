@@ -15,6 +15,7 @@ describe('Living Watershed scene map', () => {
     ['/', 'home'],
     ['/models', 'models'],
     ['/mcp', 'mcp'],
+    ['/dashboard', 'mcp'],
     ['/flows', 'flows'],
     ['/chat', 'chat'],
     ['/automation/triggers', 'automations'],

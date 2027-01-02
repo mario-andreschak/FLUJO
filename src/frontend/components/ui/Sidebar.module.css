@@ -84,6 +84,17 @@
   text-decoration: none;
 }
 
+.places > li {
+  position: relative;
+  min-width: 0;
+}
+
+.places > li > .fold {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+}
+
 .place > span {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -171,20 +182,22 @@
   padding: 0;
 }
 
+.narrow button.place {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.narrow button.place:hover {
+  background: var(--hover);
+}
+
 .narrow .needsYou {
   flex-direction: column;
   gap: 0;
   width: 40px;
   min-height: 44px;
   padding: 2px 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-
-.narrow .needsYou:hover {
-  color: var(--text);
-  background: var(--hover);
 }
 
 .narrow .foot {
@@ -202,5 +215,9 @@
   .fold {
     width: 44px;
     height: 44px;
+  }
+
+  .places > li > .fold {
+    top: 0;
   }
 }

@@ -337,6 +337,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       },
       '/statistics/all': { open: goTo('/statistics/all') },
       '/statistics': { open: goTo('/statistics') },
+      '/dashboard': { open: goTo('/dashboard') },
       '/automation/triggers?automation=news': {
         open: goTo('/automation/triggers?automation=news'),
       },

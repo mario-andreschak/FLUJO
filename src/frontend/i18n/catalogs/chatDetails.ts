@@ -7,7 +7,6 @@ export const chatDetailsMessageRows = {
   'chat.details.width': ['Width of the details', 'Ancho de los detalles', 'Breite der Details', 'Largeur des détails', 'Larghezza dei dettagli', 'Largura dos detalhes', '详情宽度'],
   'chat.details.part.progress': ['Progress', 'Progreso', 'Fortschritt', 'Avancement', 'Avanzamento', 'Progresso', '进度'],
   'chat.details.part.files': ['Files', 'Archivos', 'Dateien', 'Fichiers', 'File', 'Arquivos', '文件'],
-  'chat.details.part.apps': ['Apps', 'Apps', 'Apps', 'Apps', 'App', 'Apps', '应用'],
   'chat.details.part.steps': ['Steps', 'Pasos', 'Schritte', 'Étapes', 'Passi', 'Passos', '步骤'],
   'chat.details.part.ai': ['AI', 'IA', 'KI', 'IA', 'IA', 'IA', 'AI'],
 
@@ -75,8 +74,6 @@ export const chatDetailsMessageRows = {
   'chat.details.goBack.what': ['Brings the chat, the files or both back to how they were at one of your messages. You see everything before it happens.', 'Devuelve el chat, los archivos o ambos a como estaban en uno de tus mensajes. Lo ves todo antes de que ocurra.', 'Bringt den Chat, die Dateien oder beides auf den Stand bei einer deiner Nachrichten zurück. Du siehst alles, bevor es passiert.', 'Ramène le chat, les fichiers ou les deux à leur état lors d’un de vos messages. Vous voyez tout avant que cela se fasse.', 'Riporta la chat, i file o entrambi a com’erano in uno dei tuoi messaggi. Vedi tutto prima che accada.', 'Leva o chat, os arquivos ou ambos de volta a como estavam em uma das suas mensagens. Você vê tudo antes que aconteça.', '将聊天、文件或两者恢复到你某条消息时的状态。执行前你会看到全部内容。'],
   'chat.details.goBack.earlier': ['Show earlier messages', 'Mostrar mensajes anteriores', 'Frühere Nachrichten anzeigen', 'Afficher les messages précédents', 'Mostra i messaggi precedenti', 'Mostrar mensagens anteriores', '显示更早的消息'],
 
-  'chat.details.apps.shown': ['App on show', 'App mostrada', 'Gezeigte App', 'App affichée', 'App mostrata', 'App mostrado', '显示的应用'],
-  'chat.details.apps.close': ['Close this app', 'Cerrar esta app', 'Diese App schließen', 'Fermer cette app', 'Chiudi questa app', 'Fechar este app', '关闭此应用'],
 
   'chat.details.steps.path': ['Path through the agent', 'Camino por el agente', 'Weg durch den Agenten', 'Parcours dans l’agent', 'Percorso nell’agente', 'Caminho pelo agente', '在智能体中的路径'],
   'chat.details.steps.title': ['All of the work', 'Todo el trabajo', 'Die ganze Arbeit', 'Tout le travail', 'Tutto il lavoro', 'Todo o trabalho', '全部工作'],

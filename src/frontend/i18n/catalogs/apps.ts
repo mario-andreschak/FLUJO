@@ -20,7 +20,6 @@ export const appsMessageRows = {
   'apps.sort.used': ['Most used', 'Más usadas', 'Am meisten benutzt', 'Les plus utilisées', 'Più usate', 'Mais usados', '最常使用'],
   'apps.view.here': ['On the computer of FLUJO', 'En el equipo de FLUJO', 'Auf dem Rechner von FLUJO', 'Sur l’ordinateur de FLUJO', 'Sul computer di FLUJO', 'No computador do FLUJO', '在 FLUJO 所在的电脑上'],
   'apps.view.elsewhere': ['Somewhere else', 'En otro lugar', 'Woanders', 'Ailleurs', 'Altrove', 'Em outro lugar', '在其他地方'],
-  'apps.view.open': ['Open it', 'Abrir', 'Öffnen', 'Ouvrir', 'Apri', 'Abrir', '打开'],
   'apps.group.trouble': ['Needs you', 'Te necesita', 'Braucht dich', 'A besoin de vous', 'Ha bisogno di te', 'Precisa de você', '需要你处理'],
   'apps.group.on': ['On', 'Activadas', 'An', 'Activées', 'Attive', 'Ligados', '已开启'],
   'apps.group.off': ['Off', 'Desactivadas', 'Aus', 'Désactivées', 'Disattivate', 'Desligados', '已关闭'],

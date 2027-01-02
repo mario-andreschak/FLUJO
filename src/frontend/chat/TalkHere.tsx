@@ -23,7 +23,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
 }) {
   const { t } = useI18n();
   const { getState } = useChatActions();
-  const { open, openItem, openApp } = useDetails();
+  const { open, openItem } = useDetails();
 
   const onShow = useCallback(async (target: TalkTarget) => {
     const show = (part: DetailsPart, item: Omit<DetailsItem, 'chat'>) => {
@@ -69,9 +69,6 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
       case 'test':
         showPart({ part: 'steps' });
         break;
-      case 'app':
-        if (!isInPanel) openApp(target);
-        break;
       case 'follow-up':
         await onFollowUp(chatId);
         break;
@@ -84,7 +81,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
         else if (!isInPanel) open({ part: 'ai' });
       }
     }
-  }, [t, getState, open, openItem, openApp, onOpen, onFollowUp, chatId, isInPanel]);
+  }, [t, getState, open, openItem, onOpen, onFollowUp, chatId, isInPanel]);
 
   return <ChatTalk ref={ref} chatId={chatId} onOpenChat={onOpen} onMoved={onMoved} onWriteOn={onWriteOn} onShow={onShow} />;
 }

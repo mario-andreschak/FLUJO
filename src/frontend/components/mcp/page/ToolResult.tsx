@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, Box, Stack } from '@mui/material';
-import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
+import { PageView } from '@/frontend/appViews/PageView';
 import { Fold, Picture, Reason } from '@/frontend/components/ui';
 import Markdown from '@/frontend/components/ui/Markdown';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -46,6 +46,10 @@ export default function ToolResult({ serverName, tool, answer }: { serverName: s
   const { success, data, error } = answer;
   const raw = JSON.stringify(data ?? error ?? null, null, 2);
   const view = extractUiResourceUri(tool._meta);
+  const call = useMemo(
+    () => ({ toolName: tool.name, args: JSON.stringify(answer.arguments), content: JSON.stringify(answer.data) }),
+    [tool, answer],
+  );
   if (!success) {
     return (
       <Alert severity="error">
@@ -56,13 +60,12 @@ export default function ToolResult({ serverName, tool, answer }: { serverName: s
   return (
     <Stack spacing={1} role="status">
       {view && (
-        <McpAppFrame
-          defaultExpanded={settings?.mcp?.requireAppLaunchClick !== true}
+        <PageView
           serverName={serverName}
+          name={tool.title ?? tool.annotations?.title}
           uri={view}
-          toolName={tool.name}
-          toolArgs={JSON.stringify(answer.arguments)}
-          toolResultContent={JSON.stringify(data)}
+          call={call}
+          opens={settings?.mcp?.requireAppLaunchClick !== true}
         />
       )}
       {partsOf(data)?.map((part, index) => <ResultPart key={index} part={part} number={index + 1} />) ?? <PlainText>{raw}</PlainText>}

@@ -26,8 +26,8 @@ export interface SheetProps {
   action?: React.ReactNode;
   /** The content brings its own room to the edges, like a page in a frame. It gets the whole height there is. */
   isFilled?: boolean;
-  /** Room for two columns. */
-  isWide?: boolean;
+  /** `md`: room for two columns. `lg`: and for a third one beside them. */
+  width?: 'sm' | 'md' | 'lg';
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -60,7 +60,7 @@ export function SheetFooter({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function Sheet({ open, title, side, action, isFilled = false, isWide = false, onClose, children }: SheetProps) {
+export default function Sheet({ open, title, side, action, isFilled = false, width = 'sm', onClose, children }: SheetProps) {
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const { t } = useI18n();
@@ -89,7 +89,7 @@ export default function Sheet({ open, title, side, action, isFilled = false, isW
       onClose={onClose}
       fullScreen={phone}
       fullWidth
-      maxWidth={isWide ? 'md' : 'sm'}
+      maxWidth={width}
       aria-labelledby={titleId}
       slotProps={{ paper: { sx: isFilled && !phone ? { height: '100%' } : undefined } }}
     >

@@ -1,0 +1,100 @@
+/* A small tile takes the place beside a large one, whatever their order. */
+.tiles {
+  display: grid;
+  grid-auto-flow: dense;
+  grid-auto-rows: 92px;
+  gap: 12px;
+  reading-flow: grid-order;
+}
+
+.slot {
+  position: relative;
+  grid-column: span var(--columns);
+  grid-row: span var(--rows);
+  min-width: 0;
+  scroll-margin: 16px;
+}
+
+.slot[data-pulled] {
+  opacity: 0.55;
+}
+
+/* Here it goes when it is let go. */
+.slot[data-drop]::before {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  content: "";
+}
+
+.slot[data-drop="before"]::before {
+  left: -8px;
+}
+
+.slot[data-drop="behind"]::before {
+  right: -8px;
+}
+
+.tile:not([data-fullscreen]) {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.tile:not([data-fullscreen]) > [data-view] > div {
+  overflow: hidden;
+  border-radius: 0 0 11px 11px;
+}
+
+.tile > header {
+  border-radius: 12px 12px 0 0;
+  background: var(--side);
+}
+
+.corner {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.corner::after {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border: solid var(--text-3);
+  border-width: 0 2px 2px 0;
+  content: "";
+}
+
+.sideways {
+  rotate: 90deg;
+}
+
+.tiles ~ .all {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.all h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.all h2 + p {
+  margin: -8px 0 20px;
+  color: var(--text-2);
+}

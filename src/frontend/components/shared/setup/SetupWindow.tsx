@@ -89,7 +89,7 @@ export default function SetupWindow({ title, isOpen = true, parts, start, note, 
   } } : {};
 
   return (
-    <Sheet open={isOpen} isWide isFilled title={title} onClose={onClose}>
+    <Sheet open={isOpen} width="md" isFilled title={title} onClose={onClose}>
       <WithControls>
         <Box {...form} inert={!isOpen} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           {parts.length > 1 && (

@@ -7,6 +7,7 @@ import InsertChartOutlinedRounded from '@mui/icons-material/InsertChartOutlinedR
 import MonitorRounded from '@mui/icons-material/MonitorRounded';
 import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
+import SpaceDashboardOutlined from '@mui/icons-material/SpaceDashboardOutlined';
 import type { TranslationKey } from '@/frontend/i18n';
 import { START } from '@/frontend/utils/chatAddresses';
 import type { WorkspaceRight } from '@/shared/types/accounts';
@@ -41,6 +42,8 @@ export interface Place extends Page {
   needs?: WorkspaceRight;
 }
 
+export const DASHBOARD = '/dashboard';
+
 export const places: Place[] = [
   {
     name: 'frame.agents',
@@ -61,6 +64,7 @@ export const places: Place[] = [
     tour: 'nav-executions',
   },
   { name: 'frame.apps', title: 'apps.title', path: '/mcp', icon: DashboardCustomizeOutlined, tour: 'nav-mcp' },
+  { name: 'views.dashboard', path: DASHBOARD, icon: SpaceDashboardOutlined, tour: 'nav-dashboard' },
   { name: 'frame.models', path: '/models', icon: AutoAwesomeOutlined, tour: 'nav-models' },
   { name: 'frame.machines', path: '/fleet', icon: MonitorRounded, tour: 'nav-fleet', needs: 'installation' },
 ];
