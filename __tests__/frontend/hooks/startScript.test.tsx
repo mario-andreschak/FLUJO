@@ -91,7 +91,9 @@ describe('what the first picture shows', () => {
     await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0); }); });
   };
 
-  it.each([['/', 5], ['/chat?conversation=c%201', 3]])('is asked for once on %s, before the page asks itself', async (address, questions) => {
+  const grouped = { 'flujo-ui:chat-list:group': 'folder', 'flujo-ui:chat-list:closed-groups': ['folder', 'folder 1ab2'] };
+  it.each([['/', 5, {}], ['/chat?conversation=c%201', 3, {}], ['/', 5, grouped]])('is asked for once on %s, before the page asks itself', async (address, questions, choices) => {
+    for (const [name, choice] of Object.entries(choices)) localStorage.setItem(`${name}:default-workspace`, JSON.stringify(choice));
     const early = [...open(address)];
     expect(early).toHaveLength(questions);
     await showPage(<ChatPage />);

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { chatsOf } from './listEntries';
+import { chatsOf, headingOf } from './listEntries';
 import type { ListLayout, PlacedRow } from './listLayout';
 import type { RowAction } from './rowActions';
 import type { Choosing } from './useChoosing';
@@ -17,6 +17,7 @@ interface Options {
   choosing: Choosing;
   /** Opens or closes a row: its helpers, or the chats it stands for. */
   openRow: (id: string, open: boolean) => void;
+  openGroup: (heading: PlacedRow, open: boolean) => void;
   /** The new row to be reached, before it gets the focus. */
   onMove: (chatId: string) => void;
   onMenu: (chatId: string, anchor: HTMLElement) => void;
@@ -26,12 +27,12 @@ interface Options {
   onChooseAll: () => void;
 }
 
-const steps: Record<string, (place: number, page: number, last: number) => number> = {
+const steps: Record<string, (place: number, page: number, last: number, first: number) => number> = {
   ArrowDown: place => place + 1,
   ArrowUp: place => place - 1,
   PageDown: (place, page) => place + page,
   PageUp: (place, page) => place - page,
-  Home: () => 0,
+  Home: (_place, _page, _last, first) => first,
   End: (_place, _page, last) => last,
 };
 
@@ -81,7 +82,7 @@ export function useRowKeys(options: Options) {
 
     if (step) {
       const page = Math.max(1, Math.floor((options.scroller?.clientHeight ?? 0) / row.height) - 1);
-      const place = Math.min(rows.length - 1, Math.max(0, step(row.place, page, rows.length - 1)));
+      const place = Math.min(rows.length - 1, Math.max(0, step(row.place, page, rows.length - 1, Math.max(0, rows.findIndex(({ heading }) => !heading)))));
       takes(() => {
         if (!event.shiftKey) moveTo(rows[place]);
         else {
@@ -89,18 +90,22 @@ export function useRowKeys(options: Options) {
           if (!rows[place].helper) choosing.chooseUpTo(chatsOf(rows[place]), chatsOf(row)[0]);
         }
       });
+    } else if (row.heading && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      takes(() => options.openGroup(row, event.key === 'ArrowRight'));
     } else if (event.key === 'ArrowRight' && row.twoLines) {
       takes(() => options.openRow(row.id, true));
     } else if (event.key === 'ArrowLeft') {
-      const above = row.helper?.parent ?? row.runOf;
-      takes(() => above === undefined ? options.openRow(row.id, false) : moveTo(layout.byId.get(above)));
-    } else if (event.key === ' ' && target.matches('[data-row]') && !row.helper && row.all === undefined) {
+      const below = rows[row.place + 1];
+      const isOpen = below?.helper?.parent === row.id || below?.runOf === row.id;
+      const above = row.helper?.parent ?? row.runOf ?? headingOf(layout.groups[row.group].group.key);
+      takes(() => isOpen ? options.openRow(row.id, false) : moveTo(layout.byId.get(above)));
+    } else if (event.key === ' ' && target.matches('[data-row]') && !row.helper && chatsOf(row).length) {
       takes(() => choosing.toggle(chatsOf(row)));
     } else if (isShortcut(event.nativeEvent, 'a')) {
       takes(options.onChooseAll);
     } else if (event.key === 'Escape' && choosing.isChoosing) {
       takes(choosing.end);
-    } else if ((event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) && row.all === undefined) {
+    } else if ((event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) && chatsOf(row).length) {
       const button = list?.querySelector<HTMLElement>(`[data-chat="${CSS.escape(row.id)}"] [data-part="more"]`);
       takes(() => options.onMenu(row.id, button ?? target));
     } else if (event.key === 'F2' && options.actionsOf(chatsOf(row)).has('rename')) {

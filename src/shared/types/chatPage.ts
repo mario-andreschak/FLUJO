@@ -19,6 +19,7 @@ import type { FleetEvent } from './fleet';
 import type { MeetingPlan } from './meeting';
 import type { MissingInChat } from './gone';
 import type { AutomationTell } from './plannedExecution';
+import type { ChatSection, SectionRead } from '../chat/chatSections';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
 /** `note`: the agent is done and wants to remember something; the person keeps it or not. */
@@ -312,15 +313,15 @@ function compareInGroup(group: ChatGroup, left: ConversationListItem, right: Con
 }
 
 /** The one order of the chat list. The server cuts its pages by it and the page places changed rows by it. */
-export function compareChats(left: ConversationListItem, right: ConversationListItem): number {
-  const group = chatGroupOf(left);
-  return groupRank[group] - groupRank[chatGroupOf(right)] || compareInGroup(group, left, right);
+export function compareChats(left: ConversationListItem, right: ConversationListItem, groupOf = chatGroupOf): number {
+  const group = groupOf(left);
+  return groupRank[group] - groupRank[groupOf(right)] || compareInGroup(group, left, right);
 }
 
 /** Many chats in that order, by group. The group of each is worked out once. */
-export function groupChats(rows: readonly ConversationListItem[]): Record<ChatGroup, ConversationListItem[]> {
+export function groupChats(rows: readonly ConversationListItem[], groupOf = chatGroupOf): Record<ChatGroup, ConversationListItem[]> {
   const groups: Record<ChatGroup, ConversationListItem[]> = { 'needs-you': [], working: [], pinned: [], automations: [], others: [] };
-  for (const row of rows) groups[chatGroupOf(row)].push(row);
+  for (const row of rows) groups[groupOf(row)].push(row);
   for (const [group, own] of Object.entries(groups)) own.sort((left, right) => compareInGroup(group as ChatGroup, left, right));
   return groups;
 }
@@ -338,6 +339,8 @@ export interface ChatListQuery {
   machine?: string;
   /** Every run of this automation, also those the list stands for with one row. */
   automation?: string;
+  /** Every run of every automation has its own row, not one row for all of them. */
+  runs?: 'all';
   only?: 'with-helpers';
   from?: number;
   to?: number;
@@ -398,7 +401,7 @@ function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export const isInChatList = (row: ConversationListItem, query: ChatListQuery): boolean =>
-  fitsQuery(row, query) && (query.view === 'deleted' || query.automation !== undefined || isShownRun(row, (query.view ?? 'active') !== 'active'));
+  fitsQuery(row, query) && (query.view === 'deleted' || query.automation !== undefined || query.runs === 'all' || isShownRun(row, (query.view ?? 'active') !== 'active'));
 
 const isFrom = (row: ConversationListItem, source: NonNullable<ChatListQuery['source']>): boolean =>
   source === 'me' || source === 'others'
@@ -462,7 +465,12 @@ export interface ChatListAnswer {
   archivedThatWait?: ConversationListItem[];
   /** Goes on after the last row of this answer, whatever changed in between. */
   nextCursor?: string;
+  /** For a list asked for by its headings: all of them with their numbers, and of which ones `rows` has chats, one behind the other. */
+  sections?: ChatSection[];
+  read?: SectionRead[];
   total: number;
+  /** So many chats there would be without the search and the filters, when it has any. */
+  outOf?: number;
   /** Of the whole list, when it was asked for by the time of its news. */
   news?: ChatNewsCount;
   newsOf?: Record<string, number>;

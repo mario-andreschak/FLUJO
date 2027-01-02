@@ -1,15 +1,15 @@
+import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import takeWhile from 'lodash/takeWhile';
 import without from 'lodash/without';
 import { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '@mui/material';
 import { CutTextHint } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n';
 import { chatGroupOf, hasNoChatHere, isNewFailure, isUnread } from '@/shared/types/chatPage';
 import { useChatActions, useChatStore } from '../store/react';
 import { ChatRow } from './ChatRow';
 import { groupNameOf } from './groupName';
-import { canFold, chatsOf, type GroupShows, type ListGroup } from './listEntries';
+import { canClose, canFold, chatsOf, headingOf, type GroupShows } from './listEntries';
 import { layoutOf, rowsBetween, type PlacedRow } from './listLayout';
 import type { ListView } from './listView';
 import { nameOfTrouble, TroubleRow } from './TroubleRow';
@@ -51,8 +51,6 @@ export interface ChatRowsProps {
   hasFocus: React.RefObject<boolean>;
   /** The opened chat comes into view by itself. */
   showsOpened: boolean;
-  /** Grouped by something else than the day, only all chats together are right. */
-  loadAll: boolean;
   /** Something else that needs the person stands above, and has the heading for these chats too. */
   needsYouIsNamed: boolean;
 }
@@ -71,16 +69,10 @@ function NewAnswers() {
   return count > 0 && <span className={styles.count}>· {tp('chat.list.newAnswers', count)}</span>;
 }
 
-/** What the button in the heading of a group does. A group with one row for all of them opens by that row. */
-function lessOf(group: ListGroup, shows: GroupShows, rows: number): { shows: GroupShows; label: TranslationKey } | undefined {
-  if (shows === 'all' && canFold(group, rows)) return { shows: 'first', label: 'chat.list.showFewer' };
-  return group.key === 'automations' && shows !== 'none' ? { shows: 'none', label: 'chat.list.closeGroup' } : undefined;
-}
-
 /** The rows of the list. Only those in view are drawn, and a row is painted again only when its own chat changes. */
 export function ChatRows(props: ChatRowsProps) {
   const { shown, scroller, openedChat, choosing, menu, renaming, sought, onFound, needsYouIsNamed } = props;
-  const { entries, startOfToday, worthSaying } = shown;
+  const { entries, counts, startOfToday, worthSaying } = shown;
   const { t, formatDate, formatNumber } = useI18n();
   const { showMore, getState } = useChatActions();
   const isCounted = useWereChatsKnown();
@@ -92,12 +84,16 @@ export function ChatRows(props: ChatRowsProps) {
   const [reached, setReached] = useState<Pick<PlacedRow, 'id' | 'place'>>();
   const reachable = reached !== undefined && !layout.byId.has(reached.id)
     ? layout.rows[Math.min(reached.place, layout.rows.length - 1)]?.id
-    : reached?.id ?? (layout.byId.has(openedChat ?? '') ? openedChat : layout.rows[0]?.id);
+    : reached?.id ?? (layout.byId.has(openedChat ?? '') ? openedChat : (layout.rows.find(({ heading }) => !heading) ?? layout.rows[0])?.id);
   const rows = rowsBetween(layout, drawn.from, drawn.to, reachable);
 
-  const { more, read } = shown;
-  const isAtTheEnd = more && (props.loadAll || layout.height - drawn.to < LOAD_AHEAD);
-  useEffect(() => { if (isAtTheEnd) void showMore(); }, [isAtTheEnd, read, showMore]);
+  const { more, read, showsOf } = shown;
+  const { sections } = shown.list;
+  /** The first open group around what is seen whose end is not loaded. */
+  const goesOnIn = layout.groups.find(({ group: { key }, top, height }) => sections.get(key)?.isRead === false && showsOf(key) !== 'none'
+    && top + height > drawn.from - LOAD_AHEAD && top + height < drawn.to + LOAD_AHEAD)?.group.key;
+  const isAtTheEnd = more && !shown.list.more && layout.height < drawn.to + LOAD_AHEAD;
+  useEffect(() => { if (goesOnIn !== undefined || isAtTheEnd) void showMore(goesOnIn); }, [goesOnIn, isAtTheEnd, read, showMore]);
   useEffect(() => {
     if (sought === undefined || !shown.isWhole) return;
     const { rows } = getState();
@@ -124,9 +120,16 @@ export function ChatRows(props: ChatRowsProps) {
     const [newest] = runs?.flatMap(run => getState().rows.get(run) ?? []) ?? [];
     props.onMenu({ id, anchor, ...(newest ? { runs, name: nameOfTrouble(newest) } : {}) });
   };
+  const openGroup = (heading: PlacedRow, open: boolean) => {
+    const { key } = layout.groups[heading.group].group;
+    if ((showsOf(key) !== 'none') === open) return;
+    if (!open) showRow(heading);
+    props.onShowOfGroup(key, open ? 'first' : 'none');
+  };
   const onKeyDown = useRowKeys({
     layout, list, scroller, reachable, hasFocus: props.hasFocus, showRow, choosing,
     openRow,
+    openGroup,
     actionsOf: ids => actionsFor(ids.flatMap(id => getState().rows.get(id) ?? [])),
     onMove: reach,
     onMenu: (id, anchor) => { if (renaming !== id) onMenu(id, anchor); },
@@ -142,7 +145,8 @@ export function ChatRows(props: ChatRowsProps) {
     const { part } = control.dataset;
     const row = layout.byId.get(id);
     const chats = row ? chatsOf(row) : [id];
-    if (row?.all !== undefined) props.onShowOfGroup(layout.groups[row.group].group.key, 'all');
+    if (row?.heading) openGroup(row, showsOf(layout.groups[row.group].group.key) === 'none');
+    else if (row?.all !== undefined) props.onShowOfGroup(layout.groups[row.group].group.key, 'all');
     else if (part === 'helpers') toggle(id);
     else if (part === 'more') onMenu(id, control);
     else if (part === 'check') choosing.toggle(chats);
@@ -161,7 +165,8 @@ export function ChatRows(props: ChatRowsProps) {
 
   const onContextMenu = (event: React.MouseEvent) => {
     const id = chatAt(event.target);
-    if (id === undefined || renaming === id || layout.byId.get(id)?.all !== undefined) return;
+    const row = layout.byId.get(id ?? '');
+    if (id === undefined || renaming === id || (row && !chatsOf(row).length)) return;
     event.preventDefault();
     reach(id);
     onMenu(id, { left: event.clientX, top: event.clientY });
@@ -171,7 +176,7 @@ export function ChatRows(props: ChatRowsProps) {
     const placed = layout.groups[index];
     const { key } = placed.group;
     const isFirst = layout.groups.findIndex(({ group }) => group.key === key) === index;
-    return { index, placed, key: isFirst ? key : `${key} ${index}`, rows: rows.filter(row => row.group === index) };
+    return { index, placed, key: isFirst ? key : `${key} ${index}`, rows: rows.filter(row => row.group === index && !row.heading) };
   });
 
   return (
@@ -189,8 +194,11 @@ export function ChatRows(props: ChatRowsProps) {
         const needsYou = group.key === 'needs-you';
         const isNamed = needsYou && needsYouIsNamed;
         const headingId = isNamed ? NEEDS_YOU_HEADING : `chat-group-${index}`;
-        const less = shown.isWhole ? lessOf(group, shown.showsOf(group.key), placed.own) : undefined;
-        const stays = less?.shows === 'first';
+        const shows = showsOf(group.key);
+        const hasFewer = shown.isWhole && shows === 'all' && canFold(group, placed.own);
+        const heading = canClose(group) ? headingOf(group.key) : undefined;
+        const name = groupNameOf(group, startOfToday, { t, formatDate });
+        const count = isCounted && <span className={styles.count}>· {formatNumber(counts.get(group.key) ?? placed.chats)}</span>;
         return (
           <section
             key={key}
@@ -199,21 +207,33 @@ export function ChatRows(props: ChatRowsProps) {
             aria-labelledby={headingId}
           >
             {!isNamed && (
-              <div className={`${styles.heading} ${stays ? styles.stays : ''}`}>
+              <div className={`${styles.heading} ${hasFewer || heading ? styles.stays : ''}`} data-chat={heading}>
                 <h3 id={headingId} className={needsYou ? styles.needsYou : undefined}>
-                  <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
-                  {isCounted && (needsYou || group.key === 'working') && <span className={styles.count}>· {formatNumber(placed.chats)}</span>}
-                  {group.key === 'automations' && <NewAnswers />}
+                  {heading ? (
+                    <button
+                      type="button"
+                      className={styles.fold}
+                      tabIndex={heading === reachable ? 0 : -1}
+                      aria-expanded={shows !== 'none'}
+                      data-part="group"
+                      data-row
+                    >
+                      <span>{name}</span>
+                      {count}
+                      {group.key === 'automations' && <NewAnswers />}
+                      <ExpandMoreRounded aria-hidden />
+                    </button>
+                  ) : <><span>{name}</span>{count}</>}
                 </h3>
-                {less && (
+                {hasFewer && (
                   <button type="button" className={styles.fewer} onClick={() => {
-                    if (stays) showRow(layout.rows[placed.first], 'at the top');
-                    props.onShowOfGroup(group.key, less.shows);
+                    showRow(layout.rows[placed.first], 'at the top');
+                    props.onShowOfGroup(group.key, 'first');
                   }}>
-                    {t(less.label)}
+                    {t('chat.list.showFewer')}
                   </button>
                 )}
-                {needsYou && <TidyUp name={groupNameOf(group, startOfToday, { t, formatDate })} onPutAway={props.onPutAway} />}
+                {needsYou && <TidyUp name={name} onPutAway={props.onPutAway} />}
               </div>
             )}
             <ul className={styles.items}>
@@ -251,6 +271,7 @@ export function ChatRows(props: ChatRowsProps) {
                     placed={row}
                     href={props.addressOf(...placeOf(id))}
                     worthSaying={worthSaying}
+                    automation={group.kind === 'automation' ? group.name : undefined}
                     current={id === openedChat}
                     chosen={choosing.chosen.has(id)}
                     renaming={renaming === id}

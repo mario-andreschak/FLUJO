@@ -7,11 +7,11 @@ import { useStayInView } from '@/frontend/hooks/useStayInView';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { ChatFilterChoices } from '@/shared/types/chatPage';
 import { distinctNames } from '@/utils/shared/distinctNames';
-import { useChatActions } from '../store/react';
+import { useChatActions, useChatStore } from '../store/react';
 import { stateName } from '../store/stateName';
-import type { GroupBy } from './listEntries';
+import type { GroupBy } from '@/shared/chat/chatSections';
 import type { ListFilter, ListView } from './listView';
-import { startOfDay } from '../store/timeWords';
+import { dayOf, startOfDay } from '../store/timeWords';
 import { sourceNames } from './rowFacts';
 import { ForOneself } from '@/frontend/access/LookOnly';
 
@@ -22,6 +22,7 @@ const groupings: Record<GroupBy, TranslationKey> = {
   folder: 'chat.list.filter.folder',
   agent: 'chat.list.filter.agent',
   source: 'chat.list.filter.source',
+  automation: 'chat.list.filter.automation',
 };
 const views: Record<NonNullable<ListFilter['view']>, TranslationKey> = {
   active: 'chat.list.filter.active',
@@ -45,13 +46,6 @@ function namesOf(
   return [...names].sort(([, left], [, right]) => left.localeCompare(right));
 }
 
-function dayOf(time: number | undefined): string {
-  if (time === undefined) return '';
-  const day = new Date(time);
-  const parts = [day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0'));
-  return [day.getFullYear(), ...parts].join('-');
-}
-
 /** While somebody types a year the field gives years like 0002 and 0020. Those are not meant. */
 const isBeingTyped = (day: string) => day.startsWith('0');
 
@@ -62,7 +56,7 @@ function DayField({ label, time, onDay }: {
   /** Called with the beginning of the day, or with nothing when the field is empty. */
   onDay: (start: number | undefined) => void;
 }) {
-  const day = dayOf(time);
+  const day = time === undefined ? '' : dayOf(time);
   const [typed, setTyped] = useStateFromProp(day);
   return (
     <Field
@@ -115,6 +109,9 @@ function FilterFields({ view }: { view: ListView }) {
     return () => closed.abort();
   }, [store]);
 
+  const sections = useChatStore(state => state.list.sections);
+  const groups = [...sections.keys(), 'automations', 'said'];
+  const isClosed = (key: string) => view.showsOf(key) === 'none';
   const choose = (change: ListFilter) => setFilter({ ...filter, ...change });
   const translated = (names: Record<string, TranslationKey>): Choice[] =>
     Object.entries(names).map(([value, name]) => [value, t(name)]);
@@ -128,6 +125,10 @@ function FilterFields({ view }: { view: ListView }) {
         choices={translated(groupings)}
         onChoose={by => view.setBy(by as GroupBy)}
       />
+      <Stack direction="row" spacing={1}>
+        <QuietButton size="small" disabled={groups.every(isClosed)} onClick={() => view.closeGroups(groups)}>{t('chat.list.filter.closeAll')}</QuietButton>
+        <QuietButton size="small" disabled={!groups.some(isClosed)} onClick={() => view.openGroups(groups)}>{t('chat.list.filter.openAll')}</QuietButton>
+      </Stack>
       <Choices
         label={t('chat.list.filter.view')}
         value={filter.view ?? 'active'}

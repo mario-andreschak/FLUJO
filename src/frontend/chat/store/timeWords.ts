@@ -15,11 +15,18 @@ export function startOfDay(time: number, daysAgo = 0): number {
   return day.setHours(0, 0, 0, 0);
 }
 
+/** As a date field and the server write it: "2026-12-31". */
+export function dayOf(time: number): string {
+  const day = new Date(time);
+  const parts = [day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0'));
+  return [day.getFullYear(), ...parts].join('-');
+}
+
 const watchClocks = (onChange: () => void) => {
   const stops = [watchServerClock(onChange), everyFew(onChange, LOOK_AT_THE_CLOCK_MS)];
   return () => stops.forEach(stop => stop());
 };
-const startOfToday = () => startOfDay(serverNow());
+export const startOfToday = () => startOfDay(serverNow());
 
 export const useStartOfToday = (): number => useSyncExternalStore(watchClocks, startOfToday, startOfToday);
 

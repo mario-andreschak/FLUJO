@@ -295,6 +295,7 @@ export function createChatStore(
     },
 
     showList: list.showList,
+    closeSections: list.closeSections,
     showAll: list.showAll,
     everyChat: list.everyChat,
     showMore: list.showMore,

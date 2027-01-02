@@ -3,6 +3,10 @@
  * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
+import omit from 'lodash/omit';
+import pick from 'lodash/pick';
+import { localDay, startOfDay } from '@/backend/services/statistics/timeZones';
+import { chatGroupIn, readSections, SECTION_SETTINGS, sectionsAskedFor } from '@/shared/chat/chatSections';
 import { isFromPerson, seenPartOf } from '@/shared/utils/talkTurns';
 import type {
   AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
@@ -25,6 +29,7 @@ import {
   matterOfEnd,
   type ChatFilterChoices,
   type ChatHelper,
+  type ChatListAnswer,
   type ChatListQuery,
   type ChatPageWord,
   type ChatsOfOthers,
@@ -564,24 +569,32 @@ export class StandInServer {
 
   // The routes.
 
-  list({ cursor, limit = 60, ...query }: Parameters<ChatPageApi['list']>[0]) {
+  list({ cursor, limit = 60, ...settings }: Parameters<ChatPageApi['list']>[0]): ChatListAnswer {
+    const query = omit(settings, SECTION_SETTINGS);
     if (query.q === '') throw new StandInApiError('The filter "q" is not known or its value does not fit.', 400);
-    const all = [...this.rows.values()].filter(row => isInChatList(row, query)).sort(compareChats);
+    const calendarIn = (zone: unknown) => ({
+      dayOf: (time: number) => localDay(time, String(zone)), startOf: (day: string) => startOfDay(day, String(zone)),
+    });
+    const { grouping, ...page } = sectionsAskedFor(pick(settings, SECTION_SETTINGS), calendarIn, key => { throw new StandInApiError(`"${key}" does not fit.`, 400); });
+    const groupOf = (row: ConversationListItem) => chatGroupIn(grouping?.by ?? 'day', row);
+    const all = [...this.rows.values()].filter(row => isInChatList(row, query)).sort((left, right) => compareChats(left, right, groupOf));
     const last = cursor === undefined ? undefined : JSON.parse(cursor) as ConversationListItem;
-    const needsYou = last ? [] : all.filter(row => chatGroupOf(row) === 'needs-you');
-    const working = last ? [] : all.filter(row => chatGroupOf(row) === 'working');
-    const automations = last ? [] : all.filter(row => chatGroupOf(row) === 'automations');
+    const needsYou = last ? [] : all.filter(row => groupOf(row) === 'needs-you');
+    const working = last ? [] : all.filter(row => groupOf(row) === 'working');
+    const automations = last ? [] : all.filter(row => groupOf(row) === 'automations');
     const others = all
-      .filter(row => ['pinned', 'others'].includes(chatGroupOf(row)))
+      .filter(row => ['pinned', 'others'].includes(groupOf(row)))
       .filter(row => !last || compareChats(row, last) > 0);
+    const bySections = grouping && readSections(others, grouping, { limit, ...page });
     const rows = others.slice(0, limit);
+    const isFiltered = Object.keys(omit(query, 'view', 'runs')).length > 0;
     const archivedThatWait = [...this.rows.values()].filter(row => chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' }));
     return {
       groups: { needsYou, working, automations },
       archivedThatWait,
-      rows,
-      ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
+      ...(bySections ?? { rows, ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}) }),
       total: all.length,
+      ...(bySections && isFiltered ? { outOf: this.wholeList(pick(query, 'view', 'runs')).length } : {}),
       ...(query.newsFrom === undefined ? {} : { news: countNews(all), newsOf: newsMarksOf(all) }),
       ...(this.isReading ? { isReading: true as const } : {}),
       version: this.listVersion,

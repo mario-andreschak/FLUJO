@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
 import { waitsForPerson } from '@/shared/chat/chatNews';
-import { hasNoChatHere } from '@/shared/types/chatPage';
+import { hasNoChatHere, isInChatList } from '@/shared/types/chatPage';
 import { areChatsKnown, chatsWhereSaid } from '../store';
 import { useChatStore } from '../store/react';
-import { useStartOfToday } from '../store/timeWords';
-import { chatsOf, createPlacing, entriesOf, foldedEntries, GROUPS_THAT_FOLD, heldEntries, isSameList } from './listEntries';
-import type { ListView } from './listView';
+import { chatsOf, countsOf, createPlacing, entriesOf, groupedEntries, heldEntries, isSameList } from './listEntries';
+import { isWholeList, type ListView } from './listView';
 import { hasTwoLines, type WorthSaying } from './rowFacts';
 import { useHeld } from './useHeld';
 
@@ -19,7 +18,8 @@ export function useShownChats(view: ListView, held: boolean, openedChat?: string
   const doing = useChatStore(state => state.doing);
   const said = useChatStore(state => state.said);
   const foundIn = useMemo(() => chatsWhereSaid({ said, rows, list }), [said, rows, list]);
-  const startOfToday = useStartOfToday();
+  const { grouping, startOfToday, showsOf } = view;
+  const { groupOf } = grouping;
   const folder = useMemo(() => {
     const folders = new Set<string>();
     for (const id of list.order) {
@@ -36,27 +36,33 @@ export function useShownChats(view: ListView, held: boolean, openedChat?: string
   );
 
   const placeOf = useMemo(() => createPlacing({
-    by: view.by,
-    startOfToday,
+    groupOf,
     hasTwoLines: row => doing.has(row.id) || said?.places.get(row.id)?.text !== undefined || hasTwoLines(row, worthSaying),
-  }), [said, doing, view.by, startOfToday, worthSaying]);
+  }), [said, doing, groupOf, worthSaying]);
+  /** In a closed group the opened chat is seen, also when no other one of it is loaded. */
+  const order = useMemo(() => {
+    const row = openedChat === undefined ? undefined : rows.get(openedChat);
+    const isMissing = row && isInChatList(row, list.query) && !list.order.includes(row.id) && showsOf(groupOf(row).key) === 'none';
+    return isMissing ? [...list.order, row.id] : list.order;
+  }, [openedChat, rows, list.query, list.order, showsOf, groupOf]);
   const all = useMemo(
-    () => entriesOf({ order: list.order, foundIn, rows, by: view.by, placeOf }),
-    [list.order, foundIn, rows, view.by, placeOf],
+    () => entriesOf({ order, foundIn, rows, placeOf }),
+    [order, foundIn, rows, placeOf],
   );
-  const isWhole = !Object.keys(list.query).length;
-  const { showsOf } = view;
+  const isWhole = isWholeList(list.query);
+  const { sections } = list;
   const newest = useMemo(
-    () => isWhole ? foldedEntries(all, showsOf, openedChat) : all,
-    [all, isWhole, showsOf, openedChat],
+    () => groupedEntries(all, { rows, sections, shows: showsOf, openedChat, isWhole }),
+    [all, rows, sections, isWhole, showsOf, openedChat],
   );
+  const counts = useMemo(() => countsOf(all, sections), [all, sections]);
   const name = `${view.by} ${JSON.stringify(list.query)}`;
-  const entries = useHeld(newest, { held, of: `${name} ${GROUPS_THAT_FOLD.map(showsOf)}`, hold: heldEntries, isSame: isSameList });
+  const entries = useHeld(newest, { held, of: `${name} ${view.folds}`, hold: heldEntries, isSame: isSameList });
   const ids = useMemo(() => chatsHere(entries.flatMap(chatsOf)), [entries]);
   const known = useMemo(() => chatsHere([...list.order, ...foundIn]), [list.order, foundIn]);
   const more = list.more || said?.more;
   const read = list.order.length + (said?.places.size ?? 0);
-  return { list, more, read, name, isWhole, held, entries, ids, known, showsOf, startOfToday, worthSaying };
+  return { list, more, read, name, isWhole, held, entries, counts, ids, known, showsOf, groupOf, startOfToday, worthSaying };
 }
 
 export type ShownChats = ReturnType<typeof useShownChats>;

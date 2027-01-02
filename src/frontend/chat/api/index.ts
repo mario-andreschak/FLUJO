@@ -31,10 +31,22 @@ import type {
   SendMessage,
   StopChat,
 } from '@/shared/types/chatPage';
+import type { GroupBy } from '@/shared/chat/chatSections';
 import { answerOf } from '@/frontend/utils/request';
 import { listen } from '@/frontend/services/oneStream';
 
 export interface ListPageQuery extends ChatListQuery {
+  /** By its headings: how they are made, for which day and where. */
+  by?: GroupBy;
+  today?: string;
+  zone?: string;
+  /** Goes on in this section, behind a chat of it ("<time> <id>"). */
+  section?: string;
+  after?: string;
+  /** Of these sections so many chats each ("today:60,week:120"), whatever the limit is. */
+  again?: string;
+  /** Sections of which nobody wants to see the chats. */
+  closed?: string;
   limit?: number;
   cursor?: string;
 }

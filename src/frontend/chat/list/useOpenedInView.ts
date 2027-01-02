@@ -6,7 +6,7 @@ import type { ShownChats } from './useShownChats';
 
 /**
  * The chat that was opened comes into view, once. Looking at it can move it to its date later: then the list stays where
- * it is. One that is further down than the list was read is read for.
+ * it is. One that is further down in its group than the list was read is read for.
  */
 export function useOpenedInView({ openedChat, shown, layout, showRow }: {
   openedChat: string | undefined;
@@ -16,17 +16,19 @@ export function useOpenedInView({ openedChat, shown, layout, showRow }: {
 }) {
   const { showMore } = useChatActions();
   const wasShown = useRef<string>(undefined);
-  const { list, held, more, read } = shown;
-  const isListed = useChatStore(({ rows }) => {
+  const { list, held, read, groupOf, showsOf } = shown;
+  /** The heading it stands under, when it is a chat of this list. */
+  const section = useChatStore(({ rows }) => {
     const row = openedChat === undefined ? undefined : rows.get(openedChat);
-    return row !== undefined && isInChatList(row, list.query) && (held || !isUnread(row));
+    return row && isInChatList(row, list.query) && (held || !isUnread(row)) ? groupOf(row).key : undefined;
   });
+  const isRead = section === undefined || showsOf(section) === 'none' || (list.loaded && list.sections.get(section)?.isRead !== false);
 
   useEffect(() => {
     if (openedChat === undefined) wasShown.current = undefined;
-    if (!isListed || openedChat === undefined || wasShown.current === openedChat) return;
+    if (section === undefined || openedChat === undefined || wasShown.current === openedChat) return;
     const row = rowOfChat(layout, openedChat);
-    if (row ? showRow(row) : !more) wasShown.current = openedChat;
-    else if (!row) void showMore();
-  }, [openedChat, isListed, layout, more, read, showRow, showMore]);
+    if (row ? showRow(row) : isRead) wasShown.current = openedChat;
+    else if (!row) void showMore(section);
+  }, [openedChat, section, isRead, layout, read, showRow, showMore]);
 }

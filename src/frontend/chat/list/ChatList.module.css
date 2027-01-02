@@ -26,6 +26,56 @@
   white-space: nowrap;
 }
 
+/* The name of a group opens and closes it. Nothing moves when its arrow appears. */
+.fold {
+  display: flex;
+  flex: 1;
+  gap: 0.3em;
+  align-items: center;
+  min-width: 0;
+  height: 28px;
+  margin: -7px -10px -3px;
+  padding: 4px 10px 0;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fold > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fold svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-inline-start: auto;
+  opacity: 0;
+}
+
+.fold[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.fold:hover,
+.fold:focus-visible {
+  color: var(--text);
+}
+
+.fold:focus-visible {
+  outline-offset: -2px;
+}
+
+.fold:hover svg,
+.fold:focus-visible svg,
+.fold[aria-expanded="false"] svg {
+  opacity: 1;
+}
+
 /* A long group can be closed again from everywhere in it. */
 .stays {
   position: sticky;
@@ -475,6 +525,15 @@
     min-height: 36px;
     margin-block: -9px;
     padding-inline: 10px;
+  }
+
+  .fold {
+    height: 36px;
+    margin-block: -10px -8px;
+  }
+
+  .fold svg {
+    opacity: 1;
   }
 
   .tidy,

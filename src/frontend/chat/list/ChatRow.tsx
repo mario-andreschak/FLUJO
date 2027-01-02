@@ -44,6 +44,8 @@ export interface ChatRowProps {
   href: string;
   startOfToday: number;
   worthSaying: WorthSaying;
+  /** The automation all chats of this group are runs of. Such a run is called after its time. */
+  automation?: string;
   /** The number of this row in its group, and how many rows the group has. */
   position: number;
   size: number;
@@ -92,6 +94,8 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const isMeeting = row.source === 'meeting';
   const helpers = row.helpers?.total ? tp(isMeeting ? 'chat.list.members' : 'chat.list.helpers', row.helpers.total) : undefined;
   const nameId = `chat-${id}-name`;
+  const isRun = !helper && props.automation !== undefined && row.title === props.automation;
+  const when = runOf || isRun ? timeWords(chatNewsAt(row), startOfToday, i18n) : undefined;
   const className = [
     styles.row,
     props.current && (props.choosing ? styles.opened : styles.current),
@@ -125,7 +129,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
         ? <NameField title={row.title} onEnd={title => onRename(id, title)} />
         : (
           <span id={nameId} className={styles.title} data-part="title" data-whole={runOf ? whole : undefined}>
-            {helper ? nameOfHelper(row) : runOf ? `${timeWords(chatNewsAt(row), startOfToday, i18n)} · ${sayWhyFailed(row, i18n)}` : nameOfRow(row, t)}
+            {helper ? nameOfHelper(row) : runOf ? `${when} · ${sayWhyFailed(row, i18n)}` : when ?? nameOfRow(row, t)}
           </span>
         )}
       {placed.twoLines && (
@@ -169,7 +173,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
       <span id={`chat-${id}-sign`} className={styles.end}>
         {doing ? <span className={`${styles.ring} ${styles.doing}`} aria-hidden /> : !runOf && sign && signs[sign]}
         {signText && <span className="sr-only">{signText}</span>}
-        {!runOf && !signText && timeOf(row, startOfToday, i18n)}
+        {!when && !signText && timeOf(row, startOfToday, i18n)}
       </span>
     </li>
   );

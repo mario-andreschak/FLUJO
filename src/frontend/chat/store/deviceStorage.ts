@@ -2,6 +2,7 @@ import { databaseOfThisPerson, endOf, resultOf } from '@/frontend/utils/deviceDa
 import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { createLeftBehind } from '@/frontend/utils/leftBehind';
 import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
+import type { ChatSection, GroupBy } from '@/shared/chat/chatSections';
 import type { ConversationListItem, SendMessage } from '@/shared/types/chatPage';
 import {
   boxIn,
@@ -41,6 +42,8 @@ export interface SavedOpened {
 export interface SavedList {
   rows: ConversationListItem[];
   total: number;
+  /** The headings it stood under, and how they were made. */
+  grouped?: { by: GroupBy; today: string; sections: ChatSection[] };
 }
 
 /** What stood in the boxes of a page that went away before it was written here. */

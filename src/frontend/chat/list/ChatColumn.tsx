@@ -159,7 +159,6 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
               }}
               onPutAway={actions.putAway}
               onChooseAll={() => void choosing.chooseAll(actions.everyChat)}
-              loadAll={view.by !== 'day'}
               needsYouIsNamed={hasNews}
               hasFocus={focus.isHere}
             />
