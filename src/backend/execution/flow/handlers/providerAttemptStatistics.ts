@@ -3,6 +3,7 @@ import { type Model } from '@/shared/types/model';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import { callsWithoutRun } from '@/backend/services/statistics/callsWithoutRun';
 import { statisticsAttemptId, statisticsCacheOutcomeFromUsage, statisticsRevisionId } from '@/backend/services/statistics/metadata';
+import { noteModelAnswer } from '@/backend/services/model/goneModels';
 import { noteKeyAnswer } from '@/backend/services/model/refusedKeys';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import type { StatisticsRevisions } from '@/shared/types/statistics';
@@ -84,8 +85,8 @@ export async function wireRevisions(material: NonNullable<ProviderAttemptContext
 /**
  * Records `model.attempt` statistics for one logical provider call. Attempts
  * are numbered in order. Recording never affects the provider call: any
- * failure is swallowed. What the attempt says about the key of the AI is
- * remembered with it.
+ * failure is swallowed. What the attempt says about the key of the AI, and
+ * whether its service still has the model, is remembered with it.
  */
 export function createProviderAttemptRecorder(context: ProviderAttemptContext): (observation: ProviderAttemptObservation) => void {
   let providerAttemptOrdinal = 0;
@@ -101,6 +102,7 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
     if (credentialId) {
       void noteKeyAnswer(routingModel.id, credentialId, errorClass === 'authentication' ? 'refused' : observation.outcome === 'completed' ? 'works' : 'unknown');
     }
+    void noteModelAnswer(routingModel, observation);
     try {
       const providerId = routingModel.provider || routingModel.adapter || 'unknown';
       const attemptOrdinal = ++providerAttemptOrdinal;

@@ -6,6 +6,7 @@ import { UndoToast } from '@/frontend/components/ui';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { mcpService } from '@/frontend/services/mcp';
+import { AiRefusedToBuild } from '@/frontend/services/flow/visualGeneration';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { rolesService } from '@/frontend/services/roles';
 import { trashService } from '@/frontend/services/trash';
@@ -35,7 +36,10 @@ jest.mock('next/navigation', () => {
 });
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
 const mockBuilt = jest.fn();
-jest.mock('@/frontend/services/flow/visualGeneration', () => ({ startVisualGeneration: () => mockBuilt() }));
+const GONE_TERRA = "The 'gpt-5.6-terra' model is not supported when using Codex with a ChatGPT account.";
+jest.mock('@/frontend/services/flow/visualGeneration', () => ({
+  ...jest.requireActual('@/frontend/services/flow/visualGeneration'), startVisualGeneration: () => mockBuilt(),
+}));
 let mockWithMemory: object[] = [];
 jest.mock('@/frontend/services/personas/summary', () => ({ listPersonaSummaries: async () => ({ items: mockWithMemory, nextCursor: null, hasMore: false }) }));
 
@@ -817,6 +821,20 @@ describe('a new agent', () => {
     await waitFor(() => expect(button(flujo.agents[0].name)).toHaveFocus());
     expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel)).toContain('Claude');
+  });
+
+  it('says why the AI did not build it, keeps the text and leads to the AI that is gone', async () => {
+    mockBuilt.mockRejectedValue(new AiRefusedToBuild({ message: GONE_TERRA, code: 'modelNotFound', httpStatus: 404 }));
+    renderAgents({ address: '/flows?create=1' });
+    type(await screen.findByLabelText('What should it do?'), 'Answer refunds.');
+    click(button('Create'));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('“Claude” is not offered any more. The agent could not be built. Your text is still here; try it again or choose another AI.');
+    click(within(alert).getByRole('button', { name: 'Details' }));
+    expect(await within(alert).findByText(GONE_TERRA)).toBeInTheDocument();
+    expect(within(alert).getByRole('link', { name: 'Open the AI' })).toHaveAttribute('href', '/models?edit=Claude');
+    expect(screen.getByLabelText('What should it do?')).toHaveValue('Answer refunds.');
   });
 
   it('built by an AI starts every morning, and the person is told what is still to do by hand', async () => {

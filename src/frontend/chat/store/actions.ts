@@ -75,10 +75,10 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
 
   const lanesOf = (matterId: string, endedChat?: string) => [`matter:${matterId}`, ...(endedChat === undefined ? [] : [workLane(endedChat)])];
 
-  const offerToPutBack = ({ id, chat, options }: Matter, { automations, agents }: ChangedPlaces, given: MatterAnswer) => {
+  const offerToPutBack = ({ id, chat, options }: Matter, { automations, agents, ais = [] }: ChangedPlaces, given: MatterAnswer) => {
     const name = (options as MatterOptions['missing']).others.find(other => other.id === given.value)?.name ?? '';
     undos.offer({
-      says: ({ t, formatList }) => t('chat.missing.changedTo', { name, places: formatList([...automations, ...agents]) }),
+      says: ({ t, formatList }) => t('chat.missing.changedTo', { name, places: formatList([...ais, ...automations, ...agents]) }),
       undo: () => void changes.make({
         chats: new Set(),
         lanes: lanesOf(id),
