@@ -18,6 +18,34 @@ export const movedIn = (order: readonly string[], { ids, near }: Move): string[]
   return others.toSpliced(near!.side === 'above' ? at : at + 1, 0, ...ids);
 };
 
+/** The most things that stand in the same order in both. */
+function unmoved(now: readonly string[], before: readonly string[]): string[] {
+  const rankOf = new Map(before.map((id, at) => [id, at]));
+  const ends: { rank: number; kept: string[] }[] = [];
+  for (const id of now) {
+    const rank = rankOf.get(id);
+    if (rank === undefined) continue;
+    const at = ends.findIndex(end => end.rank > rank);
+    const length = at < 0 ? ends.length : at;
+    ends[length] = { rank, kept: [...ends[length - 1]?.kept ?? [], id] };
+  }
+  return ends.at(-1)?.kept ?? [];
+}
+
+/** `now` with only `ids` back where they stood in `before`. Whatever else was moved since then stays where it went. */
+export function putBackIn(now: readonly string[], before: readonly string[], ids: readonly string[]): string[] {
+  const others = now.filter(id => !ids.includes(id));
+  const neighbours = new Set(unmoved(others, before));
+  return before.reduceRight((order, id, rank) => {
+    if (!ids.includes(id)) return order;
+    const next = before.slice(rank + 1).find(other => neighbours.has(other));
+    const previous = before.slice(0, rank).findLast(other => neighbours.has(other));
+    neighbours.add(id);
+    if (next !== undefined) return order.toSpliced(order.indexOf(next), 0, id);
+    return order.toSpliced(previous === undefined ? order.length : order.indexOf(previous) + 1, 0, id);
+  }, others);
+}
+
 type Look<Item> = Pick<Lens<Item>, 'idOf' | 'isStarred'>;
 
 /**

@@ -1,5 +1,5 @@
 import type { Section } from '@/frontend/components/shared/list/lens';
-import { movedIn, moveTo, placeIn } from '@/frontend/components/shared/list/moves';
+import { movedIn, moveTo, placeIn, putBackIn } from '@/frontend/components/shared/list/moves';
 
 const look = { idOf: (id: string) => id, isStarred: (id: string) => id.endsWith('*') };
 const section: Section<string> = { key: '', folder: 'Work', items: ['a*', 'b*', 'c', 'd'] };
@@ -20,4 +20,14 @@ it('lets anything become the first one, which keeps its folder', () => {
 it('moves several together in the order they had', () => {
   expect(movedIn(['a', 'b', 'c', 'd'], { ids: ['a', 'c'], near: { id: 'd', side: 'below' } })).toEqual(['b', 'd', 'a', 'c']);
   expect(movedIn(['a', 'b'], { ids: ['a'], folder: 'Work' })).toEqual(['a', 'b']);
+});
+
+it.each<[string, string[], string[], string[]]>([
+  ['alone, when nothing else was moved', ['b', 'c', 'd', 'a'], ['a'], ['a', 'b', 'c', 'd']],
+  ['while another one stays where it went', ['c', 'd', 'a', 'b'], ['a'], ['a', 'c', 'd', 'b']],
+  ['at the end, when it came from there', ['d', 'b', 'a', 'c'], ['d'], ['b', 'a', 'c', 'd']],
+  ['together with another one of the same move', ['c', 'd', 'a', 'b'], ['a', 'b'], ['a', 'b', 'c', 'd']],
+  ['beside its neighbour, with new ones around', ['new', 'b', 'c', 'd', 'a'], ['a'], ['new', 'a', 'b', 'c', 'd']],
+])('puts a thing back %s', (_how, now, ids, expected) => {
+  expect(putBackIn(now, ['a', 'b', 'c', 'd'], ids)).toEqual(expected);
 });

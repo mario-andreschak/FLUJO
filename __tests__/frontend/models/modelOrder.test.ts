@@ -1,7 +1,7 @@
 import { stepOf, type Move } from '@/frontend/components/shared/list/moves';
 import { byOwnOrder, sectionsOf, waysToLook } from '@/frontend/components/shared/list/lens';
 import { modelLens } from '@/frontend/components/models/page/modelLens';
-import { changesOfMove } from '@/frontend/components/models/page/modelOrder';
+import { changesBack, changesOfMove } from '@/frontend/components/models/page/modelOrder';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
 import { shownIn, t } from '../list/shownIn';
@@ -29,10 +29,18 @@ it('groups by connection, and sorts by size and by name', () => {
   expect(shown(models, { group: 'none', sort: 'name' })).toEqual([[undefined, 'abc']]);
 });
 
-const after = (models: Model[], move: Move) => changesOfMove(models, move).reduce((now, { id, changes }) => {
+const withAll = (models: Model[], made: ReturnType<typeof changesOfMove>) => made.reduce((now, { id, changes }) => {
   const changed = now.map(item => item.id === id ? changedModel(item, changes) : item);
   return changes.before === undefined ? changed : movedBefore(changed, id, changes.before);
 }, models);
+const after = (models: Model[], move: Move) => withAll(models, changesOfMove(models, move));
+
+it('takes back one move and leaves a later one', () => {
+  const first: Move = { ids: ['a'], folder: 'Home', near: { id: 'f', side: 'below' } };
+  const both = after(after(mixed, first), { ids: ['b'], folder: 'Work', near: { id: 'f', side: 'below' } });
+  const back = withAll(both, changesBack(both, mixed, first));
+  expect(back.map(({ id, folder }) => `${id}${folder ?? ''}`)).toEqual(['a', 'cWork', 'd', 'eWork', 'fHome', 'bWork']);
+});
 
 it.each<[string, Move, unknown]>([
   ['on top of all, where its folder stays as it is', { ids: ['f'], near: { id: 'a', side: 'above' } }, [[undefined, 'fdab'], ['Work', 'ec']]],
