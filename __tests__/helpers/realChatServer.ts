@@ -171,6 +171,11 @@ async function answerRequest(incoming: IncomingMessage, outgoing: ServerResponse
     signal: gone.signal,
     ...(hasBody ? { body: Readable.toWeb(incoming) as ReadableStream, duplex: 'half' as const } : {}),
   }), { params: Promise.resolve(route.params) });
+  const pageHasLeft = outgoing.destroyed || outgoing.closed;
+  if (pageHasLeft) {
+    await answer.body?.cancel();
+    return;
+  }
   outgoing.writeHead(answer.status, { ...Object.fromEntries(answer.headers), Connection: 'close' });
   outgoing.flushHeaders();
   if (answer.body) await pipeline(Readable.fromWeb(answer.body as never), outgoing);

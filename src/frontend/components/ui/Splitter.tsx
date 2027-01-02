@@ -68,8 +68,9 @@ export default function Splitter({ narrowest, keeps, onWidth }: {
         zIndex: 1,
         cursor: 'col-resize',
         touchAction: 'none',
-        '&::after': { content: '""', position: 'absolute', insetBlock: 0, left: 5, width: 3, bgcolor: 'transparent' },
-        '&:hover::after, &[data-moving]::after, &:focus-visible::after': { bgcolor: 'primary.main' },
+        '&:hover::after, &[data-moving]::after, &:focus-visible::after': {
+          content: '""', position: 'absolute', insetBlock: 0, left: 5, borderLeft: '3px solid', borderColor: 'primary.main',
+        },
         '&:focus-visible': { outline: 'none' },
       }}
     />

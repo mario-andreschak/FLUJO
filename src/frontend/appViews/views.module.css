@@ -350,9 +350,14 @@
 .edge:is(:hover, :focus-visible, [data-moving])::after {
   position: absolute;
   inset: 3px;
+  border-left: 3px solid var(--accent);
   border-radius: 2px;
-  background: var(--accent);
   content: "";
+}
+
+.side:is([data-side="top"], [data-side="bottom"]) > .edge::after {
+  border-top: 3px solid var(--accent);
+  border-left: 0;
 }
 
 .edge:focus-visible {

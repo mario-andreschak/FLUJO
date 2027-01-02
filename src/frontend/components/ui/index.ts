@@ -47,6 +47,7 @@ export { default as Said } from './Said';
 export { default as Group, HeadingAbove } from './Group';
 export { default as MenuHeading } from './MenuHeading';
 export { default as Section } from './Section';
+export { useRowOrField } from './useRowOrField';
 export { default as TabbedContent } from './TabbedContent';
 export { default as LongList } from './LongList';
 export { default as Raw } from './Raw';

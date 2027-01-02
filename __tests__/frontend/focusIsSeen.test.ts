@@ -14,7 +14,7 @@ it('shows a ring around every field whose own ring is taken away', () => {
     const css = readFileSync(path.join(src, file), 'utf8').replace(/\/\*[^]*?\*\//g, '');
     const taken = [...css.matchAll(/([^{}]+)\{[^{}]*\boutline:\s*(?:none|0)\b[^{}]*\}/g)]
       .map(([, selector]) => selector.trim()).filter(selector => !PLACES_TO_READ_FROM.test(selector));
-    const hasRing = /:focus(?:-visible|-within)?[^{}]*\{[^{}]*(?:outline:\s*2px|border-left:\s*[23]px|background:\s*var\(--accent\))/.test(css);
+    const hasRing = /:focus(?:-visible|-within)?[^{}]*\{[^{}]*(?:outline:\s*2px|border-left:\s*[23]px)/.test(css);
     return hasRing ? [] : taken.map(selector => `${file}: ${selector}`);
   });
   expect(without).toEqual([]);

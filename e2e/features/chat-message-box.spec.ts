@@ -276,7 +276,7 @@ test('after everything one does at the box the cursor is in the text again', asy
   await button('Take back the message “After this”').click();
   await expect(page.getByRole('list', { name: 'Waiting messages' })).toHaveCount(0);
   await expect(field(page)).toBeFocused();
-  await button('Stop').click();
+  await page.locator('[data-tour="chat-input"]').getByRole('button', { name: 'Stop' }).click();
   await expect(button('Send')).toBeVisible();
   await expect(field(page)).toBeFocused();
 });
