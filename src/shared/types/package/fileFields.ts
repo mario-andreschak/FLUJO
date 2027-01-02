@@ -73,6 +73,7 @@ export const AGENT_IN_FILE = {
   behaviorRules: 'stays',
   personaOwnership: 'stays',
   executionDependencies: 'stays',
+  inCopy: 'stays',
 } as const satisfies Record<keyof Required<Flow>, Place>;
 
 export const AUTOMATION_IN_FILE = {

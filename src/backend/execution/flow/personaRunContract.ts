@@ -1,5 +1,5 @@
 import type { Flow } from '@/shared/types/flow';
-import type { PersonaAttribution, PersonaInstructionContext } from '@/shared/types/enduringAgent';
+import { MEMORY_UPKEEP_ROLE, type PersonaAttribution, type PersonaInstructionContext } from '@/shared/types/enduringAgent';
 import { behaviorFlowMatchesContentHash } from '@/backend/services/enduringAgents/behaviorRevisions';
 
 /**
@@ -47,6 +47,9 @@ export function assertBehaviorSnapshotMatchesInstructionContext(
 ): void {
   if (flow.id !== context.rootFlowId) {
     throw new Error(`${label} Behavior snapshot does not match the Persona instruction root Flow.`);
+  }
+  if (flow.inCopy && context.behaviorSlotKey !== MEMORY_UPKEEP_ROLE) {
+    throw new Error(`${label} Behavior snapshot is restricted, which only memory maintenance may be.`);
   }
   if (!behaviorFlowMatchesContentHash(flow, context.behaviorContentHash)) {
     throw new Error(`${label} Behavior snapshot does not match the attributed immutable revision.`);
