@@ -167,13 +167,13 @@ describe('conversation-list snapshot read admission', () => {
     expect(mockHandle.read).not.toHaveBeenCalled();
   });
 
-  it.each(['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'uid', 'gid', 'nlink'] as const)('rejects replacement of inspected %s before reading', async field => {
+  it.each(['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'uid', 'gid'] as const)('reads the new file when a save replaced it before reading and changed its %s', async field => {
     const replacement = { ...mockInspected, [field]: mockInspected[field] + BigInt(1) };
     mockFilesystem.lstat.mockResolvedValueOnce(mockInspected).mockResolvedValue(replacement);
     mockHandle.stat.mockResolvedValue(replacement);
-    expect((await get()).body).toEqual(refused);
-    expect(mockHandle.read).not.toHaveBeenCalled();
-    expect(mockHandle.close).toHaveBeenCalledTimes(1);
+    mockBytes = Buffer.concat([mockBytes, Buffer.from(field === 'size' ? ' ' : '')]);
+    expect((await get()).body).toEqual([expect.objectContaining({ id, title: 'Alpha', flowId: 'saved-flow' })]);
+    expect(mockHandle.close).toHaveBeenCalledTimes(2);
   });
 
   it.each(['symlink', 'non-file', 'hard-link'])('declines an unsafe %s leaf', async kind => {
@@ -201,11 +201,12 @@ describe('conversation-list snapshot read admission', () => {
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects final pathname replacement after a successful descriptor read', async () => {
-    mockFilesystem.lstat.mockResolvedValueOnce(mockInspected).mockResolvedValueOnce(mockInspected)
-      .mockResolvedValue({ ...mockInspected, ino: mockInspected.ino + BigInt(1) });
-    expect((await get()).body).toEqual(refused);
-    expect(mockHandle.close).toHaveBeenCalledTimes(1);
+  it('reads the new file when a save replaced it during the read', async () => {
+    const replacement = { ...mockInspected, ino: mockInspected.ino + BigInt(1) };
+    mockFilesystem.lstat.mockResolvedValueOnce(mockInspected).mockResolvedValueOnce(mockInspected).mockResolvedValue(replacement);
+    mockHandle.stat.mockResolvedValueOnce(mockInspected).mockResolvedValueOnce(mockInspected).mockResolvedValue(replacement);
+    expect((await get()).body).toEqual([expect.objectContaining({ id, title: 'Alpha', flowId: 'saved-flow' })]);
+    expect(mockHandle.close).toHaveBeenCalledTimes(2);
   });
 
   it('rejects descriptor metadata changed during the read', async () => {

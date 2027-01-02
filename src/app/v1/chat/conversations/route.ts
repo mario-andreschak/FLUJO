@@ -2,9 +2,9 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { exposeExecutionConversationInList, isExecutionProtectedState } from '@/backend/execution/extensions';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server'; // Import NextRequest
-import { promises as fs } from 'fs';
+import { promises as fs, type BigIntStats } from 'fs';
 import path from 'path';
-import { readPlainFile } from '@/utils/readPlainFile';
+import { lookAtNamedFile, readNewestPlainFile } from '@/utils/readPlainFile';
 import { createLogger } from '@/utils/logger';
 import { SharedState } from '@/backend/execution/flow/types';
 import { Flow } from '@/shared/types/flow';
@@ -73,6 +73,11 @@ const listSummaryCache = new Map<string, {
   snapshotIdentity: string;
   item: CachedOverview;
 }>();
+
+const identityOf = (stats: BigIntStats) => [
+  stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs,
+  stats.mode, stats.uid, stats.gid, stats.nlink,
+].join(':');
 
 const listSummaryCachePrefix = () => workspaceCacheKey('conversation-list-summary');
 const listSummaryCacheKey = (file: string) => workspaceCacheKey('conversation-list-summary', file);
@@ -289,22 +294,16 @@ async function GET_handler(request: NextRequest) {
 
       try {
         // Bind both a cache entry and a body read to this inspected file identity.
-        const stats = await fs.lstat(filePath, { bigint: true });
-        const snapshotIdentity = [
-          stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs,
-          stats.mode, stats.uid, stats.gid, stats.nlink,
-        ].join(':');
+        const stats = await lookAtNamedFile(filePath);
         const summaryCacheKey = listSummaryCacheKey(file);
         const cached = listSummaryCache.get(summaryCacheKey);
         let base: CachedOverview;
-        const cacheHit = !!cached && cached.snapshotIdentity === snapshotIdentity;
+        const cacheHit = !!cached && cached.snapshotIdentity === identityOf(stats);
         if (cacheHit) {
           base = cached!.item;
         } else {
-          const fileContent = (await readPlainFile(filePath, {
-            expected: stats,
-            signal: request.signal,
-          })).toString('utf-8');
+          const read = await readNewestPlainFile(filePath, { expected: stats, signal: request.signal });
+          const fileContent = read.bytes.toString('utf-8');
           let state = await withSummaryMessages(conversationIdFromFile, JSON.parse(fileContent) as SharedState);
           if (isExecutionProtectedState(state)) return null;
           if (!personaControlAllowed && isPersonaOwnedConversationState(state)) return null;
@@ -361,7 +360,7 @@ async function GET_handler(request: NextRequest) {
               ? { behaviorRevisionId: state.personaAttribution.behaviorRevisionId }
               : {}),
           };
-          listSummaryCache.set(summaryCacheKey, { snapshotIdentity, item: base });
+          listSummaryCache.set(summaryCacheKey, { snapshotIdentity: identityOf(read.stats), item: base });
         }
 
         // Live override: while a run is in flight the in-memory state is ahead
