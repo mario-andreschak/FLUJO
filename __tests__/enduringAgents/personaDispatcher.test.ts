@@ -1035,6 +1035,8 @@ describe('Persona Flow dispatcher', () => {
     const reloaded = FlowSnapshotSchema.parse(JSON.parse(JSON.stringify(upkeepRun)));
     expect(check(upkeepRun)).not.toThrow();
     expect(check(reloaded)).not.toThrow();
+    expect(hashBehaviorFlow(upkeepRun)).not.toBe(contentHash);
+    expect(hashBehaviorFlow(upkeepRun)).toBe(hashBehaviorFlow({ ...upkeepRun, inCopy: undefined }));
     expect(check({ ...upkeepRun, inCopy: undefined })).toThrow('does not match the attributed immutable revision');
     expect(check({ ...upkeepRun, name: 'Another' })).toThrow('does not match the attributed immutable revision');
     expect(check(upkeepRun, { ...context, behaviorSlotKey: 'primary' })).toThrow('only memory maintenance may be');

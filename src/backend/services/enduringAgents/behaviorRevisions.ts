@@ -106,20 +106,14 @@ function assertNoMutableSubflowDependencies(flow: Flow): void {
   }
 }
 
-function asInRevision(flow: Flow): Flow {
-  const { inCopy, ...now } = flow;
-  return inCopy ? { ...now, ...inCopy } : flow;
-}
-
 /**
  * Produce the complete, standalone Flow definition persisted by a Behavior
  * revision. The snapshot deliberately keeps authored MCP nodes, attachment
  * edges, boundServer/enabledTools, prompts, roots and Behavior rules. Persona
  * state is never merged into it.
  */
-export function snapshotBehaviorFlow(source: Flow): Flow {
-  if (!source || typeof source !== 'object') throw new Error('Behavior Flow is required');
-  const flow = asInRevision(source);
+export function snapshotBehaviorFlow(flow: Flow): Flow {
+  if (!flow || typeof flow !== 'object') throw new Error('Behavior Flow is required');
   if (typeof flow.id !== 'string' || flow.id.length === 0) {
     throw new Error('Behavior Flow id is required');
   }
@@ -135,6 +129,7 @@ export function snapshotBehaviorFlow(source: Flow): Flow {
 
   const snapshot = jsonClone(withoutPerVisitScopesInClosure(normalizeBehaviorRulesInput(flow) as Flow));
   delete snapshot.createdAt;
+  delete snapshot.inCopy;
   delete snapshot.updatedAt;
   snapshot.nodes = snapshot.nodes.map(stripDerivedProcessProperties);
   return snapshot;
@@ -382,7 +377,7 @@ export function hashLegacyBehaviorFlow(value: unknown): string {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Legacy Behavior Flow is required');
   }
-  const flow = asInRevision(value as Flow);
+  const flow = value as Flow;
   if (typeof flow.id !== 'string' || flow.id.length === 0) {
     throw new Error('Legacy Behavior Flow id is required');
   }
@@ -415,9 +410,11 @@ export function hashLegacyBehaviorFlow(value: unknown): string {
  * representation instead of treating a validated migration as tampering.
  */
 export function behaviorFlowMatchesContentHash(
-  flow: Flow,
+  copy: Flow,
   expectedContentHash: string,
 ): boolean {
+  const { inCopy, ...now } = copy;
+  const flow: Flow = { ...now, ...inCopy };
   if (hashBehaviorFlow(flow) === expectedContentHash) return true;
   if (hashLegacyBehaviorFlow(flow) === expectedContentHash) return true;
 
