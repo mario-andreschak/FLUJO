@@ -48,10 +48,10 @@ describe('a place in a talk', () => {
     expect(await done(page.store.previewGoBack('a', 'm-199', false))).toBeUndefined();
   });
 
-  it.each([
-    ['goes back again', (page: ChatWindow) => page.store.previewGoBack('a', 'm-2', true)],
-    ['goes on in another chat', (page: ChatWindow) => page.store.branchChat('a', 'm-2')],
-    ['corrects it', (page: ChatWindow) => page.store.sendCorrected('a', 'm-2', { text: 'Better' })],
+  it.each<[string, (page: ChatWindow) => Promise<unknown>]>([
+    ['goes back again', page => page.store.previewGoBack('a', 'm-2', true)],
+    ['goes on in another chat', page => page.store.branchChat('a', 'm-2')],
+    ['corrects it', page => page.store.sendCorrected('a', 'm-2', { text: 'Better' })],
   ])('that an "Undo" brings back is there for the person who %s at once', async (_what, work) => {
     const { page, done } = await openChat(talk(4));
     await done(page.store.goBack('a', (await done(page.store.previewGoBack('a', 'm-2', true)))!, 'chat-only'));
