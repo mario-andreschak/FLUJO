@@ -129,6 +129,7 @@ export function snapshotBehaviorFlow(flow: Flow): Flow {
 
   const snapshot = jsonClone(withoutPerVisitScopesInClosure(normalizeBehaviorRulesInput(flow) as Flow));
   delete snapshot.createdAt;
+  delete snapshot.inCopy;
   delete snapshot.updatedAt;
   snapshot.nodes = snapshot.nodes.map(stripDerivedProcessProperties);
   return snapshot;
@@ -409,9 +410,11 @@ export function hashLegacyBehaviorFlow(value: unknown): string {
  * representation instead of treating a validated migration as tampering.
  */
 export function behaviorFlowMatchesContentHash(
-  flow: Flow,
+  copy: Flow,
   expectedContentHash: string,
 ): boolean {
+  const { inCopy, ...now } = copy;
+  const flow: Flow = { ...now, ...inCopy };
   if (hashBehaviorFlow(flow) === expectedContentHash) return true;
   if (hashLegacyBehaviorFlow(flow) === expectedContentHash) return true;
 

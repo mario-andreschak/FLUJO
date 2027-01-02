@@ -14,18 +14,20 @@ export interface Note {
   lines?: readonly string[];
   /** Why it did not work. */
   reason?: string;
+  /** What did not work, where it is not a command. */
+  says?: string;
   isBad?: boolean;
   link?: { text: string; href: string };
 }
 
-function NoteView({ note: { title, lines = [], reason, isBad, link }, onClose }: { note: Note; onClose: () => void }) {
+function NoteView({ note: { title, lines = [], reason, says, isBad, link }, onClose }: { note: Note; onClose: () => void }) {
   const { t } = useI18n();
   return (
     <div className={styles.note} role="status" data-bad={isBad || undefined}>
       <div className={styles.noteWords}>
         <p className={styles.noteTitle}>{title}</p>
         {lines.map((line, index) => <p key={index}>{line}</p>)}
-        {reason && <div><Reason says={t('chat.slash.failed')} fold={t('chat.page.errorDetails')}>{reason}</Reason></div>}
+        {reason && <div><Reason says={says ?? t('chat.slash.failed')} fold={t('chat.page.errorDetails')}>{reason}</Reason></div>}
       </div>
       {link && <QuietButton className={styles.act} href={link.href}>{link.text}</QuietButton>}
       <IconButton className={styles.icon} aria-label={t('ui.close')} title={t('ui.close')} onClick={onClose}>

@@ -1,4 +1,7 @@
 import type { FlowRunInput, FlowRunResult } from '@/backend/execution/flow/runFlow';
+import { assertBehaviorSnapshotMatchesInstructionContext } from '@/backend/execution/flow/personaRunContract';
+import { hashBehaviorFlow } from '@/backend/services/enduringAgents/behaviorRevisions';
+import type { Flow } from '@/shared/types/flow';
 import {
   peekSteeringMessages,
   takeSteeringMessages,
@@ -28,12 +31,14 @@ import { deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backen
 import {
   BEHAVIOR_MAINTENANCE_RUN_SCHEMA_VERSION,
   BehaviorMaintenanceRunSchema,
+  FlowSnapshotSchema,
 } from '@/shared/types/enduringAgent';
 import type {
   BehaviorMaintenanceRun,
   BehaviorRevision,
   Persona,
   PersonaActivity,
+  PersonaInstructionContext,
   PersonaLease,
   PersonaMailboxItem,
   RoleVersion,
@@ -985,6 +990,56 @@ describe('Persona Flow dispatcher', () => {
     expect(await harness.dispatcher.wait(submission.dispatch.id)).toMatchObject({
       state: 'completed', terminalProjectionsSettledAt: expect.any(Number),
     });
+  });
+
+  it.each([
+    ['from before the memory tool', {}, false],
+    ['that saves its notes in a step of its own', { personaTools: [], captureVariable: 'persona_memory_candidates' }, true],
+  ])('looks through a chat with an agent %s', async (_case, properties, hasCommitStep) => {
+    const harness = makeHarness(workspace(`memory-of-older-agent-${hasCommitStep}`), {
+      enableMemoryMaintenance: true,
+    });
+    const upkeep = harness.snapshot.nodes.find((node) => node.type === 'process')!;
+    upkeep.data.properties = { ...upkeep.data.properties, ...properties };
+    if (hasCommitStep) {
+      harness.snapshot.nodes.push({
+        id: 'commit', type: 'static', position: { x: 360, y: 0 },
+        data: {
+          label: 'Validate and commit memory', type: 'static',
+          properties: { entries: [{
+            kind: 'toolCall', executionMode: 'real',
+            serverName: 'flujo.persona-memory', toolName: 'validate_and_commit_candidates',
+          }] },
+        },
+      });
+      harness.snapshot.edges = [
+        { id: 'start-primary', source: 'start', target: 'primary' },
+        { id: 'primary-commit', source: 'primary', target: 'commit' },
+        { id: 'commit-finish', source: 'commit', target: 'finish' },
+      ];
+    }
+    const contentHash = hashBehaviorFlow(harness.snapshot);
+    await harness.dispatcher.submit(
+      dispatchInput('persona_test', `memory-of-older-agent-${hasCommitStep}`),
+      { waitForCompletion: true },
+    );
+    const runFlow = harness.dependencies.runFlow as jest.Mock;
+    await waitUntil(() => runFlow.mock.calls.length === 2);
+    const upkeepRun = runFlow.mock.calls[1][0].flowDefinition as BehaviorRevision['flowSnapshot'];
+    expect(upkeepRun.nodes.find((node) => node.type === 'process')?.data.properties)
+      .toEqual(expect.objectContaining({ personaTools: ['remember'] }));
+    expect(upkeepRun.nodes.some((node) => node.type === 'static')).toBe(false);
+
+    const context = { rootFlowId: upkeepRun.id, behaviorContentHash: contentHash, behaviorSlotKey: 'maintain_memory' } as PersonaInstructionContext;
+    const check = (flow: Flow, as = context) => () => assertBehaviorSnapshotMatchesInstructionContext(flow, as, 'Input');
+    const reloaded = FlowSnapshotSchema.parse(JSON.parse(JSON.stringify(upkeepRun)));
+    expect(check(upkeepRun)).not.toThrow();
+    expect(check(reloaded)).not.toThrow();
+    expect(hashBehaviorFlow(upkeepRun)).not.toBe(contentHash);
+    expect(hashBehaviorFlow(upkeepRun)).toBe(hashBehaviorFlow({ ...upkeepRun, inCopy: undefined }));
+    expect(check({ ...upkeepRun, inCopy: undefined })).toThrow('does not match the attributed immutable revision');
+    expect(check({ ...upkeepRun, name: 'Another' })).toThrow('does not match the attributed immutable revision');
+    expect(check(upkeepRun, { ...context, behaviorSlotKey: 'primary' })).toThrow('only memory maintenance may be');
   });
 
   it('runs one restricted memory-maintenance Activity after an authored Activity completes', async () => {
