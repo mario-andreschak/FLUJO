@@ -156,6 +156,11 @@
   font-size: var(--font-small);
 }
 
+.found > a,
+.found > button {
+  margin-inline: -10px;
+}
+
 .found span {
   overflow-wrap: anywhere;
 }

@@ -296,8 +296,8 @@ export function createChatStore(
 
     showList: list.showList,
     closeSections: list.closeSections,
-    showAll: list.showAll,
     everyChat: list.everyChat,
+    everySection: list.everySection,
     showMore: list.showMore,
     helpersOf: list.helpersOf,
     /** Asks for the helpers of a chat once, for a part that says by itself when they do not come. */

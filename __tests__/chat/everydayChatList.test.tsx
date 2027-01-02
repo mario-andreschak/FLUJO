@@ -116,10 +116,7 @@ const groupBy = (by: string) => inFilter(async dialog => {
   await act(async () => { fireEvent.change(dialog.getByRole('combobox', { name: 'Group by' }), { target: { value: by } }); });
 });
 
-const closeAll = () => inFilter(async dialog => {
-  await click(dialog.getByRole('button', { name: 'Close all' }));
-  expect(dialog.getByRole('button', { name: 'Close all' })).toHaveProperty('disabled', true);
-});
+const closeAll = () => inFilter(dialog => click(dialog.getByRole('button', { name: 'Close all' })));
 
 describe('a filter', () => {
   it('stays after a reload and in another chat, and a link opens a chat it hides and shows its row', async () => {
@@ -239,6 +236,7 @@ describe('the headings of 300 chats', () => {
     for (let index = 0; index < RUNS; index += 1) {
       await saveChat(`run-${index}`, at(index) - HOUR, {
         title: 'Daily news', source: 'schedule', plannedExecutionId: 'daily', statisticsPlannedExecutionName: 'Daily news', statisticsFlowName: 'Site',
+        ...(index === 1 ? { status: 'error' as const, isCancelled: true } : {}),
       });
     }
     await untilRead(CHATS + RUNS);
@@ -292,7 +290,7 @@ describe('the headings of 300 chats', () => {
     await groupBy('automation');
     await until(async () => (await namesBelow('Daily news')).length > 10, 'the runs of the automation');
     const names = await namesBelow('Daily news');
-    expect(names.filter(name => name === 'Daily news')).toEqual([]);
+    expect(names.filter(name => name === 'Daily news' || name.includes('1970'))).toEqual([]);
     expect(new Set(names).size).toBeGreaterThan(2);
   });
 });

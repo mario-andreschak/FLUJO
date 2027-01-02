@@ -26,6 +26,10 @@
   white-space: nowrap;
 }
 
+.heading[data-heading] {
+  padding: 0;
+}
+
 /* The name of a group opens and closes it. Nothing moves when its arrow appears. */
 .fold {
   display: flex;
@@ -34,7 +38,7 @@
   align-items: center;
   min-width: 0;
   height: 28px;
-  margin: -7px -10px -3px;
+  margin: 3px 0 1px;
   padding: 4px 10px 0;
   border: 0;
   border-radius: 6px;
@@ -126,6 +130,11 @@
   flex: none;
   margin: -3px -6px -3px -4px;
   padding: 3px 4px;
+}
+
+[data-heading] .fewer {
+  align-self: start;
+  margin: 7px 4px 0 -4px;
 }
 
 .showAll {
@@ -552,9 +561,13 @@
     padding-inline: 10px;
   }
 
+  [data-heading] .fewer {
+    margin-block: 1px 0;
+  }
+
   .fold {
     height: 36px;
-    margin-block: -10px -8px;
+    margin-block: 0;
   }
 
   .fold svg {

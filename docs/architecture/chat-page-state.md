@@ -255,11 +255,21 @@ the list the line leads to, so the number and the list always agree.
 
 ## The list
 
-The list is read in pages. Only the first one is read when the page opens, the
-next ones as the person scrolls near the end, and as many again as were shown
-after a gap. The whole list and the search or filter that is shown are then read
-together and replaced in one step, so nothing is empty in between. "All chats"
-(choose all, delete all, grouped by folder) reads to the end first (`showAll`).
+The list stands under headings (`src/shared/chat/chatSections.ts`): "Needs you",
+"Working", "Starred" and "Automations" first, then the days, folders, agents,
+sources or automations the person groups by. The server and the page make them
+with the same functions, and the page says which day it is and in which time zone.
+Every answer names all headings with their numbers and the rows of the first open
+ones, so nobody loads chats to count them, and a closed heading costs no row.
+"Needs you", "Working" and "Automations" always come whole.
+
+The list is read in pages, each of them in one section. Only the first one is read
+when the page opens, the next ones as the person scrolls near the end of an open
+section, and as many again as were shown after a gap. A section that is read to
+its end is counted by the page; the numbers of the others are asked for again
+(`limit=0`) a moment after a change that may have touched them. The whole list and the search or filter that is shown are then read
+together and replaced in one step, so nothing is empty in between. "All
+chats" (choose all, delete all) asks for their ids (`everyChat`).
 A search asks the server when the typing pauses; until then it shows what is
 known.
 
@@ -278,6 +288,12 @@ restart too: nobody works then, so `heldRunOf` reads it from the saved chat. A
 message to it lets the held step run first (`letHeldWorkGoOn`) and then comes to
 the agent like any other message.
 
+What the person filters by is kept on the device (`listView.ts`). A number of days
+is kept as such and becomes a date when the list is asked for, so "7 days" means
+the last seven tomorrow too. What a link leads to and the deleted chats are not
+kept. The opened chat has its row in every filter but that of the deleted chats
+(`beside` in `useShownChats.ts`); "choose all" leaves it out.
+
 The parts in `src/frontend/chat/list` place the rows by known heights without
 asking the browser and draw only those near the view. While the pointer rests over
 the list every chat and every opened helper keeps its place (`heldEntries`,
@@ -287,7 +303,8 @@ when an action was done with a chat.
 
 A row can stand for several chats: `troubleOf` names what fails again and again,
 and `entriesOf` makes one row of all with the same name in the same group.
-`foldedEntries` then leaves out what is too much for the groups on top. Only what
+`groupedEntries` then puts them under their headings, leaves out what is too much
+for the groups on top, and shows nothing of a closed group but the opened chat. Only what
 is shown is folded: counts, "choose all" and "Put away everything that failed" go
 by the whole list. "Put away" in the list and on Start sets the mark `seenAt` of
 each chat, for this person, so "Undo" takes the mark back and nothing about the

@@ -7,7 +7,7 @@ import { useStayInView } from '@/frontend/hooks/useStayInView';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { ChatFilterChoices } from '@/shared/types/chatPage';
 import { distinctNames } from '@/utils/shared/distinctNames';
-import { useChatActions, useChatStore } from '../store/react';
+import { useChatActions } from '../store/react';
 import { stateName } from '../store/stateName';
 import type { GroupBy } from '@/shared/chat/chatSections';
 import { folderName, sayPeriod, viewNames } from './filterWords';
@@ -102,9 +102,7 @@ function FilterFields({ view }: { view: ListView }) {
     return () => closed.abort();
   }, [store]);
 
-  const sections = useChatStore(state => state.list.sections);
-  const groups = [...sections.keys(), 'automations', 'said'];
-  const isClosed = (key: string) => view.showsOf(key) === 'none';
+  const allGroups = async () => [...await store.everySection(), 'automations', 'said'];
   const choose = (change: ListFilter) => setFilter({ ...filter, ...change });
   const translated = (names: Record<string, TranslationKey>): Choice[] =>
     Object.entries(names).map(([value, name]) => [value, t(name)]);
@@ -119,13 +117,31 @@ function FilterFields({ view }: { view: ListView }) {
         onChoose={by => view.setBy(by as GroupBy)}
       />
       <Stack direction="row" spacing={1}>
-        <QuietButton size="small" disabled={groups.every(isClosed)} onClick={() => view.closeGroups(groups)}>{t('chat.list.filter.closeAll')}</QuietButton>
-        <QuietButton size="small" disabled={!groups.some(isClosed)} onClick={() => view.openGroups(groups)}>{t('chat.list.filter.openAll')}</QuietButton>
+        <QuietButton size="small" onClick={async () => view.closeGroups(await allGroups())}>{t('chat.list.filter.closeAll')}</QuietButton>
+        <QuietButton size="small" onClick={async () => view.openGroups(await allGroups())}>{t('chat.list.filter.openAll')}</QuietButton>
       </Stack>
       <FormControlLabel
         control={<Checkbox size="small" checked={view.showsWho} onChange={(_, isChecked) => view.setShowsWho(isChecked)} />}
         label={t('chat.list.filter.who')}
       />
+      <ToggleButtonGroup
+        exclusive
+        fullWidth
+        size="small"
+        value={filter.days ?? null}
+        aria-label={t('chat.list.filter.period')}
+        onChange={(_, days: ListFilter['days'] | null) => choose({ days: days ?? undefined, from: undefined, to: undefined })}
+      >
+        {PERIODS.map(days => <ToggleButton key={days} value={days}>{sayPeriod(days, { t })}</ToggleButton>)}
+      </ToggleButtonGroup>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
+        <DayField label={t('chat.list.filter.from')} time={filter.from} onDay={from => choose({ from, days: undefined })} />
+        <DayField
+          label={t('chat.list.filter.to')}
+          time={filter.to}
+          onDay={start => choose({ days: undefined, to: start === undefined ? undefined : startOfDay(start, -1) - 1 })}
+        />
+      </Box>
       <Choices
         label={t('chat.list.filter.view')}
         value={filter.view ?? 'active'}
@@ -166,24 +182,6 @@ function FilterFields({ view }: { view: ListView }) {
         )}
         label={t('chat.list.filter.withHelpers')}
       />
-      <ToggleButtonGroup
-        exclusive
-        fullWidth
-        size="small"
-        value={filter.days ?? null}
-        aria-label={t('chat.list.filter.period')}
-        onChange={(_, days: ListFilter['days'] | null) => choose({ days: days ?? undefined, from: undefined, to: undefined })}
-      >
-        {PERIODS.map(days => <ToggleButton key={days} value={days}>{sayPeriod(days, { t })}</ToggleButton>)}
-      </ToggleButtonGroup>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
-        <DayField label={t('chat.list.filter.from')} time={filter.from} onDay={from => choose({ from, days: undefined })} />
-        <DayField
-          label={t('chat.list.filter.to')}
-          time={filter.to}
-          onDay={start => choose({ days: undefined, to: start === undefined ? undefined : startOfDay(start, -1) - 1 })}
-        />
-      </Box>
       {!view.isWhole && <QuietButton onClick={view.showEverything}>{t('chat.list.filter.clear')}</QuietButton>}
     </Stack>
   );

@@ -810,10 +810,18 @@ describe('the headings', () => {
     fireEvent.click(linkOf('C'));
     await pass();
     await chooseMore('Filter and group…');
-    fireEvent.click(screen.getByRole('button', { name: 'Close all' }));
+    await press(screen.getByRole('button', { name: 'Close all' }));
     expect(shownGroups()).toEqual({ Today: [], Yesterday: ['C'], 'Last 7 days': [] });
-    fireEvent.click(screen.getByRole('button', { name: 'Open all' }));
+    await press(screen.getByRole('button', { name: 'Open all' }));
     expect(shownNames()).toEqual(['A', 'B', 'C', 'D']);
+  });
+
+  it('close all together also when it is pressed before the server has named them', async () => {
+    await openPage(week());
+    await chooseMore('Filter and group…');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Group by' }), { target: { value: 'source' } });
+    await press(screen.getByRole('button', { name: 'Close all' }));
+    expect(Object.values(shownGroups())).toEqual([[]]);
   });
 
   it('belong to the rows for the keyboard: left goes up to them and closes, right opens', async () => {

@@ -55,7 +55,6 @@ export interface ChatRowsProps {
   needsYouIsNamed: boolean;
 }
 
-
 /** How many automations have an answer nobody has seen, also while their group is closed. */
 function NewAnswers() {
   const { tp } = useI18n();

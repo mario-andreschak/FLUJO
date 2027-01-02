@@ -5,7 +5,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import type { TranslationKey } from '@/frontend/i18n';
 import { useServerNow } from '@/frontend/services/serverClock';
-import { chatNewsAt, chatStateOf, hasNoChatHere, nameOfHelper, type ConversationListItem } from '@/shared/types/chatPage';
+import { chatNewsAt, chatStateOf, chatTimeOf, hasNoChatHere, nameOfHelper, type ConversationListItem } from '@/shared/types/chatPage';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import type { ChatDoing } from '../store/state';
 import { useChatStore } from '../store/react';
@@ -109,7 +109,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const helpers = row.helpers?.total ? tp(isMeeting ? 'chat.list.members' : 'chat.list.helpers', row.helpers.total) : undefined;
   const nameId = `chat-${id}-name`;
   const isRun = !helper && props.automation !== undefined && row.title === props.automation;
-  const when = runOf || isRun ? timeWords(chatNewsAt(row), startOfToday, i18n) : undefined;
+  const when = runOf || isRun ? timeWords(runOf ? chatNewsAt(row) : chatTimeOf(row), startOfToday, i18n) : undefined;
   const own = props.choosing ? undefined : quickActionOf(row);
   const className = [
     styles.row,

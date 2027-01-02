@@ -254,9 +254,9 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     return helpers;
   };
 
-  /** The first section in their order that is not read to its end. */
-  const unreadSection = (without: readonly string[] = []) =>
-    [...core.state.getState().list.sections.values()].find(({ key, isRead }) => !isRead && !without.includes(key))?.key;
+  /** The first open section in their order that is not read to its end. */
+  const unreadSection = () =>
+    [...core.state.getState().list.sections.values()].find(({ key, isRead }) => !isRead && !closed.includes(key))?.key;
 
   const readOn = async (section: string, isEnough: () => boolean) => {
     const key = keyOf(shown);
@@ -470,16 +470,24 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       show();
     },
     /** Reads on in a section, or else in the first one that is not read to its end, and behind all of them what a search found. */
-    showMore(section = unreadSection(closed)) {
+    showMore(section = unreadSection()) {
       const { list } = core.state.getState();
       if (section === undefined) return said.readOn();
       return readOn(section, () => core.state.getState().list.order.length > list.order.length);
     },
-    /** Shows the whole list, however long it is. */
-    async showAll() {
-      for (let section = unreadSection(); section !== undefined; section = unreadSection()) await readOn(section, () => false);
-      await said.readAll();
-      core.publish();
+    /** Every section of the shown list, as soon as the server has named them. None when another list is shown by then. */
+    everySection(): Promise<readonly string[]> {
+      const of = shown;
+      return new Promise(resolve => {
+        const look = () => {
+          const list = lists.get(keyOf(of));
+          if (shown === of && !list?.loaded) return;
+          stop();
+          resolve(shown === of && list ? [...list.sections.keys()] : []);
+        };
+        const stop = core.state.subscribe(look);
+        look();
+      });
     },
     /** Every chat of the shown list, also those that are not loaded yet. Nothing when the server said no or another list is shown. */
     async everyChat(): Promise<readonly string[]> {
