@@ -5,7 +5,7 @@ import { FLEET_UNREACHABLE_STATUS } from './fleetModels';
 import { APP_AWAY_WAIT_STATUS, APP_UPDATE_WAIT_STATUS } from './types/mcp/appWait';
 import { ANTIGRAVITY_RESTART_STATUS } from './types/model/antigravityProblems';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from './types/model/antigravitySignIn';
-import { withLiveOutput } from './utils/liveOutput';
+import { newestLineOf, withLiveOutput } from './utils/liveOutput';
 import { isStatusLine } from './utils/statusLine';
 import { factsOf } from './utils/stepLineOf';
 
@@ -127,7 +127,7 @@ function workAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun 
       return run && waitsFor ? { ...run, waitsFor, app: event.app, ...(event.there ? { there: event.there } : {}), ...(event.toolCallId ? { waitingCall: event.toolCallId } : {}) } : run;
     }
     case 'tool:progress': {
-      const said = event.message?.trim().split(/\r?\n/).at(-1);
+      const said = newestLineOf(event.message);
       const step = run?.steps.find(({ id }) => id === event.toolCallId);
       return said && !isStatusLine(said) && step
         ? withStep(run, event, step.id, { said, output: withLiveOutput(step.output ?? '', event.message!), retryAt: undefined }) : run;
