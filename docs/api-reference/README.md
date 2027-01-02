@@ -31,7 +31,7 @@ Read the source handler and its validation schema for internal request bodies be
 
 ## MCP API
 
-FLUJO can connect to MCP servers and expose configured servers through `/mcp-proxy/{server}` or flows through `/mcp-flows`. A key made on the page works with the `/v1` addresses; while sign-in is on, it does not sign an MCP client in at `/mcp-proxy` or `/mcp-flows`. These transports have their own local/exposure and worker-auth gates. See [Apps](../features/mcp/overview.md), [MCP Apps](../features/mcp/apps.md), and the in-app reference for the selected transport.
+FLUJO can connect to MCP servers and expose configured servers through `/mcp-proxy/{server}` or flows through `/mcp-flows`. Where people sign in, an MCP client shows the API token of a person (`Authorization: Bearer …`) and works with the rights of that person. Any token reaches the flows and the servers that are open for programs; the tools that make flows or add servers, and FLUJO's own server, need a token for everything its person may do. These transports have their own local/exposure and worker-auth gates. See [Apps](../features/mcp/overview.md), [MCP Apps](../features/mcp/apps.md), and the in-app reference for the selected transport.
 
 ## Keeping the reference current
 

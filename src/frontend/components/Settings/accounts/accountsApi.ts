@@ -47,7 +47,7 @@ function isPerson(value: unknown): value is Person {
 function isApiToken(value: unknown): value is ApiToken {
   if (!value || typeof value !== 'object') return false;
   const token = { ...value } as Partial<Record<keyof ApiToken, unknown>>;
-  return typeof token.id === 'string' && typeof token.expiresAt === 'number'
+  return typeof token.id === 'string' && typeof token.expiresAt === 'number' && Array.isArray(token.scopes)
     && (token.revokedAt === null || typeof token.revokedAt === 'number')
     && (token.label === undefined || typeof token.label === 'string');
 }

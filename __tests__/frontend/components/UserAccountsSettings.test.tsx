@@ -149,13 +149,13 @@ test('says at the sign-in name why turning it on is refused', async () => {
 });
 
 test('a member sees who is signed in and their own tokens, and a new token is shown once', async () => {
-  let tokens = [{ id: 'tok_1', label: 'Laptop script', scopes: ['flows:run'], issuedAt: 1, expiresAt: 4_102_444_800_000, revokedAt: null }];
+  let tokens: object[] = [{ id: 'tok_1', label: 'Laptop script', scopes: ['openai:read', 'openai:execute'], issuedAt: 1, expiresAt: 4_102_444_800_000, revokedAt: null }];
   serve({
     'GET /api/accounts/session': () => answer(200, { mode: 'on', user: bob }),
     'GET /api/accounts/tokens': () => answer(200, { tokens }),
     'GET /api/accounts/teams': () => answer(200, { revision: 1, teams: [], people: [] }),
     'POST /api/accounts/tokens': body => {
-      tokens = [...tokens, { id: 'tok_2', label: (body as { label: string }).label, scopes: ['flows:run'], issuedAt: 2, expiresAt: 4_102_444_800_000, revokedAt: null }];
+      tokens = [...tokens, { id: 'tok_2', issuedAt: 2, expiresAt: 4_102_444_800_000, revokedAt: null, ...(body as { label: string; scopes: string[] }) }];
       return answer(201, { token: 'flo_v1_synthetic-test-token', record: tokens[1] });
     },
   });
@@ -165,16 +165,19 @@ test('a member sees who is signed in and their own tokens, and a new token is sh
   expect(screen.getByText(/Signed in as/)).toHaveTextContent('Signed in as Bob.');
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   await openFold('Your API tokens');
-  expect(screen.getByText('Laptop script')).toBeInTheDocument();
+  expect(screen.getByText('Laptop script').closest('li')).toHaveTextContent('Use agents, AI models and apps');
   expect(screen.queryByRole('list', { name: 'People' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Turn off sign-in for several people' })).not.toBeInTheDocument();
   expect(fetchMock).not.toHaveBeenCalledWith('/api/accounts/users', expect.anything());
 
   fireEvent.change(screen.getByLabelText('Token label'), { target: { value: 'Build server' } });
+  expect(screen.getByRole('radio', { name: /Use agents, AI models and apps/ })).toBeChecked();
+  fireEvent.click(screen.getByRole('radio', { name: /Everything you may do/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
   expect(await screen.findByDisplayValue('flo_v1_synthetic-test-token')).toBeInTheDocument();
   expect(screen.getByText('Copy this token now. It is not shown again.')).toBeInTheDocument();
-  expect(await screen.findByText('Build server')).toBeInTheDocument();
+  expect((await screen.findByText('Build server')).closest('li')).toHaveTextContent('Everything you may do');
+  expect(screen.getByRole('radio', { name: /Use agents, AI models and apps/ })).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   expect(screen.queryByDisplayValue('flo_v1_synthetic-test-token')).not.toBeInTheDocument();
 });

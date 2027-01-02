@@ -14,6 +14,7 @@ export interface Person {
 export interface ApiToken {
   id: string;
   label?: string;
+  scopes: readonly string[];
   expiresAt: number;
   revokedAt: number | null;
 }

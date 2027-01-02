@@ -187,6 +187,7 @@ export const sharedMessageRows = {
   'ui.picture.download': ['Download', 'Descargar', 'Herunterladen', 'Télécharger', 'Scarica', 'Baixar', '下载'],
   'ui.picture.previous': ['Picture before', 'Imagen anterior', 'Voriges Bild', 'Image précédente', 'Immagine precedente', 'Imagem anterior', '上一张'],
   'ui.picture.next': ['Next picture', 'Imagen siguiente', 'Nächstes Bild', 'Image suivante', 'Immagine successiva', 'Próxima imagem', '下一张'],
+  'ui.copy': ['Copy', 'Copiar', 'Kopieren', 'Copier', 'Copia', 'Copiar', '复制'],
   'ui.copied': ['Copied', 'Copiado', 'Kopiert', 'Copié', 'Copiato', 'Copiado', '已复制'],
   'ui.copyCode': ['Copy code', 'Copiar código', 'Code kopieren', 'Copier le code', 'Copia codice', 'Copiar código', '复制代码'],
   'ui.close': ['Close', 'Cerrar', 'Schließen', 'Fermer', 'Chiudi', 'Fechar', '关闭'],

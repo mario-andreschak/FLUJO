@@ -33,7 +33,7 @@ import type { AppForPeopleAnswer } from '@/shared/types/mcp/appUse';
 import { getMcpFormat, MCP_FORMATS, type McpFormatId } from '@/utils/mcp/mcpFormats';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import AddAppSheet from './add/AddAppSheet';
-import { useMay } from '@/frontend/access/rights';
+import { useMay, useNeedsToken } from '@/frontend/access/rights';
 import AddFailed, { NEEDS_HOST_ACCESS } from './add/AddFailed';
 import { appsIn } from './add/AddMenu';
 import AppDetails from './AppDetails';
@@ -83,6 +83,7 @@ export default function AppsPage() {
     setAddedName(name);
   };
   const adding = useAddingApps({ load, onAdded: showAdded });
+  const needsToken = useNeedsToken();
   const look = useListLook('apps');
   const order = useListOrder('apps');
   const { bundle, addBundles, forgetBundle } = useWaitingBundles();
@@ -201,7 +202,7 @@ export default function AppsPage() {
   const exportApps = (id: McpFormatId) => {
     const format = getMcpFormat(id);
     const list = chosenApps.length ? chosenApps : apps;
-    download(format.fileName, JSON.stringify(format.export([...list], { proxyBaseUrl: window.location.origin, workspace: getSelectedWorkspace() }), null, 2));
+    download(format.fileName, JSON.stringify(format.export([...list], { proxyBaseUrl: window.location.origin, workspace: getSelectedWorkspace(), needsToken }), null, 2));
   };
 
   const usedBy = (app: AppConfig) => usage && (usage[app.name] ?? []);

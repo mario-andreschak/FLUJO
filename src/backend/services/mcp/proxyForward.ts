@@ -71,6 +71,12 @@ export async function isServerExposed(serverName: string, access: { linkedMachin
   return cfg.exposeAsMcpServer === true || scopes.includes('tools');
 }
 
+/** Whether this is FLUJO's own app, whose tools change FLUJO itself. */
+export async function isFlujoItself(serverName: string): Promise<boolean> {
+  const configs = await mcpService.loadServerConfigs();
+  return Array.isArray(configs) && isBuiltInFlujoServer(configs.find(({ name }) => name === serverName));
+}
+
 /**
  * Forward a `tools/list` to the downstream server. Ensures the server is
  * connected first (mirrors ToolHandler.processMCPNodes), then lists. Throws on

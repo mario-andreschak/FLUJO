@@ -9,6 +9,7 @@ import WhyNotRead from '@/frontend/components/shared/WhyNotRead';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Reading } from '@/frontend/hooks/useReading';
+import { useSearchOf } from '@/frontend/hooks/useSearchOf';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { loadAccounts } from './accounts/accountsApi';
 import DevicesPanel from './accounts/DevicesPanel';
@@ -52,6 +53,7 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
 
 function Accounts({ loaded, reload, reloadPage }: { loaded: Loaded; reload: () => void; reloadPage: () => void }) {
   const { t } = useI18n();
+  const isForTokens = useSearchOf('/settings').get('open') === 'tokens';
   if (loaded.mode === 'off') return <Stack spacing={4}><OwnerSignOut /><TurnOnForm reloadPage={reloadPage} /></Stack>;
   if (!loaded.user) {
     return (
@@ -69,7 +71,9 @@ function Accounts({ loaded, reload, reloadPage }: { loaded: Loaded; reload: () =
       <Stack spacing={2}>
         <SignedInPanel user={loaded.user} />
         <DevicesPanel />
-        <Fold title={t('settings.users.tokens.title')}><TokensPanel tokens={loaded.tokens} loadedAt={loaded.loadedAt} reload={reload} /></Fold>
+        <Fold title={t('settings.users.tokens.title')} defaultOpen={isForTokens}>
+          <TokensPanel tokens={loaded.tokens} loadedAt={loaded.loadedAt} isWanted={isForTokens} reload={reload} />
+        </Fold>
       </Stack>
       <Stack spacing={1}>
         {loaded.teams && (
