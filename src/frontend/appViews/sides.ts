@@ -16,11 +16,13 @@ interface Liked {
   sizes: Record<Side, number>;
   /** Where the last one was put. */
   side: Side;
+  /** How large a new window is. */
+  window: { width: number; height: number };
   /** Apps whose views stay in the talk, because the person brought one back or closed it. */
   inTalk: readonly string[];
 }
 
-const usual: Liked = { sizes: { left: 420, right: 480, top: 300, bottom: 300 }, side: 'right', inTalk: [] };
+const usual: Liked = { sizes: { left: 420, right: 480, top: 300, bottom: 300 }, side: 'right', window: { width: 560, height: 440 }, inTalk: [] };
 
 export const liked = createStore<Liked>(() => {
   const saved = readUiPreference<Partial<Liked>>(LIKED, {});
@@ -34,6 +36,8 @@ const like = (change: Partial<Liked>) => {
 
 export const setSize = (side: Side, size: number): void => like({ sizes: { ...liked.getState().sizes, [side]: Math.round(size) } });
 
+export const likeWindow = (window: Liked['window']): void => like({ window });
+
 const appOf = ({ serverName, uri }: Pick<AppView, 'serverName' | 'uri'>) => `${serverName} ${uri}`;
 
 /** Whether the views of this app go beside the chat by themselves, when they know that place. */
@@ -45,6 +49,10 @@ function likesBeside(view: Pick<AppView, 'serverName' | 'uri'>, likes: boolean):
 /** The tabs of one side of a chat, in their order. */
 export const tabsOf = (views: readonly AppView[], chatId: string | undefined, side: Side): AppView[] =>
   views.filter(view => view.spot === side && view.chatId === chatId);
+
+/** The ones that stand where this one stands. */
+export const neighboursOf = (views: readonly AppView[], { spot, chatId }: AppView): AppView[] =>
+  views.filter(view => view.spot === spot && (!isSide(spot) || view.chatId === chatId));
 
 export const inFront = (tabs: readonly AppView[], side: SideOfChat | undefined): AppView | undefined =>
   tabs.find(({ id }) => id === side?.active) ?? tabs.at(-1);
@@ -61,6 +69,7 @@ export function showOnSide(id: string): void {
   const view = viewOf(id);
   if (view?.chatId !== undefined && isSide(view.spot)) {
     changeSide(view.chatId, view.spot, { active: id, isFolded: false, usedAt: Date.now() });
+    appViews.setState({ onPhone: id });
   }
 }
 
@@ -128,7 +137,7 @@ export function putInOrder(id: string, before?: string): void {
 export function shift(id: string, by: -1 | 1): void {
   const view = viewOf(id);
   if (!view) return;
-  const group = appViews.getState().views.filter(other => other.spot === view.spot && (!isSide(view.spot) || other.chatId === view.chatId));
+  const group = neighboursOf(appViews.getState().views, view);
   const at = group.indexOf(view);
   const other = group[at + by];
   if (!other) return;

@@ -8,14 +8,15 @@ import type { AppView } from './views';
 type Named = Pick<AppView, 'name' | 'serverName' | 'title' | 'uri'> & { number?: number };
 
 /** What the person knows the app of a view by. */
-export function useAppName(): (view: Pick<Named, 'name' | 'serverName'>) => string {
+export function useAppName(): (view: Pick<Named, 'serverName'>) => string {
   const { t } = useI18n();
-  return ({ name, serverName }) => name ?? appNameInWords(serverName, t);
+  return ({ serverName }) => appNameInWords(serverName, t);
 }
 
-/** The same for the view. Among others of its app it also says which one it is. */
+/** What the person knows a view by. Among others of the same name it also says which one it is. */
 export function useViewName(): (view: Named, others?: readonly Named[]) => string {
-  const nameOf = useAppName();
+  const appNameOf = useAppName();
+  const nameOf = (view: Named) => view.name ?? appNameOf(view);
   return (view, others = []) => {
     const name = nameOf(view);
     const alike = others.filter(other => other !== view && nameOf(other) === name);

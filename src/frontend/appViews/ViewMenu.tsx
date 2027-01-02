@@ -14,14 +14,16 @@ import FullscreenRounded from '@mui/icons-material/FullscreenRounded';
 import LayersClearOutlined from '@mui/icons-material/LayersClearOutlined';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import NotesRounded from '@mui/icons-material/NotesRounded';
+import PictureInPictureAltOutlined from '@mui/icons-material/PictureInPictureAltOutlined';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { MenuHeading } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
-import { closeByHand, isSide, putBeside, putInTalk, shift, tabsOf } from './sides';
+import { closeByHand, isSide, neighboursOf, putBeside, putInTalk, shift } from './sides';
 import { useAppViews } from './useAppViews';
 import { useViewName } from './useViewName';
 import { changeView, reloadView, SIDES, type AppView, type Side } from './views';
+import { putInWindow } from './windows';
 
 interface Way {
   key: string;
@@ -45,8 +47,8 @@ export function ViewMenu({ view }: { view: AppView }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const isOpen = anchor !== null;
   const { chatId, spot, result } = view;
-  const neighbours = useAppViews(({ views }) => isSide(spot) ? tabsOf(views, chatId, spot) : []);
-  const at = neighbours.findIndex(other => other.id === view.id);
+  const neighbours = useAppViews(({ views }) => isSide(spot) || spot === 'window' ? neighboursOf(views, view) : []);
+  const at = isSide(spot) ? neighbours.findIndex(other => other.id === view.id) : -1;
   const sides: Way[] = SIDES.map(side => ({
     key: side, label: t(`views.place.${side}`), icon: sideIcons[side], isHere: spot === side, onSelect: () => void putBeside(view.id, { side }),
   }));
@@ -56,8 +58,11 @@ export function ViewMenu({ view }: { view: AppView }) {
   const places: Way[] = [
     ...(result ? [{ key: 'talk', label: t('views.place.talk'), icon: <NotesRounded />, isHere: spot === 'talk', onSelect: () => void putInTalk(view.id) }] : []),
     ...(chatId === undefined ? [] : isPhone ? [beside] : sides),
+    ...(isPhone ? [] : [{
+      key: 'window', label: t('views.place.window'), icon: <PictureInPictureAltOutlined />, isHere: spot === 'window', onSelect: () => void putInWindow(view.id),
+    }]),
   ];
-  const isWhole = isPhone && isSide(spot);
+  const isWhole = isPhone && (isSide(spot) || spot === 'window');
   const actions: Way[] = [
     ...(isWhole ? [] : [{
       key: 'large', label: t(view.isLarge ? 'views.small' : 'views.large'),

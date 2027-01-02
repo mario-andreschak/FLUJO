@@ -52,7 +52,7 @@ const UsageSignal = lazyOptional(() => import(/* webpackChunkName: "beside" */ '
 const ChatNotifier = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
 const PhoneUpkeep = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/phone/PhoneUpkeep'), { name: 'PhoneUpkeep' });
 const LivingViews = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/appViews/LivingViews'), { name: 'LivingViews' });
-const GlobalMcpAppsHost = lazyOptional(() => import(/* webpackChunkName: "beside" */ './mcp/GlobalMcpAppsHost'), { name: 'GlobalMcpAppsHost' });
+const WindowsRow = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/appViews/Windows'), { name: 'WindowsRow' });
 
 interface ErrorBoundaryState {
   failure: { error: unknown } | null;
@@ -167,7 +167,7 @@ function LocalizedAppShell({ children, isHeldBack, hasStartNews }: { children: R
         <AvatarPanelBridge />
         <NotReachedNotice />
         <LookOnly>
-          <PageRoom below={<GlobalMcpAppsHost />}>
+          <PageRoom below={<WindowsRow />}>
             <ChatStoreProvider isNeeded={knowsChats || hasViews}>
               {page}
               <LivingViews />
@@ -215,7 +215,7 @@ function LocalizedAppShell({ children, isHeldBack, hasStartNews }: { children: R
               <WorkspaceElsewhereNotice />
             </>
           )}
-          below={<GlobalMcpAppsHost />}
+          below={<WindowsRow />}
         >
           {!isWorld && <LivingWorldGate />}
           {page}

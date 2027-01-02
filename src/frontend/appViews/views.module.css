@@ -1,6 +1,6 @@
 /* The views that stand in no place go on here. Nothing of them is to be seen, and each keeps the size it had. */
 .waitingRoom {
-  position: fixed;
+  position: absolute;
   width: 0;
   height: 0;
   overflow: hidden;
@@ -74,6 +74,95 @@
   width: var(--last-width, 100%);
   height: var(--last-height, 100%);
   visibility: hidden;
+}
+
+/* Above every page, below everything that asks the person something. */
+.window:not([data-fullscreen]) {
+  position: fixed;
+  z-index: calc(900 + var(--rank));
+  top: var(--y);
+  left: var(--x);
+  width: var(--width);
+  height: var(--height);
+  border: 1px solid var(--strong);
+  border-radius: 12px;
+  box-shadow: 0 10px 36px rgb(20 22 40 / 22%);
+}
+
+.window > .head {
+  border-radius: 12px 12px 0 0;
+  background: var(--side);
+}
+
+.window > .place > div {
+  overflow: hidden;
+  border-radius: 0 0 11px 11px;
+}
+
+/* What is folded keeps its size behind the head, so that no app draws itself anew. */
+.standing[data-folded] {
+  height: auto;
+}
+
+.standing[data-folded] > .head {
+  border-bottom: 0;
+  border-radius: 12px;
+}
+
+.standing[data-folded] > .place {
+  position: absolute;
+  top: 40px;
+  width: 100%;
+  height: calc(var(--height) - 42px);
+  visibility: hidden;
+}
+
+.head[data-pulled] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.handle {
+  position: absolute;
+  z-index: 2;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  touch-action: none;
+}
+
+.handle[data-at^="top"] { top: -5px; }
+.handle[data-at^="bottom"] { bottom: -5px; }
+.handle[data-at$="left"] { left: -5px; }
+.handle[data-at$="right"] { right: -5px; }
+
+.handle:is([data-at="top"], [data-at="bottom"]) {
+  right: 9px;
+  left: 9px;
+  width: auto;
+  height: 9px;
+}
+
+.handle:is([data-at="left"], [data-at="right"]) {
+  top: 9px;
+  bottom: 9px;
+  width: 9px;
+  height: auto;
+}
+
+/* The corner everybody looks for. */
+.handle[data-at="bottom-right"]::after {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 7px;
+  height: 7px;
+  border: solid var(--text-3);
+  border-width: 0 2px 2px 0;
+  content: "";
 }
 
 /* The result is still being read. */
@@ -402,7 +491,7 @@
   display: grid;
   grid-template:
     "top top top" 1fr
-    "left . right" 2fr
+    "left window right" 2fr
     "bottom bottom bottom" 1fr
     / 1fr 1.4fr 1fr;
   gap: 10px;
@@ -437,6 +526,7 @@
 .drops > [data-drop="bottom"] { grid-area: bottom; }
 .drops > [data-drop="left"] { grid-area: left; }
 .drops > [data-drop="right"] { grid-area: right; }
+.drops > [data-drop="window"] { grid-area: window; }
 
 .phoneRow {
   display: flex;

@@ -13,12 +13,14 @@ describe('one frame around every page', () => {
     expect(counting.map(({ file }) => file)).toEqual([]);
   });
 
-  it('lets nothing in a style sheet float over a page', () => {
+  it('lets nothing in a style sheet float over a page, but the views of apps that somebody put there', () => {
     const fixed = styles.flatMap(({ file, text }) =>
       [...text.matchAll(/position:\s*fixed/g)].map(({ index }) => `${file} ${ruleOf(text, index)}`));
     expect(fixed).toEqual([
       'app/globals.css .skip-link',
       expect.stringMatching(/^app\/living-watershed\.css [^{}]*\.living-watershed$/),
+      expect.stringMatching(/^frontend\/appViews\/views\.module\.css [^{}]*\.standing\[data-fullscreen\]$/),
+      expect.stringMatching(/^frontend\/appViews\/views\.module\.css [^{}]*\.window:not\(\[data-fullscreen\]\)$/),
     ]);
   });
 });

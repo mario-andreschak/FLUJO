@@ -78,6 +78,77 @@ test('a view goes on with its clicks and its words wherever the person puts it',
   await shot(page, 'large');
   await page.getByRole('button', { name: 'Exit full screen' }).click();
   await goesOn(page);
+  await choose(page, 'In a window');
+  await wasMoved(page);
+  await expect(app.getByText('Place: pip')).toBeVisible();
+  await shot(page, 'window');
+  await page.getByRole('link', { name: 'Help' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible();
+  await goesOn(page);
+  await shot(page, 'window-on-another-page');
+});
+
+test('windows are pulled over each other, and the one somebody works in comes to the front', async ({ page }) => {
+  test.skip(isPhone(page), 'A phone shows one at a time.');
+  await openChat(page, 'first');
+  for (const number of [1, 2]) {
+    await openCard(page, 0);
+    await expect(appIn(talk(page)).getByText('Shows: ')).toBeVisible();
+    await choose(page, 'In a window');
+    await expect(page.getByText('Shown in a window')).toHaveCount(number);
+  }
+  const [first, second] = [1, 2].map(number => page.getByRole('region', { name: `Boards ${number}` }));
+  const rank = part => part.evaluate(element => Number(getComputedStyle(element).zIndex));
+  await expect.poll(async () => await rank(second) > await rank(first)).toBe(true);
+
+  const before = await first.boundingBox();
+  await pull(page, first.locator('header'), before.x - 100, before.y + 120);
+  await page.mouse.up();
+  await expect.poll(async () => (await first.boundingBox()).x).toBeLessThan(before.x - 300);
+  await expect.poll(async () => await rank(first) > await rank(second)).toBe(true);
+  await shot(page, 'windows');
+
+  const corner = second.getByRole('button', { name: 'Size of the window Boards 2' });
+  const old = await second.boundingBox();
+  await pull(page, corner, old.x + old.width - 80, old.y + old.height - 90);
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await second.boundingBox()).width)).toBeLessThan(old.width - 60);
+
+  await appIn(first).getByLabel('Words').click();
+  await expect.poll(async () => await rank(first) > await rank(second)).toBe(true);
+  await appIn(second).getByLabel('Words').click();
+  await expect.poll(async () => await rank(second) > await rank(first)).toBe(true);
+  await second.getByRole('button', { name: 'Fold away' }).click();
+  await expect.poll(async () => (await second.boundingBox()).height).toBeLessThan(60);
+  await shot(page, 'window-folded');
+});
+
+test('no view beside the chat covers the message box, however large the window is', async ({ page }) => {
+  const phone = isPhone(page);
+  await openChat(page, 'first');
+  await openCard(page, 0);
+  /** Whatever somebody points at inside the box belongs to the box itself. */
+  const isFree = () => page.locator('[data-tour="chat-input"]').evaluate(box => {
+    const { top, left, right, bottom, width, height } = box.getBoundingClientRect();
+    const points = [0.03, 0.25, 0.5, 0.75, 0.97].flatMap(x => [0.15, 0.5, 0.85].map(y => document.elementFromPoint(left + width * x, top + height * y)));
+    return top >= 0 && left >= 0 && Math.floor(right) <= innerWidth && Math.floor(bottom) <= innerHeight
+      && width > 250 && points.every(element => box.contains(element));
+  });
+  const sizes = phone ? [[390, 844], [360, 640], [320, 568]] : [[1920, 1080], [1280, 720], [1024, 768], [900, 600], [768, 1024], [640, 700]];
+  for (const place of phone ? ['Beside the chat'] : ['On the right', 'Below the talk', 'On the left', 'Above the talk']) {
+    await choose(page, place);
+    if (phone) await page.getByRole('button', { name: 'Back', exact: true }).click();
+    for (const isFolded of phone ? [false] : [false, true]) {
+      if (isFolded) await page.getByRole('button', { name: 'Fold away' }).click();
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(isFree, { message: `${place}, ${isFolded ? 'folded' : 'open'}, ${width} x ${height}` }).toBe(true);
+        if (isFolded || phone) await shot(page, `box-${place.split(' ').pop()}-${width}`);
+      }
+      await page.setViewportSize({ width: sizes[phone ? 0 : 1][0], height: sizes[phone ? 0 : 1][1] });
+      if (isFolded) await page.getByRole('button', { name: 'Open again' }).click();
+    }
+  }
 });
 
 test('tabs are pulled to another side and edges are pulled, across the page of an app too', async ({ page }) => {

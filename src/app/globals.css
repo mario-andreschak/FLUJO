@@ -51,13 +51,9 @@
   --page-left: 0px;
   --strip-top: 0px;
   --strip-bottom: 0px;
-  --page-top: calc(var(--strip-top) + var(--global-mcp-dock-top));
-  --page-bottom: calc(var(--strip-bottom) + var(--global-mcp-dock-bottom));
+  --page-top: var(--strip-top);
+  --page-bottom: var(--strip-bottom);
   --page-height: calc(100dvh - var(--page-top) - var(--page-bottom));
-  --global-mcp-dock-left: 0px;
-  --global-mcp-dock-right: 0px;
-  --global-mcp-dock-top: 0px;
-  --global-mcp-dock-bottom: 0px;
 }
 
 :root.dark-theme {

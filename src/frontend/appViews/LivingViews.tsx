@@ -11,16 +11,19 @@ import type { McpAppFrameHandle } from '@/frontend/components/Chat/McpAppFrame';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { boxes, goesOnWhenMoved, openWaitingRoom } from './boxes';
 import { keepOverReload } from './keep';
+import { foldOnPhone } from './PhoneViews';
 import { isSide, putBeside, putInTalk, settleByItself } from './sides';
 import { useAppViews } from './useAppViews';
 import { useNewestResult } from './useNewestResult';
 import { useViewName } from './useViewName';
 import { appViews, changeView, closeView, holdFrame, restView, viewOf, viewsKeptRunning, viewsToRest, type AppView } from './views';
 import styles from './views.module.css';
+import { Windows } from './Windows';
+import { putInWindow } from './windows';
 
 /** What fits the place of a view. The app is told the one it knows that comes closest. */
 const modeOf = ({ spot, isLarge }: Pick<AppView, 'spot' | 'isLarge'>, isPhone: boolean): McpUiDisplayMode => {
-  if (isLarge || isPhone && isSide(spot)) return 'fullscreen';
+  if (isLarge || isPhone && (isSide(spot) || spot === 'window')) return 'fullscreen';
   return spot === 'talk' || spot === 'page' ? 'inline' : 'pip';
 };
 
@@ -63,10 +66,13 @@ function LivingView({ view, isPhone }: { view: AppView; isPhone: boolean }) {
         return true;
       }}
       onRequestDisplayMode={async mode => {
+        const { spot, chatId } = viewOf(id) ?? view;
+        const isInFlow = spot === 'talk' || spot === 'page';
         if (mode === 'fullscreen') changeView(id, { isLarge: true });
-        else if (mode === 'pip' && !isSide(viewOf(id)?.spot ?? 'page')) await putBeside(id);
-        else if (mode === 'pip') changeView(id, { isLarge: false });
-        else await putInTalk(id);
+        else if (mode === 'inline') await putInTalk(id);
+        else if (!isInFlow) changeView(id, { isLarge: false });
+        else if (chatId === undefined) await putInWindow(id);
+        else await putBeside(id);
         return modeOf(viewOf(id) ?? view, isPhone);
       }}
       onRequestClose={() => void closeView(id)}
@@ -96,6 +102,7 @@ export default function LivingViews() {
   const all = useStore(boxes);
   useLayoutEffect(() => openWaitingRoom(room.current!), []);
   useEffect(keepOverReload, []);
+  useEffect(() => foldOnPhone, [isPhone]);
   useEffect(() => appViews.subscribe(state => viewsToRest(state, viewsKeptRunning()).forEach(id => void restView(id))), []);
   return (
     <>
@@ -106,6 +113,7 @@ export default function LivingViews() {
         return box && isReady && (box.isPlaced || goesOnWhenMoved())
           && createPortal(<LivingView key={box.life} view={view} isPhone={isPhone} />, box.element, view.id);
       })}
+      <Windows />
       {following.map(view => <Following key={`${view.id} ${view.chatId}`} view={view} chatId={view.chatId!} />)}
     </>
   );

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
+import { openInWindow } from '@/frontend/appViews/windows';
 import { appNamed, isInTrouble, nameOfApp, stateOf, type AppConfig } from '@/frontend/components/mcp/page/appFacts';
 import { useApps } from '@/frontend/components/mcp/page/useApps';
 import { useWhyBroken } from '@/frontend/components/mcp/page/useWhyBroken';
@@ -10,7 +11,6 @@ import { Field, Found, ItemRow, LongList, MoreMenu, QuietButton, Section, Sheet,
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import { personasService, type PersonaAppChange, type PersonaAppChoice } from '@/frontend/services/personas';
-import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
 import { wordSearch } from '@/utils/shared/wordSearch';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { PersonaAppGrant } from '@/shared/types/enduringAgent';
@@ -85,7 +85,7 @@ export default function Apps({ opened }: { opened?: string }) {
   });
   const open = (grant: PersonaAppGrant, { name, uri }: McpDiscoveredApp) => act(async () => {
     const app = await personasService.authorizeAppLaunch(id, grant.id, uri);
-    emitLaunchGlobalMcpApp({ serverName: app.mcpServerName, name, uri: app.uri });
+    openInWindow({ serverName: app.mcpServerName, name, uri: app.uri });
   });
 
   return (

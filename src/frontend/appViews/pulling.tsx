@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Box } from '@mui/material';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
+import styles from './views.module.css';
 
 export interface FloatingRect {
   x: number;
@@ -26,23 +27,6 @@ const clamp = (value: number, min: number, max: number): number => (
 );
 
 const ZERO_OFFSET = { x: 0, y: 0 };
-
-/**
- * #371: clamp a dragged panel so the WHOLE panel stays inside the viewport
- * whenever it fits. Keeping only a sliver on screen (the previous behaviour)
- * pushed the resize handles past the viewport edge, which left the app stuck:
- * it could no longer be resized and barely be moved.
- */
-export function clampFloatingPosition(
-  position: { x: number; y: number },
-  size: { width: number; height: number },
-  bounds: { width: number; height: number },
-): { x: number; y: number } {
-  return {
-    x: clamp(position.x, 0, Math.max(0, bounds.width - size.width)),
-    y: clamp(position.y, 0, Math.max(0, bounds.height - size.height)),
-  };
-}
 
 export function resizeFloatingRect(
   start: FloatingRect,
@@ -81,6 +65,7 @@ export function resizeFloatingRect(
   return { x, y, width, height };
 }
 
+/** The whole of it stays in sight whenever it fits, so that its edges can always be reached (#371). */
 export function constrainFloatingRect(
   rect: FloatingRect,
   bounds: { width: number; height: number },
@@ -286,60 +271,28 @@ export const PointerDragShield: React.FC<{
   />
 ) : null;
 
-const HANDLE_STYLES: Record<ResizeDirection, Record<string, unknown>> = {
-  top: { top: -3, left: 10, right: 10, height: 8 },
-  right: { right: -3, top: 10, bottom: 10, width: 8 },
-  bottom: { bottom: -3, left: 10, right: 10, height: 8 },
-  left: { left: -3, top: 10, bottom: 10, width: 8 },
-  'top-left': { top: -3, left: -3, width: 14, height: 14 },
-  'top-right': { top: -3, right: -3, width: 14, height: 14 },
-  'bottom-left': { bottom: -3, left: -3, width: 14, height: 14 },
-  'bottom-right': { bottom: -3, right: -3, width: 14, height: 14 },
-};
+const CORNERS: readonly ResizeDirection[] = ['top', 'right', 'bottom', 'left', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
-const RESIZE_DIRECTIONS = Object.keys(HANDLE_STYLES) as ResizeDirection[];
-
-export const FloatingResizeHandles: React.FC<{
+/** All edges and corners of a window can be pulled. The keyboard has the corner at the bottom right. */
+export function ResizeHandles({ label, onPull, onKeyDown }: {
   label: string;
-  onResizeStart: (
-    event: React.PointerEvent<HTMLElement>,
-    direction: ResizeDirection,
-    cursor: React.CSSProperties['cursor'],
-  ) => void;
-}> = ({ label, onResizeStart }) => (
-  <>
-    {RESIZE_DIRECTIONS.map((direction) => {
-      const cursor = cursorForDirection(direction);
-      return (
-        <Box
-          key={direction}
-          component="span"
-          role="separator"
-          aria-label={`${label} (${direction})`}
-          onPointerDown={(event) => onResizeStart(event, direction, cursor)}
-          sx={{
-            position: 'absolute',
-            zIndex: 8,
-            cursor,
-            touchAction: 'none',
-            ...HANDLE_STYLES[direction],
-            ...(direction === 'bottom-right' ? {
-              '&::after': {
-                content: '""',
-                position: 'absolute',
-                right: 3,
-                bottom: 3,
-                width: 7,
-                height: 7,
-                borderRight: 2,
-                borderBottom: 2,
-                borderColor: 'text.secondary',
-                opacity: 0.7,
-              },
-            } : {}),
-          }}
-        />
-      );
-    })}
-  </>
-);
+  onPull: (event: React.PointerEvent<HTMLElement>, direction: ResizeDirection, cursor: React.CSSProperties['cursor']) => void;
+  onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
+}) {
+  return CORNERS.map(direction => {
+    const cursor = cursorForDirection(direction);
+    const forKeys = direction === 'bottom-right' ? { type: 'button' as const, 'aria-label': label, onKeyDown } : undefined;
+    const Handle = forKeys ? 'button' : 'span';
+    return (
+      <Handle
+        key={direction}
+        {...forKeys}
+        aria-hidden={forKeys ? undefined : true}
+        className={styles.handle}
+        data-at={direction}
+        style={{ cursor }}
+        onPointerDown={(event: React.PointerEvent<HTMLElement>) => onPull(event, direction, cursor)}
+      />
+    );
+  });
+}

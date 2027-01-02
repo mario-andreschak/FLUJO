@@ -1,9 +1,9 @@
 'use client';
 
-import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import FullscreenExitRounded from '@mui/icons-material/FullscreenExitRounded';
 import { IconButton, Tooltip } from '@mui/material';
-import { useFixedOriginOffset } from '@/frontend/components/Chat/floatingPanel';
+import { useFixedOriginOffset } from './pulling';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { CutText, Face, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -34,20 +34,32 @@ function useKeepsSize(frame: RefObject<HTMLElement | null>, isShown: boolean) {
  * A view in its place, with a head that names it and holds its menu. Large it covers the page from where it stands. All of
  * this is only said in CSS, so the app in it goes on.
  */
-export function StandingView({ id, view, name: asNamed, isShown = true, onPhone, hasHead = true, fills = true, buttons, className, style }: {
+export function StandingView({
+  id, view, name: asNamed, isShown = true, isFolded = false, onPhone, hasHead = true, fills = true, grip, buttons, last, className, style, onUse, onPullHead, children,
+}: {
   id?: string;
   view: AppView;
   name?: string;
   isShown?: boolean;
+  /** Only its head is to be seen. */
+  isFolded?: boolean;
   /** It has the whole screen of a phone, with the tabs of these views. */
   onPhone?: readonly AppView[];
   /** False where something else names it, such as its tab. Large it always has one. */
   hasHead?: boolean;
   /** The place says how large it is. Otherwise it is as high as the app asks for. */
   fills?: boolean;
+  /** In the head, in front of everything. */
+  grip?: ReactNode;
   buttons?: ReactNode;
+  /** In the head, behind the menu. */
+  last?: ReactNode;
   className?: string;
   style?: CSSProperties;
+  /** Somebody uses it, with the pointer or the keyboard. */
+  onUse?: () => void;
+  onPullHead?: (event: PointerEvent<HTMLElement>) => void;
+  children?: ReactNode;
 }) {
   const { t } = useI18n();
   const nameOf = useViewName();
@@ -60,7 +72,7 @@ export function StandingView({ id, view, name: asNamed, isShown = true, onPhone,
   useCoversPage(covers, onPhone ? foldOnPhone : makeSmall);
   useIsAlone(frame, covers);
   const origin = useFixedOriginOffset(frame, covers);
-  useKeepsSize(frame, isShown && !covers);
+  useKeepsSize(frame, isShown && !isFolded && !covers);
   return (
     <section
       ref={frame}
@@ -69,19 +81,24 @@ export function StandingView({ id, view, name: asNamed, isShown = true, onPhone,
       className={className ? `${styles.standing} ${className}` : styles.standing}
       data-fills={fills || undefined}
       data-away={!isShown || undefined}
+      data-folded={isFolded && !isLarge || undefined}
       data-fullscreen={covers || undefined}
       style={covers ? { ...style, left: -origin.x, top: -origin.y } : style}
+      onPointerDownCapture={onUse}
+      onFocusCapture={onUse}
       {...(covers ? { role: 'dialog', 'aria-modal': true, tabIndex: -1 } : {})}
     >
       {onPhone && isShown && <PhoneBar tabs={onPhone} shown={view} />}
       {(hasHead && !onPhone || isLarge) && (
-        <header className={styles.head}>
+        <header className={styles.head} onPointerDown={isLarge ? undefined : onPullHead} data-pulled={onPullHead !== undefined && !isLarge || undefined}>
+          {!isLarge && grip}
           <Tooltip title={t('chat.app.sandboxHelp')}><span><Face name={appNameOf(view)} isThing size={22} /></span></Tooltip>
           <CutText className={styles.name}>{name}</CutText>
           {isLarge
             ? <IconButton size="small" aria-label={t('views.small')} onClick={makeSmall}><FullscreenExitRounded fontSize="small" /></IconButton>
             : buttons}
           <ViewMenu view={view} />
+          {last}
         </header>
       )}
       {view.news && (
@@ -91,7 +108,8 @@ export function StandingView({ id, view, name: asNamed, isShown = true, onPhone,
         </div>
       )}
       {isShown && view.result && !view.shown && <div className={styles.coming}><Spinner /></div>}
-      <ViewPlace view={view.id} isShown={isShown} />
+      <ViewPlace view={view.id} isShown={isShown && (!isFolded || isLarge)} />
+      {children}
     </section>
   );
 }

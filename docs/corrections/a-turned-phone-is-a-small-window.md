@@ -6,4 +6,4 @@ window to itself is asked with `useIsSmallWindow`
 (`src/frontend/hooks/useIsSmallWindow.ts`): narrow or low, never width alone.
 
 Enforced by:
-- `__tests__/frontend/components/GlobalMcpAppsHost.test.tsx`
+- `__tests__/chat/everydayViewsFurther.test.tsx`

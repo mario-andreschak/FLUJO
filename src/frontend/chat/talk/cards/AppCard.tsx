@@ -5,11 +5,12 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import FullscreenRounded from '@mui/icons-material/FullscreenRounded';
 import { IconButton } from '@mui/material';
 import { arriveInCard, isOfMessage, openInTalk, viewOfResult } from '@/frontend/appViews/results';
-import { isSide, putBeside, showOnSide } from '@/frontend/appViews/sides';
+import { putBeside, showOnSide } from '@/frontend/appViews/sides';
 import { StandingView } from '@/frontend/appViews/StandingView';
 import { useAppViews } from '@/frontend/appViews/useAppViews';
 import { useViewName } from '@/frontend/appViews/useViewName';
 import { changeView, closeView } from '@/frontend/appViews/views';
+import { showWindow } from '@/frontend/appViews/windows';
 import { CutText, Face, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -69,10 +70,10 @@ export function AppCard({ chatId, message, step, isNew }: {
     <div className={`${styles.app} ${styles.appLine}`} role="group" aria-label={name}>
       <Face name={name} isThing size={22} />
       <CutText className={styles.appName}>{name}</CutText>
-      {view && isSide(view.spot) ? (
+      {view ? (
         <>
-          <span className={styles.side}>{t('views.shown.beside')}</span>
-          <QuietButton size="small" onClick={() => showOnSide(view.id)}>{t('views.show')}</QuietButton>
+          <span className={styles.side}>{t(view.spot === 'window' ? 'views.shown.window' : 'views.shown.beside')}</span>
+          <QuietButton size="small" onClick={() => view.spot === 'window' ? showWindow(view.id) : showOnSide(view.id)}>{t('views.show')}</QuietButton>
         </>
       ) : <QuietButton size="small" onClick={() => openInTalk(asked)}>{t('views.open')}</QuietButton>}
     </div>

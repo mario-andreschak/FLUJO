@@ -4,101 +4,13 @@
  */
 import '../helpers/pageBesideServer';
 import { playedApps } from '../helpers/playedAppPage';
+import {
+  asksBefore, boardOf, cannotMoveAlive, choose, goesOn, letShow, noPages, openChat, pagesInSight, shown, sideOf, sides, stage, views, workIn,
+} from '../helpers/viewsStage';
 import { randomUUID } from 'node:crypto';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { StorageKey } from '@/shared/types/storage';
-import { startBoardsApp } from '../../e2e/support/boardsApp.mjs';
-import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
-import { buttonOf, found, openApp, openBrowser, press } from '../helpers/wholeApp';
-
-/** Every row works in a chat of its own. */
-let chat = '';
-let rows = 0;
-let flujo: RealChatServer;
-let boards: Awaited<ReturnType<typeof startBoardsApp>>;
-/** A browser that moves a page alive has this. */
-type Movable = { moveBefore?: (node: Node, before: Node | null) => void };
-
-beforeAll(async () => {
-  flujo = await RealChatServer.start();
-  boards = await startBoardsApp();
-  const { mcpService } = require('@/frontend/services/mcp') as typeof import('@/frontend/services/mcp');
-  expect(await mcpService.createServerConfig({
-    name: 'Boards', transport: 'streamable', serverUrl: boards.url, headers: {}, env: {}, disabled: false, enableMcpApps: true,
-    rootPath: '', _buildCommand: '', _installCommand: '',
-  })).toMatchObject({ success: true });
-});
-const sides = () => require('@/frontend/appViews/sides') as typeof import('@/frontend/appViews/sides');
-/** The choice in the settings that no view opens by itself. */
-const asksBefore = (requireAppLaunchClick: boolean) => flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend')
-  .saveItem(StorageKey.SPEECH_SETTINGS, { mcp: { requireAppLaunchClick } });
-beforeEach(async () => {
-  await asksBefore(false);
-  chat = `boards-${rows += 1}`;
-  openBrowser();
-  window.sessionStorage.clear();
-  const { liked } = sides();
-  liked.setState(liked.getInitialState(), true);
-  (Element.prototype as Movable).moveBefore = function (this: Element, node, before) { this.insertBefore(node, before); };
-  Object.assign(playedApps, { modes: ['inline', 'pip', 'fullscreen'], stop: async () => {} });
-  flujo.ai.thinks = true;
-});
-afterEach(async () => {
-  cleanup();
-  const { appViews, closeView } = require('@/frontend/appViews/views') as typeof import('@/frontend/appViews/views');
-  await Promise.all(appViews.getState().views.map(({ id }) => closeView(id)));
-  appViews.setState({ sides: {} });
-  expect(playedApps.running.size).toBe(0);
-  flujo.ai.finishAll();
-  await flujo.rest();
-  const list = await flujo.api().list({});
-  const chats = [...Object.values(list.groups).flat(), ...list.rows].map(({ id }) => id);
-  if (chats.length) await flujo.api().deleteChats(chats);
-});
-afterAll(async () => {
-  await boards.close();
-  await flujo.close();
-});
-
-const setup = { answerer: { kind: 'ai' as const, id: 'played', name: 'played' }, apps: [{ server: 'Boards' }], level: 'never' as const };
-/** The AI shows a board of this topic in the chat. */
-async function letShow(topic: string, chatId = chat): Promise<void> {
-  const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>('backend/execution/flow/handlers/toolNamespace');
-  const text = `Please show ${topic}`;
-  await flujo.api().sendMessage(chatId, { clientId: `${chatId}-${topic}`, text, when: 'now', setup });
-  await flujo.ai.goOn(text, [{ name: encodeToolName('Boards', 'show_board'), args: { topic } }]);
-  await flujo.ai.goOn(`${topic}, number`, `Here is ${topic}.`);
-  await flujo.rest();
-}
-const openChat = () => openApp(`/chat?conversation=${chat}`);
-const app = (words: RegExp | string = /./) => found(
-  () => screen.queryAllByTestId('app').find(page => within(page).queryByText(typeof words === 'string' ? `Shows ${words}` : words)),
-  `the app that shows ${words}`,
-);
-const boardOf = (topic: string) => app(new RegExp(`^Shows ${topic}`));
-const shown = () => found(() => screen.queryAllByTestId('app').find(page => !page.closest('[data-away], [inert]')), 'an app in sight');
-const sideOf = (page: HTMLElement) => page.closest<HTMLElement>('[data-side]')?.dataset.side;
-const workIn = (page: HTMLElement) => {
-  fireEvent.click(within(page).getByRole('button', { name: /^Clicked/ }));
-  fireEvent.change(within(page).getByLabelText('Words'), { target: { value: 'milk and bread' } });
-};
-const goesOn = (page: HTMLElement) => {
-  expect(within(page).getByRole('button', { name: /^Clicked/ })).toHaveTextContent('Clicked 1 times');
-  expect(within(page).getByLabelText('Words')).toHaveValue('milk and bread');
-};
-const choose = async (entry: string) => {
-  const view = await shown();
-  fireEvent.click(await found(
-    () => within((view.closest<HTMLElement>('[data-side]') ?? view.closest<HTMLElement>('section'))!)
-      .queryAllByRole('button', { name: /^More for / })[0],
-    'the menu of the view',
-  ));
-  fireEvent.click(await found(
-    () => ['menuitem', 'menuitemradio'].flatMap(role => screen.queryAllByRole(role, { name: entry }))[0],
-    `the entry "${entry}"`,
-  ));
-};
+import { buttonOf, found, press } from '../helpers/wholeApp';
 
 describe('a view around the chat', () => {
   it('goes on with what the person did in it wherever they put it, and its card says where it is', async () => {
@@ -131,7 +43,7 @@ describe('a view around the chat', () => {
     expect(sideOf(await boardOf('Beta'))).toBeUndefined();
 
     await press('Hide');
-    await waitUntil(() => screen.queryAllByTestId('app').length === 0, { waitingFor: 'the view to close' });
+    await noPages();
     await asksBefore(true);
     await openChat();
     await letShow('Gamma');
@@ -178,8 +90,8 @@ describe('a view around the chat', () => {
     fireEvent.click((await found(() => screen.queryAllByRole('button', { name: 'Open' })[1], 'the second card')));
     await choose('On the right');
     const page = await boardOf('Beta');
-    const { previewId } = await flujo.api().previewGoBack(chat, `${chat}-Beta`);
-    await flujo.api().goBack(chat, `${chat}-Beta`, previewId, 'chat-only', randomUUID());
+    const { previewId } = await stage.flujo.api().previewGoBack(stage.chat, `${stage.chat}-Beta`);
+    await stage.flujo.api().goBack(stage.chat, `${stage.chat}-Beta`, previewId, 'chat-only', randomUUID());
     expect(await boardOf('Alpha')).toBe(page);
   });
 
@@ -194,8 +106,8 @@ describe('a view around the chat', () => {
     workIn(page);
     fireEvent.click(within(page).getByRole('button', { name: 'Tell it' }));
     fireEvent.click(within(page).getByRole('button', { name: 'Say it' }));
-    await waitUntil(() => flujo.ai.isThinkingAbout('board says: milk and bread'), { waitingFor: 'the AI to hear the app' });
-    expect(flujo.ai.told.at(-1)).toContain('board knows: milk and bread');
+    await waitUntil(() => stage.flujo.ai.isThinkingAbout('board says: milk and bread'), { waitingFor: 'the AI to hear the app' });
+    expect(stage.flujo.ai.told.at(-1)).toContain('board knows: milk and bread');
     expect(box).toHaveValue('Half of a long question');
   });
 
@@ -204,12 +116,12 @@ describe('a view around the chat', () => {
     await openChat();
     await press('Open');
     await shown();
-    await flujo.api().sendMessage(chat, { clientId: 'long', text: 'Write a lot', when: 'now' });
-    await flujo.ai.begin('Write a lot', 'The first word ');
+    await stage.flujo.api().sendMessage(stage.chat, { clientId: 'long', text: 'Write a lot', when: 'now' });
+    await stage.flujo.ai.begin('Write a lot', 'The first word ');
     await found(() => screen.queryByText(/The first word/), 'the first word');
     const before = playedApps.painted;
     for (const word of ['two', 'three', 'four']) {
-      await flujo.ai.begin('Write a lot', `${word} `);
+      await stage.flujo.ai.begin('Write a lot', `${word} `);
       await found(() => screen.queryByText(new RegExp(word)), word);
     }
     expect(playedApps.painted).toBe(before);
@@ -228,8 +140,8 @@ describe('several views on one side', () => {
     for (const { id } of viewsNow()) await sides().putBeside(id, { side: 'right' });
     await waitUntil(() => screen.queryAllByRole('tab').length === 2, { waitingFor: 'two tabs' });
   };
-  const viewsNow = () => (require('@/frontend/appViews/views') as typeof import('@/frontend/appViews/views')).appViews.getState().views;
-  const inSight = () => screen.getAllByTestId('app').filter(page => !page.closest('[data-away]')).map(page => page.textContent!.match(/Shows (\w+)/)![1]);
+  const viewsNow = () => views().appViews.getState().views;
+  const inSight = () => pagesInSight().map(page => page.textContent!.match(/Shows (\w+)/)![1]);
 
   it('are tabs that the usual keys reach, and none of them starts again', async () => {
     await two();
@@ -262,24 +174,24 @@ describe('several views on one side', () => {
     await press('Open again');
     expect(inSight()).toEqual(['Beta']);
     await choose('Close all views here');
-    await waitUntil(() => screen.queryAllByTestId('app').length === 0, { waitingFor: 'no view' });
+    await noPages();
   });
 });
 
 describe('what stays and what goes', () => {
   it('another chat has its own views, and the first ones go on meanwhile', async () => {
     await letShow('Alpha');
-    await letShow('Elsewhere', `${chat}-other`);
+    await letShow('Elsewhere', `${stage.chat}-other`);
     await openChat();
     await press('Open');
     await choose('On the right');
     const page = await boardOf('Alpha');
     workIn(page);
-    fireEvent.click(await found(() => document.querySelector<HTMLElement>(`[data-chat="${chat}-other"] a`), 'the other chat in the list'));
+    fireEvent.click(await found(() => document.querySelector<HTMLElement>(`[data-chat="${stage.chat}-other"] a`), 'the other chat in the list'));
     await found(() => screen.queryByText('Here is Elsewhere.'), 'the other chat');
     expect(screen.queryByRole('tab')).toBeNull();
     expect(playedApps.running.size).toBe(1);
-    fireEvent.click(await found(() => document.querySelector<HTMLElement>(`[data-chat="${chat}"] a`), 'the first chat in the list'));
+    fireEvent.click(await found(() => document.querySelector<HTMLElement>(`[data-chat="${stage.chat}"] a`), 'the first chat in the list'));
     await found(() => screen.queryByRole('tab'), 'the tab of the view');
     expect(await boardOf('Alpha')).toBe(page);
     goesOn(page);
@@ -295,7 +207,7 @@ describe('what stays and what goes', () => {
     fireEvent.keyDown(edge, { key: 'ArrowUp' });
     await waitUntil(() => Number(edge.getAttribute('aria-valuenow')) === before + 24, { waitingFor: 'the side to grow' });
     cleanup();
-    await flujo.restart();
+    await stage.flujo.restart();
     playedApps.running.clear();
     await openChat();
     expect(sideOf(await boardOf('Alpha'))).toBe('bottom');
@@ -320,7 +232,7 @@ describe('what stays and what goes', () => {
   });
 
   it('in a browser that cannot move a page alive the app puts away its work, and begins again with the same result', async () => {
-    delete (Element.prototype as Movable).moveBefore;
+    cannotMoveAlive();
     await letShow('Alpha');
     await openChat();
     await press('Open');

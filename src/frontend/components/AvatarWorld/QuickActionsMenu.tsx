@@ -28,16 +28,10 @@ import {
   useMcpAppsDiscovery,
   type McpDiscoveredApp,
 } from '@/frontend/components/mcp/useMcpAppsDiscovery';
-import {
-  emitLaunchGlobalMcpApp,
-  type GlobalMcpAppLaunchRequest,
-} from '@/frontend/utils/quickActions';
-import { createLogger } from '@/utils/logger';
+import { openInWindow } from '@/frontend/appViews/windows';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { Reason } from '@/frontend/components/ui';
-
-const log = createLogger('frontend/components/AvatarWorld/QuickActionsMenu');
 
 export interface QuickActionsMenuProps {
   /** Navigation-owned, interception-aware push. */
@@ -54,9 +48,9 @@ type QuickActionsView = 'root' | 'mcp';
  *
  * This component owns placement and interaction only. Everything it triggers is
  * delegated to the flows that already exist: chat creation happens in `Chat`
- * through `createNewConversation`; apps are handed to the persistent app-shell
- * host. Selecting a linked tool starts/focuses its app — it never invokes the
- * tool and never enters Tool Tester.
+ * through `createNewConversation`; apps open in a window above every page.
+ * Selecting a linked tool starts/focuses its app — it never invokes the tool
+ * and never enters Tool Tester.
  */
 export default function QuickActionsMenu({
   onNavigate,
@@ -125,10 +119,7 @@ export default function QuickActionsMenu({
 
   const handleNewChat = () => runAction(() => onNavigate(chatAddress()));
 
-  const handleMcpTarget = (request: GlobalMcpAppLaunchRequest) => runAction(() => {
-    log.debug('Quick action: starting MCP App in global surface', request);
-    emitLaunchGlobalMcpApp(request);
-  });
+  const handleMcpTarget = (app: Parameters<typeof openInWindow>[0]) => runAction(() => openInWindow(app));
 
   const openToolsMenu = (
     anchor: HTMLElement,

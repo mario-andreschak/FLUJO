@@ -7,8 +7,8 @@ type Kept = Omit<AppView, 'shown' | 'news' | 'hasNews' | 'isLarge' | 'isResting'
 
 const KEPT = 'flujo-open-views';
 
-const keep = ({ id, serverName, uri, name, number, title, beganIn, chatId, spot, result, since }: AppView): Kept =>
-  ({ id, serverName, uri, name, number, title, beganIn, chatId, spot, result, since });
+const keep = ({ id, serverName, uri, name, number, title, beganIn, chatId, spot, window, result, since }: AppView): Kept =>
+  ({ id, serverName, uri, name, number, title, beganIn, chatId, spot, window, result, since });
 
 function read(): { views: Kept[]; sides: AppViews['sides'] } | undefined {
   try {
@@ -19,7 +19,7 @@ function read(): { views: Kept[]; sides: AppViews['sides'] } | undefined {
 }
 
 function write({ views, sides }: AppViews): void {
-  const kept = views.filter(({ spot }) => isSide(spot));
+  const kept = views.filter(({ spot }) => isSide(spot) || spot === 'window');
   const chats = new Set(kept.map(({ chatId }) => chatId));
   const text = JSON.stringify({ views: kept.map(keep), sides: Object.fromEntries(Object.entries(sides).filter(([chat]) => chats.has(chat))) });
   try {
@@ -30,7 +30,7 @@ function write({ views, sides }: AppViews): void {
   }
 }
 
-/** A reload of the page ends no view around a chat. Each stands where it stood, and begins again with what it showed. */
+/** A reload of the page ends no view around a chat and none in a window. Each stands where it stood, and begins again with what it showed. */
 export function keepOverReload(): () => void {
   const kept = read();
   if (kept) {

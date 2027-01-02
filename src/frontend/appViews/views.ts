@@ -8,8 +8,20 @@ import { beginAnew, dropBox, goesOnWhenMoved, makeBox } from './boxes';
 export const SIDES = ['left', 'right', 'top', 'bottom'] as const;
 export type Side = (typeof SIDES)[number];
 
-/** `talk`: in the card of its message. `page`: on the page of its app. */
-export type ViewSpot = 'talk' | 'page' | Side;
+/** `talk`: in the card of its message. `page`: on the page of its app. `window`: above every page. */
+export type ViewSpot = 'talk' | 'page' | 'window' | Side;
+
+/** Where the window of a view is, and how large. */
+export interface WindowOfView {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Only its title is to be seen. */
+  isFolded?: boolean;
+  /** The highest is in front. */
+  level: number;
+}
 
 /** The call of a tool that a view shows. */
 export interface ShownCall {
@@ -50,6 +62,7 @@ export interface AppView extends ShownResult {
   /** The chat it talks to. */
   chatId?: string;
   spot: ViewSpot;
+  window?: WindowOfView;
   /** The part of a page that opened it. It goes with that part as long as it stands there. */
   heldBy?: string;
   /** It covers the page, without leaving its place. */
@@ -65,7 +78,7 @@ export interface AppView extends ShownResult {
   lookedAt: number;
 }
 
-export type NewView = Pick<AppView, 'serverName' | 'uri' | 'name' | 'beganIn' | 'chatId' | 'spot' | 'heldBy' | 'isLarge' | 'cameByItself'> & ShownResult;
+export type NewView = Pick<AppView, 'serverName' | 'uri' | 'name' | 'beganIn' | 'chatId' | 'spot' | 'window' | 'heldBy' | 'isLarge' | 'cameByItself'> & ShownResult;
 
 /** How the views of one side of a chat stand. */
 export interface SideOfChat {
@@ -91,6 +104,8 @@ export interface AppViews {
   sides: Readonly<Record<string, SidesOfChat>>;
   /** The one that has the whole screen of a phone. */
   onPhone?: string;
+  /** The chat on this page. */
+  chatOnPage?: string;
 }
 
 /** All views of this window, on every page of it. */

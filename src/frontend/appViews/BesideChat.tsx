@@ -2,19 +2,20 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { useStore } from 'zustand';
-import { PointerDragShield, usePointerDrag } from '@/frontend/components/Chat/floatingPanel';
+import { PointerDragShield, usePointerDrag } from './pulling';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { DropPlaces, dropAt, type Drop } from './DropPlaces';
 import { fitSides, LEAST, type Fitted } from './fit';
-import { PhoneRow } from './PhoneViews';
+import { PhoneRow, viewsOnPhone } from './PhoneViews';
 import { panelId, SideBar } from './SideBar';
 import { inFront, isSide, liked, putBeside, putInOrder, setSize, tabsOf } from './sides';
 import { StandingView } from './StandingView';
 import { useAppViews } from './useAppViews';
 import { useViewName } from './useViewName';
-import { SIDES, type AppView, type Side, type SideOfChat } from './views';
+import { appViews, SIDES, type AppView, type Side, type SideOfChat } from './views';
 import styles from './views.module.css';
+import { putInWindow } from './windows';
 
 const KEY_STEP = 24;
 const none = {};
@@ -141,17 +142,21 @@ export function BesideChat({ chatId, className, children, ...center }: {
   const isPhone = useIsSmallWindow();
   const views = useAppViews(all => all.views.filter(({ spot }) => isSide(spot)));
   const ofChat = useAppViews(({ sides }) => sides[chatId]) ?? none as Partial<Record<Side, SideOfChat>>;
+  const onPhone = useAppViews(all => viewsOnPhone({ ...all, chatOnPage: chatId }));
   const shownOnPhone = useAppViews(({ onPhone }) => onPhone);
   const sizes = useStore(liked, ({ sizes: all }) => all);
   const { activeCursor, startPointerDrag } = usePointerDrag();
   const [drop, setDrop] = useState<Drop>();
 
   const here = (side: Side) => tabsOf(views, chatId, side);
-  const ofThisChat = SIDES.flatMap(here);
   const fitted = fitSides(SIDES.filter(side => here(side).length > 0).map(side => ({
     side, size: sizes[side], isFolded: ofChat[side]?.isFolded ?? false, usedAt: ofChat[side]?.usedAt ?? 0,
   })), room);
   const isAround = Object.keys(fitted).length > 0 && !isPhone;
+  useEffect(() => {
+    appViews.setState({ chatOnPage: chatId });
+    return () => appViews.setState({ chatOnPage: undefined });
+  }, [chatId]);
   const px = (side: Side) => `${fitted[side]?.size ?? 0}px`;
 
   const onPull = (event: PointerEvent<HTMLElement>, view: AppView) => {
@@ -161,7 +166,8 @@ export function BesideChat({ chatId, className, children, ...center }: {
       after: 6,
       onDrop(up) {
         const place = at(up);
-        if (place.side) void putBeside(view.id, { side: place.side });
+        if (place.to === 'window') void putInWindow(view.id, { x: up.clientX, y: up.clientY });
+        else if (place.to) void putBeside(view.id, { side: place.to });
         if (place.before !== undefined) putInOrder(view.id, place.before || undefined);
       },
       onEnd: () => setDrop(undefined),
@@ -176,8 +182,8 @@ export function BesideChat({ chatId, className, children, ...center }: {
       views={views.filter(({ spot }) => spot === which).sort((left, right) => left.id < right.id ? -1 : 1)}
       state={ofChat[which]}
       fitted={fitted[which]}
-      onPhone={isPhone ? { tabs: ofThisChat, shown: shownOnPhone } : undefined}
-      before={drop?.side === which ? drop.before : undefined}
+      onPhone={isPhone ? { tabs: onPhone, shown: shownOnPhone } : undefined}
+      before={drop?.to === which ? drop.before : undefined}
       onPull={onPull}
     />
   );
@@ -194,7 +200,7 @@ export function BesideChat({ chatId, className, children, ...center }: {
       {side('top')}
       {side('left')}
       <div key="talk" className={`${styles.center} ${className}`} {...center}>
-        {isPhone && <PhoneRow views={ofThisChat} />}
+        {isPhone && <PhoneRow views={onPhone} />}
         {children}
       </div>
       {side('right')}

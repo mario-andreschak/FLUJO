@@ -7,7 +7,8 @@ import { IconButton } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ViewTabs } from './SideBar';
 import { ViewMenu } from './ViewMenu';
-import { appViews, type AppView } from './views';
+import { tabsOf } from './sides';
+import { appViews, SIDES, type AppView, type AppViews } from './views';
 import styles from './views.module.css';
 
 const showOnPhone = (onPhone: string | undefined) => appViews.setState({ onPhone });
@@ -15,6 +16,12 @@ const showOnPhone = (onPhone: string | undefined) => appViews.setState({ onPhone
 export const foldOnPhone = () => showOnPhone(undefined);
 
 const lastLookedAt = (views: readonly AppView[]) => views.reduce((last, view) => view.lookedAt > last.lookedAt ? view : last);
+
+/** What a phone shows one at a time: the views around the chat on this page, and the ones in windows. */
+export const viewsOnPhone = ({ views, chatOnPage }: Pick<AppViews, 'views' | 'chatOnPage'>): AppView[] => [
+  ...(chatOnPage === undefined ? [] : SIDES.flatMap(side => tabsOf(views, chatOnPage, side))),
+  ...views.filter(({ spot }) => spot === 'window'),
+];
 
 /** Leads to the open views where there is no room to show them beside something. */
 export function PhoneRow({ views }: { views: readonly AppView[] }) {
