@@ -845,7 +845,6 @@ describe('the form', () => {
 
   it('starts nothing by itself while a half-filled condition is open', async () => {
     const { update } = renderPage([mail()], { address: '/automation/triggers?edit=mail' });
-    await press(/Start only if/);
     click(await screen.findByRole('switch', { name: 'Let someone check first' }));
     await press('Save');
     expect(await screen.findByText(/Write the condition under/)).toBeInTheDocument();
@@ -1065,13 +1064,14 @@ it('needs no apps and no instructions', async () => {
 });
 
 it.each([
-  ['problems', 'Tells you only when something is wrong.', 'When you hear from it: Only when something is wrong'],
-  ['never', 'Never tells you. Its answers stand only here.', 'When you hear from it: Never'],
+  ['problems', 'Tells you only when something is wrong.', 'Only when something is wrong'],
+  ['never', 'Never tells you. Its answers stand only here.', 'Never'],
 ] as const)('says on its page and in its form when a person hears from it: %s', async (tell, rule, choice) => {
   renderPage([mail({ tell })]);
   expect(await screen.findByText(rule)).toBeInTheDocument();
   await press('Edit');
-  expect(await button(choice)).toBeInTheDocument();
+  const choices = await screen.findByRole('radiogroup', { name: 'When you hear from it' });
+  expect(within(choices).getByRole('radio', { name: choice })).toBeChecked();
 });
 
 it.each([
