@@ -24,7 +24,7 @@ import { refreshSpotlightServers } from '@/backend/services/spotlight';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEncryptionLocked } from '@/utils/encryption/secure';
 import { allWaitingSaves, tryWaitingSavesNow } from '@/utils/durableSave';
-import { hasLauncher, talkToLauncher } from '@/backend/launcher';
+import { hasLauncher, sayAlive, talkToLauncher } from '@/backend/launcher';
 import { beginOwnPrograms, ownProgramsEnded } from '@/backend/ownPrograms';
 import { createLogger } from '@/utils/logger';
 import { openCollectionIndexes } from '@/utils/storage/collectionIndex';
@@ -725,6 +725,8 @@ async function runInitialization(): Promise<void> {
       log.warn('Spotlight refresh failed at startup:', error)
     );
   }
+
+  sayAlive();
 
   // MCP servers read secret env values and the scheduler fires flows that
   // resolve ${global:...} bindings and decrypt model API keys. In locked USER

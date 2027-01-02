@@ -34,6 +34,7 @@ export type RecoveryFailureCategory =
   | 'model_truncated_response'
   | 'tool_failure'
   | 'unclean_process_interruption'
+  | 'interrupted_again_and_again'
   | 'unknown';
 
 export interface RecoveryLaneIdentity {
@@ -188,6 +189,11 @@ export interface RecoveryRecord {
   startedTools?: RecoveryToolEffect[];
   /** The run was cut off while all it waited for came from the outside program that asked. Its next request starts a run. */
   waitsForProgram?: true;
+  /**
+   * When FLUJO ended while this run worked, for as long as the run gets no further than the message `after`.
+   * `isHeld`: it was taken over and has not begun to work again.
+   */
+  cutOffs?: { at: number[]; after?: string; isHeld?: true };
   startedAt: number;
   updatedAt: number;
   terminalAt?: number;

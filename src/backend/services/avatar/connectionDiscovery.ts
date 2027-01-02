@@ -2,6 +2,7 @@ import * as nodeModule from 'node:module';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { Model } from '@/shared/types/model';
+import { canAnswerChats } from '@/shared/types/model/newChats';
 import { getProviderProfileById } from '@/shared/types/model/provider';
 import type { AvatarConnectionDiscovery, AvatarConnectionCandidate } from '@/shared/types/avatar';
 import { inspectCodexLogin, userCodexHome } from '@/backend/services/model/adapters/codexAuth';
@@ -67,7 +68,7 @@ export async function discoverAvatarConnections(models: Model[], dependencies: D
     dependencies.codexModels?.() ?? Promise.resolve([]),
   ]);
   const claudeLogin = claudeRuntime === 'available' && Boolean(await dependencies.claudeLogin?.());
-  const saved: AvatarConnectionCandidate[] = models.filter(m => m.supportsTools !== false).map(model => ({
+  const saved: AvatarConnectionCandidate[] = models.filter(model => canAnswerChats(model, models)).map(model => ({
     id: `saved:${model.id}`, kind: 'saved-model', label: model.displayName || model.name,
     host: 'flujo-server', modelId: model.id,
     runtime: model.adapter === 'codex-cli' ? codexRuntime : model.adapter === 'claude-cli' ? claudeRuntime : 'available',

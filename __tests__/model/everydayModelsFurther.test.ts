@@ -2303,20 +2303,25 @@ const rows: FurtherRow[] = [
         let text = '';
         for await (const chunk of req) text += chunk;
         const { model } = JSON.parse(text || '{}') as { model?: string };
-        const answers: Partial<Record<string, () => unknown>> = {
-          '/api/tags': () => ({ models: tags.map(name => ({ name })) }),
-          '/api/show': () => ({ model_info: { 'made-up.context_length': 262_144 } }),
-          '/api/create': () => { tags.push(model!); return { status: 'success' }; },
-          '/api/pull': () => { tags.push(model!); return { status: 'success' }; },
-        };
         if (req.url === '/api/pull') {
           const saying = setInterval(() => res.write(`${JSON.stringify({ digest: 'a', total: 100e9, completed: 40e9 })}\n`), 100);
           await loaded;
           clearInterval(saying);
         }
-        const answer = answers[req.url ?? ''];
+        const answerTo = (path: string | undefined): object | undefined => {
+          switch (path) {
+            case '/api/tags': return { models: tags.map(name => ({ name })) };
+            case '/api/show': return { model_info: { 'made-up.context_length': 262_144 } };
+            case '/api/create':
+            case '/api/pull':
+              tags.push(model!);
+              return { status: 'success' };
+            default: return undefined;
+          }
+        };
+        const answer = answerTo(req.url);
         res.statusCode = answer ? 200 : 404;
-        res.end(`${JSON.stringify(answer?.() ?? {})}\n`);
+        res.end(`${JSON.stringify(answer ?? {})}\n`);
       })());
       await new Promise<void>(resolve => ollama.listen(0, '127.0.0.1', resolve));
       const address = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`;

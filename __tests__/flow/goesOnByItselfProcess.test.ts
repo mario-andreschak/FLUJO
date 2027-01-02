@@ -12,10 +12,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { waitUntil } from '../helpers/waitFor';
 
-const KILLS = Number(process.env.GOES_ON_KILLS ?? 12);
+const KILLS = Number(process.env.GOES_ON_KILLS ?? 8);
 const CHATS = 3;
-/** After this many kills the chats of a round may come to their end, so that every kill meets chats that still work. */
-const KILLS_IN_A_ROUND = 3;
+/**
+ * After this many kills the chats of a round may come to their end, so that every kill meets chats that still work.
+ * The third one at the same step lets a chat rest (__tests__/chat/restsWhenItEndsFlujo.test.ts).
+ */
+const KILLS_IN_A_ROUND = 2;
 /** A computer that has much to do takes long. FLUJO is stuck when nothing at all happens for this long. */
 const STUCK_AFTER_MS = 60_000;
 jest.setTimeout(600_000);

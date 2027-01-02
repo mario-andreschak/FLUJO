@@ -15,7 +15,7 @@ import {
 import {
   SEED_SIZES, assertFillable, claimDataDir, fillDataDir, readLog, readNote, seedRequest, startChat, startStandIns,
 } from './flujo-drive-seed.mjs';
-import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
+import { ownStartValues, UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR_PREFIX = 'flujo-drive-data-';
@@ -361,8 +361,8 @@ function withoutSignIns(env, home) {
 }
 
 /**
- * The environment of a throwaway FLUJO. It does not count as a daily user. The sign-ins of the person are out of its reach unless
- * --my-sign-ins asks for them. It loads the agy stand-ins unless --real-agy asks for the real agy, so a check of the Antigravity
+ * The environment of a throwaway FLUJO. It does not count as a daily user.
+ * The sign-ins of the person are out of its reach unless --my-sign-ins asks for them. It loads the agy stand-ins unless --real-agy asks for the real agy, so a check of the Antigravity
  * screens never runs, updates or signs in the person's agy.
  */
 export function instanceEnv(env, { dataDir, port, realAgy = false, mySignIns = false }, log = console.log) {
@@ -370,7 +370,10 @@ export function instanceEnv(env, { dataDir, port, realAgy = false, mySignIns = f
   const known = mySignIns ? inherited : withoutSignIns(inherited, homeOf(dataDir));
   const own = mySignIns || realAgy ? known : ownHome(known, homeOf(dataDir));
   if (mySignIns) log('Warning: --my-sign-ins lets this FLUJO use your sign-ins to ChatGPT and Claude. What it does counts towards your plan.');
-  const base = { ...UNCOUNTED_INSTANCE, ...own, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), PORT: String(port) };
+  const base = {
+    ...UNCOUNTED_INSTANCE, ...own, ...ownStartValues(dataDir),
+    FLUJO_PORT: String(port), PORT: String(port),
+  };
   if (realAgy) {
     log('Warning: --real-agy starts the agy on this computer. It can update that agy and use its Google sign-in.');
     return base;

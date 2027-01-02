@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { CssBaseline, IconButton, MenuItem, Switch } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
+import { stubMatchMedia } from '../../helpers/scrollStub';
 import {
   ButtonRow,
   ChoiceRow,
@@ -666,6 +667,62 @@ it.each(['left', 'right'] as const)('shows a message inside the open sheet at th
   expect(screen.getByRole('dialog', { name: 'App details' })).toContainElement(screen.getByRole('button', { name: 'Undo' }));
   rerender(view(false));
   expect(screen.getByText('Removed').closest('[role="dialog"]')).toBeNull();
+});
+
+const windows = Object.entries({
+  'a sheet at the left': (open: boolean, content?: React.ReactNode) => <Sheet open={open} side="left" title="App details" onClose={() => {}}>{content}</Sheet>,
+  'a sheet at the right': (open: boolean, content?: React.ReactNode) => <Sheet open={open} title="App details" onClose={() => {}}>{content}</Sheet>,
+  'a question': (open: boolean, content?: React.ReactNode) => (
+    <Question open={open} title="App details" actionLabel="Remove" safeLabel="Keep it" onAction={() => {}} onClose={() => {}}>{content}</Question>
+  ),
+});
+
+it('takes a window away at once from somebody who wants less motion', async () => {
+  const view = (open: boolean) => <ThemeProvider theme={createAppTheme('light')}><Sheet open={open} title="App details" onClose={() => {}}>Details</Sheet></ThemeProvider>;
+  const { rerender } = render(view(true));
+  rerender(view(false));
+  await act(async () => { await new Promise(done => setTimeout(done)); });
+  expect(screen.queryByText('Details')).toBeNull();
+});
+
+describe('windows that fade away', () => {
+  let asBefore: () => void;
+  beforeEach(() => { asBefore = stubMatchMedia(() => false, { withMotion: true }); });
+  afterEach(() => asBefore());
+
+  it.each(windows)('have a new content when %s opens again while it still fades away', (_, draw) => {
+    function Note() {
+      const [words, setWords] = useState('');
+      return <input aria-label="Note" value={words} onChange={({ target }) => setWords(target.value)} />;
+    }
+    const view = (open: boolean) => <ThemeProvider theme={createAppTheme('light')}>{draw(open, <Note />)}</ThemeProvider>;
+    const { rerender } = render(view(true));
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'The first one' } });
+    rerender(view(false));
+    expect(screen.getByLabelText('Note')).toHaveValue('The first one');
+    rerender(view(true));
+    expect(screen.getByLabelText('Note')).toHaveValue('');
+  });
+
+  it.each(windows)('give the page back when %s closes before it was drawn', async (_, draw) => {
+    function ClosesAtOnce() {
+      const [open, setOpen] = useState(false);
+      useEffect(() => { if (open) setOpen(false); }, [open]);
+      return <><QuietButton onClick={() => setOpen(true)}>Open</QuietButton>{draw(open)}</>;
+    }
+    renderUi(<ClosesAtOnce />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open' })); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+  });
+
+  it.each(windows)('give the page back while %s still fades away', (_, draw) => {
+    const view = (open: boolean) => <ThemeProvider theme={createAppTheme('light')}><QuietButton>Open</QuietButton>{draw(open)}</ThemeProvider>;
+    const { rerender } = render(view(true));
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    rerender(view(false));
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+  });
 });
 
 describe('Question', () => {

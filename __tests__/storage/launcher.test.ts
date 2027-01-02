@@ -1,8 +1,9 @@
-import { startWithComputer, talkToLauncher } from '@/backend/launcher';
+import inspector from 'node:inspector';
+import { sayAlive, startWithComputer, talkToLauncher } from '@/backend/launcher';
 import { saveUntilStored, waitingSaves } from '@/utils/durableSave';
 import { waitUntil } from '../helpers/waitFor';
 
-const told: Array<{ type: string; texts?: string[]; wanted?: boolean }> = [];
+const told: Array<{ type: string; texts?: string[]; wanted?: boolean; mayStandStill?: boolean }> = [];
 const originalSend = process.send;
 const before = { message: process.listeners('message'), disconnect: process.listeners('disconnect') };
 const say = (type: string, more = {}) => process.listeners('message').filter(listener => !before.message.includes(listener)).forEach(listener => listener({ type, ...more }, undefined));
@@ -52,6 +53,31 @@ it('asks the desktop app whether it starts with the computer, and knows without 
   } finally {
     delete process.env.FLUJO_DESKTOP;
     delete process.env.FLUJO_LAUNCHER;
+  }
+});
+
+it('says every ten seconds that it is alive, and that it may stand still while a debugger is open, but only to its launcher', () => {
+  jest.useFakeTimers();
+  const signs = () => told.splice(0).map(({ type, mayStandStill }) => [type, mayStandStill]);
+  signs();
+  try {
+    sayAlive();
+    expect(signs()).toEqual([]);
+    process.env.FLUJO_LAUNCHER = String(process.ppid);
+    sayAlive();
+    sayAlive();
+    expect(signs()).toEqual([['flujo:alive', false]]);
+    jest.advanceTimersByTime(20_000);
+    expect(signs()).toEqual([['flujo:alive', false], ['flujo:alive', false]]);
+    inspector.open(0);
+    jest.advanceTimersByTime(10_000);
+    expect(signs()).toEqual([['flujo:alive', true]]);
+  } finally {
+    inspector.close();
+    delete process.env.FLUJO_LAUNCHER;
+    clearInterval(globalThis.__flujo_alive_timer);
+    globalThis.__flujo_alive_timer = undefined;
+    jest.useRealTimers();
   }
 });
 

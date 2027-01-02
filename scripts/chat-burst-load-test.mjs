@@ -53,7 +53,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readTraceLines } from './turn-trace-lines.mjs';
-import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
+import { ownStartValues, UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 import { removeFolder } from '../bin/remove-folder.mjs';
 
 // ---------------------------------------------------------------- arguments
@@ -218,7 +218,7 @@ function launchServer() {
   const data = path.join(root, 'data');
   child = spawn(process.execPath, [path.join(application, 'scripts', 'launch-next.mjs'), 'start', '-p', String(serverPort), '-H', '127.0.0.1'], {
     cwd: runtimeApp, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...safeEnvironment(), ...operator.env, FLUJO_DATA_DIR: data, FLUJO_RUNTIME_ENV_DIR: data, FLUJO_APP_ROOT: runtimeApp,
+    env: { ...safeEnvironment(), ...operator.env, ...ownStartValues(data), FLUJO_APP_ROOT: runtimeApp,
       FLUJO_BASE_URL: base, FLUJO_PORT: String(serverPort), FLUJO_EXPOSURE_MODE: 'localhost',
       FLUJO_TELEMETRY_URL: `${base}/disabled-telemetry`, FLUJO_CODEX_AUTO_UPDATE: '0',
       FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1', FLUJO_MCP_APP_SANDBOX_PORT: String(sandboxPort),

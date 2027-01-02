@@ -18,7 +18,8 @@ async function POST_handler(request: Request) {
   if (!model) return Response.json(refusal('ai-gone', 'Model no longer exists.'), { status: 404 });
   if (model.supportsTools === false) return Response.json(refusal('ai-without-tools', 'Choose a model that supports tools.'), { status: 400 });
   const test = await modelService.testModel({ modelId: model.id });
-  if (test.ok && test.tool?.ok) {
+  // AIs that work in an order are asked as one, and have no answer of their own about tools.
+  if (test.ok && test.tool?.ok !== false) {
     // Re-read: a concurrent edit must never inherit a different configuration's test.
     const current = await modelService.getModel(model.id);
     if (JSON.stringify(current) !== JSON.stringify(model)) {

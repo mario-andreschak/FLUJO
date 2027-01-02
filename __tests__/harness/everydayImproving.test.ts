@@ -994,6 +994,9 @@ const rows: EverydayRow[] = [
         },
         { waitingFor: 'Support Writer to move forward to hand-written Version 3' },
       );
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'What happened when' })); });
+      await waitUntil(() => screen.queryAllByText(/You changed the version/).length === 3, { waitingFor: 'each change of the version in "What happened when"' });
+      await screen.findByText(/A test found a better version/);
       page.unmount();
 
       // Now do the same for an agent with memory (Persona) whose authored core flow is edited by hand

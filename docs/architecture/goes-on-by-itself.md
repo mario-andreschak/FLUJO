@@ -8,6 +8,8 @@ person is described in [human-input-waiting.md](human-input-waiting.md).
 | What happened | What the run does | What the person sees |
 | --- | --- | --- |
 | FLUJO was closed, killed or crashed | Goes on after the next start | One line in the talk: "FLUJO was closed while this chat worked. It goes on from here." |
+| … three times within an hour, and the chat got no further in between | Does not go on by itself (see [A chat that ends FLUJO](#a-chat-that-ends-flujo)) | "FLUJO ended three times while this chat worked on the same step, so it does not go on by itself", with "Try again" |
+| FLUJO stands still: its page answers nobody | Goes on, after the launcher ended FLUJO and started it again (see [A FLUJO that stands still](#a-flujo-that-stands-still)) | The same line in the talk. The terminal says "FLUJO did not react for three minutes, so it was ended." |
 | … and one of its apps was deleted meanwhile | Brings the app back from the trash until the run ends (`appsOfRun.ts`) | Nothing. When the app is gone for good: "Works without <app>: this app is not here." |
 | … while a tool ran that may have changed something here | Goes on. The AI is told that nobody knows whether the call finished, what it showed last and which files have changed, and looks before it does it again. | The same line in the talk |
 | … while a tool ran that sends, pays, publishes or changes a service, in a chat that asks | Waits. The call is never made again by itself. | "Needs you": the call, since when it ran, what it showed last and which files have changed since its step began, with "It happened, go on", "Do it again" and "Stop". One answer can count for all chats that ask this. |
@@ -157,6 +159,54 @@ ordinary approval, so its checkpoint says `tool:unknown` (`markCallsCutOff`), an
 make such a call again. It shows a paused chat as waiting for an approval, with nothing to answer, and the
 pause goes on when the newer version runs again.
 
+## A chat that ends FLUJO
+
+A chat itself can be what ends FLUJO: it takes all memory, or FLUJO hangs in it. Going on after every start would
+then end FLUJO for ever, and the AI would be paid again each time. So whoever takes a run over writes down in its record
+when FLUJO ended and how far the run had come (`cutOffs` in `RecoveryRecord`). The third time within an hour at the same
+place, the run ends as one that may not go on by itself (`isCutOffAgainAndAgain` in `interruptedRun.ts`).
+
+- **Further** is a finished step, a result of a tool, or a message of somebody. What the AI says before its step is done and
+  a call that was cut off are none: both come again each time.
+- **Only work counts.** A run that waited for a free place, for a person, for the plan of its AI or for its helper is
+  not what ended FLUJO. The helper that worked rests, and the chat that waits for it goes on and hears why.
+- Messages that wait in such a chat stay there, as after an error.
+- When the person lets it go on, the counting begins anew.
+- FLUJO does not ask whether it crashed or was closed. Somebody who closes it three times within an hour while an AI thinks
+  about one step finds the chat at rest and lets it go on.
+
+## A FLUJO that stands still
+
+FLUJO does its work on one thread. When that is stuck, nothing in FLUJO can notice or say so, but its launcher is a program of
+its own. From the end of its start on, FLUJO tells it every ten seconds that it is alive (`sayAlive` in
+`src/backend/launcher.ts`). When the launcher hears nothing for three minutes, it kills FLUJO, and what
+FLUJO started ends as after a crash (`bin/server-watch.mjs`, `bin/server-stop.mjs`). Then FLUJO starts again: from a terminal and in
+Docker by its launcher, in the desktop app like after a crash, so the app stops trying when that happens again and again.
+
+A FLUJO that works is never ended:
+
+- Nothing counts before the first sign. A start that converts much data takes as long as it takes, and an older FLUJO that
+  gives no signs is left alone.
+- The launcher counts its own looks, one every ten seconds, and not the clock. While the computer sleeps, or is so busy that the
+  launcher gets no time either, there are none.
+- With an open debugger nothing counts.
+- Once somebody closes FLUJO, the 25 seconds for closing count instead. When it stands still while it only waits for something to
+  be saved before it closes, it is closed and not started again.
+
+One thing that held FLUJO up was its terminal. Windows holds up whoever prints to a window in which somebody marks text, and a single
+click is enough for that. Ctrl+S does the same in every terminal. So what FLUJO says there is printed by a thread of its own
+(`bin/terminal-output.mjs`): the lines wait, and the work goes on.
+
+Others do it in the same way, and this is what FLUJO took from them:
+
+- [native-watchdog](https://www.npmjs.com/package/native-watchdog): whoever watches is not on the thread that can be stuck.
+- [VS Code](https://github.com/microsoft/vscode/blob/main/src/vs/platform/terminal/common/terminal.ts), which watches the process of
+  its terminals: a computer that wakes up gives no false alarm.
+- [systemd](https://man7.org/linux/man-pages/man3/sd_watchdog_enabled.3.html): the time is a multiple of the pause between two
+  signs, so one that comes late does no harm.
+- [Kubernetes](https://kubernetes.io/docs/concepts/workloads/pods/probes/): a start is not watched, and a busy
+  program must not be taken for a stuck one, so three minutes and not seconds.
+
 ## An AI that takes no work
 
 `waitForAi.ts` runs after each step that failed. `whenToAskAgain.ts` decides when the AI is
@@ -214,6 +264,12 @@ AI its check that it still works.
 - `__tests__/flow/whatACutOffCallDid.test.ts`: what the person is shown of a call that was cut off.
 - `__tests__/chat/twoFlujoOneChat.test.ts` and `__tests__/chat/memoryAgentGivesPlaceAfterRestart.test.ts`:
   who delivers and who answers a message.
+- `__tests__/chat/restsWhenItEndsFlujo.test.ts`: a chat that ends FLUJO again and again, and its helpers, agents with
+  memory and automations.
+- `scripts/server-watch.test.mjs`, `scripts/bootstrap-launcher.test.mjs` and, with a built FLUJO and a chat at work,
+  `scripts/ending-acceptance.mjs`: a FLUJO that stands still is there again, and a sleeping computer, a slow start and a
+  debugger are no reason to end it.
+- `scripts/terminal-output.test.mjs`: a terminal that holds up what FLUJO says does not hold up FLUJO, and has all of it afterwards.
 - `__tests__/enduringAgents/readByTheVersionBefore.test.ts`: 3.51.4 reads what is written here.
 - `__tests__/flow/waitingForPerson.test.ts`: what each kind of call gets after a restart,
   a pause and its end, helpers, other AIs, Stop, and a kill after every single write.

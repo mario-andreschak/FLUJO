@@ -92,7 +92,7 @@ describe('A2A task storage isolation and healing', () => {
       await saveA2ATask(task('completed', [message(1)]), 'caller');
       clock.mockReturnValue(now + 8 * 24 * 60 * 60 * 1000);
       await saveA2ATask({ ...task('completed'), id: 'newer-task' }, 'caller');
-      await waitUntil(async () => (await listCollectionItems('a2a_tasks')).length === 1, { waitingFor: 'the old task to be packed' });
+      await waitUntil(async () => !(await listCollectionItems<A2ATask>('a2a_tasks')).some(({ id }) => id === 'shared-task-id'), { waitingFor: 'the old task to be packed' });
 
       const work = jest.fn(async () => task('completed', [message(2)]));
       const retried = await startA2ATask('shared-task-id', 'caller', work);

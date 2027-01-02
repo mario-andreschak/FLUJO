@@ -1,8 +1,10 @@
 import type { Translator } from '@/frontend/i18n/core';
 import type { Flow } from '@/frontend/types/flow/flow';
-import { generatedFlowName } from '@/utils/shared/flowNamePolicy';
 
-/** Presentation only: keep authoring records and immutable execution snapshots intact. */
+/**
+ * Presentation only: keep authoring records and immutable execution snapshots intact. A generated name begins with the
+ * name the agent had when it was made.
+ */
 export function localizePersonaFlow(
   flow: Flow,
   persona: { id: string; name: string },
@@ -14,12 +16,12 @@ export function localizePersonaFlow(
   let description: string;
   if ((kind === 'core' || kind === 'role_behavior')
     && flow.description === 'Internal primary Flow for this Role.'
-    && flow.name === generatedFlowName(`${persona.name} ${kind === 'core' ? 'Core' : 'Primary'}`)) {
+    && flow.name.endsWith(kind === 'core' ? ' Core' : ' Primary')) {
     behavior = t(kind === 'core' ? 'personas.behaviors.core' : 'roles.behavior.primary.name');
     description = t('personas.flows.generatedPrimaryDescription');
   } else if (kind === 'role_behavior'
     && flow.description === 'Restricted, evidence-preserving candidate-memory proposal behavior.'
-    && flow.name === generatedFlowName(`${persona.name} Maintain memory`)) {
+    && flow.name.endsWith(' Maintain memory')) {
     behavior = t('roles.behavior.memory.name');
     description = t('personas.flows.generatedMemoryDescription');
   } else {

@@ -32,7 +32,7 @@ const sentences = (...parts: Array<string | undefined>): string => parts.filter(
 function wordsOf(meeting: MeetingRecord, event: MeetingEvent): string | undefined {
   switch (event.type) {
     case 'round:started':
-      return event.round.phase === 'discussion' ? `Round ${event.round.number}` : undefined;
+      return event.round.phase === 'discussion' ? `Round ${event.round.talked ?? event.round.number}` : undefined;
     case 'participant:joined':
       return `${event.participantName} takes part now.`;
     case 'participant:left':

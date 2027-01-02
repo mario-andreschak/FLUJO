@@ -83,13 +83,14 @@ export function stubRect(el: HTMLElement, top: () => number): void {
 }
 
 /** Replace `window.matchMedia` so media-query dependent code is deterministic. */
-export function stubMatchMedia(matcher: (query: string) => boolean): () => void {
+/** Answers what the page asks about the screen. `withMotion` lets windows fade away, as for a person who did not ask for less motion. */
+export function stubMatchMedia(matcher: (query: string) => boolean, { withMotion = false } = {}): () => void {
   const original = window.matchMedia;
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
     writable: true,
     value: (query: string) => ({
-      matches: matcher(query),
+      matches: matcher(query) || (!withMotion && query.includes('prefers-reduced-motion')),
       media: query,
       onchange: null,
       addListener: () => {},
