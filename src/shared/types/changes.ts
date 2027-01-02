@@ -10,6 +10,8 @@ export const CHANGE_TOPICS = [
   'closed',
   // An app started or stopped, its tools were counted, or its installation went on. Its settings are the same.
   'connections',
+  // Somebody changed what they keep on the dashboard.
+  'dashboard',
   // Cloud machines being made, and what linked machines and provider accounts said last.
   'fleet',
   'goals',

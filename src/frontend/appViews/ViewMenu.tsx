@@ -18,6 +18,7 @@ import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import NotesRounded from '@mui/icons-material/NotesRounded';
 import PictureInPictureAltOutlined from '@mui/icons-material/PictureInPictureAltOutlined';
+import SpaceDashboardOutlined from '@mui/icons-material/SpaceDashboardOutlined';
 import { useMay } from '@/frontend/access/rights';
 import { NEW_CHAT } from '@/frontend/chat/store';
 import { useChatActions } from '@/frontend/chat/store/react';
@@ -27,7 +28,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { useOpenChat } from '@/frontend/hooks/useOpenChat';
 import { askAgain, nameOfTool } from './asking';
-import { askForChat, takeOut } from './giving';
+import { askForChat, putOnDashboard, takeOffDashboard, takeOut } from './giving';
 import { startTool } from './opening';
 import { closeByHand, foldOnPhone, isSide, neighboursOf, putBeside, putInTalk, shift } from './sides';
 import { useAppViews } from './useAppViews';
@@ -37,7 +38,8 @@ import { useViewName } from './useViewName';
 import { appViews, changeView, reloadView, SIDES, type AppView, type Side } from './views';
 import { putInWindow } from './windowPlace';
 
-interface Way {
+/** Something that can be chosen for a view. */
+export interface Way {
   key: string;
   label: string;
   icon: ReactNode;
@@ -51,11 +53,16 @@ const sideIcons: Record<Side, ReactNode> = {
 };
 
 /** Everything a person can do with a view, wherever it stands: what can be pulled can be chosen here too. */
-export function ViewMenu({ view }: { view: AppView }) {
+export function ViewMenu({ view, ways = [] }: {
+  view: AppView;
+  /** What only its place offers. */
+  ways?: readonly Way[];
+}) {
   const { t } = useI18n();
   const id = useId();
   const isPhone = useIsSmallWindow();
-  const label = t('views.more', { view: useViewName()(view) });
+  const name = useViewName()(view);
+  const label = t('views.more', { view: name });
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const isOpen = anchor !== null;
   const { chatId, spot, result } = view;
@@ -65,8 +72,8 @@ export function ViewMenu({ view }: { view: AppView }) {
   const chat = useChatOfView(isOpen && spot === 'window' ? chatId : undefined);
   /** In the talk it shows one answer of that chat. */
   const tools = useToolsOf(isOpen && mayWrite && spot !== 'talk' ? view : undefined);
-  const neighbours = useAppViews(({ views }) => isSide(spot) || spot === 'window' ? neighboursOf(views, view) : []);
-  const at = isSide(spot) ? neighbours.findIndex(other => other.id === view.id) : -1;
+  const neighbours = useAppViews(({ views }) => isSide(spot) || spot === 'window' || spot === 'dashboard' ? neighboursOf(views, view) : []);
+  const at = isSide(spot) || spot === 'dashboard' ? neighbours.findIndex(other => other.id === view.id) : -1;
   /** The person goes along to the chat of the view. */
   const goTo = (put: Promise<void>) => {
     void put;
@@ -89,6 +96,10 @@ export function ViewMenu({ view }: { view: AppView }) {
     ...(isPhone ? [] : [{
       key: 'window', label: t('views.place.window'), icon: <PictureInPictureAltOutlined />, isHere: spot === 'window', onSelect: () => void putInWindow(view.id),
     }]),
+    {
+      key: 'dashboard', label: t('views.place.dashboard'), icon: <SpaceDashboardOutlined />, isHere: spot === 'dashboard',
+      onSelect: () => void putOnDashboard(chats, view.id, name),
+    },
   ];
   const shows: Way[] = (tools.value ?? []).map(tool => ({
     key: `tool ${tool.name}`, label: nameOfTool(tool), icon: <ActionIcon.Run />, onSelect: () => startTool(view, tool),
@@ -99,8 +110,12 @@ export function ViewMenu({ view }: { view: AppView }) {
       ? [{ key: 'chat', label: t('views.chat', { chat }), icon: <ChatBubbleOutlineRounded />, onSelect: () => goTo(Promise.resolve(foldOnPhone())) }]
       : []),
     { key: 'give', label: t(chatId === undefined ? 'views.giveFirst' : 'views.give'), icon: <ForwardToInboxRounded />, onSelect: () => askForChat(view.id) },
-    ...(chatId === undefined ? [] : [{ key: 'take', label: t('views.take'), icon: <LogoutRounded />, onSelect: () => void takeOut(chats, view.id) }]),
+    ...(chatId === undefined ? [] : [{ key: 'take', label: t('views.take'), icon: <LogoutRounded />, onSelect: () => void takeOut(chats, view.id, name) }]),
   ];
+  const close = (ids: readonly string[]) => {
+    if (spot === 'dashboard') takeOffDashboard(chats, ids, name);
+    else ids.forEach(one => void closeByHand(one));
+  };
   const actions: Way[] = [
     ...(isWhole ? [] : [{
       key: 'large', label: t(view.isLarge ? 'views.small' : 'views.large'),
@@ -111,10 +126,11 @@ export function ViewMenu({ view }: { view: AppView }) {
     ...(at >= 0 && at < neighbours.length - 1
       ? [{ key: 'backward', label: t('views.backward'), icon: <ArrowForwardRounded />, onSelect: () => shift(view.id, 1) }]
       : []),
+    ...ways,
     { key: 'reload', label: t('views.reload'), icon: <ActionIcon.Restart />, onSelect: () => view.ask ? void askAgain(view.id) : reloadView(view.id) },
-    { key: 'close', label: t('views.close'), icon: <CloseRounded />, onSelect: () => void closeByHand(view.id) },
+    { key: 'close', label: t(spot === 'dashboard' ? 'views.dashboard.remove' : 'views.close'), icon: <CloseRounded />, onSelect: () => close([view.id]) },
     ...(neighbours.length > 1
-      ? [{ key: 'close-all', label: t('views.closeAll'), icon: <LayersClearOutlined />, onSelect: () => neighbours.forEach(other => void closeByHand(other.id)) }]
+      ? [{ key: 'close-all', label: t('views.closeAll'), icon: <LayersClearOutlined />, onSelect: () => close(neighbours.map(other => other.id)) }]
       : []),
   ];
   const entry = ({ key, label: words, icon, onSelect, isHere }: Way) => (

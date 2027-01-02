@@ -13,7 +13,7 @@ import { askAgain } from './asking';
 import { PhoneBar } from './PhoneViews';
 import { foldOnPhone } from './sides';
 import { useAppName, useViewName } from './useViewName';
-import { ViewMenu } from './ViewMenu';
+import { ViewMenu, type Way } from './ViewMenu';
 import { ViewPlace } from './ViewPlace';
 import { changeView, isWaiting, type AppView } from './views';
 import styles from './views.module.css';
@@ -37,7 +37,7 @@ function useKeepsSize(frame: RefObject<HTMLElement | null>, isShown: boolean) {
  * this is only said in CSS, so the app in it goes on.
  */
 export function StandingView({
-  id, view, name: asNamed, isShown = true, isFolded = false, onPhone, hasHead = true, fills = true, grip, buttons, last, className, style, onUse, onPullHead, children,
+  id, view, name: asNamed, isShown = true, isFolded = false, onPhone, hasHead = true, fills = true, grip, buttons, last, ways, instead, className, style, onUse, onPullHead, children,
 }: {
   id?: string;
   view: AppView;
@@ -56,6 +56,10 @@ export function StandingView({
   buttons?: ReactNode;
   /** In the head, behind the menu. */
   last?: ReactNode;
+  /** More that can be done with it in this place. */
+  ways?: readonly Way[];
+  /** Why its app cannot be here now. */
+  instead?: ReactNode;
   className?: string;
   style?: CSSProperties;
   /** Somebody uses it, with the pointer or the keyboard. */
@@ -83,6 +87,7 @@ export function StandingView({
       className={className ? `${styles.standing} ${className}` : styles.standing}
       data-fills={fills || undefined}
       data-away={!isShown || undefined}
+      data-instead={instead !== undefined || undefined}
       data-folded={isFolded && !isLarge || undefined}
       data-fullscreen={covers || undefined}
       style={covers ? { ...style, left: -origin.x, top: -origin.y } : style}
@@ -99,7 +104,7 @@ export function StandingView({
           {isLarge
             ? <IconButton size="small" aria-label={t('views.small')} onClick={makeSmall}><FullscreenExitRounded fontSize="small" /></IconButton>
             : buttons}
-          <ViewMenu view={view} />
+          <ViewMenu view={view} ways={ways} />
           {last}
         </header>
       )}
@@ -116,9 +121,10 @@ export function StandingView({
           <QuietButton size="small" onClick={() => changeView(view.id, { failure: undefined })}>{t('views.hide')}</QuietButton>
         </div>
       )}
-      {isShown && isWaiting(view) && <div className={styles.coming}><Spinner />{view.working?.says !== undefined && <p>{view.working.says}</p>}</div>}
+      {instead !== undefined && <div className={styles.coming}>{instead}</div>}
+      {isShown && !instead && isWaiting(view) && <div className={styles.coming}><Spinner />{view.working?.says !== undefined && <p>{view.working.says}</p>}</div>}
       {view.working && !isWaiting(view) && <div className={styles.working} role="status" aria-label={view.working.says ?? t('common.loading')}><LinearProgress /></div>}
-      <ViewPlace view={view.id} isShown={isShown && (!isFolded || isLarge)} />
+      <ViewPlace view={view.id} isShown={isShown && !instead && (!isFolded || isLarge)} />
       {children}
     </section>
   );

@@ -1,10 +1,14 @@
 import { NEW_CHAT, type ChatStore } from '@/frontend/chat/store';
-import { isSide, putBeside } from './sides';
-import { appViews, changeView, isSameApp, moveView, viewOf, type AppView } from './views';
-import { newWindow } from './windowPlace';
+import { lookForTile, NEW_TILE, onDashboard } from './dashboard';
+import { foldOnPhone, isSide, putBeside, putInOrder, showOnSide } from './sides';
+import { appViews, changeView, closeView, isSameApp, moveView, openView, viewOf, type AppView } from './views';
 
 type Ears = Pick<ChatStore, 'setAppContext'>;
 type Chats = Ears & Pick<ChatStore, 'sendBeside'>;
+type WithUndo = Ears & Pick<ChatStore, 'offerUndo'>;
+
+/** What stands there is no matter of one chat. */
+const staysWithoutChat = ({ spot }: AppView): boolean => spot === 'window' || spot === 'dashboard';
 
 /** Ends the question which chat gets a view. What its app wanted to say is said, or never was. */
 export function endGiving(isSaid = false): void {
@@ -57,18 +61,55 @@ export function give(chats: Chats, chatId: string): void {
   if (!view) return endGiving();
   takeToldAlong(chats, view, chatId);
   changeView(view.id, { news: undefined });
-  if (view.spot === 'window' && !giving.isBeside) changeView(view.id, { chatId });
+  if (!giving.isBeside && staysWithoutChat(view)) changeView(view.id, { chatId });
   else void putBeside(view.id, { side: isSide(view.spot) ? view.spot : undefined, chatId });
   giving.says.forEach(({ text }) => say(chats, chatId, text));
   if (giving.says.length) appViews.setState({ onPhone: undefined });
   return endGiving(true);
 }
 
-/** The view belongs to no chat any more, and goes on. */
-export async function takeOut(ears: Ears, id: string): Promise<void> {
+/** The view belongs to no chat any more, and goes on where it is or on the dashboard. */
+export async function takeOut(chats: WithUndo, id: string, name: string): Promise<void> {
   const view = viewOf(id);
   if (!view) return;
-  takeToldAlong(ears, view, undefined);
-  if (view.spot === 'window') changeView(id, { chatId: undefined });
-  else await moveView(id, { spot: 'window', window: newWindow(), chatId: undefined, news: undefined });
+  takeToldAlong(chats, view, undefined);
+  if (staysWithoutChat(view)) changeView(id, { chatId: undefined });
+  else await putOnDashboard(chats, id, name, { chatId: undefined });
+}
+
+/** A view that stands there goes on as a tile. `name` is what the person knows it by. */
+export async function putOnDashboard(chats: WithUndo, id: string, name: string, change: Pick<Partial<AppView>, 'chatId'> = {}): Promise<void> {
+  const before = viewOf(id);
+  if (!before) return;
+  const { onPhone, dashboard } = appViews.getState();
+  if (onPhone === id) foldOnPhone();
+  await moveView(id, { spot: 'dashboard', tile: before.tile ?? NEW_TILE, news: undefined, ...change });
+  lookForTile(id);
+  if (!dashboard.isOpen) chats.offerUndo({ says: ({ t }) => t('views.dashboard.isOn', { view: name }), undo: () => putBack(chats, before) });
+}
+
+/** As it was before it went to the dashboard. A page that showed it can open it again. */
+async function putBack(ears: Ears, { id, spot, window, chatId }: AppView): Promise<void> {
+  const view = viewOf(id);
+  if (!view) return undefined;
+  if (spot === 'page') return closeView(id);
+  takeToldAlong(ears, view, chatId);
+  await moveView(id, { spot, window, chatId });
+  return showOnSide(id);
+}
+
+/** Tiles leave the dashboard, and the person can have them back where they were. */
+export function takeOffDashboard({ offerUndo }: Pick<WithUndo, 'offerUndo'>, ids: readonly string[], name: string): void {
+  const tiles = onDashboard(appViews.getState().views);
+  const closed = tiles.filter(({ id }) => ids.includes(id));
+  const behind = tiles[tiles.indexOf(closed.at(-1)!) + 1]?.id;
+  for (const { id } of closed) void closeView(id);
+  offerUndo({
+    says: ({ t, tp }) => closed.length === 1 ? t('views.dashboard.isOff', { view: name }) : tp('views.dashboard.areOff', closed.length),
+    undo: () => {
+      for (const { shown, ask, result, ...tile } of closed) {
+        putInOrder(openView({ ...tile, shown, ask, result, waits: !shown && (ask ?? result) !== undefined, isLarge: false }), behind);
+      }
+    },
+  });
 }

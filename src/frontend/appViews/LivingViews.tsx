@@ -14,6 +14,7 @@ import { lazyOptional } from '@/frontend/lazy';
 import { boxes, goesOnWhenMoved, openWaitingRoom } from './boxes';
 import { askWhoHears, say } from './giving';
 import { keepOverReload } from './keep';
+import { KeptDashboard } from './KeptDashboard';
 import { isToBeShownAgain, ShownAgain } from './ShownAgain';
 import { foldOnPhone, isSide, putBeside, putInTalk, settleByItself } from './sides';
 import { useAppViews } from './useAppViews';
@@ -113,6 +114,7 @@ export default function LivingViews() {
   const given = living.find(({ id }) => id === giving?.id);
   const choosing = useAppViews(state => state.choosing);
   const filling = useAppViews(state => state.filling);
+  const wantsDashboard = useAppViews(({ dashboard }) => dashboard.isWanted);
   const all = useStore(boxes);
   useLayoutEffect(() => openWaitingRoom(room.current!), []);
   useEffect(keepOverReload, []);
@@ -128,6 +130,7 @@ export default function LivingViews() {
           && createPortal(<LivingView key={box.life} view={view} isPhone={isPhone} />, box.element, view.id);
       })}
       <Windows />
+      {wantsDashboard && <KeptDashboard />}
       {giving && given && <GiveView key={giving.id} view={given} giving={giving} />}
       {choosing && <ChooseView goal={choosing} />}
       {filling && <FillFields filling={filling} />}

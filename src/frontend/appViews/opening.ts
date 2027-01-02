@@ -2,13 +2,15 @@ import { NEW_CHAT } from '@/frontend/chat/store';
 import { serverNow } from '@/frontend/services/serverClock';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import { ask, hasFields, needsWords, usualTool } from './asking';
+import { lookForTile, NEW_TILE } from './dashboard';
 import { liked, showOnSide, wasOpened } from './sides';
 import { appViews, openView, type AppView, type Ask, type Goal, type NewView, type OfferedView } from './views';
 import { newWindow } from './windowPlace';
 
-/** Beside the chat on this page, and above every other page. */
+/** On the dashboard when that is the page, beside the chat on this page, and above every other page. */
 function goalHere(): Goal {
-  const { chatOnPage } = appViews.getState();
+  const { chatOnPage, dashboard } = appViews.getState();
+  if (dashboard.isOpen) return { spot: 'dashboard' };
   return chatOnPage === undefined ? { spot: 'window' } : { spot: 'beside', chatId: chatOnPage };
 }
 
@@ -21,6 +23,11 @@ function openAt(goal: Goal, view: Omit<NewView, 'spot'>): string {
   if (goal.spot === 'window') {
     const id = openView({ ...view, spot: 'window', window: newWindow() });
     appViews.setState({ onPhone: id });
+    return id;
+  }
+  if (goal.spot === 'dashboard') {
+    const id = openView({ ...view, spot: 'dashboard', tile: NEW_TILE });
+    lookForTile(id);
     return id;
   }
   const { chatId, side = liked.getState().side } = goal;

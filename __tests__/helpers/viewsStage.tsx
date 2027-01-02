@@ -89,7 +89,7 @@ afterEach(async () => {
   cleanup();
   const { appViews, closeView } = views();
   await Promise.all(appViews.getState().views.map(({ id }) => closeView(id)));
-  appViews.setState({ sides: {}, onPhone: undefined, giving: undefined, choosing: undefined, filling: undefined, firstWords: undefined });
+  appViews.setState({ sides: {}, onPhone: undefined, giving: undefined, choosing: undefined, filling: undefined, firstWords: undefined, dashboard: appViews.getInitialState().dashboard });
   expect(playedApps.running.size).toBe(0);
   flujo.ai.finishAll();
   await flujo.rest();

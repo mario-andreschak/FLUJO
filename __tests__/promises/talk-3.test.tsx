@@ -149,6 +149,7 @@ async function mountPage(address = '/chat', device = new StandInDevice()): Promi
   const { ChatStoreProvider } = require('@/frontend/chat/store/react') as typeof import('@/frontend/chat/store/react');
   const { FrameWithChats } = require('@/frontend/chat/ChatFrame') as typeof import('@/frontend/chat/ChatFrame');
   const { ChatPage } = require('@/frontend/chat/ChatPage') as typeof import('@/frontend/chat/ChatPage');
+  const LivingViews = (require('@/frontend/appViews/LivingViews') as typeof import('@/frontend/appViews/LivingViews')).default;
   const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
   const StorageContext = (require('@/frontend/contexts/StorageContext') as typeof import('@/frontend/contexts/StorageContext')).default;
 
@@ -158,7 +159,7 @@ async function mountPage(address = '/chat', device = new StandInDevice()): Promi
     rendered = render(
       <I18nProvider>
         <StorageContext.Provider value={{ settings: {}, globalEnvVars: {} } as never}>
-          <ChatStoreProvider create={() => store}><FrameWithChats><ChatPage /></FrameWithChats></ChatStoreProvider>
+          <ChatStoreProvider create={() => store}><FrameWithChats><ChatPage /></FrameWithChats><LivingViews /></ChatStoreProvider>
         </StorageContext.Provider>
       </I18nProvider>,
     );
@@ -432,7 +433,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
     },
   ],
   [
-    'An app view opens inside the talk at its step or large in Details Apps, also while another program has its port',
+    'An app view opens inside the talk at its step or beside the chat, also while another program has its port',
     async () => {
       const chatId = uid('app-view');
       const { encodeToolName } = flujo.part<typeof import('@/shared/utils/toolNameForAi')>('shared/utils/toolNameForAi');
@@ -452,7 +453,7 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
 
       await mountPage(`/chat?conversation=${chatId}`);
       await waitUntil(() => screen.queryByText('The board is ready.') !== null, { waitingFor: 'the talk to load' });
-      const openBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open app' }), 'Open app button');
+      const openBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open' }), 'Open app button');
       await act(async () => { fireEvent.click(openBtn); });
 
       const besideBtn = await untilFound(() => screen.queryByRole('button', { name: 'Beside the chat' }), 'Beside the chat');
@@ -460,13 +461,8 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       expect(new URL(view.src).port).not.toBe(String(USUAL_PORT_OF_VIEWS));
 
       await act(async () => { fireEvent.click(besideBtn); });
-      await waitUntil(
-        () => screen.queryByRole('tab', { name: 'Apps', selected: true }) !== null,
-        { waitingFor: 'Details Apps tab to open' },
-      );
-      const details = screen.getByRole('complementary', { name: 'Details' });
-      await waitUntil(() => details.querySelector('iframe') !== null, { waitingFor: 'app view iframe inside Details Apps' });
-      expect(screen.getByRole('button', { name: 'Open app' })).toBeTruthy();
+      await waitUntil(() => document.querySelector('[data-side="right"] iframe') !== null, { waitingFor: 'the view to stand beside the chat' });
+      expect(screen.getByRole('button', { name: 'Show' })).toBeTruthy();
     },
   ],
   [
@@ -1311,14 +1307,14 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await flujo.rest();
 
       await mountPage(`/chat?conversation=${chatId}`);
-      const openBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open app' }), 'Open app on phone');
+      const openBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open' }), 'Open app on phone');
       await act(async () => { fireEvent.click(openBtn); });
       const appView = () => document.querySelector('[data-talk] iframe');
       await waitUntil(() => appView() !== null, { waitingFor: 'app view in the talk' });
       const hideBtn = await untilFound(() => screen.queryByRole('button', { name: 'Hide' }), 'Hide button on phone app view');
       await act(async () => { fireEvent.click(hideBtn); });
       await waitUntil(
-        () => screen.queryByRole('button', { name: 'Open app' }) !== null && appView() === null,
+        () => screen.queryByRole('button', { name: 'Open' }) !== null && appView() === null,
         { waitingFor: 'app view folded to its head' },
       );
     },
@@ -1341,9 +1337,10 @@ const PROMISES: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       await flujo.rest();
 
       await mountPage(`/chat?conversation=${chatId}`);
-      const openBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open app' }), 'Open app');
+      const openBtn = await untilFound(() => screen.queryByRole('button', { name: 'Open' }), 'Open app');
+      const before = liveBridges.length;
       await act(async () => { fireEvent.click(openBtn); });
-      await waitUntil(() => liveBridges.some(b => typeof b.onupdatemodelcontext === 'function'), { waitingFor: 'bridge ready' });
+      await waitUntil(() => typeof liveBridges[before]?.onupdatemodelcontext === 'function', { waitingFor: 'bridge ready' });
 
       await act(async () => {
         await liveBridges.at(-1)!.onupdatemodelcontext!({

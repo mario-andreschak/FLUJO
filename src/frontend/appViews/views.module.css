@@ -174,7 +174,7 @@
   content: "";
 }
 
-/* The result is still being read. */
+/* The result is still being read, or the app cannot be here. */
 .coming {
   position: absolute;
   z-index: 1;
@@ -187,6 +187,10 @@
   padding: 0 16px;
   color: var(--text-2);
   text-align: center;
+}
+
+.standing[data-instead] > .place {
+  visibility: hidden;
 }
 
 /* A tool works for a view that goes on. Nothing in the view moves for it. */

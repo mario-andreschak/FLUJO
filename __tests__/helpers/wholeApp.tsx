@@ -12,6 +12,7 @@ jest.mock('next/link', () => jest.requireActual('../frontend/components/AgentWit
 jest.mock('@/app/api/init/route', () => ({ GET: async () => Response.json({ success: true }) }));
 
 const PAGES: Record<string, () => { default: React.ComponentType }> = {
+  '/dashboard': () => require('@/app/dashboard/page'),
   '/docs': () => require('@/app/docs/page'),
   '/docs/api': () => require('@/app/docs/api/page'),
   '/phone': () => require('@/app/phone/page'),

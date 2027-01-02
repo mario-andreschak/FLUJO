@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { IconButton, Tooltip } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
@@ -62,7 +62,11 @@ function OfferTile({ offer, app, goal }: {
 }
 
 /** All views of all connected apps: what was opened last, then the starred apps, then the others. */
-export function ViewChooser({ goal }: { goal: Goal }) {
+export function ViewChooser({ goal, invite }: {
+  goal: Goal;
+  /** Stands above them when there are some. */
+  invite?: ReactNode;
+}) {
   const { t, tp } = useI18n();
   const appNameOf = useAppName();
   const { servers, loading, refreshing, error, refresh } = useMcpAppsDiscovery({ active: true, requireApps: true });
@@ -103,6 +107,7 @@ export function ViewChooser({ goal }: { goal: Goal }) {
   const answered = servers.filter(({ apps }) => apps.length > 0).length;
   return (
     <div className={styles.chooser}>
+      {invite}
       <div className={styles.tools}>
         <div className={styles.search}><SearchField search={search} found={shown} onSearch={setSearch} sx={{ width: '100%' }} /></div>
         <span className={styles.count} role="status">

@@ -115,14 +115,16 @@ describe('a view and the chats', () => {
     workIn(page);
     tell(page, 'Tell it', 'milk and bread');
     await choose('Take it out of this chat');
-    await waitUntil(() => views().appViews.getState().views[0].chatId === undefined, { waitingFor: 'the view to leave the chat' });
-    goesOn(page);
+    expect(await found(() => screen.queryByText('Shown on the dashboard'), 'its card')).toBeInTheDocument();
     await write('And here?');
     expect(await toldWith('And here?')).not.toContain('milk and bread');
     await stage.flujo.ai.goOn('And here?', 'Nothing.');
 
+    await follow('Dashboard');
+    await waitUntil(() => pagesInSight()[0] === page, { waitingFor: 'the tile' });
+    goesOn(page);
     tell(page, 'Say it', 'who hears me');
-    fireEvent.click(within(await sheet()).getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(await sheet(), { key: 'Escape' });
     await waitUntil(() => screen.queryByRole('dialog') === null, { waitingFor: 'the question to go' });
     expect(stage.flujo.ai.told.some(told => told.includes('who hears me'))).toBe(false);
 
@@ -131,6 +133,7 @@ describe('a view and the chats', () => {
     await waitUntil(() => openedChat() === other, { waitingFor: 'the chat that hears it' });
     await toldWith('board says: hear me');
     await stage.flujo.ai.goOn('board says: hear me', 'I do.');
+    await follow('Dashboard');
     fireEvent.click(await found(() => screen.queryByRole('button', { name: 'Chat: About the garden' }), 'the name of its chat'));
   });
 

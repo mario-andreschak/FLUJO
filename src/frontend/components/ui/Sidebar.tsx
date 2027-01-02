@@ -4,17 +4,19 @@ import React, { memo, useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Tooltip, useMediaQuery } from '@mui/material';
+import AddRounded from '@mui/icons-material/AddRounded';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import PriorityHighRounded from '@mui/icons-material/PriorityHighRounded';
 import { useMyRights } from '@/frontend/access/rights';
+import { chooseView } from '@/frontend/appViews/opening';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOnTheWay } from '@/frontend/hooks/useOnTheWay';
 import { usePageAhead } from '@/frontend/hooks/usePagesAhead';
 import { START } from '@/frontend/utils/chatAddresses';
 import { useFrame, WaitingBadge } from './AppFrame';
-import { isAt, morePlaces, places, type Place } from './places';
+import { DASHBOARD, isAt, morePlaces, places, type Place } from './places';
 import styles from './Sidebar.module.css';
 
 /** Where the places would leave little room for the chats, they scroll away with them. */
@@ -75,6 +77,29 @@ const PlaceLink = memo(function PlaceLink({ place: { icon: Icon, tour, name: key
   );
 });
 
+/** In the row of the dashboard: opens a view of an app where the person is. */
+const OpenView = memo(function OpenView({ iconsOnly }: Pick<LooksOfPlaces, 'iconsOnly'>) {
+  const { t } = useI18n();
+  const frame = useFrame();
+  const name = t('views.choose.title');
+  return (
+    <Tooltip title={name} placement="right" disableInteractive>
+      <button
+        type="button"
+        className={iconsOnly ? styles.place : styles.fold}
+        aria-label={name}
+        aria-haspopup="dialog"
+        onClick={() => {
+          frame?.done();
+          chooseView();
+        }}
+      >
+        <AddRounded aria-hidden />
+      </button>
+    </Tooltip>
+  );
+});
+
 const pathnameOf = ({ pathname }: URL) => pathname;
 
 function PlaceLinks({ of, className, ...looks }: LooksOfPlaces & { of: Place[]; className: string }) {
@@ -83,7 +108,12 @@ function PlaceLinks({ of, className, ...looks }: LooksOfPlaces & { of: Place[]; 
   const isShown = ({ needs }: Place) => !needs || !rights || rights.includes(needs);
   return (
     <ul className={className}>
-      {of.filter(isShown).map(place => <li key={place.path}><PlaceLink place={place} isHere={isAt(place, pathname)} {...looks} /></li>)}
+      {of.filter(isShown).map(place => (
+        <li key={place.path}>
+          <PlaceLink place={place} isHere={isAt(place, pathname)} {...looks} />
+          {place.path === DASHBOARD && <OpenView iconsOnly={looks.iconsOnly} />}
+        </li>
+      ))}
     </ul>
   );
 }

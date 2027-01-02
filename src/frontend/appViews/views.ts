@@ -4,6 +4,7 @@ import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps/app-bridge
 import type { McpAppFrameHandle } from '@/frontend/components/Chat/McpAppFrame';
 import type { McpDiscoveredApp } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import type { McpAppModelContext } from '@/shared/types/chat';
+import type { DashboardTile } from '@/shared/types/dashboard';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import { beginAnew, dropBox, goesOnWhenMoved, makeBox } from './boxes';
 
@@ -11,8 +12,8 @@ import { beginAnew, dropBox, goesOnWhenMoved, makeBox } from './boxes';
 export const SIDES = ['left', 'right', 'top', 'bottom'] as const;
 export type Side = (typeof SIDES)[number];
 
-/** `talk`: in the card of its message. `page`: on the page of its app. `window`: above every page. */
-export type ViewSpot = 'talk' | 'page' | 'window' | Side;
+/** `talk`: in the card of its message. `page`: on the page of its app. `window`: above every page. `dashboard`: a tile there. */
+export type ViewSpot = 'talk' | 'page' | 'window' | 'dashboard' | Side;
 
 /** Where the window of a view is, and how large. */
 export interface WindowOfView {
@@ -25,6 +26,9 @@ export interface WindowOfView {
   /** The highest is in front. */
   level: number;
 }
+
+/** How large a tile of the dashboard is, in columns and rows. */
+export type TileSize = Pick<DashboardTile, 'width' | 'height'>;
 
 /** The call of a tool that a view shows. */
 export interface ShownCall {
@@ -81,6 +85,7 @@ export interface AppView extends ShownResult {
   failure?: string;
   spot: ViewSpot;
   window?: WindowOfView;
+  tile?: TileSize;
   /** The part of a page that opened it. It goes with that part as long as it stands there. */
   heldBy?: string;
   /** It covers the page, without leaving its place. */
@@ -96,7 +101,9 @@ export interface AppView extends ShownResult {
   lookedAt: number;
 }
 
-export type NewView = Pick<AppView, 'serverName' | 'uri' | 'name' | 'beganIn' | 'chatId' | 'spot' | 'window' | 'heldBy' | 'isLarge' | 'cameByItself' | 'waits'> & ShownResult;
+export type NewView = Pick<AppView,
+  'serverName' | 'uri' | 'name' | 'title' | 'beganIn' | 'chatId' | 'told' | 'ask' | 'spot' | 'window' | 'tile' | 'heldBy' | 'isLarge' | 'cameByItself' | 'waits'
+> & ShownResult;
 
 /** How the views of one side of a chat stand. */
 export interface SideOfChat {
@@ -121,7 +128,7 @@ export interface Giving {
 }
 
 /** Where a view that somebody chooses will stand. Without a side it is the one used last. */
-export type Goal = { spot: 'window' } | { spot: 'beside'; chatId: string; side?: Side };
+export type Goal = { spot: 'window' } | { spot: 'dashboard' } | { spot: 'beside'; chatId: string; side?: Side };
 
 /** A view that an app brings. */
 export type OfferedView = Pick<McpDiscoveredApp, 'serverName' | 'uri' | 'name' | 'tools'>;
@@ -129,6 +136,20 @@ export type OfferedView = Pick<McpDiscoveredApp, 'serverName' | 'uri' | 'name' |
 /** The person says what a tool needs to know before its answer comes into a view: a new one at `goal`, or the open one `id`. */
 export type Filling = { view: Pick<OfferedView, 'serverName' | 'name'>; tool: MCPToolResponse; args?: Ask['args'] }
   & ({ offered: OfferedView; goal: Goal } | { id: string });
+
+/** What this window knows of the dashboard of the person. */
+export interface DashboardHere {
+  /** Something in this window needs it, and from then on it is kept up to date. */
+  isWanted: boolean;
+  /** Its page is open. */
+  isOpen: boolean;
+  isRead: boolean;
+  /** Why it could not be read, or saved, the last time. */
+  notRead?: unknown;
+  notSaved?: unknown;
+  /** The person was led to this tile. */
+  sought?: string;
+}
 
 export interface AppViews {
   /** In the order of their tabs. */
@@ -143,6 +164,7 @@ export interface AppViews {
   onPhone?: string;
   /** The chat on this page. */
   chatOnPage?: string;
+  dashboard: DashboardHere;
   giving?: Giving;
   /** The person looks for a view to open. */
   choosing?: Goal;
@@ -152,7 +174,9 @@ export interface AppViews {
 }
 
 /** All views of this window, on every page of it. */
-export const appViews = createStore<AppViews>(() => ({ views: [], leaving: [], seen: new Set(), sides: {} }));
+export const appViews = createStore<AppViews>(() => ({
+  views: [], leaving: [], seen: new Set(), sides: {}, dashboard: { isWanted: false, isOpen: false, isRead: false },
+}));
 
 const frames = new Map<string, McpAppFrameHandle>();
 
@@ -178,7 +202,7 @@ export function openView(view: NewView): string {
   let number = 1;
   while (taken.has(number)) number += 1;
   makeBox(id);
-  appViews.setState(({ views }) => ({ views: [...views, { ...view, id, number, isResting: true, lookedAt: Date.now() }] }));
+  appViews.setState(({ views }) => ({ views: [...views, { ...view, id, number, working: undefined, isResting: true, lookedAt: Date.now() }] }));
   return id;
 }
 

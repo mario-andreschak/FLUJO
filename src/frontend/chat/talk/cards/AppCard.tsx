@@ -4,7 +4,9 @@ import { useEffect, useEffectEvent, useMemo, useRef } from 'react';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import FullscreenRounded from '@mui/icons-material/FullscreenRounded';
 import { IconButton } from '@mui/material';
+import { useRouter } from 'next/navigation';
 import { arriveInCard, isOfMessage, openInTalk, viewOfResult } from '@/frontend/appViews/results';
+import { lookForTile, wantDashboard } from '@/frontend/appViews/dashboard';
 import { putBeside, showOnSide } from '@/frontend/appViews/sides';
 import { StandingView } from '@/frontend/appViews/StandingView';
 import { useAppViews } from '@/frontend/appViews/useAppViews';
@@ -12,6 +14,7 @@ import { useViewName } from '@/frontend/appViews/useViewName';
 import { changeView, closeView } from '@/frontend/appViews/views';
 import { showWindow } from '@/frontend/appViews/windowPlace';
 import { CutText, Face, QuietButton } from '@/frontend/components/ui';
+import { DASHBOARD } from '@/frontend/components/ui/places';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
@@ -35,6 +38,7 @@ export function AppCard({ chatId, message, step, isNew }: {
   const nameOf = useViewName();
   const isPhone = useIsSmallWindow();
   const openChat = useOpenChat();
+  const router = useRouter();
   const { settings, settingsHydrated } = useStorage();
   const opens = isNew && settingsHydrated !== false && !settings?.mcp?.requireAppLaunchClick;
   const asked = useMemo(() => viewOfResult(chatId, message, step), [chatId, message, step]);
@@ -46,15 +50,20 @@ export function AppCard({ chatId, message, step, isNew }: {
     before.current = message.id;
   });
   useEffect(() => arrive(), [message.id, opens]);
+  useEffect(wantDashboard, []);
 
   if (!asked) return null;
   const name = nameOf(asked);
   const isElsewhere = view?.chatId !== undefined && view.chatId !== chatId;
   const show = () => {
-    if (!view) return;
-    if (view.spot === 'window') showWindow(view.id);
-    else showOnSide(view.id);
-    if (isElsewhere && view.spot !== 'window') openChat(view.chatId === NEW_CHAT ? undefined : view.chatId);
+    if (!view) return undefined;
+    if (view.spot === 'window') return showWindow(view.id);
+    if (view.spot === 'dashboard') {
+      lookForTile(view.id);
+      return router.push(DASHBOARD);
+    }
+    showOnSide(view.id);
+    return isElsewhere ? openChat(view.chatId === NEW_CHAT ? undefined : view.chatId) : undefined;
   };
   if (view?.spot === 'talk') {
     return (
@@ -82,7 +91,7 @@ export function AppCard({ chatId, message, step, isNew }: {
       <CutText className={styles.appName}>{name}</CutText>
       {view ? (
         <>
-          <span className={styles.side}>{t(view.spot === 'window' ? 'views.shown.window' : isElsewhere ? 'views.shown.elsewhere' : 'views.shown.beside')}</span>
+          <span className={styles.side}>{t(view.spot === 'window' || view.spot === 'dashboard' ? `views.shown.${view.spot}` : isElsewhere ? 'views.shown.elsewhere' : 'views.shown.beside')}</span>
           <QuietButton size="small" onClick={show}>{t('views.show')}</QuietButton>
         </>
       ) : <QuietButton size="small" onClick={() => openInTalk(asked)}>{t('views.open')}</QuietButton>}
