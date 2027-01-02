@@ -62,7 +62,7 @@ export function Overview() {
       pannable
       nodeColor={({ type }) => isStepKind(type) ? colors[type] : palette.text.disabled}
       maskColor={palette.mode === 'dark' ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.6)'}
-      style={viewport.width < NARROW ? { width: 96, height: 72 } : undefined}
+      style={{ ...(viewport.width < NARROW ? { width: 96, height: 72 } : { width: 152, height: 114 }), border: `1px solid ${palette.divider}`, borderRadius: 8, overflow: 'hidden' }}
     />
   );
 }

@@ -12,8 +12,21 @@ interface Look {
 
 const OF_THE_VIEW = new Set(['selected', 'dragging', 'measured', 'width', 'height', 'positionAbsolute', 'resizing']);
 
+/** The line to an app or a file looks like it, also when a program wrote the agent without saying so. */
+const LINES: Partial<Record<string, string>> = { mcp: 'mcpEdge', resource: 'resourceEdge' };
+
 const withoutView = <Item extends object>(item: Item): Item =>
   Object.fromEntries(Object.entries(item).filter(([key]) => !OF_THE_VIEW.has(key))) as Item;
+
+/** Where a line begins and ends. A program may leave that out, and the steps follow each other all the same. */
+function dotsOf({ sourceHandle, targetHandle }: Edge, from: string, to: string) {
+  const [start, end] = to === 'mcp' ? [`${from}-right-mcp`, 'mcp-left']
+    : from === 'mcp' ? ['mcp-right', `${to}-left-mcp`]
+      : to === 'resource' ? [`${from}-right-resource`, 'resource-in']
+        : from === 'resource' ? ['resource-out', `${to}-left-resource`]
+          : [`${from}-bottom`, `${to}-top`];
+  return { sourceHandle: sourceHandle || start, targetHandle: targetHandle || end };
+}
 
 /** The steps as the map draws them. What only concerns looking at them stays here and is never saved. */
 export function useMapSteps({ agent, nameOf, change, shown }: {
@@ -34,14 +47,18 @@ export function useMapSteps({ agent, nameOf, change, shown }: {
   }
 
   const nodes = useMemo(() => agent.nodes.map(node => ({ ...withoutView(node), type: node.data.type, ariaLabel: nameOf(node), ...looks.get(node.id) })), [agent.nodes, nameOf, looks]);
-  const edges = useMemo(() => agent.edges.filter(edge => edge.source && edge.target && edge.sourceHandle && edge.targetHandle).map(edge => ({
-    ...withoutView(edge),
-    ariaLabel: nameOf(edge),
-    markerEnd: ARROW,
-    markerStart: edge.markerStart && ARROW,
-    selected: looks.get(edge.id)?.selected === true,
-    ...((edge.data as { edgeType?: string } | undefined)?.edgeType === 'resource' ? { type: 'resourceEdge' } : {}),
-  })), [agent.edges, nameOf, looks]);
+  const edges = useMemo(() => {
+    const kindOf = new Map(agent.nodes.map(({ id, data }) => [id, data.type]));
+    return agent.edges.filter(({ source, target }) => kindOf.has(source) && kindOf.has(target)).map(edge => ({
+      ...withoutView(edge),
+      ...dotsOf(edge, kindOf.get(edge.source)!, kindOf.get(edge.target)!),
+      ariaLabel: nameOf(edge),
+      markerEnd: ARROW,
+      markerStart: edge.markerStart && ARROW,
+      selected: looks.get(edge.id)?.selected === true,
+      type: LINES[kindOf.get(edge.target)!] ?? LINES[kindOf.get(edge.source)!] ?? 'custom',
+    }));
+  }, [agent.edges, agent.nodes, nameOf, looks]);
 
   const onNodesChange = (set: NodeChangeset<FlowNode>) => {
     const changes = set.toArray();

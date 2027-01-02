@@ -101,7 +101,7 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
     ...(section.title === undefined ? [] : [{ section, index: 0, isLast: isClosed(section) }]),
     ...(isClosed(section) ? [] : section.items.map((item, index) => ({ section, item, index, isLast: index === section.items.length - 1 }))),
   ]);
-  const chosen = all.filter(item => choosing.chosen?.has(idOf(item)));
+  const chosen = [...new Set([...view.shown, ...all])].filter(item => choosing.chosen?.has(idOf(item)));
   const chosenOr = (item: Item): Item[] => chosen.includes(item) ? chosen : [item];
   const isDraggable = (item: Item) => move !== undefined && (canReorder || canFile) && canMove(item);
 
@@ -276,7 +276,7 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
           {wasFiled && <DropPlace icon={<FolderOffOutlined fontSize="small" />} label={t('ui.list.noFolder')} {...zone('')} />}
         </Stack>
       )}
-      {choosing.chosen && (
+      {choosing.chosen && inHand.length === 0 && (
         <ChosenBar count={chosen.length} onAll={choosing.areAllChosen ? undefined : choosing.all} onDone={choosing.end}>
           {aboutChosen?.(chosen)}
           {offered.map(({ key, label, href, onSelect }) => (

@@ -1,3 +1,4 @@
+import upperFirst from 'lodash/upperFirst';
 import type { PersonaSummary } from '@/frontend/services/personas/summary';
 import type { AgentRow } from '@/shared/types/agents';
 import type { PersonaCreationDraft } from '@/shared/types/enduringAgent';
@@ -100,7 +101,7 @@ export function agentLens(t: Translator): Lens<AgentItem> {
         label: t('ui.list.filter.state'),
         valuesOf: item => [
           ...(hasProblem(item) ? [{ key: 'problem', label: t('agents.filter.problem') }] : []),
-          { key: item.state ?? 'rests', label: t(item.state ? `agents.state.${item.state}` : 'agents.filter.rests') },
+          { key: item.state ?? 'rests', label: upperFirst(t(item.state ? `agents.state.${item.state}` : 'agents.filter.rests')) },
         ],
         order: ['problem', ...AGENT_STATES],
         quick: ['problem', 'needs-you', 'working'],

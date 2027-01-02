@@ -25,6 +25,8 @@ export const setupMessageRows = {
   'setup.remove': ['Take out {name}', 'Quitar {name}', '{name} entfernen', 'Retirer {name}', 'Togli {name}', 'Remover {name}', '移除 {name}'],
   'setup.removed': ['{name} was taken out.', 'Se quitó {name}.', '{name} wurde entfernt.', '{name} a été retiré.', '{name} è stato tolto.', '{name} foi removido.', '已移除 {name}。'],
   'setup.add': ['Add a setting by its name', 'Añadir un ajuste por su nombre', 'Einstellung mit ihrem Namen hinzufügen', 'Ajouter un réglage par son nom', 'Aggiungi un’impostazione per nome', 'Adicionar uma configuração pelo nome', '按名称添加设置'],
+  'setup.add.new': ['Just added', 'Recién añadido', 'Gerade hinzugefügt', 'Ajouté à l’instant', 'Appena aggiunto', 'Recém-adicionado', '刚刚添加'],
+  'setup.add.new.about': ['FLUJO does not know it, but keeps it.', 'FLUJO no lo conoce, pero lo conserva.', 'FLUJO kennt es nicht, behält es aber.', 'FLUJO ne le connaît pas, mais le conserve.', 'FLUJO non lo conosce, ma lo conserva.', 'O FLUJO não conhece, mas mantém.', 'FLUJO 不认识它，但会保留。'],
   'setup.add.name': ['Name in the file', 'Nombre en el archivo', 'Name in der Datei', 'Nom dans le fichier', 'Nome nel file', 'Nome no arquivo', '文件中的名称'],
   'setup.add.value': ['Value', 'Valor', 'Wert', 'Valeur', 'Valore', 'Valor', '值'],
   'setup.add.valueHelp': ['Text, a number, true or false, or data in JSON.', 'Texto, un número, true o false, o datos en JSON.', 'Text, eine Zahl, true oder false oder Daten in JSON.', 'Du texte, un nombre, true ou false, ou des données en JSON.', 'Testo, un numero, true o false, oppure dati in JSON.', 'Texto, um número, true ou false, ou dados em JSON.', '文本、数字、true 或 false，或 JSON 数据。'],

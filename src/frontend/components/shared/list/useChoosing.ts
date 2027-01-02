@@ -7,7 +7,7 @@ export type Pick = 'toggle' | 'range';
 export function useChoosing({ shown: all, openId, onOpen, canChoose = () => true }: {
   /** Ids in the order they stand in the list. */
   shown: readonly string[];
-  /** The one the person opened. A first click with Ctrl or Shift takes it along. */
+  /** The open one. A first click with Ctrl takes it along when the person opened it, not when it was simply the first. */
   openId?: string;
   onOpen: (id: string) => void;
   /** Left out where all can be chosen. The others are only opened. */
@@ -29,7 +29,7 @@ export function useChoosing({ shown: all, openId, onOpen, canChoose = () => true
   }, [isChoosing]);
 
   const toggle = (id: string) => {
-    const next = new Set(chosen ?? (openId !== undefined && openId !== id && shown.includes(openId) ? [openId] : []));
+    const next = new Set(chosen ?? (openId !== undefined && openId === from.current && openId !== id && shown.includes(openId) ? [openId] : []));
     if (!next.delete(id)) next.add(id);
     from.current = id;
     setChosen(next);

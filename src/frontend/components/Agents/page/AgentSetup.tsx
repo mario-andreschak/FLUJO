@@ -23,7 +23,8 @@ const NEEDED: readonly string[] = ['name', 'nodes', 'edges'] satisfies (keyof Fl
 
 function About() {
   const { t } = useI18n();
-  const { agent, change } = useAgentEditor();
+  const { agent, agents, change } = useAgentEditor();
+  const isShipped = agents?.some(({ id, isShipped: isOurs }) => id === agent.id && isOurs);
   useHasControl('name', 'description');
   return (
     <Stack spacing={2.5}>
@@ -34,6 +35,7 @@ function About() {
         maxRows={16}
         label={t('agentEdit.changeDescription')}
         value={agent.description ?? ''}
+        placeholder={isShipped ? t('agents.flujo.about') : undefined}
         onChange={event => change(({ description: _old, ...current }) => event.target.value ? { ...current, description: event.target.value } : current, 'description')}
       />
     </Stack>

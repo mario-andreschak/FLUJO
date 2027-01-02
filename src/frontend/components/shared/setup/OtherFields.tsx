@@ -89,7 +89,7 @@ function FoundGroup({ title, about, fields, onRemove, ...props }: FieldsProps & 
 }
 
 /** For what a newer FLUJO, a program or a file knows and this window does not. With `into` it is added inside that field. */
-function AddField({ saved, places, onChange, into }: FieldsProps & { into?: string }) {
+function AddField({ saved, places, onChange, onAdded, into }: FieldsProps & { onAdded: (path: string) => void; into?: string }) {
   const { t } = useI18n();
   const [name, setName] = useState('');
   const [text, setText] = useState('');
@@ -103,6 +103,7 @@ function AddField({ saved, places, onChange, into }: FieldsProps & { into?: stri
       : valueAt(saved, path) !== undefined ? t('setup.add.there') : undefined;
   const add = () => {
     store({ saved, places, onChange }, path, valueIn(text));
+    onAdded(pathText(path));
     setName('');
     setText('');
   };
@@ -169,8 +170,11 @@ export default function OtherFields({ into, ...props }: FieldsProps & { into?: s
   const { t } = useI18n();
   const fields = savedFieldsOf(props.saved, props.places, useShownControls());
   const [removed, setRemoved] = useState<SavedField>();
+  const [added, setAdded] = useState<readonly string[]>([]);
   const only = (kind: SavedField['kind']) => fields.filter(field => field.kind === kind);
   const offered = only('offered');
+  const unknown = only('unknown');
+  const isAdded = ({ path }: SavedField) => added.includes(pathText(path));
   const hasFixed = fields.some(({ kind }) => kind === 'kept' || kind === 'secret');
   const remove = (field: SavedField) => {
     store(props, field.path, undefined);
@@ -178,9 +182,10 @@ export default function OtherFields({ into, ...props }: FieldsProps & { into?: s
   };
   return (
     <Stack spacing={3}>
-      {offered.length > 0 && <Grid>{offered.map(field => <Offered key={pathText(field.path)} {...props} field={field} />)}</Grid>}
+      <FoundGroup {...props} title={t('setup.unknown')} about={t('setup.unknown.about')} fields={unknown.filter(field => !isAdded(field))} onRemove={remove} />
       <FoundGroup {...props} title={t('setup.idle')} about={t('setup.idle.about')} fields={only('idle')} onRemove={remove} />
-      <FoundGroup {...props} title={t('setup.unknown')} about={t('setup.unknown.about')} fields={only('unknown')} onRemove={remove} />
+      {offered.length > 0 && <Grid>{offered.map(field => <Offered key={pathText(field.path)} {...props} field={field} />)}</Grid>}
+      <FoundGroup {...props} title={t('setup.add.new')} about={t('setup.add.new.about')} fields={unknown.filter(isAdded)} onRemove={remove} />
       <div role="status">
         {removed && (
           <Typography variant="body2" color="textSecondary">
@@ -190,7 +195,7 @@ export default function OtherFields({ into, ...props }: FieldsProps & { into?: s
         )}
       </div>
       <div>
-        <AddField {...props} into={into} />
+        <AddField {...props} into={into} onAdded={path => setAdded(paths => [...paths, path])} />
         <WholeFile {...props} />
         {hasFixed && (
           <Fold title={t('setup.kept')}>

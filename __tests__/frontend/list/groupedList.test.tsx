@@ -66,8 +66,8 @@ it('closes and opens a folder, and finds what is in a closed one', () => {
 });
 
 it('chooses with Ctrl and Shift as in a folder of the computer, and opens with a plain click', () => {
-  press('Bee');
-  expect(onOpen).toHaveBeenCalledWith('Bee');
+  press('Ant');
+  expect(onOpen).toHaveBeenCalledWith('Ant');
   press('Cat', { ctrlKey: true });
   expect(chosen()).toEqual(['Ant', 'Cat']);
   press('Emu', { shiftKey: true });
@@ -77,6 +77,11 @@ it('chooses with Ctrl and Shift as in a folder of the computer, and opens with a
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(chosen()).toEqual([]);
   expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+it('leaves the first one out when nobody opened it', () => {
+  press('Cat', { ctrlKey: true });
+  expect(chosen()).toEqual(['Cat']);
 });
 
 it('chooses all with Ctrl+A and does one thing with all of them', () => {
@@ -94,6 +99,7 @@ it('drags one to another place, into a folder, and several together', () => {
   drag('Ant', head().closest('[data-section]')!);
   expect(onMove).toHaveBeenLastCalledWith({ ids: ['Ant'], folder: 'Pets' });
   press('Cat', { ctrlKey: true });
+  press('Ant', { ctrlKey: true });
   drag('Cat', head().closest('[data-section]')!);
   expect(onMove).toHaveBeenLastCalledWith({ ids: ['Ant', 'Cat'], folder: 'Pets' });
 });
@@ -108,6 +114,7 @@ it('offers the same with the right button, for the chosen ones together', async 
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Move up' }));
   expect(onMove).toHaveBeenCalledWith({ ids: ['Bee'], folder: '', near: { id: 'Ant', side: 'above' } });
   press('Cat', { ctrlKey: true });
+  press('Ant', { ctrlKey: true });
   fireEvent.contextMenu(row('Cat'));
   fireEvent.click(within(await screen.findByRole('menu', { name: 'For the chosen ones' })).getByRole('menuitem', { name: 'Delete' }));
   expect(onDelete).toHaveBeenCalledWith(['Ant', 'Cat']);

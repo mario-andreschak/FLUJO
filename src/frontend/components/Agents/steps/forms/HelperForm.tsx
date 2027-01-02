@@ -35,7 +35,7 @@ export default function HelperForm({ step }: { step: FlowNode }) {
   return (
     <Stack spacing={2.5}>
       {jobs !== 'several' && (
-        <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+        <Stack spacing={1}>
           <PickField
             label={t('agentEdit.helper.which')}
             options={helpersToPick(agents, agent.id, t, chosen?.id)}
@@ -44,7 +44,7 @@ export default function HelperForm({ step }: { step: FlowNode }) {
             error={agents && !chosen && values.subflowId ? t('agentEdit.helper.gone') : undefined}
             onPick={choose}
           />
-          {chosen && <QuietButton onClick={() => openAgent(chosen.id)}>{t('agentEdit.helper.open', { name: chosen.name })}</QuietButton>}
+          {chosen && <QuietButton onClick={() => openAgent(chosen.id)} sx={{ alignSelf: 'flex-start' }}>{t('agentEdit.helper.open', { name: chosen.name })}</QuietButton>}
         </Stack>
       )}
       <HelperJobs step={step} />
