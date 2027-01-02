@@ -1156,6 +1156,7 @@ export const PersonaGoalStateSchema = PersonaGoalConfigSchema.extend({
   pendingAttemptKey: EnduringAgentIdSchema.optional(),
   pendingPrompt: z.string().optional(),
   pendingPriority: z.enum(PERSONA_PRIORITIES).optional(),
+  pendingTitle: z.string().optional(),
   pendingDispatchId: EnduringAgentIdSchema.optional(),
   pendingRoundCause: z.enum(['autonomous', 'manual_retry']).optional(),
   pendingRoundControlId: EnduringAgentIdSchema.optional(),

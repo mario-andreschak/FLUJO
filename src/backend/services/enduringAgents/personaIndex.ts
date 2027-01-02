@@ -292,7 +292,12 @@ export class PersonaIndex {
         if (entry) correction.saved.push(entry);
         else correction.removed.push(id);
       }
-      if (!idsOf(correction).length || known.lists.get(change.collection) !== list) continue;
+      if (!idsOf(correction).length) {
+        // The records are saved as the line says, and whatever changes them later adds a line of its own.
+        known.unsettled = known.unsettled.filter((one) => one !== change);
+        continue;
+      }
+      if (known.lists.get(change.collection) !== list) continue;
       apply(known.lists, correction);
       known.corrections.push(correction);
     }

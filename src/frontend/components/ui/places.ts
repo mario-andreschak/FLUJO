@@ -45,8 +45,11 @@ export const places: Place[] = [
   {
     name: 'frame.agents',
     path: '/flows',
-    others: ['/personas', '/roles', '/packages'],
-    inside: [{ path: '/harness', title: 'harness.title', lead: 'harness.description' }],
+    others: ['/roles', '/packages'],
+    inside: [
+      { path: '/personas', title: 'allAgents.title', search: 'allAgents.search', hasWayUp: true },
+      { path: '/harness', title: 'harness.title', lead: 'harness.description' },
+    ],
     icon: PersonOutlineRounded,
     tour: 'nav-flows',
   },

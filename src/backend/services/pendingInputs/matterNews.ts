@@ -351,6 +351,7 @@ export interface MatterView {
   readonly version: number;
   /** What is open in this chat, or in it for the chat it helps. */
   of(chat: string): Matter[];
+  all(): Matter[];
   /** What waits on the linked machines. */
   onMachines(): Matter[];
   /** What changed after this number, or undefined when that is not known any more. */
@@ -363,14 +364,15 @@ export async function followMatters(viewer: MatterViewer, chat?: string): Promis
   const news = await (chat === undefined ? openNews() : openNewsOf(chat));
   const isSeen = seenBy(news, viewer);
   const marks = await loadConversationMarks();
+  const which = (isMeant: (matter: Matter) => boolean) => [...news.matters.values()].filter(matter => isSeen(matter.id) && isMeant(matter));
   const seenOf = (word: MatterWord): MatterWord => ({
     ...word, opened: word.opened.filter(matter => isSeen(matter.id)).map(seenIn(newestMarks(marks))), closed: word.closed.filter(isSeen),
   });
   return {
     get version() { return news.version; },
-    of: chat => [...news.matters.values()].filter(matter => isSeen(matter.id) && (matter.chat === chat || matter.helper === chat))
-      .sort(longestWaitingFirst).map(seenIn(newestMarks(marks))),
-    onMachines: () => [...news.matters.values()].filter(matter => machineInId(matter.id) && isSeen(matter.id)).map(seenIn(newestMarks(marks))),
+    of: chat => which(matter => matter.chat === chat || matter.helper === chat).sort(longestWaitingFirst).map(seenIn(newestMarks(marks))),
+    all: () => which(() => true).sort(longestWaitingFirst).map(seenIn(newestMarks(marks))),
+    onMachines: () => which(matter => machineInId(matter.id) !== undefined).map(seenIn(newestMarks(marks))),
     since(from) {
       if (from < news.firstVersion || from > news.version) return undefined;
       const changed = [...news.changedAt].flatMap(([id, at]) => at > from ? [id] : []);

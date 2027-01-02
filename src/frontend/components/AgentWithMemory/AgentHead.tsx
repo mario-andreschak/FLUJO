@@ -7,8 +7,9 @@ import { MoreMenu, PageHead, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
 import { unsavedValues } from '@/frontend/services/personas/unsavedValues';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { useAgentPage } from './AgentContext';
-import { listHref } from './agentPlace';
+import { ALL_AGENTS, listHref } from './agentPlace';
 import StatusUpdates from './StatusUpdates';
 import type { SaveState } from './useAgent';
 import { useAgentAis } from './useAgentAis';
@@ -22,7 +23,7 @@ const SAVE_TEXT = {
   saved: 'agentPage.saved',
 } as const;
 
-export default function AgentHead({ saveState }: { saveState: SaveState }) {
+export default function AgentHead({ saveState, cameFromAll }: { saveState: SaveState; cameFromAll: boolean }) {
   const { t, formatList } = useI18n();
   const { detail, act } = useAgentPage();
   const { persona } = detail;
@@ -41,7 +42,7 @@ export default function AgentHead({ saveState }: { saveState: SaveState }) {
       />
       <PageHead
         title={persona.name}
-        back={{ label: t('agentPage.list'), href: listHref() }}
+        back={cameFromAll ? { label: t('agentPage.allWithMemory'), href: withWorkspaceUrl(ALL_AGENTS) } : { label: t('agentPage.list'), href: listHref() }}
         leading={persona.presentation?.avatarUrl && <Avatar src={persona.presentation.avatarUrl} alt="" sx={{ width: 28, height: 28 }} />}
         badge={(
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>

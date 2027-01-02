@@ -3,6 +3,7 @@ import type { MessageRow } from '../schema';
 /** The page of one agent with memory: its head, Overview, Tasks and History. */
 export const agentPageMessageRows = {
   'agentPage.list': ['Agents', 'Agentes', 'Agenten', 'Agents', 'Agenti', 'Agentes', '智能体'],
+  'agentPage.allWithMemory': ['All agents with memory', 'Todos los agentes con memoria', 'Alle Agenten mit Gedächtnis', 'Tous les agents avec mémoire', 'Tutti gli agenti con memoria', 'Todos os agentes com memória', '所有有记忆的智能体'],
   'agentPage.toList': ['All agents', 'Todos los agentes', 'Alle Agenten', 'Tous les agents', 'Tutti gli agenti', 'Todos os agentes', '所有智能体'],
   'agentPage.loading': ['Loading…', 'Cargando…', 'Wird geladen…', 'Chargement…', 'Caricamento…', 'Carregando…', '正在加载…'],
   'agentPage.loadFailed': ['This agent could not be loaded', 'No se pudo cargar este agente', 'Dieser Agent konnte nicht geladen werden', 'Impossible de charger cet agent', 'Impossibile caricare questo agente', 'Não foi possível carregar este agente', '无法加载此智能体'],
@@ -46,6 +47,7 @@ export const agentPageMessageRows = {
 
   'agentPage.state.working': ['Working', 'Trabajando', 'Arbeitet', 'Au travail', 'Al lavoro', 'Trabalhando', '工作中'],
   'agentPage.state.needsYou': ['Needs you', 'Te necesita', 'Braucht dich', 'A besoin de vous', 'Ha bisogno di te', 'Precisa de você', '需要你'],
+  'agentPage.state.asks': ['Asks you something', 'Te pregunta algo', 'Fragt dich etwas', 'Vous demande quelque chose', 'Ti chiede qualcosa', 'Tem uma pergunta para você', '有事问你'],
   'agentPage.state.paused': ['Paused', 'En pausa', 'Pausiert', 'En pause', 'In pausa', 'Em pausa', '已暂停'],
   'agentPage.state.done': ['Done', 'Hecho', 'Fertig', 'Terminé', 'Fatto', 'Concluído', '已完成'],
   'agentPage.state.failed': ['Failed', 'Ha fallado', 'Fehlgeschlagen', 'Échec', 'Non riuscito', 'Falhou', '失败'],
@@ -128,6 +130,7 @@ export const agentPageMessageRows = {
   'agentPage.task.new': ['New task', 'Nueva tarea', 'Neue Aufgabe', 'Nouvelle tâche', 'Nuova attività', 'Nova tarefa', '新任务'],
   'agentPage.task.add': ['Add task', 'Añadir tarea', 'Aufgabe hinzufügen', 'Ajouter la tâche', 'Aggiungi attività', 'Adicionar tarefa', '添加任务'],
   'agentPage.task.newHelp': ['You can add the date, the priority and more right after.', 'Después puedes añadir la fecha, la prioridad y más.', 'Datum, Priorität und mehr kannst du gleich danach ergänzen.', 'Vous pourrez ajouter la date, la priorité et plus juste après.', 'Subito dopo puoi aggiungere data, priorità e altro.', 'Logo depois você pode adicionar a data, a prioridade e mais.', '之后可以立即补充日期、优先级等。'],
+  'agentPage.task.forNowHelp': ['It begins as soon as it is free.', 'Empieza en cuanto esté libre.', 'Er fängt an, sobald er frei ist.', 'Il commence dès qu’il est libre.', 'Inizia appena è libero.', 'Ele começa assim que estiver livre.', '它一有空就会开始。'],
   'agentPage.task.none': ['No tasks yet', 'Aún no hay tareas', 'Noch keine Aufgaben', 'Aucune tâche pour l’instant', 'Ancora nessuna attività', 'Ainda não há tarefas', '还没有任务'],
   'agentPage.task.noneHelp': ['A task is done once. A goal goes on by itself until it is reached.', 'Una tarea se hace una vez. Un objetivo sigue por sí solo hasta alcanzarse.', 'Eine Aufgabe wird einmal erledigt. Ein Ziel läuft von selbst weiter, bis es erreicht ist.', 'Une tâche se fait une fois. Un objectif se poursuit tout seul jusqu’à être atteint.', 'Un’attività si fa una volta. Un obiettivo va avanti da solo finché non è raggiunto.', 'Uma tarefa é feita uma vez. Um objetivo continua sozinho até ser alcançado.', '任务只做一次。目标会自行持续，直到达成。'],
   'agentPage.task.noOpen': ['No open tasks.', 'No hay tareas abiertas.', 'Keine offenen Aufgaben.', 'Aucune tâche ouverte.', 'Nessuna attività aperta.', 'Nenhuma tarefa aberta.', '没有未完成的任务。'],

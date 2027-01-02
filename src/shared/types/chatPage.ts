@@ -403,6 +403,14 @@ function isShownRun(row: ConversationListItem, isWhole: boolean): boolean {
 export const isInChatList = (row: ConversationListItem, query: ChatListQuery): boolean =>
   fitsQuery(row, query) && (query.view === 'deleted' || query.automation !== undefined || query.runs === 'all' || isShownRun(row, (query.view ?? 'active') !== 'active'));
 
+/**
+ * Whether an open matter asks the person now. As in the list, an archived chat waits quietly, a try of an agent is no
+ * work, and a chat that could not finish asks until somebody has looked at it.
+ */
+export const asksNow = ({ id, isTry, answeredAt }: Matter, row: ConversationListItem | undefined): boolean => (
+  answeredAt === undefined && (row ? isInChatList(row, {}) && (chatOfEnd(id) === undefined || isNewFailure(row)) : !isTry)
+);
+
 const isFrom = (row: ConversationListItem, source: NonNullable<ChatListQuery['source']>): boolean =>
   source === 'me' || source === 'others'
     ? row.author !== undefined && (row.author.isMe ?? false) === (source === 'me')

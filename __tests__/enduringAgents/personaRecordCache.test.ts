@@ -54,6 +54,18 @@ describe('Persona record cache mutation fencing', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the records of every agent that stands on one page', async () => {
+    const load = jest.fn(async (id: string) => id);
+    const agents = Array.from({ length: 300 }, (_, place) => `agent-${place}`);
+    const readAll = async () => {
+      for (const id of agents) await loadPersonaRecords({ collection, personaId: id, revision: 1, entries: entries.slice(0, 1), load });
+    };
+    await readAll();
+    load.mockClear();
+    await readAll();
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it('returns the whole requested history while retaining only the bounded cache', async () => {
     const history = Array.from({ length: PERSONA_RECORD_CACHE_MAX_RECORDS_PER_PERSONA + 1 }, (_, index) => ({
       id: `record-${index}`, updatedAt: 1,

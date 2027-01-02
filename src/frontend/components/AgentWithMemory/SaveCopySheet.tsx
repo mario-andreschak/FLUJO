@@ -7,13 +7,13 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personaSettingsService } from '@/frontend/services/personas/settings';
 import { saveFile } from '@/frontend/utils/saveFile';
 import type { PersonaExportPreview } from '@/shared/types/enduringAgent';
-import { useAgentPage } from './AgentContext';
+import { useThisAgent } from './AgentContext';
 
 const SCOPE = { scope: 'configuration_only' } as const;
 
 function Content({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
-  const { id } = useAgentPage();
+  const { id } = useThisAgent();
   const [preview, setPreview] = useState<PersonaExportPreview | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);

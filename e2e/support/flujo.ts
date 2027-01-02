@@ -23,5 +23,6 @@ export function flujoFor({ beforeAll, afterAll }: Tests) {
   });
   return {
     get baseURL() { return running!.baseURL; },
+    get request() { return running!.request; },
   };
 }

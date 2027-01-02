@@ -113,4 +113,7 @@ const knownHere = () => everyWorkspace.get(getCurrentWorkspace());
 /** What `openListedAutomations` knows now. Missing for one that was deleted. */
 export const listedAutomation = (id: string): ListedAutomation | undefined => knownHere()?.automations.get(id);
 
+/** All of them, as they are saved. */
+export const savedAutomations = (): PlannedExecution[] => [...knownHere()?.saved?.values() ?? []];
+
 export const isAutomationGone = (id: string): boolean => knownHere()?.saved?.has(id) === false;

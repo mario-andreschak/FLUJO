@@ -39,25 +39,37 @@ export function expandAllowanceIds(ids: string[], rows: ModelAllowance[], visite
   });
 }
 
-export default function AllowanceBar({ modelIds, provider, entity }: {
-  modelIds?: string[]; provider?: string; entity?: { kind: 'flows' | 'personas'; id: string };
-}) {
-  const { snapshot, loading, failed, now, refresh, observe, ensureFresh } = useAllowance();
-  const { t, formatNumber, formatDayAndTime } = useI18n();
-  const [openAccount, setOpenAccount] = useState<string | null>(null);
-  const detailsId = useId();
+export interface AllowanceOf {
+  modelIds?: string[];
+  provider?: string;
+  entity?: { kind: 'flows' | 'personas'; id: string };
+}
+
+/** The AIs of something, and the accounts they are used with. Their numbers stay fresh while somebody looks at them. */
+export function useAllowanceOf({ modelIds, provider, entity }: AllowanceOf) {
+  const { snapshot, now, observe, ensureFresh } = useAllowance();
   const catalogue = snapshot?.models ?? [];
   const selectedIds = (entity ? snapshot?.entities?.[entity.kind]?.[entity.id] : undefined) ?? modelIds ?? (entity ? [] : undefined);
   const ids = selectedIds ? expandAllowanceIds(selectedIds, catalogue) : undefined;
   const rows: ModelAllowance[] = (ids ? ids.map(id => catalogue.find(row => row.modelId === id) ?? { modelId: id, provider: '', status: 'unknown' as const, observedAt: null, source: null, windows: [] }) : catalogue.filter(row => !row.policyModelIds)).filter(row => !provider || row.provider === provider);
   const accounts = groupAllowances(rows.filter(isSubscriptionAllowance), now);
   const hasAccounts = accounts.length > 0;
-  const { accountKey, accountName, relativeTime, windowName, outdatedSince, stateOf } = useAllowanceWords(accounts, now);
-  const rateLimited = (row: ModelAllowance) => row.reason === 'rate-limited' && !!row.retryAt && Date.parse(row.retryAt) > now;
-  const paused = hasAccounts && accounts.every(row => rateLimited(row) || row.reason === 'unsupported');
   useEffect(() => observe(), [observe]);
   useEffect(() => { if (hasAccounts) void ensureFresh(rows.map(row => row.modelId)); }, [hasAccounts, rows, snapshot, now, ensureFresh]);
-  if (!hasAccounts) return null;
+  return { rows, accounts };
+}
+
+/** `opened` is the account whose limits stand there from the start. */
+export default function AllowanceBar({ opened = null, ...of }: AllowanceOf & { opened?: string | null }) {
+  const { loading, failed, now, refresh } = useAllowance();
+  const { rows, accounts } = useAllowanceOf(of);
+  const { t, formatNumber, formatDayAndTime } = useI18n();
+  const [openAccount, setOpenAccount] = useState(opened);
+  const detailsId = useId();
+  const { accountKey, accountName, relativeTime, windowName, outdatedSince, stateOf } = useAllowanceWords(accounts, now);
+  const rateLimited = (row: ModelAllowance) => row.reason === 'rate-limited' && !!row.retryAt && Date.parse(row.retryAt) > now;
+  const paused = accounts.length > 0 && accounts.every(row => rateLimited(row) || row.reason === 'unsupported');
+  if (!accounts.length) return null;
 
   const toggle = (key: string) => (event: MouseEvent) => { event.stopPropagation(); setOpenAccount(openAccount === key ? null : key); };
   const openRow = accounts.find(row => accountKey(row) === openAccount);

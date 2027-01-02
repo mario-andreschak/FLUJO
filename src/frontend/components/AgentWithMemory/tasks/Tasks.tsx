@@ -7,8 +7,8 @@ import { EmptyState, Fold, LongList, QuietButton, Section } from '@/frontend/com
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import type { PersonaTaskSummary } from '@/shared/types/enduringAgent';
+import { isGoalOpen } from '@/shared/utils/agentWork';
 import { useAgentPage } from '../AgentContext';
-import { isGoalOpen } from '../agentStatus';
 import GoalItem from './GoalItem';
 import GoalSheet from './GoalSheet';
 import NewTaskSheet from './NewTaskSheet';
@@ -67,9 +67,9 @@ export default function Tasks({ section }: { section?: string }) {
       <NewTaskSheet
         open={adding === 'task'}
         onClose={() => setAdding(null)}
-        onAdded={(taskId) => {
+        onAdded={(task) => {
           setAdding(null);
-          writeAddress('pushState', openHref(taskId));
+          writeAddress('pushState', openHref(task.id));
         }}
       />
       <GoalSheet open={adding === 'goal'} onClose={() => setAdding(null)} />

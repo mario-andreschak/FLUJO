@@ -156,7 +156,14 @@ async function speak(answer, wordsPerSecond, response, write) {
   }
 }
 
-/** `serve(url, request, response)` answers further addresses of the same server; it returns true when it did. */
+/**
+ * `plan` says the next message, now or later. `serve(url, request, response)` answers further addresses of the same
+ * server; it returns true when it did.
+ * @param {{
+ *   port?: number, host?: string, onEvent?: (event: Record<string, unknown>) => void, plan?: (body: any) => unknown,
+ *   serve?: (url: URL, request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => unknown,
+ * }} [options]
+ */
 export async function startStubModel({ port = 0, host = '127.0.0.1', onEvent = () => {}, plan = planCompletion, serve = () => false } = {}) {
   const events = [];
   const record = (event) => {

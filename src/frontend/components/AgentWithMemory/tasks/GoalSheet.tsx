@@ -12,8 +12,8 @@ import {
   type CreatePersonaWorkItemInput,
   type PersonaPriority,
 } from '@/shared/types/enduringAgent';
-import { useAgentPage } from '../AgentContext';
-import { isTurnedOff } from '../agentStatus';
+import { isTurnedOff } from '@/shared/utils/agentWork';
+import { useThisAgent } from '../AgentContext';
 import { dailyLimitProblem, pauseFromInput, pauseProblem, sessionLimitProblem } from './goalLimits';
 import { useTaskActions } from './useTaskActions';
 import { RequestError } from '@/frontend/utils/request';
@@ -32,9 +32,9 @@ const answered = (cause: unknown, from: number, to: number) => (
 function GoalForm({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
   const isLookOnly = useIsLookOnly();
-  const { id: agentId, detail, change } = useAgentPage();
+  const { id: agentId, persona, change } = useThisAgent();
   const { start } = useTaskActions();
-  const off = isTurnedOff(detail);
+  const off = isTurnedOff(persona);
   const [form, setForm] = useState(EMPTY);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<'failed' | 'unsure' | null>(null);
@@ -151,10 +151,10 @@ function GoalForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-export default function GoalSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function GoalSheet({ open, title, onClose }: { open: boolean; title?: string; onClose: () => void }) {
   const { t } = useI18n();
   return (
-    <Sheet open={open} title={t('agentPage.goal.give')} onClose={onClose}>
+    <Sheet open={open} title={title ?? t('agentPage.goal.give')} onClose={onClose}>
       <GoalForm onDone={onClose} />
     </Sheet>
   );
