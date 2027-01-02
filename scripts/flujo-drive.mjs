@@ -361,8 +361,9 @@ function withoutSignIns(env, home) {
 }
 
 /**
- * The environment of a throwaway FLUJO. It does not count as a daily user. The sign-ins of the person are out of its reach unless
- * --my-sign-ins asks for them. It loads the agy stand-ins unless --real-agy asks for the real agy, so a check of the Antigravity
+ * The environment of a throwaway FLUJO. It does not count as a daily user. What it starts with lies in its own data folder: it neither
+ * reads nor changes the .env.local of the checkout, also not through Next itself, which takes a marked environment as it is.
+ * The sign-ins of the person are out of its reach unless --my-sign-ins asks for them. It loads the agy stand-ins unless --real-agy asks for the real agy, so a check of the Antigravity
  * screens never runs, updates or signs in the person's agy.
  */
 export function instanceEnv(env, { dataDir, port, realAgy = false, mySignIns = false }, log = console.log) {
@@ -370,7 +371,10 @@ export function instanceEnv(env, { dataDir, port, realAgy = false, mySignIns = f
   const known = mySignIns ? inherited : withoutSignIns(inherited, homeOf(dataDir));
   const own = mySignIns || realAgy ? known : ownHome(known, homeOf(dataDir));
   if (mySignIns) log('Warning: --my-sign-ins lets this FLUJO use your sign-ins to ChatGPT and Claude. What it does counts towards your plan.');
-  const base = { ...UNCOUNTED_INSTANCE, ...own, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), PORT: String(port) };
+  const base = {
+    ...UNCOUNTED_INSTANCE, ...own, FLUJO_DATA_DIR: dataDir, FLUJO_BOOTSTRAP_DIR: path.resolve(dataDir), __NEXT_PROCESSED_ENV: 'true',
+    FLUJO_PORT: String(port), PORT: String(port),
+  };
   if (realAgy) {
     log('Warning: --real-agy starts the agy on this computer. It can update that agy and use its Google sign-in.');
     return base;
