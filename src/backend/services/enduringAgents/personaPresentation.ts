@@ -16,7 +16,8 @@ import type {
 import { stableEnduringAgentId } from './ids';
 import type { PersonaActivityIndexEntry } from './indexing';
 
-type Activity = PersonaActivityIndexEntry;
+/** `asksPerson`: its chat waits for an answer, also while its run is still there. */
+type Activity = PersonaActivityIndexEntry & { asksPerson?: boolean };
 
 /** The work of a Persona, whole records or what the indexes say of them. */
 export interface PersonaWork {
@@ -37,10 +38,13 @@ const TASK_STATE_RANK: Record<PersonaTaskDisplayState, number> = {
   cancelled: 6,
 };
 
+/** Nobody works on it yet. */
+function waitsForItsTurn(item: PersonaMailboxItem): boolean {
+  return item.status === 'queued' || item.deliveryStatus === 'pending';
+}
+
 function isPendingMailboxItem(item: PersonaMailboxItem): boolean {
-  return item.status === 'queued'
-    || item.status === 'claimed'
-    || item.deliveryStatus === 'pending';
+  return item.status === 'claimed' || waitsForItsTurn(item);
 }
 
 function presentationOrigin(source: PersonaActivitySourceKind): PersonaPresentationOrigin {
@@ -63,7 +67,7 @@ function presentationOutcome(
 ): PersonaPresentationOutcome {
   switch (activity.status) {
     case 'queued': return 'queued';
-    case 'running': return 'working';
+    case 'running': return activity.asksPerson ? 'waiting' : 'working';
     case 'waiting': return 'waiting';
     case 'completed':
       if (activity.kind === 'maintenance' || !activity.outcome) return 'completed';
@@ -304,7 +308,7 @@ export function projectConversations(work: PersonaWork, shown?: number, activeAc
       queuedInputCount: work.mailboxItems.filter((item) => (
         item.source.kind === 'chat'
         && item.source.sourceId === conversationId
-        && isPendingMailboxItem(item)
+        && waitsForItsTurn(item)
       )).length,
     })),
   };
@@ -326,7 +330,7 @@ export function projectHistory(work: PersonaWork) {
 }
 
 export const queuedInputCount = ({ mailboxItems }: PersonaWork): number => mailboxItems.filter((item) => (
-  item.source.kind === 'chat' && isPendingMailboxItem(item)
+  item.source.kind === 'chat' && waitsForItsTurn(item)
 )).length;
 
 export function projectCurrent(work: PersonaWork, activeActivityId?: string, results?: ActivityResults): PersonaHistoryEntry | null {

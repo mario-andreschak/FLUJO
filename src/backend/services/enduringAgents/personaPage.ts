@@ -8,6 +8,7 @@ import type {
 } from '@/shared/types/enduringAgent';
 
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { asksPerson } from '@/shared/types/chatPage';
 
 import { activityIdForMailbox } from './ids';
 import { getActivityIndex, getMailboxIndex } from './indexing';
@@ -52,7 +53,10 @@ async function readWork(personaId: string): Promise<PersonaWork> {
     listPersonaWorkItems(personaId),
     getActivityIndex(personaId).then(({ entries }) => (
       entries.toSorted((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id))
-        .map(({ conversationId, ...activity }) => (conversationId && chats.get(conversationId) ? { ...activity, conversationId } : activity))
+        .map(({ conversationId, ...activity }) => {
+          const chat = conversationId && chats.get(conversationId);
+          return chat ? { ...activity, conversationId, asksPerson: asksPerson(chat) } : activity;
+        })
     )),
     listPersonaMailboxItems(personaId, { statuses: ['queued', 'claimed', 'coalesced'] }),
   ]);
