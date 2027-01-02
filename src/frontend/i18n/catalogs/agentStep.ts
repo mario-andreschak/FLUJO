@@ -2,7 +2,7 @@ import type { MessageRow } from '../schema';
 
 /** What the settings of a step mean, as cards to choose from and in short on the map. */
 export const agentStepMessageRows = {
-  'agentStep.allSettings': ['All settings', 'Todos los ajustes', 'Alle Einstellungen', 'Tous les réglages', 'Tutte le impostazioni', 'Todas as configurações', '所有设置'],
+  'agentStep.allSettings': ['All settings', 'Toda la configuración', 'Alle Einstellungen', 'Tous les paramètres', 'Tutte le impostazioni', 'Todas as configurações', '所有设置'],
   'agentStep.connection': ['Connection', 'Conexión', 'Verbindung', 'Connexion', 'Collegamento', 'Conexão', '连接'],
 
   'agentStep.gets.all': ['Whole chat', 'Todo el chat', 'Ganzer Chat', 'Tout le chat', 'Tutta la chat', 'Todo o chat', '整个聊天'],
