@@ -267,11 +267,11 @@ const ROWS: readonly Row[] = [
     await addApp({ name: 'near', folder: 'Garden' });
     const page = await mountAppsPage();
     await waitUntil(() => rowOf('near') !== null, { waitingFor: 'the list' });
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Show' }));
-    await click('By where it runs', 'option');
-    await screen.findByRole('heading', { level: 2, name: 'Somewhere else' });
+    await click('Sort and group');
+    await click('Where it runs', 'radio');
+    await screen.findByRole('heading', { level: 2, name: /^Somewhere else/ });
     await page.reload('/mcp');
-    await screen.findByRole('heading', { level: 2, name: 'On the computer of FLUJO' });
+    await screen.findByRole('heading', { level: 2, name: /^On the computer of FLUJO/ });
     const search = screen.getByRole('searchbox');
     for (const [words, found, hidden] of [['garden', 'near', 'far'], ['weather.example', 'far', 'near']]) {
       fireEvent.change(search, { target: { value: words } });

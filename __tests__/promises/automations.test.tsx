@@ -196,7 +196,7 @@ describe('a new automation', () => {
   it('asks for a later time when its only start is over', async () => {
     await open(`${theList}?add=1`);
     await chooseOption('How often', 'Once');
-    await says(/Next: /, () => screen.getByRole('status'));
+    await says(/Next: /);
     await typeValue(screen.getByLabelText('Day'), '2026-01-05');
     expect(await screen.findByText('Choose a time that is still to come.')).toBeInTheDocument();
   });

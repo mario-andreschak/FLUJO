@@ -676,7 +676,7 @@ const rows: PromiseRow[] = [
   },
   {
     entry: 'agents-search-sort',
-    promise: '"Search" filters agents, and beside it stand the five order choices.',
+    promise: '"Search" filters agents, and below it stand the filter and the order.',
     async run() {
       await addModel('model-b', 'Beta Model');
       const alpha = await saveAgent({ name: 'Alpha mail', createdAt: 1_000 });
@@ -695,12 +695,13 @@ const rows: PromiseRow[] = [
       expect(screen.getByRole('link', { name: /Zeta calendar/ })).toBeInTheDocument();
       fireEvent.change(searchBox, { target: { value: '' } });
 
-      const viewTrigger = screen.getByRole('combobox');
-      fireEvent.mouseDown(viewTrigger);
-      for (const label of ['All', 'Last used first', 'Newest first', 'By AI', 'With memory']) {
-        expect(screen.getByRole('option', { name: label })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Sort and group' }));
+      for (const label of ['My order', 'Name', 'Last used', 'Newest', 'No groups', 'AI', 'Kind']) {
+        expect(screen.getByRole('radio', { name: label })).toBeInTheDocument();
       }
-      fireEvent.click(screen.getByRole('option', { name: 'With memory' }));
+      fireEvent.keyDown(screen.getByRole('radiogroup', { name: 'Group by' }), { key: 'Escape' });
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+      fireEvent.click(await screen.findByRole('checkbox', { name: /^With memory/ }));
       await waitUntil(() => screen.queryByRole('link', { name: /Memory helper/ }) !== null && screen.queryByRole('link', { name: /Alpha mail/ }) === null, {
         waitingFor: 'With memory filter applied',
       });
@@ -714,14 +715,15 @@ const rows: PromiseRow[] = [
       await saveAgent({ name: 'Newer one', createdAt: 9_000 });
       const firstView = await mountAgentsPage('/flows');
       await waitUntil(() => screen.queryByRole('link', { name: /Older one/ }) !== null, { waitingFor: 'agents loaded' });
-      fireEvent.mouseDown(screen.getByRole('combobox'));
-      fireEvent.click(screen.getByRole('option', { name: 'Newest first' }));
-      await waitUntil(() => screen.getByRole('combobox').textContent?.includes('Newest first') === true, { waitingFor: 'Newest first active' });
+      fireEvent.click(screen.getByRole('button', { name: 'Sort and group' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Newest' }));
+      expect(screen.getByRole('radio', { name: 'Newest' })).toBeChecked();
 
       firstView.unmount();
       await mountAgentsPage('/flows');
       await waitUntil(() => screen.queryByRole('link', { name: /Newer one/ }) !== null, { waitingFor: 'reloaded rows' });
-      expect(screen.getByRole('combobox')).toHaveTextContent('Newest first');
+      fireEvent.click(screen.getByRole('button', { name: 'Sort and group' }));
+      expect(screen.getByRole('radio', { name: 'Newest' })).toBeChecked();
       const rowsInDom = Array.from(document.querySelectorAll('[data-agent-id]')).map(el => el.textContent ?? '');
       expect(rowsInDom.findIndex(t => t.includes('Newer one'))).toBeLessThan(rowsInDom.findIndex(t => t.includes('Older one')));
     },
@@ -735,12 +737,12 @@ const rows: PromiseRow[] = [
       await saveAgent({ name: 'Billing helper', folder: 'Finance' });
 
       await mountAgentsPage('/flows');
-      await waitUntil(() => screen.queryByRole('heading', { name: 'Finance' }) !== null, { waitingFor: 'Finance folder heading' });
+      await waitUntil(() => screen.queryByRole('heading', { name: /^Finance/ }) !== null, { waitingFor: 'Finance folder heading' });
       const names = Array.from(document.querySelectorAll('[data-agent-id]')).map(el => el.textContent ?? '');
       expect(names[0]).toContain('Zebra starred');
       expect(names[1]).toContain('Apple loose');
       expect(names[2]).toContain('Billing helper');
-      expect(screen.getByRole('heading', { name: 'Finance' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /^Finance/ })).toBeInTheDocument();
     },
   },
   {
@@ -2597,7 +2599,7 @@ const rows: PromiseRow[] = [
   },
   {
     entry: 'agents-step-options',
-    promise: '"More options for this step" shows all six advanced groups.',
+    promise: '"More options for this step" shows its groups, and the one for memory only in an agent with memory.',
     async run() {
       const agent = await saveAgent({ name: 'Options Groups Agent' });
       await mountAgentsPage(`/flows?flow=${encodeURIComponent(agent.id)}&mode=edit`);
@@ -2609,10 +2611,10 @@ const rows: PromiseRow[] = [
         'How it uses tools',
         'Instructions it gets as well',
         'Keep the answer',
-        'For an agent with memory',
       ]) {
         expect(await screen.findByText(heading)).toBeInTheDocument();
       }
+      expect(screen.queryByText('For an agent with memory')).not.toBeInTheDocument();
     },
   },
   {
@@ -2865,12 +2867,9 @@ const rows: PromiseRow[] = [
       });
 
       await mountAgentsPage(`/flows?flow=${encodeURIComponent(agent.id)}&mode=edit&step=ask`);
-      const modeField = await screen.findByLabelText('What should the person do?');
-      fireEvent.mouseDown(modeField);
-      for (const mode of ['Approve', 'Fill in', 'Review and edit']) {
-        expect(await screen.findByRole('option', { name: mode })).toBeInTheDocument();
-      }
-      fireEvent.click(screen.getByRole('option', { name: 'Approve' }));
+      const modes = within(await screen.findByRole('radiogroup', { name: 'What should the person do?' }));
+      for (const mode of [/^Fill in/, /^Review and edit/]) expect(modes.getByRole('radio', { name: mode })).toBeInTheDocument();
+      expect(modes.getByRole('radio', { name: /^Approve/ })).toBeChecked();
 
       flujo.ai.told.length = 0;
       const chatId = nextId('human-pause');

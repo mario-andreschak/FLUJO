@@ -32,7 +32,7 @@ it('leads through the parts of something new and ends with what happens', () => 
   press('Create');
   expect(onCreate).not.toHaveBeenCalled();
   expect(shown()).toBe('Its name');
-  expect(screen.getByRole('alert')).toHaveTextContent('Give it a name.');
+  expect(screen.getByRole('alert').textContent).toBe('Give it a name.');
   fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Mail' } });
   expect(screen.queryByRole('alert')).toBeNull();
   press('Create');
