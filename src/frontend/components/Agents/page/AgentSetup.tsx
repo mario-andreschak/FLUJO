@@ -5,8 +5,6 @@ import AccountTreeRounded from '@mui/icons-material/AccountTreeRounded';
 import DataObjectRounded from '@mui/icons-material/DataObjectRounded';
 import LabelRounded from '@mui/icons-material/LabelRounded';
 import PsychologyRounded from '@mui/icons-material/PsychologyRounded';
-import isUndefined from 'lodash/isUndefined';
-import omitBy from 'lodash/omitBy';
 import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import OtherFields from '@/frontend/components/shared/setup/OtherFields';
 import SetupWindow, { type SetupPart } from '@/frontend/components/shared/setup/SetupWindow';
@@ -93,10 +91,14 @@ export default function AgentSetup({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const { agent, change, open } = useAgentEditor();
   const openStep = (id: string) => { onClose(); open(id); };
-  const store = (changes: Record<string, unknown>) => change(
-    current => omitBy({ ...current, ...omitBy(changes, (value, name) => value === undefined && NEEDED.includes(name)) }, isUndefined) as unknown as Flow,
-    Object.keys(changes).join(),
-  );
+  const store = (changes: Record<string, unknown>) => change(current => {
+    const next: Flow & Record<string, unknown> = { ...current };
+    for (const [name, value] of Object.entries(changes)) {
+      if (value !== undefined) next[name] = value;
+      else if (!NEEDED.includes(name)) delete next[name];
+    }
+    return next;
+  }, Object.keys(changes).join());
   const parts: SetupPart[] = [
     { key: 'about', label: t('agentEdit.about'), icon: <LabelRounded />, content: <About /> },
     { key: 'ais', label: t('setup.agent.ais'), icon: <PsychologyRounded />, content: <AllowedAis /> },

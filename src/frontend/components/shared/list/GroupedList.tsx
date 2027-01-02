@@ -138,8 +138,6 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
       picture.current.textContent = items.length > 1 ? tp('ui.list.chosen', items.length) : nameOf(item);
       event.dataTransfer.setDragImage?.(picture.current, -8, 16);
     }
-    // A browser ends a drag when its page changes while it begins.
-    setTimeout(() => setInHand(dragged.current));
   };
 
   const entries = (items: readonly Item[]): MoreMenuItem[] => {
@@ -184,7 +182,7 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
             <Typography component="span" variant="body2" color="textSecondary">{formatNumber(section.items.length)}</Typography>
           </ButtonBase>
         </Typography>
-        {section.folder && <MoreMenu label={t('ui.list.moreFor', { name: section.folder })} items={folderEntries(section.folder)} />}
+        {section.folder && <MoreMenu label={t('ui.list.folder.more', { name: section.folder })} items={folderEntries(section.folder)} />}
       </Box>
     );
   };
@@ -198,6 +196,7 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
         data-row-id={id}
         draggable={canDrag}
         onDragStart={pickUp(item)}
+        onDrag={() => { if (inHand.length === 0) setInHand(dragged.current); }}
         onDragEnd={end}
         onDragOver={over(section, index)}
         onDrop={drop(section, index)}
@@ -233,15 +232,12 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
   };
 
   const wasFiled = inHand.some(item => folderOf(item));
-  const zone = (folder: string) => ({
-    onOver: (event: DragEvent<HTMLElement>) => { event.preventDefault(); mark(event.currentTarget, 'into'); },
-    onDrop: () => {
-      const ids = dragged.current.map(idOf);
-      end();
-      if (folder) nameFolder({ ids });
-      else move?.({ ids, folder: '' });
-    },
-  });
+  const overPlace = (event: DragEvent<HTMLElement>) => { event.preventDefault(); mark(event.currentTarget, 'into'); };
+  const dropped = () => {
+    const ids = dragged.current.map(idOf);
+    end();
+    return ids;
+  };
   const menuName = menu?.items.length === 1 ? t('ui.list.moreFor', { name: nameOf(menu.items[0]) }) : t('ui.list.chosenBar');
 
   return (
@@ -272,8 +268,8 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
       </LongList>
       {inHand.length > 0 && canFile && (
         <Stack direction="row" useFlexGap spacing={1} sx={{ position: 'sticky', bottom: 0, zIndex: 2, flexWrap: 'wrap', py: 1, bgcolor: 'background.default' }}>
-          <DropPlace icon={<CreateNewFolderOutlined fontSize="small" />} label={t('ui.list.folder.new')} {...zone('new')} />
-          {wasFiled && <DropPlace icon={<FolderOffOutlined fontSize="small" />} label={t('ui.list.noFolder')} {...zone('')} />}
+          <DropPlace icon={<CreateNewFolderOutlined fontSize="small" />} label={t('ui.list.folder.new')} onOver={overPlace} onDrop={() => nameFolder({ ids: dropped() })} />
+          {wasFiled && <DropPlace icon={<FolderOffOutlined fontSize="small" />} label={t('ui.list.noFolder')} onOver={overPlace} onDrop={() => move?.({ ids: dropped(), folder: '' })} />}
         </Stack>
       )}
       {choosing.chosen && inHand.length === 0 && (
@@ -293,7 +289,7 @@ export default function GroupedList<Item>({ view, choosing, openId, focusId, onF
           ))}
         </ChosenBar>
       )}
-      <Box ref={picture} aria-hidden="true" sx={{ position: 'absolute', left: -9999, top: 0, maxWidth: 260, px: 1.5, py: 1, borderRadius: 1, bgcolor: 'primary.main', color: 'primary.contrastText', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }} />
+      <Box ref={picture} aria-hidden="true" sx={{ position: 'absolute', left: -9999, top: 0, maxWidth: 260, px: 1.5, py: 1, borderRadius: 1, bgcolor: 'primary.main', color: 'primary.contrastText', overflowWrap: 'anywhere' }} />
       <MenuAt label={menuName} items={menu ? entries(menu.items) : []} place={menu?.place} onClose={() => setMenu(undefined)} />
       {windows}
     </Box>

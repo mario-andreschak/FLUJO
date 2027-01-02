@@ -14,7 +14,7 @@ function New({ isNew = true }: { isNew?: boolean }) {
     { key: 'work', label: 'Its work', icon: null, content: 'Work' },
     { key: 'rest', label: 'The rest', icon: null, content: 'Rest' },
   ];
-  const finish = { label: 'Create', isNew, missing: name ? undefined : { part: 'name', says: 'Give it a name.' }, onFinish: () => { if (name) onCreate(name); } };
+  const finish = { label: 'Create', isNew, missing: name ? undefined : 'Give it a name.', onFinish: () => { if (!name) return 'name'; onCreate(name); return undefined; } };
   return <I18nProvider><SetupWindow title="New" parts={parts} finish={finish} onClose={jest.fn()} /></I18nProvider>;
 }
 

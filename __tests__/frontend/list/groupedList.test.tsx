@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import { ItemRow } from '@/frontend/components/ui';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
@@ -45,6 +45,7 @@ const drag = (from: string, to: Element, at: 'upper' | 'lower' = 'upper') => {
   const dataTransfer = { setData: jest.fn(), setDragImage: jest.fn() };
   to.getBoundingClientRect = () => ({ top: 0, height: 10 } as DOMRect);
   fireEvent.dragStart(row(from), { dataTransfer });
+  fireEvent.drag(row(from), { dataTransfer });
   for (const name of ['dragOver', 'drop'] as const) {
     const event = createEvent[name](to, { dataTransfer });
     Object.defineProperty(event, 'clientY', { value: at === 'upper' ? 1 : 9 });
@@ -127,8 +128,18 @@ it('filters with one press and shows all again', () => {
   expect(shown()).toHaveLength(5);
 });
 
+it('sorts by name and the other way round, and leaves the order the person made alone', () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Sort and group' }));
+  expect(screen.queryByRole('checkbox', { name: 'The other way round' })).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: 'Name' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'The other way round' }));
+  expect(shown()).toEqual(['Cat', 'Bee', 'Ant', 'Emu', 'Dog']);
+  fireEvent.click(screen.getByRole('radio', { name: 'My order' }));
+  expect(shown()).toEqual(['Ant', 'Bee', 'Cat', 'Dog', 'Emu']);
+});
+
 it('dissolves a folder and keeps what is in it', async () => {
-  fireEvent.click(screen.getByRole('button', { name: 'More for Pets' }));
+  fireEvent.click(screen.getByRole('button', { name: 'More for the folder Pets' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove folder, keep everything in it' }));
   expect(onMove).toHaveBeenCalledWith({ ids: ['Dog', 'Emu'], folder: '' });
 });

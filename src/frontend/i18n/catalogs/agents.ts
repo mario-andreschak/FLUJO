@@ -17,6 +17,7 @@ const agentListMessageRows = {
   'agents.noName': ['No name yet', 'Aún sin nombre', 'Noch ohne Namen', 'Pas encore de nom', 'Ancora senza nome', 'Ainda sem nome', '还没有名称'],
   'agents.untitled': ['Untitled agent', 'Agente sin título', 'Unbenannter Agent', 'Agent sans titre', 'Agente senza titolo', 'Agente sem título', '未命名智能体'],
   'agents.copyName': ['{name} copy', 'Copia de {name}', '{name} – Kopie', 'Copie de {name}', 'Copia di {name}', 'Cópia de {name}', '{name} 副本'],
+  'agents.sort.steps': ['Most steps', 'Más pasos', 'Meiste Schritte', 'Le plus d’étapes', 'Più passi', 'Mais passos', '步骤最多'],
   'agents.noAi': ['No AI chosen', 'Sin IA elegida', 'Keine KI gewählt', 'Aucune IA choisie', 'Nessuna IA scelta', 'Nenhuma IA escolhida', '未选择 AI'],
   'agents.appsDeleted': ['{count} apps were deleted', 'Se eliminaron {count} apps', '{count} Apps wurden gelöscht', '{count} apps ont été supprimées', '{count} app sono state eliminate', '{count} apps foram excluídos', '{count} 个应用已被删除'],
   'agents.needsAi': ['A step has no AI yet. Choose one before it can work.', 'Un paso aún no tiene IA. Elige una para que pueda trabajar.', 'Ein Schritt hat noch keine KI. Wähle eine, damit er arbeiten kann.', 'Une étape n’a pas encore d’IA. Choisissez-en une pour qu’elle puisse travailler.', 'Un passo non ha ancora un’IA. Scegline una perché possa lavorare.', 'Um passo ainda não tem IA. Escolha uma para que ele possa trabalhar.', '有一个步骤还没有 AI。选择一个后才能工作。'],

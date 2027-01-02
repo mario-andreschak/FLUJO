@@ -15,6 +15,8 @@ export interface AgentRow {
   updatedAt?: number;
   /** The AI models of its steps, each once, in the order of the steps. */
   models: string[];
+  /** How many steps it has, without its start and its end. */
+  steps: number;
   /** A step that has to ask an AI has none. */
   needsAi: boolean;
   /** Its apps that were deleted and can come back. It works without them. */

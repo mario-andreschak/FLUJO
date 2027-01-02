@@ -114,6 +114,11 @@ export const byOwnOrder = <Item>({ idOf, nameOf, isStarred, usual }: Pick<Lens<I
     || compareNames(nameOf(a), nameOf(b));
 };
 
+/** The other way round. The order the person made stays as it is. */
+export const reversed = <Item>(sort: Sorting<Item>): Sorting<Item> => {
+  const { compare } = sort;
+  return compare ? { ...sort, compare: (a, b) => compare(b, a) } : sort;
+};
 
 export const FOLDERS = 'folder';
 export const OWN_ORDER = 'own';

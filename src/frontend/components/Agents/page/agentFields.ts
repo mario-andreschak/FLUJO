@@ -18,4 +18,5 @@ export const AGENT_FIELDS: PlacesOf<Flow> = {
   updatedAt: 'kept',
   personaOwnership: 'kept',
   executionDependencies: 'kept',
+  inCopy: 'kept',
 };

@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
-import { byOwnOrder, filtered, FOLDERS, optionsOf, OWN_ORDER, searched, sectionsOf, waysToLook, type Lens, type Picked, type Section } from './lens';
+import { byOwnOrder, filtered, FOLDERS, optionsOf, OWN_ORDER, reversed, searched, sectionsOf, waysToLook, type Lens, type Picked, type Section } from './lens';
 
 const NOTHING_PICKED: Picked = {};
 const NONE: readonly string[] = [];
 
-/** How a person looks at one list. What is sorted, put together and closed stays; the search and the filter are for now. */
+/** How a person looks at one list. What is sorted, put together and closed stays; the search and the filter end with the page. */
 export function useListLook(name: string, { picked: pickedFirst = NOTHING_PICKED, groupedBy = FOLDERS, closed: closedFirst = NONE, onPick }: {
   picked?: Picked;
   /** How the list is put together until the person chooses something else. */
@@ -17,10 +17,11 @@ export function useListLook(name: string, { picked: pickedFirst = NOTHING_PICKED
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState(pickedFirst);
   const [sort, setSort] = useWorkspaceUiPreference(`flujo-ui:${name}:sort`, OWN_ORDER);
+  const [isReversed, setReversed] = useWorkspaceUiPreference(`flujo-ui:${name}:reversed`, false);
   const [group, setGroup] = useWorkspaceUiPreference(`flujo-ui:${name}:group`, groupedBy);
   const [closed, setClosed] = useWorkspaceUiPreference(`flujo-ui:${name}:closed`, closedFirst);
   return {
-    search, setSearch, picked, setPicked, sort, setSort, group, setGroup, closed,
+    search, setSearch, picked, setPicked, sort, setSort, isReversed, setReversed, group, setGroup, closed,
     toggle: (facet: string, value: string) => {
       onPick?.();
       setPicked(now => {
@@ -48,7 +49,8 @@ export function useListView<Item>({ look, items, lens, rankOf = noRank, firstId 
   const { t } = useI18n();
   const { search, picked } = look;
   const { facets, sorts, groups } = useMemo(() => waysToLook(lens, t), [lens, t]);
-  const sort = sorts.find(({ key }) => key === look.sort) ?? sorts[0];
+  const chosenSort = sorts.find(({ key }) => key === look.sort) ?? sorts[0];
+  const sort = useMemo(() => look.isReversed ? reversed(chosenSort) : chosenSort, [chosenSort, look.isReversed]);
   const group = groups.find(({ key }) => key === look.group) ?? groups[0];
 
   const found = useMemo(() => searched(items, search, item => [lens.nameOf(item), lens.folderOf(item), ...lens.textsOf(item)]), [items, search, lens]);

@@ -1,6 +1,7 @@
 import { stepOf, type Move } from '@/frontend/components/shared/list/moves';
 import { byOwnOrder, sectionsOf, waysToLook } from '@/frontend/components/shared/list/lens';
-import { changesOfMove, modelLens } from '@/frontend/components/models/page/modelOrder';
+import { modelLens } from '@/frontend/components/models/page/modelLens';
+import { changesOfMove } from '@/frontend/components/models/page/modelOrder';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
 import { shownIn, t } from '../list/shownIn';

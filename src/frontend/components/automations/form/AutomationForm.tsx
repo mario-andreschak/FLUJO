@@ -95,17 +95,24 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
     // An earlier try arrived although its answer did not.
     return made.exists ? plannedExecutionsService.update(work.id, patchOf(draft, name)) : made;
   };
-  const submit = async () => {
-    setIsAsked(true);
-    if (missing === 'agent') whatPart.current?.querySelector('input')?.focus();
-    if (missing) return;
-    if (isOver(draft, new Date(serverNow()), work.isSaved ? opened.source : undefined)) return setIsTooLate(true);
+  const store = async () => {
     setIsSaving(true);
     setRefused(undefined);
     const answer = await save(send);
     if (answer.success) return onSaved(answer.execution?.id ?? work.id);
     setIsSaving(false);
     setRefused(answer.error ?? '');
+  };
+  const finish = () => {
+    setIsAsked(true);
+    if (missing === 'agent') whatPart.current?.querySelector('input')?.focus();
+    if (missing) return PART_OF[missing] ?? 'when';
+    if (isOver(draft, new Date(serverNow()), work.isSaved ? opened.source : undefined)) {
+      setIsTooLate(true);
+      return 'when';
+    }
+    void store();
+    return undefined;
   };
 
   const parts: SetupPart[] = [
@@ -169,8 +176,8 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
         label: t(work.isSaved ? 'common.save' : 'common.create'),
         isNew: !work.isSaved,
         isBusy: isSaving || isAsking || isFolderComing,
-        missing: missing && { part: PART_OF[missing] ?? 'when', says: t(missing === 'past' ? 'automations.pause.over' : `automations.form.missing.${missing}`) },
-        onFinish: () => void submit(),
+        missing: missing && t(missing === 'past' ? 'automations.pause.over' : `automations.form.missing.${missing}`),
+        onFinish: finish,
       }}
       onClose={onCancel}
     />

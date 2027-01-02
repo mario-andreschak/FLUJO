@@ -19,9 +19,10 @@ export interface SetupFinish {
   /** Something new is being made, so Next leads through the parts and this button waits at the end. */
   isNew?: boolean;
   isBusy?: boolean;
-  /** What FLUJO still needs to know. Finishing then goes to that part and says so. */
-  missing?: { part: string; says: string };
-  onFinish: () => void;
+  /** What FLUJO still needs to know, said once the person tried to finish. */
+  missing?: string;
+  /** Finishes, or answers with the part where something is missing, which is then shown. */
+  onFinish: () => string | undefined;
 }
 
 /** A part counts as the one being read once its heading is this near to the top. */
@@ -47,7 +48,7 @@ export default function SetupWindow({ title, isOpen = true, parts, start, note, 
   const scroller = useRef<HTMLDivElement>(null);
   const jumped = useRef(false);
   const [read, setRead] = useState(start);
-  const [asked, setAsked] = useState(0);
+  const [isAsked, setAsked] = useState(false);
   const at = Math.max(0, parts.findIndex(({ key }) => key === read));
 
   const placeIn = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>('[data-setup-part]')];
@@ -75,15 +76,12 @@ export default function SetupWindow({ title, isOpen = true, parts, start, note, 
   const isLast = at === parts.length - 1;
   const goesOn = finish?.isNew === true && !isLast;
   const end = () => {
-    setAsked(times => times + 1);
-    finish?.onFinish();
-  };
-  const goToMissing = useEffectEvent(() => {
-    const index = parts.findIndex(({ key }) => key === finish?.missing?.part);
+    setAsked(true);
+    const missing = finish?.onFinish();
+    const index = parts.findIndex(({ key }) => key === missing);
     if (index >= 0) show(index);
-  });
-  useLayoutEffect(() => { if (asked) goToMissing(); }, [asked]);
-  const problem = asked > 0 && finish?.missing && <Alert severity="error">{finish.missing.says}</Alert>;
+  };
+  const problem = isAsked && finish?.missing && <Alert severity="error">{finish.missing}</Alert>;
   const form = finish ? { component: 'form', noValidate: true, onSubmit: (event: FormEvent) => {
     event.preventDefault();
     if (goesOn) show(at + 1);

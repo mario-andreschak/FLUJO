@@ -5,7 +5,7 @@ import type { AgentRow } from '@/shared/types/agents';
 import type { PersonaCreationDraft } from '@/shared/types/enduringAgent';
 import { shownIn, t } from '../list/shownIn';
 
-const row = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({ id, name: id, models: [], needsAi: false, missingApps: [], ...more });
+const row = (id: string, more: Partial<AgentRow> = {}): AgentRow => ({ id, name: id, models: [], needsAi: false, steps: 1, missingApps: [], ...more });
 const memory = (id: string, more: object = {}) => ({ id, name: id, mission: 'Remembers', status: 'up-next', ...more }) as unknown as PersonaSummary;
 const items = (agents: AgentRow[], withMemory: PersonaSummary[] = [], unfinished: PersonaCreationDraft[] = []) =>
   agentItems({ agents, withMemory, unfinished, nameOfAi: id => `AI ${id}` });

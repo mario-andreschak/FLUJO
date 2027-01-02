@@ -22,6 +22,8 @@ export interface AgentItem {
   missingApps: GoneThing[];
   usedAt?: number;
   createdAt?: number;
+  /** How many steps an agent has. */
+  steps?: number;
   state?: 'working' | 'needs-you' | 'paused';
 }
 
@@ -71,6 +73,7 @@ export function agentItems({ agents, withMemory: enduring, unfinished, nameOfAi 
       missingApps: row.missingApps,
       usedAt: row.usedAt,
       createdAt: row.createdAt,
+      steps: row.steps,
       state: row.state,
     })),
     ...enduring.map(agent => withMemory(agent, owned.get(agent.id) ?? [], nameOfAi)),
@@ -112,6 +115,7 @@ export function agentLens(t: Translator): Lens<AgentItem> {
     sorts: [
       { key: 'used', label: t('ui.list.sort.used'), compare: (a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0) },
       { key: 'newest', label: t('ui.list.sort.newest'), compare: (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) },
+      { key: 'steps', label: t('agents.sort.steps'), compare: (a, b) => (b.steps ?? 0) - (a.steps ?? 0) },
     ],
     groups: [
       { key: 'ai', label: t('agents.filter.ai'), of: item => aisOf(item)[0] },

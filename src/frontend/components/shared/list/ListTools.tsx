@@ -104,6 +104,7 @@ export default function ListTools<Item>({ view, more }: {
         </Panel>
         <Panel title={t('ui.list.arrange')} anchor={orderAt} onClose={() => setOrderAt(null)}>
           <OneOf title={t('ui.list.sort')} options={view.sorts} chosen={view.sort.key} onChoose={view.setSort} />
+          {view.sort.compare && <FormControlLabel control={<Checkbox size="small" checked={view.isReversed} onChange={(_event, isOn) => view.setReversed(isOn)} />} label={t('ui.list.sort.reversed')} sx={ROW} />}
           <OneOf title={t('ui.list.group')} options={view.groups} chosen={view.group.key} onChoose={view.setGroup} />
         </Panel>
       </ForOneself>
