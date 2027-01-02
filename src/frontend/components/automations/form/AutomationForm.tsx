@@ -48,6 +48,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, timezone
   const [filledIn, setFilledIn] = useState(work.draft);
   const [isAsked, setIsAsked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isFolderComing, setFolderComing] = useState(false);
   const [refused, setRefused] = useState<string>();
   const whatPart = useRef<HTMLDivElement>(null);
   const known = agents.flows ?? NO_FLOWS;
@@ -101,7 +102,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, timezone
         <WhatPart draft={draft} onChange={change} choices={choices} agents={agents} memoryAgent={memoryAgent} isMissing={isAsked && missing === 'agent'} />
       </div>
       {!draft.personaId && <GivenPart draft={draft} onChange={change} />}
-      <WherePart draft={draft} worker={agent} onChange={change} />
+      <WherePart draft={draft} worker={agent} onChange={change} onBusy={setFolderComing} />
       <RulesPart draft={draft} onChange={change} flows={known} />
       <Field label={t('automations.form.name')} placeholder={name} help={t('automations.form.nameHelp')} value={draft.name} onChange={({ target }) => change({ name: target.value })} />
       {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(`automations.form.missing.${missing}`)}</Alert>}
@@ -111,7 +112,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, timezone
         </Alert>
       )}
       <SheetFooter>
-        <MainButton type="submit" loading={isSaving || isAsking}>{t(work.isSaved ? 'common.save' : 'common.create')}</MainButton>
+        <MainButton type="submit" loading={isSaving || isAsking || isFolderComing}>{t(work.isSaved ? 'common.save' : 'common.create')}</MainButton>
       </SheetFooter>
     </Stack>
   );
