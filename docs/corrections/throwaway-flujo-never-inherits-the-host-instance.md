@@ -17,6 +17,8 @@ choice a check made in Settings was written back into that file. Every script th
 starts `launch-next.mjs` adds `...ownStartValues(<its data folder>)` from
 `scripts/uncounted-instance.mjs`, which `instanceEnv` does by itself;
 `FLUJO_RUNTIME_ENV_DIR` alone does nothing, because the launcher sets it again.
+Every Jest test has its start values in its own data folder too (`jest.setup.ts`): one that
+opened FLUJO to the network left a `.env.local` in the checkout, and no browser check started there any more.
 
 The same holds for the person: `instanceEnv` gives the throwaway a home folder in
 its data folder and drops every variable of Claude Code, Codex and their services,
@@ -26,3 +28,4 @@ have used somebody's plan. `--my-sign-ins` is for a person who wants that.
 Enforced by:
 - `scripts/flujo-drive.test.mjs`
 - `scripts/uncounted-instance.test.mjs`
+- `__tests__/settings/runtimeEnvironment.test.ts`

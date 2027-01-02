@@ -64,6 +64,7 @@ const jestDataRoot = enduranceDataRoot
 // that inherited boundary marker before test modules resolve application paths.
 delete process.env.FLUJO_PARENT_DATA_DIR;
 process.env.FLUJO_DATA_DIR = jestDataRoot;
+process.env.FLUJO_RUNTIME_ENV_DIR = jestDataRoot;
 fs.mkdirSync(path.join(jestDataRoot, 'workspaces', 'default-workspace'), { recursive: true });
 
 // Next's instrumentation hook is not executed by direct route-unit imports.
