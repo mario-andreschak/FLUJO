@@ -173,6 +173,8 @@ export const appsMessageRows = {
   'apps.tool.stop': ['Stop', 'Parar', 'Stopp', 'Arrêter', 'Ferma', 'Parar', '停止'],
   'apps.tool.failed': ['The tool did not work.', 'La herramienta no funcionó.', 'Das Werkzeug hat nicht funktioniert.', 'L’outil n’a pas fonctionné.', 'Lo strumento non ha funzionato.', 'A ferramenta não funcionou.', '工具未成功运行。'],
   'apps.tool.raw': ['The whole answer', 'La respuesta completa', 'Die ganze Antwort', 'La réponse complète', 'La risposta completa', 'A resposta completa', '完整回答'],
+  'apps.abilities.choose': ['Choose something from the list. It opens here.', 'Elige algo de la lista. Se abre aquí.', 'Wähle etwas aus der Liste. Es öffnet sich hier.', 'Choisissez quelque chose dans la liste. Cela s’ouvre ici.', 'Scegli qualcosa dall’elenco. Si apre qui.', 'Escolha algo da lista. Abre aqui.', '从列表中选择一项，内容会在此打开。'],
+  'apps.connectMore': ['Connect mail, calendar or the web', 'Conectar el correo, el calendario o la web', 'E-Mail, Kalender oder das Web verbinden', 'Connecter la messagerie, le calendrier ou le web', 'Collega posta, calendario o web', 'Conectar e-mail, calendário ou a web', '连接邮件、日历或网页'],
   'apps.views': ['Views', 'Vistas', 'Ansichten', 'Vues', 'Viste', 'Telas', '视图'],
   'apps.files': ['Files', 'Archivos', 'Dateien', 'Fichiers', 'File', 'Arquivos', '文件'],
   'apps.prompts': ['Ready-made requests', 'Peticiones preparadas', 'Fertige Aufträge', 'Demandes toutes prêtes', 'Richieste pronte', 'Pedidos prontos', '现成的请求'],

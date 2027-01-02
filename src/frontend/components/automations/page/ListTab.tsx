@@ -21,6 +21,7 @@ import { automationLens, folderOf } from './automationOrder';
 import AutomationRow from './AutomationRow';
 import { automationState } from './automationState';
 import type { Pause } from './NextStart';
+import { useRunNow } from './useRunNow';
 import type { useAutomationAddress } from './useAutomationAddress';
 import type { PageNames } from './useAutomationNames';
 import type { AutomationChanges } from './useAutomations';
@@ -63,6 +64,7 @@ export default function ListTab({ entries, at, names, address, onChange, onChang
   const goneId = wanted ? undefined : address.openId;
   const openId = goneId ? undefined : open?.execution.id;
   const choosing = useChoosing({ shown: view.shown.map(lens.idOf), openId, onOpen: address.open });
+  const { run, notStarted } = useRunNow(onRan);
   const menuOf = (chosen: readonly PlannedExecutionListEntry[]): MoreMenuItem[] => {
     const ids = chosen.map(lens.idOf);
     const [one, ...others] = ids;
@@ -70,7 +72,10 @@ export default function ListTab({ entries, at, names, address, onChange, onChang
     const areAllStarred = chosen.every(({ execution }) => execution.favorite);
     const change = (changes: OneChange) => isOne ? onChange(ids, changes) : onChangeSeveral(ids, changes);
     return [
-      ...(isOne ? [{ key: 'settings', label: t('ui.list.allSettings'), onSelect: () => address.edit(one) }] : []),
+      ...(isOne ? [
+        { key: 'run', label: t('automations.page.runNow'), onSelect: () => void run(one) },
+        { key: 'settings', label: t('ui.list.allSettings'), onSelect: () => address.edit(one) },
+      ] : []),
       ...(chosen.some(({ execution }) => !execution.enabled) ? [{ key: 'on', label: t('automations.page.switchOn'), onSelect: () => change({ enabled: true }) }] : []),
       ...(chosen.some(({ execution }) => execution.enabled) ? [{ key: 'off', label: t('automations.page.switchOff'), onSelect: () => change({ enabled: false }) }] : []),
       { key: 'star', label: t(areAllStarred ? 'ui.list.unstar' : 'ui.list.star'), onSelect: () => change({ favorite: !areAllStarred }) },
@@ -101,6 +106,7 @@ export default function ListTab({ entries, at, names, address, onChange, onChang
       list={(
         <>
           <Failed reason={order.notSaved === undefined ? undefined : reasonOf(order.notSaved)} onClose={order.forgetNotSaved}>{t('automations.page.notMoved')}</Failed>
+          {notStarted}
           <GroupedList
             {...moving}
             choosing={choosing}
@@ -115,6 +121,8 @@ export default function ListTab({ entries, at, names, address, onChange, onChang
                 shown={automationState(entry, at, i18n, names)}
                 missing={entry.missing}
                 href={address.hrefOfAutomation(entry.execution.id)}
+                onRun={() => void run(entry.execution.id)}
+                onSwitch={enabled => onChange([entry.execution.id], { enabled })}
                 {...row}
               />
             )}

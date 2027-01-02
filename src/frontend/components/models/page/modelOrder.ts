@@ -1,4 +1,4 @@
-import type { Move } from '@/frontend/components/shared/list/moves';
+import { putBackIn, type Move } from '@/frontend/components/shared/list/moves';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 
@@ -20,7 +20,13 @@ export function changesOfMove(models: readonly Model[], { ids, folder, near }: M
   });
 }
 
-/** What takes a move back, in the order it has to happen. */
-export function changesBack(models: readonly Model[], ids: readonly string[]): { id: string; changes: ModelChanges }[] {
-  return models.flatMap((model, at) => ids.includes(model.id) ? [{ id: model.id, changes: { before: models[at + 1]?.id ?? null, folder: folderOf(model) || null } }] : []).reverse();
+/** What takes one move back, in the order it has to happen. Whatever else was moved since `before` stays where it is. */
+export function changesBack(now: readonly Model[], before: readonly Model[], { ids, folder, near }: Move): { id: string; changes: ModelChanges }[] {
+  const idsOf = (models: readonly Model[]) => models.map(({ id }) => id);
+  const order = putBackIn(idsOf(now), idsOf(before), ids);
+  return order.flatMap((id, at) => {
+    const model = ids.includes(id) ? before.find(one => one.id === id) : undefined;
+    if (!model) return [];
+    return [{ id, changes: { ...(near ? { before: order[at + 1] ?? null } : {}), ...(folder === undefined ? {} : { folder: folderOf(model) || null }) } }];
+  }).reverse();
 }

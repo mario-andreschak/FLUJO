@@ -120,12 +120,12 @@ function RunOfDay({ run: { id, record, before }, name, entry, at, names, onOpen,
   onOpen: (id: string) => void;
   onRan: () => void;
 }) {
-  const { run, notStarted } = useRunNow(id, onRan);
+  const { run, notStarted } = useRunNow(onRan);
   const [opened, setOpened] = useState<ShownRun>();
   const isLast = entry?.lastRun?.runId === record.runId && !entry.now?.length;
   return (
     <>
-      <RunRow name={name} record={record} before={before} at={at} names={names} onSelect={() => setOpened(record)} onRunNow={isLast && isMissed(record) ? run : undefined} />
+      <RunRow name={name} record={record} before={before} at={at} names={names} onSelect={() => setOpened(record)} onRunNow={isLast && isMissed(record) ? () => void run(id) : undefined} />
       {notStarted}
       <RunSheet
         record={opened}
@@ -133,7 +133,7 @@ function RunOfDay({ run: { id, record, before }, name, entry, at, names, onOpen,
         at={at}
         names={names}
         onClose={() => setOpened(undefined)}
-        onRun={runId => void run(runId)}
+        onRun={runId => void run(id, runId)}
         onOpen={() => onOpen(id)}
       />
     </>

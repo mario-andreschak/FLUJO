@@ -22,11 +22,11 @@ type Automations = Awaited<ReturnType<typeof readAutomations>>;
 
 function Runs({ entry, all, onAsked }: { entry: PlannedExecutionListEntry; all: Automations; onAsked: () => void }) {
   const { names } = useAutomationNames(all.executions, all.timezone);
-  const { run, notStarted } = useRunNow(entry.execution.id, hasStarted => { if (hasStarted) onAsked(); });
+  const { run, notStarted } = useRunNow(hasStarted => { if (hasStarted) onAsked(); });
   return (
     <>
       {notStarted}
-      <LastRuns execution={entry.execution} now={entry.now ?? []} lastRun={entry.lastRun} at={serverNow()} names={names} onRun={runId => void run(runId)} />
+      <LastRuns execution={entry.execution} now={entry.now ?? []} lastRun={entry.lastRun} at={serverNow()} names={names} onRun={runId => void run(entry.execution.id, runId)} />
     </>
   );
 }

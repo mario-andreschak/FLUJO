@@ -1,7 +1,9 @@
 [
   { "do": "wait-for", "role": "heading", "name": "Machines" },
   { "do": "expect-text", "text": "Add another computer, and your AIs can work there too." },
-  { "do": "wait-for", "role": "button", "name": "Add a machine" },
+  { "do": "wait-for", "role": "button", "name": "Invite another computer" },
+  { "do": "wait-for", "role": "button", "name": "Paste an invitation" },
+  { "do": "wait-for", "role": "button", "name": "Rent one in the cloud" },
   { "do": "wait-for", "role": "link", "name": "This computer" },
   { "do": "wait-for", "role": "region", "name": "This computer" },
   { "do": "expect-text", "text": "How other machines reach this computer" },

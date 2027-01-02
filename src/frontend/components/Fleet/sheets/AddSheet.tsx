@@ -1,12 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Box, Stack } from '@mui/material';
+import { Stack } from '@mui/material';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
-import CloudOutlined from '@mui/icons-material/CloudOutlined';
-import ContentPasteRounded from '@mui/icons-material/ContentPasteRounded';
-import MailOutlineRounded from '@mui/icons-material/MailOutlineRounded';
-import { ChoiceRow, QuietButton, Sheet } from '@/frontend/components/ui';
+import { QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -20,6 +17,7 @@ import type { useMachinesInfo } from '../useMachinesInfo';
 import AgentPart from './AgentPart';
 import CloudPart from './CloudPart';
 import InvitePart from './InvitePart';
+import MachineWays from './MachineWays';
 import PastePart, { CompareWords, type LinkedMachine } from './PastePart';
 
 const TITLES: Record<AddPage, TranslationKey> = {
@@ -29,22 +27,6 @@ const TITLES: Record<AddPage, TranslationKey> = {
   cloud: 'machines.add.cloud',
   agent: 'fleet.outside.connect',
 };
-const WAYS = [
-  { page: 'invite', about: 'machines.add.inviteHelp', Icon: MailOutlineRounded },
-  { page: 'paste', about: 'machines.add.pasteHelp', Icon: ContentPasteRounded },
-  { page: 'cloud', about: 'machines.add.cloudHelp', Icon: CloudOutlined },
-] as const;
-
-function Ways({ onChoose }: { onChoose: (page: AddPage) => void }) {
-  const { t } = useI18n();
-  return (
-    <Box component="ul" sx={{ listStyle: 'none', m: 0, mx: -1, p: 0 }}>
-      {WAYS.map(({ page, about, Icon }) => (
-        <li key={page}><ChoiceRow icon={<Icon fontSize="small" />} name={t(TITLES[page])} about={t(about)} onChoose={() => onChoose(page)} /></li>
-      ))}
-    </Box>
-  );
-}
 
 /** Another machine for the list: one that is there already, or a new one in the cloud. */
 export default function AddSheet({ address, page, accounts, building, onAgentConnected }: {
@@ -100,11 +82,11 @@ export default function AddSheet({ address, page, accounts, building, onAgentCon
         />
       );
       case 'agent': return <AgentPart onConnected={(agent) => { onAgentConnected(agent); open({ kind: 'outside', id: agent.id }); }} />;
-      default: return <Ways onChoose={add} />;
+      default: return <MachineWays onChoose={add} />;
     }
   };
   return (
-    <Sheet open={Boolean(addPage)} title={t(TITLES[addPage ?? 'choose'])} onClose={() => { if (uncompared) show(uncompared); else address.closeAdd(); }}>
+    <Sheet width="md" open={Boolean(addPage)} title={t(TITLES[addPage ?? 'choose'])} onClose={() => { if (uncompared) show(uncompared); else address.closeAdd(); }}>
       <Stack spacing={1.5}>
         {addPage && addPage !== 'choose' && addPage !== 'agent' && !uncompared && (
           <div><QuietButton size="small" sx={{ ml: -1 }} startIcon={<ArrowBackRounded />} onClick={() => add('choose')}>{t('ui.back')}</QuietButton></div>

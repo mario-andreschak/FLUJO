@@ -23,6 +23,7 @@ import FleetProblemAlert from '../FleetProblemAlert';
 import { defaultOpenWindow } from '../openMachine';
 import AccountsSheet from '../sheets/AccountsSheet';
 import AddSheet from '../sheets/AddSheet';
+import MachineWays from '../sheets/MachineWays';
 import FactoryConnection from '../teams/FactoryConnection';
 import { factoryTreeSummary, useFactoryTree } from '../teams/useFactoryTree';
 import { isReadableOnPhone } from '../map/usePlaces';
@@ -170,7 +171,7 @@ export default function MachinesPage() {
         thisNote={changesHere > 0 ? tp('machines.changesHere', changesHere) : undefined}
         more={more}
       />
-      {isAlone && <EmptyState title={t('machines.page.alone')} action={add} />}
+      {isAlone && <EmptyState title={t('machines.page.alone')} action={<Box sx={{ width: '100%' }}><MachineWays onChoose={address.add} /></Box>} />}
     </>
   );
 

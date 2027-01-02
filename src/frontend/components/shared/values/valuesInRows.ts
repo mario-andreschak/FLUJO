@@ -1,3 +1,4 @@
+import { v4 as uuid } from 'uuid';
 import { MASKED_API_KEY, MASKED_STRING } from '@/shared/types/constants';
 import type { EnvVarValue } from '@/shared/types/mcp';
 import { isSecretEnvVar } from '@/utils/shared/common';
@@ -68,6 +69,31 @@ export function problemOf(rows: readonly ValueRow[], row: ValueRow, place: Value
   if (!name) return value ? 'nameNeeded' : undefined;
   if (!NAMES[place].test(name)) return 'invalidName';
   return rows.some(other => other !== row && other.name === name) ? 'duplicateName' : undefined;
+}
+
+const PASTED_LINE: Record<ValuePlace, RegExp> = { env: /^(?:export\s+|set\s+)?([A-Za-z0-9_]+)\s*=\s*(.*)$/, headers: /^([!#$%&'*+.^_`|~0-9A-Za-z-]+)\s*:\s*(.*)$/ };
+
+/** The values in several pasted lines such as `NAME=value`, as guides and `.env` files have them. Nothing when a line is something else. */
+export function valuesInLines(text: string, place: ValuePlace): [name: string, value: string][] | undefined {
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+  const found = lines.flatMap((line): [string, string][] => {
+    const [, name, value] = PASTED_LINE[place].exec(line) ?? [];
+    return name ? [[name, value.replace(/^(["'])(.*)\1$/, '$2')]] : [];
+  });
+  return found.length > 1 && found.length === lines.length ? found : undefined;
+}
+
+/** Values go into the rows that have their name. The others get new rows in the place of the one they were pasted into. */
+export function withPasted(rows: readonly ValueRow[], into: ValueRow, pasted: readonly [name: string, value: string][], place: ValuePlace, canAdd: boolean): ValueRow[] {
+  const values = new Map(pasted);
+  const known = new Set(rows.map(({ name }) => name));
+  const added = canAdd ? [...values].filter(([name]) => !known.has(name)).map(([name, value]) => named({ id: uuid(), name: '', value, isSecret: false }, name, place)) : [];
+  return rows.flatMap(row => {
+    const value = values.get(row.name);
+    const { kept: _kept, ...typed } = row;
+    const now = value === undefined ? row : { ...typed, value, isLost: false };
+    return row.id !== into.id ? [now] : [...(row.name || row.value ? [now] : []), ...added];
+  });
 }
 
 export function valuesOf(rows: readonly ValueRow[]): SavedValues {

@@ -52,7 +52,7 @@ test('a person opens, switches, deletes and brings back an automation with the k
   await rows(page).filter({ hasText: 'Morning news' }).focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/automation=news/);
-  const isOn = page.getByRole('switch', { name: 'Switched on' });
+  const isOn = page.getByRole('switch', { name: 'Switched on', exact: true });
   await isOn.focus();
   await page.keyboard.press('Space');
   await expect(isOn).not.toBeChecked();

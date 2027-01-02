@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type MouseEvent } from 'react';
+import { useState, type ClipboardEvent, type MouseEvent } from 'react';
 import { Divider, IconButton, Menu, MenuItem, Stack } from '@mui/material';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import { v4 as uuid } from 'uuid';
@@ -8,7 +8,7 @@ import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
-import { named, problemOf, sharedNameIn, sharedValue, withSecrecy, type ValuePlace, type ValueRow } from './valuesInRows';
+import { named, problemOf, sharedNameIn, sharedValue, valuesInLines, withPasted, withSecrecy, type ValuePlace, type ValueRow } from './valuesInRows';
 
 interface RowProps {
   row: ValueRow;
@@ -18,9 +18,10 @@ interface RowProps {
   isMissing: boolean;
   onChange: (row: ValueRow) => void;
   onRemove: () => void;
+  onPaste: (event: ClipboardEvent<HTMLElement>) => void;
 }
 
-function Row({ row, rows, place, canRename, isMissing, onChange, onRemove }: RowProps) {
+function Row({ row, rows, place, canRename, isMissing, onChange, onRemove, onPaste }: RowProps) {
   const { t } = useI18n();
   const isLookOnly = useIsLookOnly();
   const { globalEnvVars } = useStorage();
@@ -33,7 +34,7 @@ function Row({ row, rows, place, canRename, isMissing, onChange, onRemove }: Row
     <MenuItem key={text} onClick={() => { setAnchor(null); act(); }}>{text}</MenuItem>
   );
   return (
-    <Stack component="li" direction="row" spacing={0.5} sx={{ alignItems: 'flex-end' }}>
+    <Stack component="li" direction="row" spacing={0.5} onPaste={onPaste} sx={{ alignItems: 'flex-end' }}>
       <Stack direction="row" useFlexGap spacing={1.5} sx={{ flex: 1, minWidth: 0, flexWrap: 'wrap', alignItems: 'flex-start', '& > *': { flex: '1 1 180px' } }}>
         {isNaming && (
           <Field
@@ -109,6 +110,12 @@ export default function ValueRows({ rows, place, canRename = false, canAdd = tru
               isMissing={missing.includes(row.name) && !row.value}
               onChange={next => onChange(rows.map(item => item.id === row.id ? next : item))}
               onRemove={() => onChange(rows.filter(({ id }) => id !== row.id))}
+              onPaste={event => {
+                const pasted = valuesInLines(event.clipboardData.getData('text'), place);
+                if (!pasted) return;
+                event.preventDefault();
+                onChange(withPasted(rows, row, pasted, place, canAdd));
+              }}
             />
           ))}
         </Stack>

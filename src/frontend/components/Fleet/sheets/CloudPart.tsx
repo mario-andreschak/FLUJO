@@ -1,9 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { MenuItem, RadioGroup, Stack, Typography } from '@mui/material';
+import { MenuItem, Stack, Typography } from '@mui/material';
+import AcUnitRounded from '@mui/icons-material/AcUnitRounded';
+import BoltRounded from '@mui/icons-material/BoltRounded';
+import ComputerRounded from '@mui/icons-material/ComputerRounded';
+import FlightTakeoffRounded from '@mui/icons-material/FlightTakeoffRounded';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { Field, Fold, MainButton, Section } from '@/frontend/components/ui';
+import { ChoiceCards, Field, Fold, MainButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsShown } from '@/frontend/hooks/useIsShown';
 import {
@@ -19,7 +23,7 @@ import { problemWords } from '../problemWords';
 import { PROVIDER_INFO } from '../providers';
 import type { useMachinesInfo } from '../useMachinesInfo';
 import AccountForm from './AccountForm';
-import Choice from './Choice';
+import AccountList, { accountsLeft } from './AccountList';
 import CloudStorage from './CloudStorage';
 import CopyPicker from './CopyPicker';
 import { useLocalItems } from './localItems';
@@ -31,6 +35,8 @@ import { PowerOptions, SizeOptions } from './SizeAndPower';
 
 const CREATE_TIMEOUT_MS = 90_000;
 const IDLE_MINUTES = 15;
+
+const PROVIDER_ICONS: Record<FleetProvider, typeof BoltRounded> = { docker: ComputerRounded, modal: AcUnitRounded, runpod: BoltRounded, fly: FlightTakeoffRounded };
 
 interface CloudPartProps {
   accounts: readonly FleetProviderAccountView[];
@@ -138,10 +144,10 @@ function CloudForm({ provider, accounts, page, building, onStarted }: Omit<Cloud
         />
       </Fold>
       {problem && <FleetProblemAlert problem={problem} onRetry={ask} retrying={isStarting} />}
-      <Typography color="textSecondary">
-        {perHour === undefined ? t('fleet.cloud.costUnknown') : t('fleet.cloud.costSummary', { amount: dollars(perHour, words) })}
-      </Typography>
       <SheetButtons>
+        <Typography color="textSecondary" sx={{ flex: '1 1 200px' }}>
+          {perHour === undefined ? t('fleet.cloud.costUnknown') : t('fleet.cloud.costSummary', { amount: dollars(perHour, words) })}
+        </Typography>
         <MainButton type="submit" disabled={isStarting || !chosenSize}>{isStarting ? t('fleet.cloud.startingButton') : t('common.create')}</MainButton>
       </SheetButtons>
     </Stack>
@@ -150,9 +156,10 @@ function CloudForm({ provider, accounts, page, building, onStarted }: Omit<Cloud
 
 /** Rents a machine and sets FLUJO up on it: where, which account, how big. */
 export default function CloudPart({ accounts, onAccountsChanged, ...rest }: CloudPartProps) {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const [provider, setProvider] = useState<FleetProvider | null>(null);
   const others = (rest.building.info?.creations ?? []).filter(({ state }) => state === 'running');
+  const connected = accountsLeft(accounts, rest.page).filter(({ status }) => status === 'linked').length;
   const ofProvider = accounts.filter((account) => account.provider === provider);
   const usable = ofProvider.filter(({ status }) => status !== 'invalid');
   const accountState = (entry: FleetProvider) => {
@@ -164,11 +171,20 @@ export default function CloudPart({ accounts, onAccountsChanged, ...rest }: Clou
     <Stack spacing={2.5}>
       <Typography color="textSecondary">{t('fleet.cloud.intro')}</Typography>
       {others.map(({ creationId, name, step }) => <Typography key={creationId} variant="body2" color="textSecondary">{t('fleet.cloud.alreadyMaking', { name, step: t(STEP_LABELS[step]) })}</Typography>)}
-      <Section title={t('fleet.cloud.where')}>
-        <RadioGroup aria-label={t('fleet.cloud.where')} value={provider ?? ''} onChange={(event) => setProvider(event.target.value as FleetProvider)}>
-          {FLEET_PROVIDERS.map((entry) => <Choice key={entry} value={entry} label={PROVIDER_NAMES[entry]} lines={[t(PROVIDER_INFO[entry].blurb), accountState(entry)]} />)}
-        </RadioGroup>
-      </Section>
+      <ChoiceCards<FleetProvider>
+        label={t('fleet.cloud.where')}
+        value={provider ?? undefined}
+        onChange={setProvider}
+        options={FLEET_PROVIDERS.map((entry) => {
+          const Icon = PROVIDER_ICONS[entry];
+          return { value: entry, label: PROVIDER_NAMES[entry], about: [t(PROVIDER_INFO[entry].blurb), accountState(entry)], icon: <Icon /> };
+        })}
+      />
+      {connected > 0 && (
+        <Fold title={`${t('fleet.accounts.title')} · ${tp('machines.accounts.connected', connected)}`}>
+          <AccountList accounts={accounts} page={rest.page} onChanged={onAccountsChanged} />
+        </Fold>
+      )}
       {provider && usable.length === 0 && (
         <Section title={t('fleet.cloud.linkAccount', { provider: PROVIDER_NAMES[provider] })} description={ofProvider.length > 0 ? t('fleet.cloud.accountInvalid') : undefined}>
           <AccountForm key={provider} provider={provider} actions={rest.page.actions} onSaved={() => { void onAccountsChanged(); }} />

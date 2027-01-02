@@ -76,7 +76,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
   const agent = names.runs(execution);
   const goesOnWith = missing?.goesOnWith;
 
-  const { run, notStarted } = useRunNow(execution.id, onRan);
+  const { run, notStarted } = useRunNow(onRan);
 
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={2.5} sx={{ minWidth: 0, pb: 4 }}>
@@ -92,7 +92,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
           />
         )}
       >
-        <MainButton onClick={() => void run()}>{t('automations.page.runNow')}</MainButton>
+        <MainButton onClick={() => void run(execution.id)}>{t('automations.page.runNow')}</MainButton>
         {!isLookOnly && <SecondButton onClick={onEdit}>{t('automations.page.edit')}</SecondButton>}
       </DetailsHead>
       <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{whenText(execution.trigger, i18n, names)}</Typography>
@@ -101,7 +101,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
         {!!waitingStarts && <QuietButton changes size="small" onClick={onClearStarts}>{tp('automations.page.clearStarts', waitingStarts)}</QuietButton>}
         {missing && !missing.goesOnWith && <BringItBack gone={missing} onBack={onRan} />}
         {shown.fix && <Solve fix={shown.fix} onEdit={onEdit} />}
-        {shown.canTryAgain && <QuietButton changes size="small" onClick={() => void run()}>{t('chat.talk.tryAgain')}</QuietButton>}
+        {shown.canTryAgain && <QuietButton changes size="small" onClick={() => void run(execution.id)}>{t('chat.talk.tryAgain')}</QuietButton>}
         {shown.technical && <TechnicalText>{shown.technical}</TechnicalText>}
       </Box>
       {goesOnWith?.kind === 'ai' && <GoneLine gone={missing!} goesOn={t('gone.goesOn.ai', { name: goesOnWith.name })} onBack={onRan} onChoose={onEdit} />}
@@ -141,7 +141,7 @@ export default function AutomationDetails({ entry, at, names, menu, onEdit, onSw
       <RunsWhileOpen />
       <Section title={t('automations.page.lastRuns')}>
         <MonthUse id={execution.id} />
-        <LastRuns execution={execution} lastRun={lastRun} now={now} at={at} names={names} onRun={runId => void run(runId)} />
+        <LastRuns execution={execution} lastRun={lastRun} now={now} at={at} names={names} onRun={runId => void run(execution.id, runId)} />
       </Section>
     </Stack>
   );

@@ -7,7 +7,7 @@ import McpModelRiskAssessmentPanel, { useHasSavedModelRiskAssessment } from '@/f
 import McpSecurityReviewPanel, { useHasSavedSecurityReview } from '@/frontend/components/mcp/McpSecurityReviewPanel';
 import ValueRows from '@/frontend/components/shared/values/ValueRows';
 import { rowsOf, valuesOf, type ValuePlace, type ValueRow, type Values } from '@/frontend/components/shared/values/valuesInRows';
-import { MainButton, QuietButton, SheetFooter } from '@/frontend/components/ui';
+import { Field, MainButton, QuietButton, SheetFooter } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { missingRequiredValues } from '@/utils/mcp/values';
@@ -15,6 +15,8 @@ import Part from '../Part';
 import PlainText from '../PlainText';
 import AddFailed from './AddFailed';
 import type { AppOffer, NewApp, OfferChoice } from './offers';
+import TryFirst from './TryFirst';
+import { useOfferFacts } from './useOfferFacts';
 
 /** Two independent looks at the code of an app before it runs here. */
 export function CodeCheck({ repositoryUrl }: { repositoryUrl?: string }) {
@@ -41,12 +43,18 @@ const whatRuns = (config: NewApp): string => 'command' in config
 function Choice({ choice, onAdd }: { choice: OfferChoice; onAdd: (app: NewApp) => Promise<void> }) {
   const { t } = useI18n();
   const { config } = choice;
+  const [name, setName] = useState(config.name ?? '');
+  const [isAsked, setIsAsked] = useState(false);
   const place = placeOf(choice);
   const asked = missingRequiredValues(config as MCPServerConfig);
   const [rows, setRows] = useState<ValueRow[]>(() => rowsOf(
     Object.fromEntries(asked.map(name => [name, valuesIn(config, place)[name] ?? { value: '', metadata: { isSecret: true } }])), place));
   const adding = useDoing();
-  const add = () => void adding.run(() => onAdd({ ...config, [place]: { ...valuesIn(config, place), ...valuesOf(rows) } } as NewApp));
+  const app = (): NewApp => ({ ...config, name: name.trim(), [place]: { ...valuesIn(config, place), ...valuesOf(rows) } } as NewApp);
+  const add = () => {
+    setIsAsked(true);
+    if (name.trim()) void adding.run(() => onAdd(app()));
+  };
   return (
     <Stack component="form" noValidate spacing={2} onSubmit={event => { event.preventDefault(); add(); }}>
       <div>
@@ -60,6 +68,8 @@ function Choice({ choice, onAdd }: { choice: OfferChoice; onAdd: (app: NewApp) =
           <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('apps.offer.later')}</Typography>
         </div>
       )}
+      <Field name="name" label={t('apps.name')} error={isAsked && !name.trim() && t('apps.name.missing')} value={name} onChange={event => setName(event.target.value)} />
+      <TryFirst configOf={app} />
       <AddFailed reason={adding.failed} />
       <SheetFooter><MainButton type="submit" loading={adding.isBusy}>{t('common.add')}</MainButton></SheetFooter>
     </Stack>
@@ -79,6 +89,7 @@ export default function OfferPage({ offer, onAdd, onDownload, onOpen }: {
   const [at, setAt] = useState(0);
   const choice = offer.choices[at];
   const { existingName, repositoryUrl } = offer;
+  const facts = useOfferFacts(offer);
   return (
     <Stack spacing={2}>
       <div>
@@ -87,6 +98,7 @@ export default function OfferPage({ offer, onAdd, onDownload, onOpen }: {
           <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{offer.origin}</Typography>
         )}
         {offer.about && <Typography sx={{ mt: 1, overflowWrap: 'anywhere' }}>{offer.about}</Typography>}
+        {facts && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{facts}</Typography>}
         {offer.isUnverified && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('apps.offer.unverified')}</Typography>}
       </div>
       {offer.notes.length > 0 && (

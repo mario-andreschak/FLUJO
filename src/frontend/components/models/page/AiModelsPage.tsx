@@ -8,6 +8,7 @@ import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { reasonOf } from '@/frontend/utils/request';
 import { useSetupServices } from '@/frontend/chat/setup/services';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { useReading } from '@/frontend/hooks/useReading';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
@@ -90,6 +91,7 @@ export default function AiModelsPage() {
   });
   const { leaving } = deletion;
   const models = useMemo(() => known.filter(({ id }) => !leaving.has(id)), [known, leaving]);
+  const latestModels = useLatest(models);
   const { ai: answerer, readAgain: readAnswererAgain } = useNewChatAi(models, flows.value ?? NO_AGENTS);
   const [undos, setUndos] = useState<UndoToastItem[]>([]);
   const [failed, setFailed] = useState<string>();
@@ -199,6 +201,7 @@ export default function AiModelsPage() {
     if (address.openId !== model.id) address.openModel(model.id);
   };
   const saveOrder = async (moves: ReturnType<typeof changesOfMove>) => {
+    const models = latestModels.current;
     const first = answersNewChats(models);
     moves.forEach(({ id, changes }) => change(id, changes));
     const [lead] = moves;
@@ -212,7 +215,7 @@ export default function AiModelsPage() {
   };
   const move = (wanted: Move) => {
     void saveOrder(changesOfMove(models, wanted));
-    return () => void saveOrder(changesBack(models, wanted.ids));
+    return () => void saveOrder(changesBack(latestModels.current, models, wanted));
   };
   const moving = { view, folders, onMove: move };
   const duplicate = async ({ favorite: _starred, ...source }: Model) => {

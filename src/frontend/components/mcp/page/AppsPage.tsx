@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Stack } from '@mui/material';
+import AddRounded from '@mui/icons-material/AddRounded';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useAwayText } from '@/frontend/components/Fleet/useAwayText';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
@@ -248,32 +249,36 @@ export default function AppsPage() {
             suggested={opened !== undefined}
             onBack={address.close}
             list={(
-              <GroupedList
-                {...moving}
-                choosing={choosing}
-                openId={isMissing ? undefined : opened?.name}
-                focusId={focusName}
-                onFocused={onFocused}
-                menuOf={menuOf}
-                more={[
-                  { key: 'import', label: t('apps.import'), onSelect: () => picker.current?.click() },
-                  ...MCP_FORMATS.map(({ id, label }) => ({ key: id, label: t('apps.export', { program: label }), onSelect: () => exportApps(id), onlyLooks: true })),
-                  { key: 'computer', label: t('apps.computer'), onSelect: () => setIsComputerOpen(true), onlyLooks: true },
-                  { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
-                ]}
-              >
-                {(app, row) => (
-                  <AppRow
-                    app={app}
-                    line={lineOfApp(app)}
-                    state={stateOfApp(app)}
-                    isOpenToAll={statuses[app.name]?.people?.isOpen === true}
-                    href={address.hrefOfApp(app.name)}
-                    onInstall={() => void install(app.name, 'install')}
-                    {...row}
-                  />
-                )}
-              </GroupedList>
+              <>
+                <GroupedList
+                  {...moving}
+                  choosing={choosing}
+                  openId={isMissing ? undefined : opened?.name}
+                  focusId={focusName}
+                  onFocused={onFocused}
+                  menuOf={menuOf}
+                  more={[
+                    { key: 'import', label: t('apps.import'), onSelect: () => picker.current?.click() },
+                    ...MCP_FORMATS.map(({ id, label }) => ({ key: id, label: t('apps.export', { program: label }), onSelect: () => exportApps(id), onlyLooks: true })),
+                    { key: 'computer', label: t('apps.computer'), onSelect: () => setIsComputerOpen(true), onlyLooks: true },
+                    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setIsTrashOpen(true), onlyLooks: true },
+                  ]}
+                >
+                  {(app, row) => (
+                    <AppRow
+                      app={app}
+                      line={lineOfApp(app)}
+                      state={stateOfApp(app)}
+                      isOpenToAll={statuses[app.name]?.people?.isOpen === true}
+                      href={address.hrefOfApp(app.name)}
+                      onInstall={() => void install(app.name, 'install')}
+                      onSwitch={isOn => switchAll([app.name], isOn)}
+                      {...row}
+                    />
+                  )}
+                </GroupedList>
+                {apps.every(shippedAppOf) && <QuietButton changes startIcon={<AddRounded />} onClick={() => address.add()}>{t('apps.connectMore')}</QuietButton>}
+              </>
             )}
             details={isMissing ? <GoneHere key={missingName} kind="app" id={missingName} onBack={load} /> : opened && (
               <AppDetails
@@ -309,7 +314,7 @@ export default function AppsPage() {
         hidden
         multiple
         type="file"
-        accept=".mcpb,.dxt,.json,application/json"
+        accept=".mcpb,.dxt,.json,.toml,application/json"
         aria-label={t('apps.import')}
         onChange={event => {
           void takeFiles([...event.target.files ?? []]);
@@ -331,6 +336,7 @@ export default function AppsPage() {
         notice={whatFailed}
         onClose={bundle ? () => forgetBundle(bundle) : address.closeAdd}
         onAdd={adding.add}
+        onMyself={() => address.add('myself')}
         onAdded={async name => { await load(); if (bundle) forgetBundle(bundle); showAdded(name); }}
         onOpen={address.openApp}
       />

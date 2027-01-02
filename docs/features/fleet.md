@@ -4,7 +4,7 @@ The **Machines** page links another FLUJO so you can send work there, use what i
 
 ## Link two computers
 
-Open **Machines** on the other computer and choose **Add a machine → Invite another computer**. Copy its invitation.
+Open **Machines** on the other computer and choose **Add a machine → Invite another computer**. While there is only one computer, the same choices stand right on the page. Copy its invitation.
 
 On this computer, open **Machines**, choose **Add a machine → Paste an invitation**, and paste it. Both computers show the same four words so you can check that the right pair is being linked.
 

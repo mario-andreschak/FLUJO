@@ -177,16 +177,20 @@ describe('the list', () => {
 });
 
 describe('with nothing but this computer', () => {
-  it('says one sentence and offers one button, which opens the three ways', async () => {
+  it.each([['machines.add.invite', 'invite'], ['machines.add.paste', 'paste'], ['machines.add.cloud', 'cloud']] as const)('says one sentence and leads to %s with one click', async (key, page) => {
     showPage({ empty: true });
     expect(await screen.findByText(t('machines.page.alone'))).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: t('machines.page.add') })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: t('machines.page.add') }));
+    fireEvent.click(screen.getByRole('button', { name: t(key) }));
+    expect(await screen.findByRole('dialog', { name: t(key) })).toBeInTheDocument();
+    expect(openedAt()).toBe(`?add=${page}`);
+  });
+
+  it('offers the same three ways in the window for adding one', async () => {
+    showPage({ at: '?add=choose' });
     const sheet = await screen.findByRole('dialog', { name: t('machines.page.add') });
     for (const key of ['machines.add.invite', 'machines.add.paste', 'machines.add.cloud'] as const) {
-      expect(within(sheet).getByRole('button', { name: new RegExp(`^${t(key)}`) })).toBeInTheDocument();
+      expect(within(sheet).getByRole('button', { name: t(key) })).toBeInTheDocument();
     }
-    expect(openedAt()).toBe('?add=choose');
   });
 
   it('offers the button on the map too', async () => {

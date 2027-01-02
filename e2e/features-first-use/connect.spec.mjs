@@ -63,7 +63,7 @@ for (const [transport, title, endpoint] of [
       await page.goto(`${environment.baseURL}/mcp`);
       await page.getByRole('main').getByRole('button', { name: 'Add an app', exact: true }).first().click();
       await page.getByRole('button', { name: /^Enter everything myself/ }).click();
-      const form = page.getByRole('dialog');
+      const form = page.getByRole('dialog', { name: 'New app' });
       const field = label => form.getByRole('textbox', { name: label, exact: true });
       await form.getByText('Name', { exact: true }).click();
       await expect(field('Name')).toBeFocused();

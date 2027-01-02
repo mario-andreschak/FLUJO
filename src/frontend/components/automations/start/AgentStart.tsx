@@ -54,9 +54,13 @@ function SignalField({ topic, flows, others, onPick }: {
     const awaited = others.flatMap(({ execution: { trigger } }) => trigger.type === 'flow-event' && trigger.source.topic?.trim() ? [trigger.source.topic.trim()] : []);
     return [...new Set([...senders.keys(), ...awaited])].sort((a, b) => a.localeCompare(b));
   }, [senders, others]);
-  const sentBy = (name: string) => {
+  const aboutSignal = (name: string) => {
     const agents = [...new Set(senders.get(name)?.map(({ flowName, flowId }) => flowName || flowId))];
-    return agents.length ? t('automations.start.signalFrom', { agents: formatList(agents) }) : t('automations.start.signalFromNobody');
+    const started = others.flatMap(({ execution }) => execution.trigger.type === 'flow-event' && execution.trigger.source.topic?.trim() === name ? [execution.name] : []);
+    return [
+      agents.length ? t('automations.start.signalFrom', { agents: formatList(agents) }) : t('automations.start.signalFromNobody'),
+      started.length ? t('automations.start.signalStarts', { automations: formatList(started) }) : undefined,
+    ].filter(Boolean).join(' ');
   };
   return (
     <Autocomplete
@@ -68,11 +72,11 @@ function SignalField({ topic, flows, others, onPick }: {
         <li key={key} {...props}>
           <Stack sx={{ minWidth: 0 }}>
             <Typography sx={{ overflowWrap: 'anywhere' }}>{name}</Typography>
-            <Typography variant="body2" color="textSecondary">{sentBy(name)}</Typography>
+            <Typography variant="body2" color="textSecondary">{aboutSignal(name)}</Typography>
           </Stack>
         </li>
       )}
-      renderInput={params => <Field {...params} label={t('automations.start.signal')} help={topic.trim() ? sentBy(topic.trim()) : t('automations.start.signalHelp', { step: t('agentEdit.kind.signal') })} />}
+      renderInput={params => <Field {...params} label={t('automations.start.signal')} help={topic.trim() ? aboutSignal(topic.trim()) : t('automations.start.signalHelp', { step: t('agentEdit.kind.signal') })} />}
     />
   );
 }

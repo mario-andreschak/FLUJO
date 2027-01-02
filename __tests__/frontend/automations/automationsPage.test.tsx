@@ -223,6 +223,45 @@ describe('the list', () => {
   });
 });
 
+describe('a row of the list', () => {
+  it('starts its automation and switches it, and the list stays', async () => {
+    const { flujo, runNow } = renderPage([mail(), report()]);
+    await press('Run now: Weekly report');
+    expect(runNow).toHaveBeenCalledWith('report', undefined);
+    click(screen.getByRole('switch', { name: 'Switched on: Weekly report' }));
+    await waitFor(() => expect(flujo.entries.find(({ execution }) => execution.id === 'report')!.execution.enabled).toBe(false));
+    expect(screen.getByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
+  });
+
+  it('has Run now first in its menu', async () => {
+    renderPage([mail()]);
+    await press('More for Morning mail');
+    expect((await screen.findAllByRole('menuitem'))[0]).toHaveTextContent('Run now');
+  });
+});
+
+describe('the cards of the form', () => {
+  const edit = async (...saved: Parameters<typeof renderPage>[0]) => {
+    renderPage(saved);
+    await press('Edit');
+    return screen.findByRole('dialog');
+  };
+
+  it('say what each way to start means, and what happens when it still works', async () => {
+    const form = await edit(mail());
+    expect(within(form).getByRole('radio', { name: 'When something is new in an app' })).toHaveAccessibleDescription(/again and again/);
+    expect(within(form).getByRole('radio', { name: 'Start at the same time' })).toHaveAccessibleDescription(/get in each other’s way/);
+    click(within(form).getByRole('switch', { name: 'Let someone check first' }));
+    expect(within(form).getByText('“Run now” starts without asking this.')).toBeInTheDocument();
+  });
+
+  it('name the automations a signal starts already', async () => {
+    const onSignal = { type: 'flow-event' as const, source: { topic: 'invoice' } };
+    const form = await edit(mail({ trigger: onSignal }), report({ trigger: onSignal }));
+    expect(await within(form).findByText(/Already starts: Weekly report\./)).toBeInTheDocument();
+  });
+});
+
 describe('what stands beside the list', () => {
   const again = async () => { await changed(); };
 

@@ -1,10 +1,12 @@
 import { jsonIn } from './jsonInGuide';
+import { appOfAddCommand, appsOfOtherClient, commandIn, tomlIn } from './otherClients';
 
 /** What a person typed or pasted to add an app: an address, a GitHub link, a command, a config or words to search for. */
 export type PastedSource =
   | { kind: 'github'; repositoryUrl: string }
   | { kind: 'address'; url: string }
-  | { kind: 'command'; text: string }
+  /** `env` are the values that stood before the command. */
+  | { kind: 'command'; text: string; env?: Record<string, string> }
   | { kind: 'config'; text: string }
   | { kind: 'search'; text: string };
 
@@ -59,12 +61,15 @@ function isCommand(text: string): boolean {
     || /^-|[./\\:@]|^(?:run|exec|x|tool)$/.test(next);
 }
 
+/** A long command in a guide goes on in the next line. */
+const LINE_GOES_ON = /\s*[\\`^]\r?\n\s*/g;
+const inOneLine = (text: string) => text.replace(LINE_GOES_ON, ' ');
 const CODE_FENCE = /^```[^\n]*\n([\s\S]*?)\n?```$/;
 
-/** The config in a file or a pasted part of one, as JSON that every reader takes. */
+/** The config of Claude or another program, in a file or a pasted part of one, as JSON that every reader takes. */
 export function configIn(text: string): string | undefined {
-  const found = jsonIn(text);
-  if (found && Object.keys(found).length) return JSON.stringify(found);
+  const found = jsonIn(text) ?? tomlIn(text) ?? appOfAddCommand(inOneLine(text));
+  if (found && Object.keys(found).length) return JSON.stringify(appsOfOtherClient(found));
   return text.startsWith('{') ? text : undefined;
 }
 
@@ -76,5 +81,6 @@ export function readPastedSource(value: string): PastedSource {
   if (repositoryUrl) return { kind: 'github', repositoryUrl };
   const url = addressIn(text);
   if (url) return { kind: 'address', url };
-  return { kind: isCommand(text) ? 'command' : 'search', text };
+  const { command, env } = commandIn(inOneLine(text));
+  return isCommand(command) ? { kind: 'command', text: command, ...(env ? { env } : {}) } : { kind: 'search', text };
 }

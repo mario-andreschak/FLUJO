@@ -1,6 +1,6 @@
 'use client';
 
-import { Autocomplete, FormControlLabel, Stack, Switch } from '@mui/material';
+import { Autocomplete, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
 import { Field, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
@@ -47,6 +47,7 @@ export default function Condition({ condition, onChange, flows }: ConditionProps
       />
       {condition && (
         <>
+          <Typography variant="body2" color="textSecondary">{t('automations.start.onlyIf.runNow', { button: t('automations.page.runNow') })}</Typography>
           <Field
             multiline
             minRows={2}

@@ -1,6 +1,6 @@
 'use client';
 
-import { Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import { StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AppState } from './appFacts';
@@ -23,6 +23,9 @@ export default function AppStateText({ state }: { state: AppState }) {
       : state.kind === 'notInstalled' && state.isGone ? 'apps.install.gone'
       : state.kind === 'notInstalled' && state.isUpdate ? 'apps.state.newNotInstalled' : `apps.state.${state.kind}`);
   if (state.kind === 'starting') return <StatusLabel state="working" label={label} />;
+  if (!isAway && state.kind === 'works') {
+    return <Typography component="span" variant="body2" color="textSecondary"><Box component="span" aria-hidden="true" sx={{ mr: 0.75, color: 'success.main' }}>●</Box><span>{label}</span></Typography>;
+  }
   return !isAway && state.kind in TROUBLE
     ? <StatusLabel state={TROUBLE[state.kind as keyof typeof TROUBLE]} label={label} />
     : <Typography component="span" variant="body2" color="textSecondary">{label}</Typography>;

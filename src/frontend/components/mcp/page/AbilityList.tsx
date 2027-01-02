@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Box, Collapse, Stack, Typography } from '@mui/material';
 import { CutText, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -9,6 +10,9 @@ const AT_FIRST = 5;
 
 /** Room for a list that is still being read, so what stands below it does not jump away under the pointer. */
 export const roomFor = (count: number): string => `${Math.min(count, AT_FIRST) * 4.5}rem`;
+
+/** Where there is room, what a row opens stands beside the list instead of inside it. */
+export const BesideTheList = createContext<HTMLElement | null>(null);
 
 export interface AbilityItem {
   id: string;
@@ -26,8 +30,16 @@ function AbilityRow({ item: { name, about, body }, action, isOpen, onToggle }: {
 }) {
   const { t } = useI18n();
   const id = useId();
+  const beside = useContext(BesideTheList);
+  const content = body && isOpen && beside && createPortal(
+    <section id={`${id}-body`} aria-labelledby={`${id}-name`}>
+      <Typography component="h4" sx={{ fontWeight: 570, mb: 1.5, overflowWrap: 'anywhere' }}>{name}</Typography>
+      {body()}
+    </section>,
+    beside,
+  );
   return (
-    <Box component="li" sx={{ py: 1, borderTop: 1, borderColor: 'divider', '&:first-of-type': { borderTop: 0 } }}>
+    <Box component="li" sx={{ ...(content ? { bgcolor: 'action.selected', px: 1, mx: -1, borderRadius: 1 } : {}), py: 1, borderTop: 1, borderColor: 'divider', '&:first-of-type': { borderTop: 0 } }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography id={`${id}-name`} sx={{ overflowWrap: 'anywhere' }}>{name}</Typography>
@@ -47,7 +59,8 @@ function AbilityRow({ item: { name, about, body }, action, isOpen, onToggle }: {
           </QuietButton>
         )}
       </Stack>
-      {body && (
+      {content}
+      {body && !beside && (
         <Collapse in={isOpen} id={`${id}-body`} timeout={150} unmountOnExit>
           <Box sx={{ pt: 1.5, pb: 1 }}>{body()}</Box>
         </Collapse>
