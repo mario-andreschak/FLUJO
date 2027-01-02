@@ -4,6 +4,7 @@ import { questionForAction } from '@/frontend/chat/talk/cards/request';
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { sayRest } from '@/frontend/utils/meetingWords';
+import { isNoSuchAi } from '@/shared/noSuchAi';
 import { isProblemCode, type ProblemCode } from '@/shared/problemCodes';
 import type { ConversationListItem, Matter, MissingThing } from '@/shared/types/chatPage';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
@@ -25,14 +26,19 @@ export function nameOfRow({ title, missing }: Pick<ConversationListItem, 'title'
 export function missingTitle(kind: MissingThing['kind'], name: string, t: Translator): string {
   switch (kind) {
     case 'starter': return name ? t('chat.missing.starter', { name }) : t(NOBODY.starter);
+    case 'ai': return t('chat.missing.aiGone', { name });
     case 'owner': return name ? t('automations.state.waits.owner', { name }) : t(NOBODY.owner);
     default: return name ? t('chat.missing.deleted', { name }) : t('chat.missing.noNameDeleted');
   }
 }
 
 /** What cannot do its work because something is missing. */
-export function missingWords({ kind, automations, agents }: MissingThing, { tp }: Pick<ReturnType<typeof useI18n>, 'tp'>): string {
+export function missingWords({ kind, automations, agents }: MissingThing, { t, tp }: Pick<ReturnType<typeof useI18n>, 't' | 'tp'>): string {
   if (kind === 'starter' || kind === 'owner') return tp('chat.missing.automationsWait', automations.length);
+  if (kind === 'ai') {
+    const count = automations.length + agents.length;
+    return count ? tp('chat.missing.needAi', count) : t('chat.missing.aiUnused');
+  }
   return [
     ...(automations.length ? [tp(kind === 'app' ? 'chat.missing.automationsNeedApp' : 'chat.missing.automationsNeedAgent', automations.length)] : []),
     ...(agents.length ? [tp('chat.missing.agentsNeedAgent', agents.length)] : []),
@@ -41,10 +47,6 @@ export function missingWords({ kind, automations, agents }: MissingThing, { tp }
 
 const hasNoCredit = ({ httpStatus, code = '', providerType = '', message }: NonNullable<Ended['lastError']>): boolean =>
   httpStatus === 402 || /insufficient_quota|billing/i.test(`${code} ${providerType}`) || /credit balance is too low/i.test(message);
-
-/** A service also answers 404 when the AI is there but cannot do what was asked, such as use tools, or the settings of the account there leave it out. */
-const isNoSuchAi = ({ httpStatus, code = '', message }: NonNullable<Ended['lastError']>): boolean =>
-  code === 'model_not_found' || (httpStatus === 404 && !/\bsupport|\bpolicy\b|\ballowed providers\b/i.test(message));
 
 const PLACE_IN_CODE = /^\s*at .+(?::\d+|\([^)]*)\)?$/;
 

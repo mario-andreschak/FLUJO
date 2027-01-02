@@ -347,6 +347,16 @@ describe('visual flow generation controller', () => {
     expect(events.some((event) => event.type === 'complete')).toBe(true);
   });
 
+  it('tells what the AI answered when it does not build, without a key that stands in it', async () => {
+    completionMock.mockReset().mockRejectedValue(Object.assign(new Error('No model "gpt-5.6-terra" for Bearer private-test-token'), { code: 'modelNotFound', status: 404 }));
+    const events: VisualGenerationEvent[] = [];
+    await generateFlowVisually(building, (event) => events.push(event), new AbortController().signal);
+    expect(events.at(-1)).toMatchObject({
+      type: 'error', error: 'No model "gpt-5.6-terra" for Bearer [REDACTED]', lastError: { code: 'modelNotFound', httpStatus: 404 },
+    });
+    expect(JSON.stringify(events)).not.toContain('private-test-token');
+  });
+
   it('stops the request to the AI when the person closes the window', async () => {
     const closed = new AbortController();
     completionMock.mockReset().mockImplementation(async ({ signal }: { signal: AbortSignal }) => {
