@@ -1,6 +1,5 @@
 /** What a person does on the pages of agents with memory: the real pages against a real FLUJO, whose AI is played. */
-import '../../jest.setup.jsdom';
-import './pageBesideRealServer';
+import './pageBesideServer';
 import React from 'react';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import { letTheBrowserMeasure } from './browserParts';
