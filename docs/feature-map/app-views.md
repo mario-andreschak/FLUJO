@@ -25,7 +25,7 @@ Some apps bring pages of their own, such as a file browser, a board, a terminal 
 - Choose "Dashboard" in the left column (`data-tour="nav-dashboard"`), or the "+" beside it from any page.
 - Press "Open" on the card of an app in a chat.
 - Choose "Open a view" under "+" below the message box.
-- Open an app in Apps and press "Look" or "Open it" under "Views".
+- Open an app in Apps and press "Look" under "Views". The view opens there and comes into sight.
 - Open `http://127.0.0.1:<port>/dashboard` directly.
 
 ## Driving it with flujo-drive
