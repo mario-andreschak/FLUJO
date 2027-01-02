@@ -50,6 +50,10 @@
   flex: none;
 }
 
+.steer[aria-disabled='true'] {
+  opacity: 0.5;
+}
+
 .says.says:hover,
 .steer.steer:hover {
   color: var(--text);

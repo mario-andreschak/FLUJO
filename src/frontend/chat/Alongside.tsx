@@ -5,7 +5,7 @@ import sumBy from 'lodash/sumBy';
 import uniq from 'lodash/uniq';
 import { chatGoalStateText, shortGoalText } from '@/frontend/components/Chat/chatGoalText';
 import { isTeamLive } from '@/frontend/components/Ultrateam/teamText';
-import { CutText, QuietButton } from '@/frontend/components/ui';
+import { CutText, QuietButton, Toolbar } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { Trouble } from './details/pieces';
 import { useDetails, type ProgressSection } from './details/place';
@@ -74,7 +74,7 @@ export function Alongside({ chatId }: { chatId: string }) {
   return (
     <>
       {isListOpen && <div id={listId} className={styles.list}><TodoList chatId={chatId} /></div>}
-      <div className={styles.alongside} role="group" aria-label={t('chat.box.alongside')}>
+      <Toolbar className={styles.alongside} label={t('chat.box.alongside')}>
         {(next || isListOpen) && (
           <div className={styles.part}>
             <QuietButton
@@ -92,12 +92,12 @@ export function Alongside({ chatId }: { chatId: string }) {
             <QuietButton className={styles.says} onClick={() => openDetails({ part: 'progress', section })}>
               <CutText variant="inherit">{text}</CutText>
             </QuietButton>
-            {steers.map(({ name, run }) => (
-              <QuietButton key={name} changes className={styles.steer} disabled={isBusy} onClick={() => void start(run)}>{t(name)}</QuietButton>
+            {steers.map(({ name, run }, place) => (
+              <QuietButton key={place} changes className={styles.steer} aria-disabled={isBusy} onClick={() => { if (!isBusy) void start(run); }}>{t(name)}</QuietButton>
             ))}
           </div>
         ))}
-      </div>
+      </Toolbar>
       {problem && <Trouble says={t('chat.details.notDone')} detail={problem} />}
     </>
   );

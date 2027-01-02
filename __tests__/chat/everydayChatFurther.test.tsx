@@ -1001,10 +1001,10 @@ const ROWS: Row[] = [
       await chatService.setChatGoal(chat, `Every price fits ${tag}`);
 
       let page = await mountPage({ chatId: chat });
-      const line = () => screen.getByRole('group', { name: 'Goes on in this chat' });
+      const line = () => screen.getByRole('toolbar', { name: 'Goes on in this chat' });
       const part = (name: string | RegExp) => within(line()).queryByRole('group', { name });
       const press = async (name: string | RegExp, button: string) => clickButton(await untilFound(
-        () => part(name)?.querySelector('button') && within(part(name)!).queryAllByRole('button', { name: button }).find(found => !found.hasAttribute('disabled')),
+        () => part(name)?.querySelector('button') && within(part(name)!).queryAllByRole('button', { name: button }).find(found => found.getAttribute('aria-disabled') !== 'true'),
         `"${button}" beside ${name}`,
       ));
       try {

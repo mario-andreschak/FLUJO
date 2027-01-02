@@ -268,6 +268,34 @@ it('brings a message back from the talk into the box, and out of a chat that was
   expect(messageField()).toHaveFocus();
 });
 
+it('the line above the box is one stop of the Tab key, and the arrow keys go through its buttons', async () => {
+  const server = openedChat();
+  server.setWork('a', {
+    goal: { conversationId: 'a', text: 'All tests pass', state: 'active', id: 'goal', rounds: 0, quietRounds: 0, failedRounds: 0, createdAt: 0, updatedAt: 0 },
+    workflows: [{ runId: 'w1', name: 'Look for links', status: 'running', helperCount: 12, helpers: [] }] as unknown as WorkflowRunView[],
+  });
+  await openBox({ server, chat: 'a', alongside: <DetailsProvider chatId="a"><Alongside chatId="a" /></DetailsProvider> });
+  const line = await screen.findByRole('toolbar', { name: 'Goes on in this chat' });
+  const words = (button: Element | null) => button?.textContent;
+  const stops = () => within(line).getAllByRole('button').filter(({ tabIndex }) => tabIndex === 0).map(words);
+  const through = async (...keys: string[]) => {
+    const reached: unknown[] = [];
+    for (const key of keys) {
+      await user.press(key);
+      reached.push(words(document.activeElement));
+    }
+    return reached;
+  };
+  const [goal, , workflow] = within(line).getAllByRole('button').map(words);
+  expect(stops()).toEqual([goal]);
+  act(() => within(line).getAllByRole('button')[0].focus());
+  expect(await through('ArrowRight', 'ArrowRight', 'End', 'ArrowRight', 'ArrowLeft', 'Home', 'ArrowRight')).toEqual(['Pause', workflow, 'Stop', goal, 'Stop', goal, 'Pause']);
+  expect(stops()).toEqual(['Pause']);
+  fireEvent.click(document.activeElement!);
+  await waitFor(() => expect(words(document.activeElement)).toBe('Go on'));
+  expect(stops()).toEqual(['Go on']);
+});
+
 it('says above the box what goes on beyond the talk', async () => {
   const server = openedChat();
   server.setWork('a', {
