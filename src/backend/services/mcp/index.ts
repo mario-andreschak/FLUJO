@@ -55,7 +55,6 @@ import { withServerConfigTurn } from "./serverConfigTurn";
 import {
   beginConnect,
   beginTeardown,
-  configFingerprint,
   getShutdownReceipt,
   peekRuntime,
   markConnectFailed,
@@ -363,7 +362,7 @@ export class MCPService {
       getServerConfig: (name) => this.getServerConfig(name),
       getClient: (name) => this.getClient(name),
       forceReconnect: (name) => this.forceReconnect(name),
-      connectServer: (config) => this.connectServer(config),
+      connectServer: (name) => this.connectServer(name),
       loadServerConfigs: () => this.loadServerConfigs(),
       setStartingUp: (value) => setStartingUp(value),
     };
@@ -481,17 +480,8 @@ export class MCPService {
   }
 
   /**
-   * Connect to an MCP server by name
-   */
-  async connectServer(serverName: string, executionExtensionContext?: ExecutionExtensionContext): Promise<MCPServiceResponse>;
-
-  /**
-   * Connect to an MCP server using a configuration object
-   */
-  async connectServer(config: MCPServerConfig, executionExtensionContext?: ExecutionExtensionContext): Promise<MCPServiceResponse>;
-
-  /**
-   * Implementation of connectServer that handles both parameter types.
+   * Starts an app with the settings that are saved when its start begins. Whoever asks gives only the name: settings read
+   * earlier can be outdated, and everybody who waits for a start gets what that start found.
    *
    * De-dupes concurrent calls for the same server name. Without this, two overlapping
    * callers (e.g. a UI-triggered reconnect racing the transport's on-close reconnect
@@ -501,16 +491,7 @@ export class MCPService {
    * previously left the stored refresh token permanently poisoned (see isAuthRequiredError
    * and MCPOAuthClientProvider.invalidateCredentials for the recovery half of this fix).
    */
-  async connectServer(
-    configOrName: MCPServerConfig | string,
-    executionExtensionContext?: ExecutionExtensionContext,
-  ): Promise<MCPServiceResponse> {
-    if (typeof configOrName !== 'string' && !isMcpTransport(configOrName.transport)) {
-      return { success: false, error: MCP_TRANSPORT_INVALID, statusCode: 400 };
-    }
-    const serverName =
-      typeof configOrName === "string" ? configOrName : configOrName.name;
-
+  async connectServer(serverName: string, executionExtensionContext?: ExecutionExtensionContext): Promise<MCPServiceResponse> {
     const unauthorized = await executionRefusal(serverName, executionExtensionContext);
     if (unauthorized) return unauthorized;
     await assertBundledFlujoWorkloadEffectCurrent();
@@ -521,10 +502,10 @@ export class MCPService {
       throw error;
     }
 
-    const updating = await stillUpdating(async () => typeof configOrName === 'string' ? this.getServerConfig(serverName) : configOrName);
+    const updating = await stillUpdating(() => this.getServerConfig(serverName));
     if (updating) return updating;
     if (!this.getClient(serverName)) {
-      const refusal = await startRefusal(typeof configOrName === 'string' ? await this.getServerConfig(serverName) : configOrName);
+      const refusal = await startRefusal(await this.getServerConfig(serverName));
       if (refusal) return refusal;
     }
 
@@ -542,7 +523,7 @@ export class MCPService {
       // Keep the legacy instance-local map populated: existing tests and
       // status/diagnostic call sites still read it.
       const runAttempt = () => {
-        const attempt = this.connectServerInternal(configOrName, executionExtensionContext, ended).finally(() => {
+        const attempt = this.connectServerInternal(serverName, executionExtensionContext, ended).finally(() => {
           this.inFlightConnects.delete(serverName);
         });
         this.inFlightConnects.set(serverName, attempt);
@@ -554,7 +535,7 @@ export class MCPService {
         // Revalidation still checks current authority/configuration, but a
         // healthy reused client must not invalidate another caller's lease.
         const reusedClient = previousClient !== undefined && this.getClient(serverName) === previousClient;
-        markConnected(serverName, configFingerprint(configOrName), reusedClient);
+        markConnected(serverName, reusedClient);
       } else {
         // A transport that is still registered while no client landed means the
         // failure happened DURING the handshake (post-spawn), which is the case
@@ -592,52 +573,30 @@ export class MCPService {
   }
 
   private async connectServerInternal(
-    configOrName: MCPServerConfig | string,
+    serverName: string,
     executionExtensionContext?: ExecutionExtensionContext,
     ended?: AbortSignal,
   ): Promise<MCPServiceResponse> {
-    // Determine if we're connecting by name or by config
-    let config: MCPServerConfig;
-
-    if (typeof configOrName === "string") {
-      // We're connecting by server name
-      const serverName = configOrName;
-      log.info(`connectServer: Looking up config for server ${serverName}`);
-
-      // Look up the configuration directly from storage
-      const existingConfig = await this.getServerConfig(serverName);
-      if (!existingConfig) {
-        log.warn(`connectServer: Server ${serverName} not found in configs`);
-        return {
-          success: false,
-          error: `Server configuration for "${serverName}" not found. The server may have been deleted or not properly configured.`,
-        };
-      }
-
-      config = existingConfig;
-    } else {
-      // We're connecting with a config object
-      config = configOrName;
+    log.info(`connectServer: Looking up config for server ${serverName}`);
+    // Keep the storage-shaped config separate from the resolved connection clone below.
+    // Auth-mode decisions and cleanup must never operate on decrypted header material.
+    const persistedConfig = await this.getServerConfig(serverName);
+    if (!persistedConfig) {
+      log.warn(`connectServer: Server ${serverName} not found in configs`);
+      return {
+        success: false,
+        error: `Server configuration for "${serverName}" not found. The server may have been deleted or not properly configured.`,
+      };
     }
-
+    let config: MCPServerConfig = persistedConfig;
+    if (!isMcpTransport(config.transport)) {
+      return { success: false, error: MCP_TRANSPORT_INVALID, statusCode: 400 };
+    }
     // HARD GATE (issue #54): a disabled server must never spawn. This is the single
     // choke point where clients + transports are born — createTransport() is only
     // reachable through this method — so gating here covers every caller (scheduler
-    // polls, flow handlers, API routes, self-heal reconnects) and every transport
-    // type. Re-resolve the STORED config by name even when the caller passed a
-    // config object: flow nodes pass node-bound snapshots that may be stale, and
-    // the stored config is the source of truth for `disabled`.
-    const storedConfig =
-      typeof configOrName === "string"
-        ? config
-        : await this.getServerConfig(config.name);
-    // Keep the storage-shaped config separate from the resolved connection clone below.
-    // Auth-mode decisions and cleanup must never operate on decrypted header material.
-    const persistedConfig = storedConfig ?? config;
-    if (!isMcpTransport(config.transport) || !isMcpTransport(persistedConfig.transport)) {
-      return { success: false, error: MCP_TRANSPORT_INVALID, statusCode: 400 };
-    }
-    if ((storedConfig ?? config).disabled) {
+    // polls, flow handlers, API routes, self-heal reconnects) and every transport type.
+    if (config.disabled) {
       log.info(
         `connectServer: Server ${config.name} is disabled — refusing to create a client/transport`,
       );
@@ -1948,8 +1907,7 @@ export class MCPService {
       namedFailures: () => this.namedFailures,
       loadServerConfigs: () => this.loadServerConfigs(),
       getClient: (name) => this.getClient(name),
-      connectServer: (configOrName) => typeof configOrName === 'string'
-        ? this.connectServer(configOrName) : this.connectServer(configOrName),
+      connectServer: (name) => this.connectServer(name),
       disconnectServer: (name, options) => this.disconnectServer(name, options),
       clearRetryTimer: (name) => this.clearRetryTimer(name),
       notifyRootsChanged: (name) => this.notifyRootsChanged(name),

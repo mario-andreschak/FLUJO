@@ -129,7 +129,7 @@ await mcpService.deleteServerConfig('serverName');
 #### Server Management
 
 - `loadServerConfigs()`: Load server configurations from storage
-- `connectServer(serverName | config)`: Connect to an MCP server
+- `connectServer(serverName)`: Start an app with the settings that are saved at that moment
 - `disconnectServer(serverName)`: Disconnect from an MCP server
 - `getServerStatus(serverName)`: Get the status of an MCP server
 - `startEnabledServers()`: Start all enabled servers

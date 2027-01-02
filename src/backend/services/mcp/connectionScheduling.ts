@@ -38,7 +38,7 @@ export type ConnectionSchedulingHost = {
   getServerConfig(serverName: string): Promise<MCPServerConfig | null>;
   getClient(serverName: string): Client | undefined;
   forceReconnect(serverName: string): Promise<MCPServiceResponse>;
-  connectServer(config: MCPServerConfig): Promise<MCPServiceResponse>;
+  connectServer(serverName: string): Promise<MCPServiceResponse>;
   loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse>;
   setStartingUp(value: boolean): void;
 };
@@ -139,7 +139,7 @@ export function scheduleConnectionRetry(
       // short-circuit on it); with no client a plain connect is enough.
       const result = existingClient
         ? await host.forceReconnect(serverName)
-        : await host.connectServer(currentConfig);
+        : await host.connectServer(serverName);
       if (result.success) {
         log.info(
           `Successfully reconnected server ${serverName} after ${currentAttempts + 1} attempts`,
@@ -301,7 +301,7 @@ export async function startEnabledServers(
       concurrency,
       async (config) => {
         log.info(`Starting server: ${config.name}`);
-        await host.connectServer(config).catch((error) => {
+        await host.connectServer(config.name).catch((error) => {
           log.error(`Failed to start server ${config.name}:`, error);
           // Swallow so one failure doesn't abort the others.
         });

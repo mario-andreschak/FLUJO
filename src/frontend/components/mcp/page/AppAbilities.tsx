@@ -18,6 +18,14 @@ import { useAbilities } from './useAbilities';
 import type { ToolToTry } from './useAppAddress';
 import { useAppSkills } from './useAppSkills';
 
+/** What an app can do keeps its place while the app starts again, so nothing moves away under the cursor. */
+function useIsThere(isKnown: boolean, state: AppState | undefined): boolean {
+  const [was, setWas] = useState(false);
+  const is = isKnown || (state?.kind === 'starting' ? was : !isInTrouble(state));
+  if (is !== was) setWas(is);
+  return is;
+}
+
 /** Tools with "Try", views, files, prompts and skills. An app that sleeps is only woken when the person wants to see it. */
 export default function AppAbilities({ app, state, status, tool, onTool }: {
   app: AppConfig;
@@ -37,7 +45,8 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
   const { value: known, readAgain } = useAbilities(isAsked ? app : null, version);
   const skills = useAppSkills(isAsked && mcpSkillsEnabled(app) ? app : null, version);
 
-  if (!known && state && (state.kind === 'starting' || isInTrouble(state))) return null;
+  const isThere = useIsThere(known !== undefined, state);
+  if (!isThere) return null;
   const isOff = state?.kind === 'off';
   const value = isOff ? undefined : known;
   const list = (kind: string) => ({ openId: open?.startsWith(`${kind} `) ? open : undefined, onOpen: setOpen });
@@ -48,7 +57,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
     <Fold title={t('apps.abilities')} open={isUnfolded} onToggle={open => { setIsUnfolded(open); if (!open && hasTool) onTool(undefined); }}>
       <Stack spacing={2}>
         {isOff && <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>}
-        {isAsked && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}
+        {(isAsked || state?.kind === 'starting') && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}
         {value?.failed && status?.people?.use !== 'nothing' && (
           <div role="alert">
             <Typography component="div" color="textSecondary"><Reason says={t('apps.abilities.failed')}>{value.failed}</Reason></Typography>

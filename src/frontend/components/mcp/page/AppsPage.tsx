@@ -16,6 +16,7 @@ import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
 import { useFileDrop } from '@/frontend/hooks/useFileDrop';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
 import { rowAfter } from '@/frontend/utils/rowAfter';
@@ -82,7 +83,9 @@ export default function AppsPage() {
   const view = APP_VIEWS.includes(savedView) ? savedView : 'folders';
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const { bundle, addBundles, forgetBundle } = useWaitingBundles();
-  const [failed, setFailed] = useState<{ text: string; reason: string }>();
+  const [failed, setFailed] = useState<{ text: string; reason: string; notStarted?: string }>();
+  const notStarted = appNamed(failed?.notStarted, apps, newNames);
+  useResetOnChange(notStarted && statuses[notStarted.name]?.status, (now, before) => { if (before && now === 'connected') setFailed(undefined); });
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [isComputerOpen, setIsComputerOpen] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -140,8 +143,9 @@ export default function AppsPage() {
   const mayUseComputer = useMay('host');
   const mayStart = (app: AppConfig) => mayUseComputer || !runsHere(app) || app.isolation !== undefined;
   const restart = async (name: string) => {
+    setFailed(undefined);
     const reason = await store.restart(name);
-    if (reason !== undefined) setFailed({ text: t('apps.restartFailed'), reason });
+    if (reason !== undefined) setFailed({ text: t('apps.restartFailed'), reason, notStarted: name });
   };
   const install = async (name: string, kind: AppInstallation['kind']) => {
     const refusal = await store.startInstallation(name, kind);

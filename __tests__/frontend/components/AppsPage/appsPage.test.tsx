@@ -152,6 +152,41 @@ it('keeps an open tool and what was typed into it while the app does not answer 
   expect(typed).toBeInTheDocument();
 });
 
+it('keeps what an app can do in its place while the app starts again, also when it is opened right then', async () => {
+  const { flujo, stream } = renderPage(three(), { address: '/mcp?server=mail' });
+  const fold = await screen.findByRole('button', { name: 'What it can do, one by one' });
+  flujo.statuses = { mail: { status: 'connecting' } };
+  act(() => stream.changed('connections'));
+  expect((await screen.findAllByText('Starting')).length).toBeGreaterThan(0);
+  click(fold);
+  expect(screen.getByText('Loading…')).toBeInTheDocument();
+  flujo.statuses = {};
+  act(() => stream.changed('connections'));
+  expect(await screen.findByText('find')).toBeInTheDocument();
+});
+
+it('no longer says that an app did not start again once it runs', async () => {
+  const { flujo, restart, stream } = renderPage(three(), { address: '/mcp?server=mail', statuses: { mail: { status: 'error', message: 'Port 80 is taken' } } });
+  restart.mockResolvedValue({ error: 'Port 80 is taken' });
+  click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('The app did not start again.')).toBeInTheDocument();
+  flujo.statuses = {};
+  act(() => stream.changed('connections'));
+  await waitFor(() => expect(screen.queryByText('The app did not start again.')).not.toBeInTheDocument());
+});
+
+it('goes on saying why an app that runs was not started again', async () => {
+  const { restart, stream } = renderPage(three(), { address: '/mcp?server=mail' });
+  restart.mockResolvedValue({ error: 'You may not start programs on this computer' });
+  await heading('mail');
+  click(screen.getByRole('button', { name: 'More for mail' }));
+  choose('Restart');
+  expect(await screen.findByText('The app did not start again.')).toBeInTheDocument();
+  act(() => stream.changed('connections'));
+  await waitFor(() => expect(mcpService.loadStatuses).toHaveBeenCalledTimes(3));
+  expect(screen.getByText('The app did not start again.')).toBeInTheDocument();
+});
+
 it('says in one line what an app has and whether it works, with the reason when it does not start', async () => {
   renderPage(three(), {
     statuses: { mail: { status: 'error', message: 'Error: listen EADDRINUSE: address already in use :::80' }, search: { status: 'disconnected', toolCount: 1 } },

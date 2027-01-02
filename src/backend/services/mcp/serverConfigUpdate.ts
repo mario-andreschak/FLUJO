@@ -49,7 +49,7 @@ export type ServerConfigUpdateHost = {
   namedFailures(): Map<string, MCPServiceResponse>;
   loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse>;
   getClient(serverName: string): Client | undefined;
-  connectServer(configOrName: MCPServerConfig | string): Promise<MCPServiceResponse>;
+  connectServer(serverName: string): Promise<MCPServiceResponse>;
   disconnectServer(serverName: string, options?: { onlyIf?: () => boolean; afterRunningCalls?: boolean }): Promise<MCPServiceResponse>;
   clearRetryTimer(serverName: string): void;
   notifyRootsChanged(serverName: string): void;
@@ -435,7 +435,7 @@ export async function handleConnectionStateChange(
     log.info(
       `handleConnectionStateChange: Connecting previously disabled server ${serverName}`,
     );
-    await host.connectServer(config);
+    await host.connectServer(serverName);
   } else if (isCurrentlyConnected && shouldBeConnected) {
     // Server stays enabled, but its config may have changed (command, args, env,
     // URL, auth material...). Re-run connectServer: shouldRecreateClient rebuilds the
@@ -445,7 +445,7 @@ export async function handleConnectionStateChange(
     log.info(
       `handleConnectionStateChange: Re-applying config to connected server ${serverName}`,
     );
-    await host.connectServer(config);
+    await host.connectServer(serverName);
   } else if (!shouldBeConnected) {
     // If server should be disabled, also clear any pending retry timers
     log.info(

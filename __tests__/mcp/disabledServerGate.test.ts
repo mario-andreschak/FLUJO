@@ -73,7 +73,7 @@ beforeEach(() => {
 });
 
 describe('disabled-server hard gate (issue #54)', () => {
-  it('connectServer(name) refuses to create a client/transport for a disabled server', async () => {
+  it('connectServer refuses to create a client/transport for a disabled server', async () => {
     const svc = new MCPService();
 
     const result = await svc.connectServer('dead');
@@ -81,43 +81,6 @@ describe('disabled-server hard gate (issue #54)', () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain('disabled');
     expect(createNewClientMock).not.toHaveBeenCalled();
-    expect(createTransportMock).not.toHaveBeenCalled();
-  });
-
-  it('trusts the STORED config over a stale caller-passed object claiming disabled: false', async () => {
-    const svc = new MCPService();
-
-    // Flow handlers pass node-bound config objects; a stale snapshot must not
-    // override the stored truth that the server is disabled.
-    const result = await svc.connectServer({
-      name: 'dead',
-      transport: 'stdio',
-      command: 'x',
-      args: [],
-      env: {},
-      disabled: false,
-    } as never);
-
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('disabled');
-    expect(createNewClientMock).not.toHaveBeenCalled();
-    expect(createTransportMock).not.toHaveBeenCalled();
-  });
-
-  it('honours disabled on a passed config object when no stored config exists', async () => {
-    const svc = new MCPService();
-
-    const result = await svc.connectServer({
-      name: 'unknown-server',
-      transport: 'stdio',
-      command: 'x',
-      args: [],
-      env: {},
-      disabled: true,
-    } as never);
-
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('disabled');
     expect(createTransportMock).not.toHaveBeenCalled();
   });
 
