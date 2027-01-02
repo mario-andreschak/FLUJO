@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import { promisify } from 'node:util';
 import { portProblem } from '../../../bin/launcher-port.mjs';
 import { SAVED_BEGIN as MANAGED_START, SAVED_END as MANAGED_END, savedValues } from '../../../bin/start-values.mjs';
-import { getSandboxPort } from '@/backend/mcpApps/sandboxServer';
+import { getSandboxPort } from '@/backend/mcpApps/sandboxPort';
 import { EXPOSURE_MODE_ENV, getExposureMode } from '@/utils/http/exposureMode';
 import { getAppDir, getInstallMode } from '@/utils/paths';
 import { theStart } from './theStart';

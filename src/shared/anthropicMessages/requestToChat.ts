@@ -1,7 +1,7 @@
 import type OpenAI from 'openai';
 import { ToolBindings } from '../openaiResponses/toolBindings';
 import { demandedToolMessage, leftOutToolLabels, withLeftOutToolsNote, type LeftOutTool } from '../leftOutTools';
-import { mustAnswerInJson, mustCallTool, runsOneModel, settingsWithoutEffect, withWordsForModel } from '../requestSettings';
+import { jsonFormat, mustCallTool, runsOneModel, settingsWithoutEffect, withWordsForModel, type AnswerFormat } from '../requestSettings';
 import { TOOL_ERROR_MARK, toolResultContentLabel } from '../toolResultLabels';
 import { browserStateText, providerTools } from './providerTools';
 import { MessagesRequestError, ThreadNotKeptError } from './wire';
@@ -20,6 +20,8 @@ export interface TranslatedMessagesRequest {
     max_tokens?: number;
     temperature?: number;
     tools?: ChatFunctionTool[];
+    response_format?: AnswerFormat;
+    reasoning_effort?: unknown;
   };
   bindings: ToolBindings;
   /** The request's tools the model was not offered, by name. */
@@ -48,7 +50,7 @@ const TEXT_JOINER = '\n\n';
 const SETTINGS: ReadonlySet<string> = new Set([
   'max_tokens', 'messages', 'model', 'output_config', 'stop_sequences', 'stream', 'system', 'temperature', 'tool_choice', 'tools',
 ]);
-const OUTPUT_SETTINGS: ReadonlySet<string> = new Set(['format']);
+const OUTPUT_SETTINGS: ReadonlySet<string> = new Set(['format', 'effort']);
 const TOOL_CHOICE_SETTINGS: ReadonlySet<string> = new Set(['type', 'name']);
 
 function isObject(value: unknown): value is JsonObject {
@@ -331,7 +333,7 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   const converted = toolsDisabled(body.tool_choice) ? { tools: [], leftOut: [] } : convertTools(body.tools, bindings);
   refuseDemandedLeftOutTool(body.tool_choice, converted);
   const calls = demandedCall(body.tool_choice, converted.tools, bindings);
-  const format = isObject(body.output_config) && isObject(body.output_config.format) ? body.output_config.format : undefined;
+  const { format, effort } = isObject(body.output_config) ? body.output_config : {};
   const isDirect = runsOneModel(model);
 
   const reading: Reading = { bindings, leftOutBlocks: [] };
@@ -357,13 +359,15 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
     chat: {
       model,
       messages: withLeftOutToolsNote(
-        isDirect ? withWordsForModel(messages, [...calls, ...(format ? [mustAnswerInJson(isObject(format.schema) ? format.schema : undefined)] : [])]) : messages,
+        isDirect ? withWordsForModel(messages, calls) : messages,
         ignoredTools,
       ),
       stream: body.stream === true,
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
       ...(temperature !== undefined ? { temperature } : {}),
       ...(converted.tools.length > 0 ? { tools: converted.tools } : {}),
+      ...(isDirect && isObject(format) ? { response_format: jsonFormat(format.schema, true) } : {}),
+      ...(isDirect && effort !== undefined && effort !== null ? { reasoning_effort: effort } : {}),
     },
     bindings,
     ignoredTools,

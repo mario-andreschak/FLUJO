@@ -132,12 +132,6 @@ test('nothing is added while the saved AIs cannot be read', async () => {
   expect(service.addModel).not.toHaveBeenCalled();
 });
 
-test('an AI of this computer is connected with the whole context', async () => {
-  answerWith(200, { model: 'big:latest-flujo', contextWindow: 200_000, url: 'http://127.0.0.1:11434' });
-  const local = await createConnecting().connectLocal('big:latest');
-  expect(local).toMatchObject({ name: 'big:latest-flujo', displayName: 'big:latest', contextWindow: 200_000, provider: 'ollama' });
-});
-
 test('an order of AIs becomes one AI that asks them in this order', async () => {
   const ais = ['a', 'b'].map(id => ({ id, name: id, displayName: id.toUpperCase(), ApiKey: '' }));
   const first = await createConnecting().connectInOrder(ais);

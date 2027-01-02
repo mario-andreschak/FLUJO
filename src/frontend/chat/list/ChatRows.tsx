@@ -119,21 +119,21 @@ export function ChatRows(props: ChatRowsProps) {
     if (getState().rows.get(id)?.helpers?.total) toggle(id, open);
     if (layout.byId.get(id)?.runs) setOpenRuns(now => open ?? !now.has(id) ? new Set([...now, id]) : new Set(without([...now], id)));
   };
-  const onKeyDown = useRowKeys({
-    layout, list, scroller, reachable, hasFocus: props.hasFocus, showRow, choosing,
-    openRow,
-    actionsOf: ids => actionsFor(ids.flatMap(id => getState().rows.get(id) ?? [])),
-    onMove: reach,
-    onRename: props.onRename,
-    onDelete: props.onDelete,
-    onChooseAll: props.onChooseAll,
-  });
-
   const onMenu = (id: string, anchor: RowMenuPlace['anchor']) => {
     const runs = layout.byId.get(id)?.runs;
     const [newest] = runs?.flatMap(run => getState().rows.get(run) ?? []) ?? [];
     props.onMenu({ id, anchor, ...(newest ? { runs, name: nameOfTrouble(newest) } : {}) });
   };
+  const onKeyDown = useRowKeys({
+    layout, list, scroller, reachable, hasFocus: props.hasFocus, showRow, choosing,
+    openRow,
+    actionsOf: ids => actionsFor(ids.flatMap(id => getState().rows.get(id) ?? [])),
+    onMove: reach,
+    onMenu: (id, anchor) => { if (renaming !== id) onMenu(id, anchor); },
+    onRename: props.onRename,
+    onDelete: props.onDelete,
+    onChooseAll: props.onChooseAll,
+  });
 
   const onClick = (event: React.MouseEvent) => {
     const id = chatAt(event.target);

@@ -25,6 +25,7 @@ const TOPIC_OF_COLLECTION = new Map<string, ChangeTopic>([
   [StorageKey.TOOL_PERMISSIONS, 'permissions'],
   [StorageKey.TICKETS, 'tickets'],
   [StorageKey.SHARED_VALUE_PLACES, 'values'],
+  [StorageKey.GLOBAL_ENV_VARS, 'values'],
   [WORKSPACE_METADATA_FILE, 'projects'],
   ...Object.values(ENDURING_AGENT_COLLECTIONS).map((collection): [string, ChangeTopic] => [collection, 'personas']),
 ]);

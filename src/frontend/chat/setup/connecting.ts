@@ -95,7 +95,7 @@ function isSameConnection(saved: Model, wanted: Model): boolean {
   return saved.provider === wanted.provider
     && resolveModelAdapter(saved.provider, saved.adapter) === resolveModelAdapter(wanted.provider, wanted.adapter)
     && saved.name.trim().toLowerCase() === wanted.name.trim().toLowerCase()
-    && (!wanted.ApiKey?.trim() || wanted.provider === 'ollama' || sameKeyDestination(saved, wanted))
+    && (!wanted.ApiKey?.trim() || sameKeyDestination(saved, wanted))
     && (wanted.provider !== 'azure' || withoutEndSlash(saved.baseUrl) === withoutEndSlash(wanted.baseUrl));
 }
 
@@ -293,11 +293,7 @@ export function createConnecting(): Connecting {
     },
 
     async connectLocal(name) {
-      const { model, contextWindow, passedOnTo, url } = await jsonOf<{ model: string; contextWindow: number; passedOnTo?: string; url: string }>(
-        await fetch('/api/local-models/whole-context', post({ model: name })),
-      );
-      const [local] = buildGuidedModels({ kind: 'ollama', ollamaModel: model, ollamaUrl: url });
-      return save([{ ...local, displayName: name, contextWindow, passedOnTo }]);
+      return modelService.connectLocalAi(name);
     },
 
     async connectInOrder(models) {

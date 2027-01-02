@@ -445,6 +445,7 @@ interface OpenRun {
   isManual: boolean;
   changeId?: string;
   asks: boolean;
+  pausedInDebugger?: boolean;
 }
 
 interface PersonaAdmissionObserver {
@@ -1447,7 +1448,12 @@ export class SchedulerService {
         if (recovery) this.workerRecoveryStatuses.set(execution.id, recovery);
         const now = await runsNow([
           ...[...this.running.get(execution.id) ?? []].map(([runId, since]) => ({ runId, since, conversationId: this.live.get(runId)?.start.conversationId })),
-          ...this.openRunsOf(execution.id).map(({ runId, since, conversationId, asks }) => ({ runId, since, conversationId, ...(asks ? { asks: true as const } : {}) })),
+          ...this.openRunsOf(execution.id).map(({ runId, since, conversationId, asks, pausedInDebugger }) => ({
+            runId,
+            since,
+            conversationId,
+            ...(asks ? { asks: true as const, ...(pausedInDebugger ? { pausedInDebugger: true as const } : {}) } : {}),
+          })),
         ]);
         const problem = execution.enabled ? await this.folderProblem(execution) : undefined;
         const status = this.getStatus(execution, waiting, file.paused);
@@ -1809,7 +1815,7 @@ export class SchedulerService {
           ? { folder: typeof rawFolder === 'string' ? rawFolder.trim() || undefined : undefined }
           : {}),
         ...(patch.trigger ? { trigger: this.normalizeTrigger(patch.trigger) } : {}),
-        pausedUntil: (patch.enabled && !current.enabled ? undefined : 'pausedUntil' in patch ? patch.pausedUntil : current.pausedUntil) || undefined,
+        pausedUntil: ('pausedUntil' in patch ? patch.pausedUntil : patch.enabled && !current.enabled ? undefined : current.pausedUntil) || undefined,
         id,
         generationId: this.executionGenerationId(current),
         createdAt: current.createdAt,
@@ -2261,29 +2267,35 @@ export class SchedulerService {
   /** Days can lie between a question and its answer, and FLUJO can be closed meanwhile. The run ends when its chat does. */
   private followQuestion(
     execution: PlannedExecution,
-    asked: Pick<RunRecord, 'runId' | 'conversationId' | 'firedAt'>,
+    asked: Pick<RunRecord, 'runId' | 'conversationId' | 'firedAt' | 'pausedInDebugger'>,
     payload: TriggerFirePayload,
   ): void {
     const { runId, conversationId, firedAt } = asked;
     if (this.answers.has(conversationId)) return;
-    const run: OpenRun = { runId, executionId: execution.id, conversationId, since: firedAt, isManual: payload.kind === 'manual', changeId: payload.changeId, asks: true };
+    let pausedInDebugger = Boolean(asked.pausedInDebugger);
+    const run: OpenRun = { runId, executionId: execution.id, conversationId, since: firedAt, isManual: payload.kind === 'manual', changeId: payload.changeId, asks: true, pausedInDebugger };
     this.open.set(conversationId, run);
     const ended = this.inWorkspace(async () => {
       const { resultAtRest, whenAnswered } = await import('./whenAtRest');
       let result: FlowRunResult | undefined;
-      do {
-        this.open.set(conversationId, { ...run, asks: true });
+      for (;;) {
+        this.open.set(conversationId, { ...run, asks: true, pausedInDebugger });
         this.drainExclusive();
         await whenAnswered(conversationId);
-        this.open.set(conversationId, { ...run, asks: false });
+        this.open.set(conversationId, { ...run, asks: false, pausedInDebugger: false });
         result = await resultAtRest(conversationId);
-      } while (result?.status === 'awaiting_tool_approval');
+        if (result?.status !== 'awaiting_tool_approval' && result?.status !== 'paused_debug') break;
+        pausedInDebugger = result.status === 'paused_debug';
+        if (pausedInDebugger) {
+          await saveUntilStored(() => updateRunRecord(execution.id, runId, { status: 'needs_approval', pausedInDebugger: true, error: 'Paused in debugger', pendingApproval: undefined }), { kind: 'automation', id: runId });
+        }
+      }
       await this.live.get(runId)?.completion.catch(() => undefined);
       const record: RunRecord = result
         ? await this.recordFromResult(execution, result, { runId, conversationId, firedAt, payload })
         : { runId, conversationId, firedAt, finishedAt: new Date().toISOString(), status: 'error', ...whatStarted(payload),
           error: 'The chat of this run was deleted.', reason: { kind: 'stopped' } };
-      await saveUntilStored(() => updateRunRecord(execution.id, runId, { error: undefined, ...record, pendingApproval: undefined }), { kind: 'automation', id: runId });
+      await saveUntilStored(() => updateRunRecord(execution.id, runId, { error: undefined, pausedInDebugger: undefined, ...record, pendingApproval: undefined }), { kind: 'automation', id: runId });
       const { removePendingApproval } = await import('./pendingApprovals');
       await removePendingApproval(conversationId);
       if (record.status === 'completed' || record.status === 'error') {
@@ -2311,6 +2323,13 @@ export class SchedulerService {
         if (terminalPublication || execution.personaId) continue;
         const { cause, changeId } = await findRunRecord(id, runId) ?? {};
         this.followQuestion(execution, { runId, conversationId, firedAt: createdAt }, { kind: cause?.kind ?? 'schedule', summary: triggerSummary, cause, changeId });
+      }
+      for (const execution of executions.values()) {
+        if (execution.personaId) continue;
+        const last = await loadLastRunRecord(execution.id);
+        if (last?.pausedInDebugger) {
+          this.followQuestion(execution, last, { kind: last.cause?.kind ?? 'schedule', summary: last.triggerSummary ?? '', cause: last.cause });
+        }
       }
     } catch (error) {
       log.error('Could not read what the runs of automations asked:', error);
@@ -4243,9 +4262,10 @@ export class SchedulerService {
     const finishedAt = new Date().toISOString();
 
     const isPause = result.status === 'awaiting_tool_approval';
+    const isDebugPause = result.status === 'paused_debug';
     const isFailFast =
       result.status === 'error' && result.error?.details?.type === 'approval_required';
-    if (isPause || isFailFast) {
+    if (isPause || isDebugPause || isFailFast) {
       const pendingToolCalls = (result.pendingToolCalls ?? []).map(tc => ({
         id: tc.id,
         name: tc.type === 'function' ? tc.function.name : String(tc.type),
@@ -4256,24 +4276,31 @@ export class SchedulerService {
         firedAt,
         finishedAt,
         status: 'needs_approval',
+        ...(isDebugPause ? { pausedInDebugger: true as const } : {}),
         ...whatStarted(payload),
         ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
         outputText: result.outputText || undefined,
         usage: result.usage,
         error: isFailFast
           ? result.error?.message ?? 'Tool approval required'
-          : pendingToolCalls.length > 0 ? 'Awaiting tool approval' : 'Waiting for an answer',
+          : isDebugPause
+            ? 'Paused in debugger'
+            : pendingToolCalls.length > 0 ? 'Awaiting tool approval' : 'Waiting for an answer',
         ...(isFailFast ? { reason: { kind: 'had-to-ask' as const } } : {}),
-        pendingApproval: {
-          tool: pendingToolCalls[0]?.name ?? result.error?.details?.name,
-          toolCallId: pendingToolCalls[0]?.id,
-          pendingToolCalls: pendingToolCalls.length > 0 ? pendingToolCalls : undefined,
-        },
+        ...(isDebugPause ? {} : {
+          pendingApproval: {
+            tool: pendingToolCalls[0]?.name ?? result.error?.details?.name,
+            toolCallId: pendingToolCalls[0]?.id,
+            pendingToolCalls: pendingToolCalls.length > 0 ? pendingToolCalls : undefined,
+          },
+        }),
       };
       // Only a 'pause' run is resumable (its state is persisted); register it in
       // the durable approval inbox so /api/approvals can list + resolve it.
       if (isPause) {
         await this.registerPendingApproval(execution, record, pendingToolCalls, payload);
+      }
+      if (isPause || isDebugPause) {
         this.followQuestion(execution, record, payload);
       }
       return record;

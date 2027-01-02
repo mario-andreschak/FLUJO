@@ -49,39 +49,16 @@ import type { Model } from '@/shared/types/model';
 import { rightAfter, type PlannedExecution, type RunRecord, type TriggerConfig } from '@/shared/types/plannedExecution';
 import { cronOf } from '@/utils/shared/cron';
 import { wordsIn } from '../frontend/automations/automations';
-import { RealChatServer } from '../helpers/realChatServer';
+import {
+  allAtRest, cleanupAutomations, connectStdioApp, ensureSchedulerStarted, entryOf, flujo, newWorkFolder, nextId, PLAYED_MODEL, quietHour, scheduler,
+  stageAutomations, waitForRuns,
+} from '../helpers/automationsStage';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(180_000);
 
 const english = wordsIn('en');
-const PLAYED_MODEL: Model = {
-  id: 'played',
-  name: 'played',
-  provider: 'openai',
-  adapter: 'openai',
-  ApiKey: 'played',
-};
-const quietHour = (new Date().getHours() + 12) % 24;
 const dailyAtQuietHour = { type: 'schedule' as const, cron: `0 ${quietHour} * * *` };
-
-let flujo: RealChatServer;
-let seq = 0;
-const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
-
-function scheduler() {
-  return flujo
-    .part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler')
-    .getSchedulerService();
-}
-
-async function ensureSchedulerStarted(workspace?: string): Promise<void> {
-  (globalThis as { __flujo_shutdown_hooks_registered?: boolean }).__flujo_shutdown_hooks_registered = true;
-  const res = await fetch(withWorkspaceUrl('/api/planned-executions/reconcile', workspace), {
-    method: 'POST',
-  });
-  expect(res.status).toBe(200);
-}
 
 async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
   await flujo.restart(meanwhile);
@@ -89,29 +66,6 @@ async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
   pageMcp.clearToolsCache();
   pageMcp.clearCapabilitiesCache();
   await ensureSchedulerStarted();
-}
-
-async function allAtRest(): Promise<void> {
-  await flujo.rest();
-  const dispatcher = () =>
-    flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
-      'backend/services/enduringAgents/personaDispatcher',
-    );
-  await waitUntil(
-    async () => {
-      await dispatcher().reconcilePersonaFlowDispatches();
-      return (await dispatcher().listPersonaFlowDispatches()).every(
-        ({ state }) => state !== 'queued' && state !== 'running',
-      );
-    },
-    { waitingFor: 'agents with memory to finish' },
-  );
-  await flujo
-    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
-      'backend/services/enduringAgents/behaviorMaintenance',
-    )
-    .reconcileBehaviorMaintenanceRuns();
-  await flujo.rest();
 }
 
 async function withBrowserWindow<T>(work: () => Promise<T>): Promise<T> {
@@ -151,54 +105,12 @@ async function undoDeletion(id: string): Promise<Deletion> {
   });
 }
 
-async function entryOf(id: string): Promise<PlannedExecutionListEntry> {
-  const { executions } = await plannedExecutionsService.list({ throwOnError: true });
-  const found = executions.find(({ execution }) => execution.id === id);
-  if (!found) throw new Error(`Automation ${id} not in list`);
-  return found;
-}
-
-async function waitForRuns(
-  id: string,
-  predicate: (runs: RunRecord[]) => boolean,
-  waitingFor = `runs of ${id}`,
-): Promise<RunRecord[]> {
-  let latest: RunRecord[] = [];
-  await waitUntil(
-    async () => {
-      const page = await plannedExecutionsService.loadRuns(id);
-      latest = page?.runs ?? [];
-      return predicate(latest);
-    },
-    { waitingFor },
-  );
-  return latest;
-}
-
 const defaultNames = {
   agent: (id: string) => id,
   automation: (id: string) => id,
   app: (name: string) => name,
   timezone: 'UTC',
 };
-
-async function connectStdioApp(name: string, echoText = 'ok'): Promise<void> {
-  const saved = await flujo.withApps(apps =>
-    apps.updateServerConfig(
-      name,
-      {
-        name,
-        transport: 'stdio',
-        command: process.execPath,
-        args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')],
-        env: { ECHO: echoText },
-        disabled: false,
-      } as never,
-      { add: true },
-    ),
-  );
-  expect(saved).toMatchObject({ name });
-}
 
 async function setAppDisabled(name: string, disabled: boolean): Promise<void> {
   await flujo.withApps(async apps => {
@@ -233,42 +145,7 @@ async function connectSecondAi(id: string): Promise<Model> {
   return added;
 }
 
-async function newWorkFolder(name: string): Promise<string> {
-  const folder = path.join(await fs.realpath(process.env.FLUJO_DATA_DIR!), name);
-  await fs.mkdir(folder, { recursive: true });
-  await flujo
-    .part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore')
-    .addProject(folder, false);
-  return folder;
-}
-
-async function cleanupAutomations(ids: readonly string[]): Promise<void> {
-  for (const id of ids) {
-    await scheduler().delete(id).catch(() => undefined);
-  }
-}
-
-beforeAll(async () => {
-  flujo = await RealChatServer.start();
-  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } =
-    require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
-  await unlockPrivateFixtureInCurrentWorkspace();
-  flujo.passphrase = passphrase;
-  await ensureSchedulerStarted();
-});
-
-afterEach(async () => {
-  flujo.ai.thinks = false;
-  flujo.ai.refusesWith = undefined;
-  flujo.ai.finishAll();
-  await plannedExecutionsService.setPaused(false);
-  await allAtRest();
-});
-
-afterAll(async () => {
-  await (globalThis as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
-  await flujo.close();
-});
+stageAutomations();
 
 interface EverydayAutomationRow {
   what: string;
@@ -532,7 +409,7 @@ const rows: EverydayAutomationRow[] = [
       const appName = nextId('ledger-app');
       const altModel = await connectSecondAi(nextId('backup-ai'));
       try {
-        await connectStdioApp(appName, 'invoice-42');
+        await connectStdioApp(appName, { env: { ECHO: 'invoice-42' } });
         const workDir = await newWorkFolder(nextId('invoices-dir'));
 
         // 1. Person chats with a plain AI + custom instructions + attached app + folder, then creates an automation out of the chat
@@ -602,7 +479,7 @@ const rows: EverydayAutomationRow[] = [
         expect(missingAppRuns.at(-1)?.reason).toEqual({ kind: 'app-missing', app: appName });
 
         // 4. Reconnect the app, delete the working folder on disk -> running records folder-gone; recreate folder -> run succeeds!
-        await connectStdioApp(appName, 'invoice-42');
+        await connectStdioApp(appName, { env: { ECHO: 'invoice-42' } });
         await fs.rm(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         await plannedExecutionsService.runNow(chatAutoId);
         const folderGoneRuns = await waitForRuns(chatAutoId, r => r.length >= 3 && r.at(-1)!.status === 'error');
@@ -691,7 +568,7 @@ const rows: EverydayAutomationRow[] = [
       await fs.mkdir(eventsStateDir, { recursive: true });
       try {
         // 1. Connect pollApp, try its tool before saving (as TryNow in AppChangeStart does), save mcp-poll automation, rename app
-        await connectStdioApp(pollApp, 'inventory-count-7');
+        await connectStdioApp(pollApp, { env: { ECHO: 'inventory-count-7' } });
         const listedTools = await pageMcp.listServerTools(pollApp);
         expect(listedTools.tools?.some((t: { name: string }) => t.name === 'echo')).toBe(true);
         const triedBeforeSave = await pageMcp.callTool(pollApp, 'echo', {});
@@ -1557,7 +1434,7 @@ const rows: EverydayAutomationRow[] = [
         expect(answeredRuns.at(-1)?.outputText).toBe('Shipped v2.');
 
         const approvalApp = nextId('deploy-app');
-        await connectStdioApp(approvalApp, 'deployed-ok');
+        await connectStdioApp(approvalApp, { env: { ECHO: 'deployed-ok' } });
         const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
           'backend/execution/flow/handlers/toolNamespace',
         );

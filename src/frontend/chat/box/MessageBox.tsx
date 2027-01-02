@@ -255,7 +255,7 @@ export function MessageBox({
           note={remark ? {
             title: t(remark),
             isBad: remark === 'chat.box.noMicrophone' || remark === 'chat.box.microphoneNeedsSecure',
-            link: remark === 'chat.box.noSpeechAi' ? { text: t('nav.settings'), href: '/settings?section=speech' }
+            link: remark === 'chat.box.noSpeechAi' || remark === 'chat.box.notWritten' ? { text: t('nav.settings'), href: '/settings?section=speech' }
               : remark === 'chat.box.microphoneNeedsSecure' ? { text: t('phone.menu'), href: '/phone' } : undefined,
           } : commands.note && {
             ...commands.note,
