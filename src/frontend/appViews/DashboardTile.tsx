@@ -26,7 +26,7 @@ import { useToolsOf } from './useToolsOf';
 import type { Way } from './ViewMenu';
 import { changeView, type AppView, type TileSize } from './views';
 
-/** From these widths on the head has room for so many buttons of tools. */
+/** From these widths on the head has room for the name of the chat and so many buttons of tools. Otherwise the menu has them. */
 const buttonsIn = (width: number) => width >= 640 ? 3 : width >= 420 ? 1 : 0;
 
 const KEYS: Readonly<Record<string, { x: number; y: number }>> = {
@@ -111,7 +111,7 @@ export function DashboardTile({ view, name, place, columns, size, columnWidth, d
         )}
         buttons={(
           <>
-            {chatId !== undefined && <ChatOfView chatId={chatId} />}
+            {chatId !== undefined && most > 0 && <ChatOfView chatId={chatId} />}
             {tools.length > 0 && <ToolButtons view={name} tools={tools} most={most} onChoose={tool => startTool(view, tool)} />}
           </>
         )}

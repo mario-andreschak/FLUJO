@@ -1,0 +1,10 @@
+[
+  { "do": "click", "role": "button", "name": "Open a view", "exact": true },
+  { "do": "wait-for", "role": "dialog", "name": "Open a view", "exact": true },
+  { "do": "shot", "out": "app-views/chooser.png" },
+  { "do": "click", "role": "button", "name": "Filesystem browser", "within": { "role": "dialog", "name": "Open a view" } },
+  { "do": "wait-for", "role": "button", "name": "Move the window Filesystem browser", "exact": true, "isNotOneText": true },
+  { "do": "click", "role": "link", "name": "Apps", "exact": true },
+  { "do": "wait-for", "role": "button", "name": "Move the window Filesystem browser", "exact": true, "isNotOneText": true },
+  { "do": "shot", "out": "app-views/window-on-another-page.png" }
+]

@@ -8,7 +8,7 @@ import YAML from 'yaml';
 import { BROWSER_PARTS, filesOfPart } from '../e2e/browserParts.mjs';
 import {
   assertBuildOnNode22Job, assertTestsOnNode22Job, assertChatBurstLoadJob, assertContainerSmoke, assertContributorGuideJob, assertFullWorkflowContract, CHAT_BURST_RUNS, assertReleaseSweepReportsOnly, assertReleaseSweepRunsByDefault, assertWorkflowContract, CONTAINER_SMOKE_COMMAND, PACKAGED_ACCEPTANCE_TESTS, RELEASE_CONTAINER_SMOKE_COMMAND,
-  assertProductionQualificationJobs, PRODUCTION_BUILD_ARTIFACT, PRODUCTION_QUALIFICATION_JOB_IDS, BROWSER_SCREENS,
+  assertProductionQualificationJobs, PRODUCTION_BUILD_ARTIFACT, PRODUCTION_QUALIFICATION_JOB_IDS, BROWSER_SCREENS, OTHER_BROWSERS,
 } from './workflow-contract.mjs';
 
 const directory = new URL('../.github/workflows/', import.meta.url);
@@ -605,6 +605,7 @@ for (const [label, change, expected] of [
   ['optional browser checks', files => { browserStep(files)['continue-on-error'] = true; }, /every browser check/],
   ['browser checks narrowed to some pages', files => { browserStep(files).run += ' apps'; }, /every browser check/],
   ['browser checks on one screen only', files => { browserJob(files).strategy.matrix.screen = ['desktop']; }, /every browser check/],
+  ['browser checks without the other browsers', files => { delete browserJob(files).strategy.matrix.include; }, /firefox and webkit/],
   ['browser checks against another build', files => { browserStep(files).env.FEATURE_BROWSER_APP_DIR = '/opt/old-flujo'; }, /every browser check/],
   ['browser checks that drop their evidence after a failure', files => {
     browserJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).if = 'success()';
@@ -730,6 +731,7 @@ for (const [label, change, expected] of [
 test('the browser checks run on every screen their configuration knows', () => {
   const config = readFileSync(new URL('../playwright.features.config.mjs', import.meta.url), 'utf8');
   assert.deepEqual([...config.matchAll(/\{ name: '([^']+)'/g)].map(([, name]) => name), BROWSER_SCREENS);
+  assert.deepEqual(/\.{3}\[([^\]]+)\]\.map\(browserName/.exec(config)[1].match(/\w+/g), OTHER_BROWSERS);
 });
 
 test('the main pull-request bridge does not need the broad-only jobs, and the broad gate waits for them', () => {

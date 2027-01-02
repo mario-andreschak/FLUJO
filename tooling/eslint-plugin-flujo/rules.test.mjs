@@ -1024,6 +1024,24 @@ tester.run('one-frame-around-pages', rules['one-frame-around-pages'], {
   ],
 });
 
+const inViews = (code, ...messageIds) => ({ ...uiBad(code, ...messageIds), filename: '/repo/src/frontend/appViews/Tiles.tsx' });
+tester.run('views-stay-in-their-box', rules['views-stay-in-their-box'], {
+  valid: [
+    ui("import type { McpAppFrameHandle } from '@/frontend/components/Chat/McpAppFrame';"),
+    ui('const view = <StandingView view={view} />;'),
+    ui('list.append(row);'),
+    { ...ui('box.remove();'), filename: '/repo/src/frontend/appViews/Tiles.tsx' },
+  ],
+  invalid: [
+    uiBad("import { McpAppFrame } from './lazyAppFrame';", 'drawnTwice'),
+    uiBad("import McpAppFrame from '@/frontend/components/Chat/McpAppFrame';", 'drawnTwice'),
+    uiBad("const load = () => import('../Chat/McpAppFrame');", 'drawnTwice'),
+    uiBad('place.moveBefore(view, null);', 'moved'),
+    inViews('place.append(view);', 'moved'),
+    inViews('list.insertBefore(tile, list.firstChild);', 'moved'),
+  ],
+});
+
 tester.run('address-through-helper', rules['address-through-helper'], {
   valid: [
     ui("writeAddress('pushState', '/settings?section=people');"),

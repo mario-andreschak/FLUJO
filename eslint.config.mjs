@@ -414,6 +414,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/{app,frontend}/**/*.{ts,tsx}'],
+    ignores: ['src/frontend/appViews/{LivingViews.tsx,boxes.ts}', 'src/frontend/components/Chat/lazyAppFrame.tsx'],
+    rules: {
+      'flujo/views-stay-in-their-box': 'error',
+    },
+  },
+  {
     files: ['src/app/**/*.ts'],
     rules: {
       'flujo/refusal-answered-whole': 'error',

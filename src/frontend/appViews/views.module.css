@@ -62,13 +62,13 @@
 }
 
 .head .name {
-  flex: 1;
+  flex: 1 1 auto;
   font-weight: 570;
 }
 
 /* The name of the view comes first, and its chat has what is left. */
 .head .chat {
-  flex: 0 1 auto;
+  flex: 0 1000 auto;
   min-width: 52px;
   max-width: 46%;
   color: var(--text-2);

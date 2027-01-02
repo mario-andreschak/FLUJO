@@ -69,7 +69,7 @@ export function ViewMenu({ view, ways = [] }: {
   const chats = useChatActions();
   const openChat = useOpenChat();
   const mayWrite = useMay('edit');
-  const chat = useChatOfView(isOpen && spot === 'window' ? chatId : undefined);
+  const chat = useChatOfView(isOpen && (spot === 'window' && isPhone || spot === 'dashboard') ? chatId : undefined);
   /** In the talk it shows one answer of that chat. */
   const tools = useToolsOf(isOpen && mayWrite && spot !== 'talk' ? view : undefined);
   const neighbours = useAppViews(({ views }) => isSide(spot) || spot === 'window' || spot === 'dashboard' ? neighboursOf(views, view) : []);
@@ -106,7 +106,7 @@ export function ViewMenu({ view, ways = [] }: {
   }));
   const isWhole = isPhone && (isSide(spot) || spot === 'window');
   const ofChat: Way[] = !mayWrite || spot === 'page' ? [] : [
-    ...(isPhone && chat !== undefined && spot === 'window'
+    ...(chat !== undefined
       ? [{ key: 'chat', label: t('views.chat', { chat }), icon: <ChatBubbleOutlineRounded />, onSelect: () => goTo(Promise.resolve(foldOnPhone())) }]
       : []),
     { key: 'give', label: t(chatId === undefined ? 'views.giveFirst' : 'views.give'), icon: <ForwardToInboxRounded />, onSelect: () => askForChat(view.id) },

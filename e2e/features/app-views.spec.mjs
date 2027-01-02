@@ -9,12 +9,14 @@ test.beforeAll(async () => {
   await flujo.chatSays('first', 'Please show Alpha');
   await flujo.chatSays('first', 'Please show Beta');
   await flujo.chatSays('second', 'Just say hello');
+  await flujo.request('/v1/chat/conversations/second', { title: 'About the garden' }, undefined, 'PATCH');
 });
 test.afterAll(() => flujo?.close());
 
 const isPhone = page => page.viewportSize().width < 600;
 /** The page of an app inside its two frames: the one that can be seen in this part of the window. */
 const appIn = part => part.locator('section:not([data-away]) > [data-view] iframe').contentFrame().locator('iframe').contentFrame();
+const appOf = view => view.locator('iframe').contentFrame().locator('iframe').contentFrame();
 const talk = page => page.getByTestId('talk-scroller');
 const messageBox = page => page.getByRole('textbox', { name: 'Message' });
 const openChat = async (page, id) => {
@@ -114,9 +116,9 @@ test('windows are pulled over each other, and the one somebody works in comes to
   await page.mouse.up();
   await expect.poll(async () => Math.round((await second.boundingBox()).width)).toBeLessThan(old.width - 60);
 
-  await appIn(first).getByLabel('Words').click();
+  await appOf(first).getByLabel('Words').click();
   await expect.poll(async () => await rank(first) > await rank(second)).toBe(true);
-  await appIn(second).getByLabel('Words').click();
+  await appOf(second).getByLabel('Words').click();
   await expect.poll(async () => await rank(second) > await rank(first)).toBe(true);
   await second.getByRole('button', { name: 'Fold away' }).click();
   await expect.poll(async () => (await second.boundingBox()).height).toBeLessThan(60);
@@ -190,6 +192,35 @@ test('tabs are pulled to another side and edges are pulled, across the page of a
   expect((await side(page, 'bottom').boundingBox()).height).toBeLessThan(before - 40);
 });
 
+test('a closed view leaves nothing behind: no page, no listener and no work in its app', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const heard = new Set();
+    window.listeners = () => heard.size;
+    const [add, remove] = [window.addEventListener.bind(window), window.removeEventListener.bind(window)];
+    window.addEventListener = (type, listener, ...more) => { if (type === 'message') heard.add(listener); add(type, listener, ...more); };
+    window.removeEventListener = (type, listener, ...more) => { if (type === 'message') heard.delete(listener); remove(type, listener, ...more); };
+  });
+  const running = () => [...flujo.app.lives.values()].length;
+  await openChat(page, 'first');
+  const before = { listeners: await page.evaluate(() => window.listeners()), running: running() };
+  for (const number of [0, 1]) {
+    await openCard(page, 0);
+    await choose(page, isPhone(page) ? 'Beside the chat' : ['On the right', 'In a window'][number]);
+    await expect.poll(running).toBe(before.running + number + 1);
+    if (isPhone(page)) await page.getByRole('button', { name: 'Back', exact: true }).click();
+  }
+  expect(await page.evaluate(() => window.listeners())).toBeGreaterThan(before.listeners);
+  if (isPhone(page)) await page.getByRole('button', { name: '2 views open' }).click();
+  for (const left of [1, 0]) {
+    await choose(page, 'Close');
+    await expect(page.locator('iframe')).toHaveCount(left);
+  }
+  await expect.poll(running).toBe(before.running);
+  expect(await page.evaluate(() => window.listeners())).toBe(before.listeners);
+  await expect(page.locator('[data-view]')).toHaveCount(0);
+});
+
 test('another chat has its own views, and the ones of the first chat go on meanwhile', async ({ page }) => {
   test.skip(isPhone(page), 'The list of the chats is another page there.');
   await openChat(page, 'first');
@@ -203,6 +234,141 @@ test('another chat has its own views, and the ones of the first chat go on meanw
   await expect(side(page, 'right')).toBeVisible();
   await goesOn(page);
 });
+
+/** A tile of the dashboard by the name in its head. */
+const tile = (page, name) => page.locator('[data-tile]', { has: page.getByRole('region', { name, exact: true }) });
+const openFromColumn = async page => {
+  if (isPhone(page)) await page.getByRole('button', { name: /^Open the menu/ }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Open a view', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Open a view' });
+};
+/** Nobody has to scroll sideways, and only the page itself scrolls. */
+const fits = page => page.evaluate(() => {
+  const isInside = element => element.closest('[data-view], [role="dialog"]') !== null;
+  const scrolls = element => /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1;
+  return {
+    sideways: document.documentElement.scrollWidth - innerWidth,
+    scrollers: [...document.querySelectorAll('main, main *')].filter(element => !isInside(element) && scrolls(element)).length,
+  };
+});
+const emptyDashboard = async () => {
+  const { tiles } = await flujo.request('/api/dashboard');
+  if (tiles.length) await flujo.request('/api/dashboard', { removed: tiles.map(({ id }) => id) }, undefined, 'PATCH');
+};
+
+test('a view goes on as a tile of the dashboard, every browser shows it, and another chat gets it with what it says', async ({ page, browser }) => {
+  test.skip(isPhone(page), 'A phone has no place beside the chat.');
+  await emptyDashboard();
+  await openChat(page, 'first');
+  await openCard(page, 0);
+  await expect(appIn(page).getByText('Shows: Alpha')).toBeVisible();
+  await workIn(page);
+  await choose(page, 'On the dashboard');
+  await expect(page.getByText('Shown on the dashboard')).toBeVisible();
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await wasMoved(page);
+  await page.getByRole('link', { name: 'Help' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible();
+  await page.getByRole('link', { name: 'Dashboard' }).click();
+  await wasMoved(page);
+
+  await page.getByRole('button', { name: 'Open a view', exact: true }).last().click();
+  await page.getByRole('dialog', { name: 'Open a view' }).getByRole('button', { name: /^Notes/ }).first().click();
+  await expect(tile(page, 'Notes')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const [board, notes] = [tile(page, 'Boards'), tile(page, 'Notes')];
+  const [left, right] = [await board.boundingBox(), await notes.boundingBox()];
+  expect(right.x).toBeGreaterThan(left.x + left.width - 1);
+  await pull(page, notes.getByText('Notes', { exact: true }).first(), left.x + 30, left.y + 120);
+  await expect(board).toHaveAttribute('data-drop', 'before');
+  await shot(page, 'dashboard-pulling');
+  await page.mouse.up();
+  await expect.poll(async () => (await board.boundingBox()).x).toBeGreaterThan(left.x + 100);
+  await goesOn(board);
+  const corner = board.getByRole('button', { name: 'Size of Boards' });
+  const old = await board.boundingBox();
+  await pull(page, corner, old.x + old.width - 20, old.y + old.height + 190);
+  await page.mouse.up();
+  await expect.poll(async () => (await board.boundingBox()).height).toBeGreaterThan(old.height + 150);
+  await goesOn(board);
+
+  const elsewhere = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  try {
+    const other = await elsewhere.newPage();
+    await other.goto(`${flujo.baseURL}/dashboard`);
+    await expect(appIn(tile(other, 'Boards')).getByText('Shows: Alpha')).toBeVisible();
+    await expect.poll(async () => (await tile(other, 'Boards').boundingBox()).x).toBeGreaterThan(left.x + 100);
+    await other.getByRole('button', { name: 'Close Notes' }).click();
+    await expect(tile(page, 'Notes')).toHaveCount(0);
+  } finally {
+    await elsewhere.close();
+  }
+  await goesOn(board);
+
+  await board.getByRole('button', { name: 'More for Boards' }).click();
+  await page.getByRole('menu').getByText('Give it to another chat…', { exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^About the garden/ }).click();
+  await expect(page).toHaveURL(/conversation=second/);
+  await page.getByRole('link', { name: 'Dashboard' }).click();
+  await wasMoved(board);
+  await appIn(board).getByRole('button', { name: 'Tell it with the next message' }).click();
+  await appIn(board).getByRole('button', { name: 'Say it in the chat' }).click();
+  await expect.poll(() => flujo.lastAsked()).toContain('Board says: milk and bread');
+  expect(flujo.lastAsked()).toContain('Board knows: milk and bread');
+  expect(flujo.lastAsked()).toContain('Just say hello');
+  expect(flujo.lastAsked()).not.toContain('Please show Alpha');
+});
+
+test('every page opens a view from the left column', async ({ page }) => {
+  await emptyDashboard();
+  for (const path of ['/docs', '/flows', '/chat?conversation=first', '/dashboard']) {
+    await page.goto(`${flujo.baseURL}${path}`);
+    const chooser = await openFromColumn(page);
+    await expect(chooser.getByText(/^\d+ views · \d+ apps?$/)).toBeVisible();
+    if (path === '/docs') await shot(page, 'chooser');
+    await chooser.getByRole('button', { name: /^Board/ }).first().click();
+    await expect(appIn(page).getByText('Shows: everything')).toBeVisible();
+    if (path === '/dashboard') await expect(page.locator('[data-tile]')).toHaveCount(1);
+  }
+});
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`the dashboard uses the whole window, whatever its size (${colorScheme})`, async ({ page }, { project }) => {
+    test.skip(project.name === '360px', 'The sizes are in the test itself.');
+    await emptyDashboard();
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const sizes = [[1920, 1080], [1280, 720], [768, 1024], [390, 844]];
+    const go = async () => {
+      await page.goto(`${flujo.baseURL}/dashboard`);
+      await expect(page.getByText(/^\d+ views · \d+ apps?$/)).toBeAttached();
+      await page.mouse.move(1, 1);
+    };
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await go();
+      await expect(page.getByRole('heading', { name: 'Keep views of your apps here' })).toBeVisible();
+      await shot(page, `dashboard-empty-${colorScheme}-${width}`);
+      expect(await fits(page), `empty, ${width}`).toEqual({ sideways: 0, scrollers: 0 });
+    }
+    const view = (name, tool, more) => ({
+      id: `tile-${name}`, serverName: 'Boards', uri: `ui://boards/${name.toLowerCase()}`, name, number: 1, width: 2, height: 4,
+      ...(tool ? { ask: { toolName: tool, args: tool === 'draw_chart' ? { weeks: 4 } : {} } } : {}), ...more,
+    });
+    await flujo.request('/api/dashboard', { added: [view('Board', 'show_board', { chatId: 'second' }), view('Chart', 'draw_chart'), view('Notes', undefined, { width: 4 })] }, undefined, 'PATCH');
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await go();
+      await expect(appIn(tile(page, 'Board')).getByText('Shows: everything')).toBeVisible();
+      await expect(tile(page, 'Board').getByRole('button', { name: 'Chat: About the garden' })).toHaveCount(width < 600 ? 0 : 1);
+      await shot(page, `dashboard-${colorScheme}-${width}`);
+      expect(await fits(page), `with tiles, ${width}`).toEqual({ sideways: 0, scrollers: 0 });
+      const boxes = await page.locator('[data-tile]').evaluateAll(tiles => tiles.map(one => one.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
+      const isApart = (one, other) => one.right <= other.left || other.right <= one.left || one.bottom <= other.top || other.bottom <= one.top;
+      expect(boxes.every((one, at) => boxes.slice(at + 1).every(other => isApart(one, other)))).toBe(true);
+    }
+  });
+}
 
 test('on a phone a row leads to the views, which have the whole screen, and Back folds them', async ({ page }) => {
   test.skip(!isPhone(page), 'There is room beside the chat.');

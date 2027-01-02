@@ -10,7 +10,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { waitUntil } from '../helpers/waitFor';
-import { buttonOf, found, press } from '../helpers/wholeApp';
+import { buttonOf, follow, found, press } from '../helpers/wholeApp';
 
 describe('a view around the chat', () => {
   it('goes on with what the person did in it wherever they put it, and its card says where it is', async () => {
@@ -213,6 +213,22 @@ describe('what stays and what goes', () => {
     expect(sideOf(await boardOf('Alpha'))).toBe('bottom');
     const now = await found(() => screen.queryByRole('separator', { name: 'Size: Views below the talk' }), 'the edge of the side');
     expect(Number(now.getAttribute('aria-valuenow'))).toBe(before + 24);
+  });
+
+  it('rests while its chat is deleted, and begins again with what it showed when the chat is back', async () => {
+    await letShow('Alpha');
+    await openChat();
+    await press('Open');
+    await choose('On the right');
+    workIn(await boardOf('Alpha'));
+    await follow('Help');
+    await waitUntil(() => pagesInSight().length === 0, { waitingFor: 'the other page' });
+    expect(playedApps.running.size).toBe(1);
+    await stage.flujo.api().deleteChats([stage.chat]);
+    await waitUntil(() => playedApps.running.size === 0, { waitingFor: 'the view to rest' });
+    await stage.flujo.api().restoreChats([stage.chat]);
+    await openChat();
+    expect(sideOf(await boardOf('Alpha'))).toBe('right');
   });
 
   it('a closed view is gone at once, also when its app cannot put away its work', async () => {

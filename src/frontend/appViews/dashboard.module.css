@@ -83,7 +83,7 @@
   rotate: 90deg;
 }
 
-.tiles + .all {
+.tiles ~ .all {
   margin-top: 32px;
   padding-top: 24px;
   border-top: 1px solid var(--line);

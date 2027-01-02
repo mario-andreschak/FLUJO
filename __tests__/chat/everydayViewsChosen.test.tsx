@@ -10,6 +10,7 @@ import {
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { startBoardsApp } from '../../e2e/support/boardsApp.mjs';
 import { START } from '@/frontend/utils/chatAddresses';
+import { stubMatchMedia } from '../helpers/scrollStub';
 import { waitUntil } from '../helpers/waitFor';
 import { buttonOf, found, openApp, press } from '../helpers/wholeApp';
 
@@ -62,6 +63,30 @@ describe('a view that somebody opens', () => {
     const again = await fromTheBox();
     await countIn(again);
     expect(headings(again).slice(0, 2)).toEqual(['Opened last', 'Boards']);
+  });
+
+  it('comes from the left column on every page: into a window there, beside an open chat, and on a phone from the menu', async () => {
+    await openApp('/docs');
+    await press('Open a view');
+    const sheet = await chooser();
+    await countIn(sheet);
+    await pick(sheet, /^Board/);
+    const page = await boardOf('everything');
+    expect(page.closest('[data-side], [data-tile]')).toBeNull();
+    expect(page).toHaveTextContent('Stands pip');
+
+    await letShow('Alpha');
+    await openChat();
+    await press('Open a view');
+    await pick(await chooser(), /^Notes/);
+    await waitUntil(() => pagesInSight().some(one => sideOf(one) === 'right'), { waitingFor: 'the view beside the chat' });
+
+    stubMatchMedia(query => query.includes('max-width'));
+    await openApp('/docs');
+    await press(/^Open the menu/);
+    await press('Open a view');
+    await pick(await chooser(), /^Board/);
+    expect(await found(() => screen.queryByRole('dialog', { name: /^Board/ }), 'the view over the whole screen')).toBeInTheDocument();
   });
 
   it('says first what it needs to know, and opens without it too', async () => {

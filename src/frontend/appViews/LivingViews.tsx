@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useStore } from 'zustand';
 import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps/app-bridge';
 import { NEW_CHAT } from '@/frontend/chat/store';
-import { useChatActions } from '@/frontend/chat/store/react';
+import { useChatActions, useChatStore } from '@/frontend/chat/store/react';
 import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
 import type { McpAppFrameHandle } from '@/frontend/components/Chat/McpAppFrame';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
@@ -95,9 +95,14 @@ function LivingView({ view, isPhone }: { view: AppView; isPhone: boolean }) {
   );
 }
 
-/** Nothing is drawn: it brings the view what comes into its chat. */
+/** Nothing is drawn: it brings the view what comes into its chat. While that chat is deleted, the view rests. */
 function Following({ view, chatId }: { view: AppView; chatId: string }) {
+  const { id } = view;
   useNewestResult(view, chatId);
+  const isDeleted = useChatStore(({ rows }) => rows.get(chatId)?.deletedAt !== undefined);
+  const isSeen = useAppViews(({ seen }) => seen.has(id));
+  const mayRest = isDeleted && !isSeen && !view.isResting;
+  useEffect(() => { if (mayRest) void restView(id); }, [id, mayRest]);
   return null;
 }
 
