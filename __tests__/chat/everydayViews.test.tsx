@@ -202,7 +202,7 @@ describe('what stays and what goes', () => {
     await openChat();
     await press('Open');
     await choose('Below the chat');
-    const edge = await found(() => screen.queryByRole('separator', { name: 'Size: Views below the talk' }), 'the edge of the side');
+    const edge = await found(() => screen.queryByRole('separator', { name: 'Size: Views below the chat' }), 'the edge of the side');
     const before = Number(edge.getAttribute('aria-valuenow'));
     fireEvent.keyDown(edge, { key: 'ArrowUp' });
     await waitUntil(() => Number(edge.getAttribute('aria-valuenow')) === before + 24, { waitingFor: 'the side to grow' });
@@ -211,7 +211,7 @@ describe('what stays and what goes', () => {
     playedApps.running.clear();
     await openChat();
     expect(sideOf(await boardOf('Alpha'))).toBe('bottom');
-    const now = await found(() => screen.queryByRole('separator', { name: 'Size: Views below the talk' }), 'the edge of the side');
+    const now = await found(() => screen.queryByRole('separator', { name: 'Size: Views below the chat' }), 'the edge of the side');
     expect(Number(now.getAttribute('aria-valuenow'))).toBe(before + 24);
   });
 
