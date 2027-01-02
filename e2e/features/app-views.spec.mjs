@@ -158,7 +158,7 @@ test('no window covers the message box, however small the browser gets, unless s
     await shot(page, `box-windows-${width}`);
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  await pull(page, page.getByRole('region', { name: 'Boards 2' }).getByText('Boards 2'), 700, 600);
+  await pull(page, page.getByRole('region', { name: 'Boards 1' }).getByText('Boards 1'), 700, 600);
   await page.mouse.up();
   await expect.poll(() => isBoxFree(page)).toBe(false);
 });
