@@ -27,6 +27,7 @@ import AppTrouble from './AppTrouble';
 import AppUpdate from './AppUpdate';
 import type { AppChanges, AppProblem } from './appsStore';
 import InstallationNews from './InstallationNews';
+import { useAppDrafts } from './useAppDrafts';
 import InstalledByItself from './InstalledByItself';
 import Part from './Part';
 import type { ToolToTry } from './useAppAddress';
@@ -70,6 +71,7 @@ const USES_THE_COMPUTER = new Set(['browser', 'screen']);
 /** Everything about one app. Every change is saved by itself; only what makes the app start anew has a button. */
 export default function AppDetails({ app, status, state, line, usedBy, tool, menu, ...act }: AppDetailsProps) {
   const { t, formatList } = useI18n();
+  const drafts = useAppDrafts();
   const titleId = useId();
   const { enabled: hasManyPeople, others } = useEditLease('mcp-server', app.name, true);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -142,7 +144,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
         <Part title={t('apps.may')}><AppPermissions app={app} onChange={act.onChange} /></Part>
         <Part title={t('apps.presets')}><AppPresets app={app} state={state} onChange={act.onChange} /></Part>
         <Part title={t('apps.others')}><AppForOthers app={app} onChange={act.onChange} /></Part>
-        <Part title={t('apps.technical')} wanted={needsClient || wantsForm} onFold={() => { setNeedsClient(false); setWantsForm(false); }}>
+        <Part title={t('apps.technical')} defaultOpen={drafts.get(app.name, 'connection') !== undefined} wanted={needsClient || wantsForm} onFold={() => { setNeedsClient(false); setWantsForm(false); }}>
           <AppTechnical app={app} needsClient={needsClient} onChange={act.onChange} onSave={act.onSave} />
         </Part>
         {updating.folder && (

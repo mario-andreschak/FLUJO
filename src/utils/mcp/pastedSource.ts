@@ -1,3 +1,5 @@
+import { jsonIn } from './jsonInGuide';
+
 /** What a person typed or pasted to add an app: an address, a GitHub link, a command, a config or words to search for. */
 export type PastedSource =
   | { kind: 'github'; repositoryUrl: string }
@@ -59,13 +61,17 @@ function isCommand(text: string): boolean {
 
 const CODE_FENCE = /^```[^\n]*\n([\s\S]*?)\n?```$/;
 
-/** The part of a config file a guide shows: "mcpServers": { … }, often without the braces around it. */
-const FILE_PART = /^"(?:mcpServers|servers)"\s*:/;
+/** The config in a file or a pasted part of one, as JSON that every reader takes. */
+export function configIn(text: string): string | undefined {
+  const found = jsonIn(text);
+  if (found && Object.keys(found).length) return JSON.stringify(found);
+  return text.startsWith('{') ? text : undefined;
+}
 
 export function readPastedSource(value: string): PastedSource {
-  const bare = value.trim().replace(CODE_FENCE, '$1').trim();
-  const text = FILE_PART.test(bare) ? `{${bare.replace(/,$/, '')}}` : bare;
-  if (text.startsWith('{')) return { kind: 'config', text };
+  const text = value.trim().replace(CODE_FENCE, '$1').trim();
+  const config = configIn(text);
+  if (config) return { kind: 'config', text: config };
   const repositoryUrl = githubRepositoryUrl(text);
   if (repositoryUrl) return { kind: 'github', repositoryUrl };
   const url = addressIn(text);

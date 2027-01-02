@@ -30,12 +30,24 @@ export interface TestMachine {
   run<T>(work: () => T): T;
 }
 
+/** Runs code on the FLUJO of this process, also when a made machine asks for it. */
+export const onThisComputer = <T>(work: () => T): T => shared().store.run(process.env.FLUJO_DATA_DIR!, work);
+
 const created: string[] = [];
 
 export async function makeMachine(name: string): Promise<TestMachine> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), `flujo-fleet-test-${name}-`));
   created.push(dir);
   return { name, dir, run: work => shared().store.run(dir, work) };
+}
+
+/** FLUJO keeps the agents it has read once per process, so each machine gets a place of its own for them. */
+export function keepAgentsApart(): Map<string, unknown> {
+  const agents = new Map<string, unknown>();
+  Object.defineProperty(globalThis, '__flujo_flowsCache', {
+    configurable: true, get: () => agents.get(currentDataDir()), set: read => { agents.set(currentDataDir(), read); },
+  });
+  return agents;
 }
 
 export async function removeMachines(): Promise<void> {

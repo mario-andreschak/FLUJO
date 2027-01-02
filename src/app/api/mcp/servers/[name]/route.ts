@@ -84,7 +84,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     const conflict = await checkBaseRevision(request, editor, 'mcp-server', name, before);
     if (conflict) return conflict;
 
-    const result = await mcpService.updateServerConfig(name, withoutSignIn(updates));
+    const result = await mcpService.updateServerConfig(name, withoutSignIn(updates), { startsMeanwhile: true });
 
     if ('error' in result) {
       log.warn(`Error updating config for ${name}:`, result.error);

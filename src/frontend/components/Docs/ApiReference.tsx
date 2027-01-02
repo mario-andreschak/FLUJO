@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Box,
   Chip,
@@ -21,7 +21,7 @@ import {
 } from './apiEndpoints';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
 import { Field, Found, PageLayout, QuietButton } from '@/frontend/components/ui';
-import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
@@ -60,6 +60,8 @@ function MethodChip({ method }: { method: HttpMethod }) {
   );
 }
 
+const summaryOf = ({ summaryKey, summary }: ApiEndpoint, t: I18nContextValue['t']): string => summaryKey ? t(summaryKey) : summary;
+
 function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspace: string }) {
   const { t } = useI18n();
   const displayedPath = workspaceAwareEndpointPath(endpoint.path, workspace);
@@ -84,7 +86,7 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
       </Box>
 
       <Typography variant="body2" color="text.secondary" sx={{ mb: endpoint.params?.length ? 1.5 : 0 }}>
-        {endpoint.summaryKey ? t(endpoint.summaryKey) : endpoint.summary}
+        {summaryOf(endpoint, t)}
       </Typography>
       {endpoint.requestBody === 'none' && (
         <Typography variant="caption" sx={{ display: 'block', mt: 0.5, fontWeight: 700, textTransform: 'uppercase', color: 'text.secondary' }}>
@@ -175,22 +177,16 @@ export default function ApiReference() {
     saveAsFile(new Blob([JSON.stringify(document_, null, 2)], { type: 'application/json' }), 'flujo-openapi.json');
   };
 
-  const filteredGroups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return API_GROUPS;
-    return API_GROUPS.map((group) => {
-      const endpoints = group.endpoints.filter((e) => {
-        const haystack = `${e.method} ${(e.alsoMethods ?? []).join(' ')} ${e.path} ${e.summary}`.toLowerCase();
-        return haystack.includes(q) || group.name.toLowerCase().includes(q);
-      });
-      return { ...group, endpoints };
-    }).filter((g) => g.endpoints.length > 0);
-  }, [query]);
-
   const groupName = (group: { id: string; name: string }) => {
     const keys = GROUP_MESSAGE_KEYS[group.id as keyof typeof GROUP_MESSAGE_KEYS];
     return keys ? t(keys.name) : group.name;
   };
+  const wanted = query.trim().toLowerCase();
+  const filteredGroups = API_GROUPS.map((group) => ({
+    ...group,
+    endpoints: group.endpoints.filter((e) =>
+      [e.method, ...(e.alsoMethods ?? []), e.path, summaryOf(e, t), groupName(group)].join(' ').toLowerCase().includes(wanted)),
+  })).filter(({ endpoints }) => endpoints.length > 0);
 
   return (
     <PageLayout title={t('docs.title')} description={t('docs.description')} width={900} back={{ label: t('help.title'), href: '/docs' }}>

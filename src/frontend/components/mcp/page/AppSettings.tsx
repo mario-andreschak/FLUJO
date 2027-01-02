@@ -12,7 +12,7 @@ import { missingRequiredValues, withMcpValues } from '@/utils/mcp/values';
 import { nameOfApp, runsHere, type AppConfig } from './appFacts';
 import type { AppChanges, AppProblem } from './appsStore';
 import SaveFailed from './SaveFailed';
-import { draftIdOf, useAppValueDrafts } from './useAppValueDrafts';
+import { useAppDrafts } from './useAppDrafts';
 
 function NameField({ name, onRename }: { name: string; onRename: (name: string) => Promise<AppProblem | undefined> }) {
   const { t } = useI18n();
@@ -64,8 +64,7 @@ export default function AppSettings({ app, onRename, onSave }: {
   const place: ValuePlace = runsHere(app) ? 'env' : 'headers';
   const missing = missingRequiredValues(app);
   useHasControl('name', place);
-  const drafts = useAppValueDrafts();
-  const draftId = draftIdOf(app.name, place);
+  const drafts = useAppDrafts();
   const lastName = useRef(app.name);
   useEffect(() => {
     drafts.rename(lastName.current, app.name);
@@ -91,10 +90,10 @@ export default function AppSettings({ app, onRename, onSave }: {
           key={place}
           serverName={t(place === 'env' ? 'apps.values' : 'apps.headers')}
           initialEnv={values}
-          draft={drafts.get(draftId)}
+          draft={drafts.get(app.name, place)}
           place={place}
           missing={missing}
-          onDraft={rows => drafts.set(draftId, rows)}
+          onDraft={rows => drafts.set(app.name, { [place]: rows })}
           onSave={save}
         />
       </div>

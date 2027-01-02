@@ -38,6 +38,7 @@ export const FLEET_API = {
   accountCheck: (accountId: string) => `/api/fleet/accounts/${id(accountId)}/check`,
   modalProfile: '/api/fleet/accounts/modal-profile',
   directory: '/api/fleet/directory',
+  directoryOf: (machineId: string) => `/api/fleet/directory?machine=${id(machineId)}`,
   /** How other FLUJOs reach this one: `GET` reads it, `PATCH FleetReachPatch` changes it. */
   reach: '/api/fleet/reach',
   /** Whether this FLUJO introduces its machines to each other: `GET` reads it, `PATCH { enabled }` changes it. */
