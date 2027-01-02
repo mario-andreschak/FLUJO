@@ -151,6 +151,20 @@ test('Enter twice sends once, and Enter belongs to the word being composed and t
   await expect.poll(() => said()[1]).toContain('[@Sales agent](/flows');
 });
 
+test('what one writes stays while the style file of a later part is still on its way', async ({ page }) => {
+  const first = await (await page.request.get(`${flujo.baseURL}/chat`)).text();
+  const held: Array<() => void> = [];
+  await page.route('**/_next/static/css/**', async route => {
+    if (!first.includes(new URL(route.request().url()).pathname)) await new Promise<void>(go => { held.push(go); });
+    await route.continue();
+  });
+  await openChat(page);
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await field(page).pressSequentially('Every letter stays');
+  await expect(field(page)).toHaveValue('Every letter stays');
+  held.forEach(go => go());
+});
+
 test('names and commands are found without a pause among 300 agents, 200 apps with 4,000 tools and 300 commands', async ({ page }) => {
   const many = <Item,>(count: number, make: (index: number) => Item) => Array.from({ length: count }, (_, index) => make(index));
   await page.route('**/api/flow?*', route => route.fulfill({

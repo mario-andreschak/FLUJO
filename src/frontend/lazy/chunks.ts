@@ -1,5 +1,7 @@
 import type { ComponentType } from 'react';
 
+import { letOnlyThePartWait } from './styles';
+
 /** What a lazy piece's `import()` resolves to: the module, or the component itself via `.then(mod => mod.Named)`. */
 export type PieceModule<P> = ComponentType<P> | { default: ComponentType<P> };
 export type PieceLoader<P> = () => Promise<PieceModule<P>>;
@@ -38,6 +40,7 @@ export function createPieceChunk<P>(load: PieceLoader<P>): PieceChunk<P> {
   const chunk: PieceChunk<P> = {
     read() {
       if (current) return current;
+      letOnlyThePartWait();
       const attempt: Loading<P> = load().then(toComponent);
       current = attempt;
       attempt.then(
