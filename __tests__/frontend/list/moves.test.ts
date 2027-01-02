@@ -31,3 +31,9 @@ it.each<[string, string[], string[], string[]]>([
 ])('puts a thing back %s', (_how, now, ids, expected) => {
   expect(putBackIn(now, ['a', 'b', 'c', 'd'], ids)).toEqual(expected);
 });
+
+it('puts one of very many things back', () => {
+  const before = Array.from({ length: 20_000 }, (_, at) => `row ${at}`);
+  const [first, ...others] = before;
+  expect(putBackIn([...others, first], before, [first])).toEqual(before);
+});

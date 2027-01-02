@@ -18,18 +18,26 @@ export const movedIn = (order: readonly string[], { ids, near }: Move): string[]
   return others.toSpliced(near!.side === 'above' ? at : at + 1, 0, ...ids);
 };
 
+interface Kept {
+  id: string;
+  rank: number;
+  previous?: Kept;
+}
+
 /** The most things that stand in the same order in both. */
 function unmoved(now: readonly string[], before: readonly string[]): string[] {
   const rankOf = new Map(before.map((id, at) => [id, at]));
-  const ends: { rank: number; kept: string[] }[] = [];
+  const ends: Kept[] = [];
   for (const id of now) {
     const rank = rankOf.get(id);
     if (rank === undefined) continue;
-    const at = ends.findIndex(end => end.rank > rank);
-    const length = at < 0 ? ends.length : at;
-    ends[length] = { rank, kept: [...ends[length - 1]?.kept ?? [], id] };
+    const isLast = rank > (ends.at(-1)?.rank ?? -1);
+    const length = isLast ? ends.length : ends.findIndex(end => end.rank > rank);
+    ends[length] = { id, rank, previous: ends[length - 1] };
   }
-  return ends.at(-1)?.kept ?? [];
+  const kept: string[] = [];
+  for (let end = ends.at(-1); end; end = end.previous) kept.push(end.id);
+  return kept;
 }
 
 /** `now` with only `ids` back where they stood in `before`. Whatever else was moved since then stays where it went. */
