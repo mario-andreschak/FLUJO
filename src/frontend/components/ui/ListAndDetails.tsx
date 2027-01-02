@@ -16,7 +16,9 @@ const BELOW_THE_TOP = 'calc(var(--page-top) + 12px)';
 const WITHIN_THE_WINDOW = 'calc(var(--page-height) - 44px)';
 const SCROLLS_BY_ITSELF = { position: 'sticky', top: BELOW_THE_TOP, maxHeight: WITHIN_THE_WINDOW, overflowY: 'auto', mx: -1.5, px: 1.5 };
 
-const LIST_KEEPS = 240;
+const NARROWEST_LIST = 240;
+/** The steps of an agent stand inside each other, and each level takes some of the width. */
+const NARROWEST_STEPS = 300;
 const NARROWEST_DETAILS = 300;
 
 interface WayBack {
@@ -68,7 +70,8 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
   const [dragged, setDragged] = useState<number>();
   const width = dragged ?? kept;
   const usual = wideDetails ? 'minmax(0, 2fr)' : 'minmax(0, min(420px, 50%))';
-  const columns = `minmax(${LIST_KEEPS}px, 1fr) ${width ? `clamp(${NARROWEST_DETAILS}px, ${width}px, 100% - ${LIST_KEEPS}px)` : usual}`;
+  const listKeeps = wideDetails ? NARROWEST_STEPS : NARROWEST_LIST;
+  const columns = `minmax(${listKeeps}px, 1fr) ${width ? `clamp(${NARROWEST_DETAILS}px, ${width}px, 100% - ${listKeeps}px)` : usual}`;
   const shown = React.isValidElement(details) ? details.key : null;
   const { t } = useI18n();
   const [heads, setHeads] = useState(0);
@@ -159,7 +162,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           }}
         >
           <Box sx={{ display: 'none', [SIDE_BY_SIDE]: { display: 'contents' } }}>
-            <Splitter narrowest={NARROWEST_DETAILS} keeps={LIST_KEEPS} onWidth={(next, isDone) => { setDragged(isDone ? undefined : next); if (isDone) keep(next ?? null); }} />
+            <Splitter narrowest={NARROWEST_DETAILS} keeps={listKeeps} onWidth={(next, isDone) => { setDragged(isDone ? undefined : next); if (isDone) keep(next ?? null); }} />
           </Box>
           <WayBackContext value={{ button, take }}>
             {heads === 0 && button}

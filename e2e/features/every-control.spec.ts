@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import {
@@ -11,6 +12,8 @@ import { createWeekOneFlujo, type WeekOneFlujo } from '../support/weekOneFlujo';
 test.use({ trace: 'off' });
 
 const MINUTE = 60_000;
+/** FLUJO gets more controls, so the whole walk has no limit: it ends when it stands still for this long. */
+const STANDS_STILL = 3 * MINUTE;
 const SETTINGS_SECTIONS = ['general', 'notifications', 'access', 'storage', 'people', 'running'] as const;
 
 const isWide = (page: Page) => (page.viewportSize()?.width ?? 1280) >= 1000;
@@ -132,6 +135,13 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
     }
     await page.goto(flujo.baseURL + address, { waitUntil: 'domcontentloaded' });
     await ensureSurfaceReady(page, address);
+  };
+  /** Takes off what the walk put there before, so the page stays as quick as it was. */
+  const goToDashboard = (...views: Record<string, unknown>[]) => async (page: Page) => {
+    const { tiles } = await flujo.request('/api/dashboard') as { tiles: { id: string }[] };
+    const added = views.map(view => ({ ...view, id: randomUUID(), number: 1, width: 6, height: 2 }));
+    await flujo.request('/api/dashboard', { removed: tiles.map(({ id }) => id), added }, undefined, 'PATCH');
+    await goTo('/dashboard')(page);
   };
 
   return {
@@ -346,7 +356,8 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       },
       '/statistics/all': { open: goTo('/statistics/all') },
       '/statistics': { open: goTo('/statistics') },
-      '/dashboard': { open: goTo('/dashboard') },
+      '/dashboard': { open: goToDashboard() },
+      '/dashboard (with a view)': { open: goToDashboard({ serverName: 'filesystem', uri: 'ui://filesystem/browser' }), dedupeScope: '/dashboard' },
       '/automation/triggers?automation=news': {
         open: goTo('/automation/triggers?automation=news'),
       },
@@ -434,9 +445,34 @@ const SHARDED_HEAVY_PLACES = new Set([
   '/fleet',
 ]);
 
+const PLAYED_PAGE = `<main style="position: relative">
+  <h1>Played</h1>
+  <button onmouseenter="document.body.insertAdjacentHTML('beforeend', '<div role=tooltip>A hint</div>')">Says only a hint</button>
+  <button onclick="document.querySelector('[aria-current]').removeAttribute('aria-current'); this.setAttribute('aria-current', 'step')">Other part</button>
+  <button aria-current="step">This part</button>
+  <button onclick="this.nextElementSibling.scrollTop = 200">Down in the list</button>
+  <div style="height: 80px; overflow: auto"><div style="height: 600px"></div></div>
+  <button style="position: absolute; top: 3000px">Lies far below</button>
+</main>`;
+
+test('a press counts by what it changes, not by what the mouse and scrolling bring along', async ({ page, context }) => {
+  const address = 'http://127.0.0.1:9/played';
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.route(address, route => route.fulfill({ contentType: 'text/html', body: PLAYED_PAGE }));
+  const summary: WalkSummary = { pressedByPage: {}, leftOut: [], faults: [] };
+  await walkPlaceControls(page, context, '/played', { open: async one => { await one.goto(address); } }, summary, new Set());
+  expect(summary.faults.map(({ control, problem }) => `${control} ${problem}`)).toEqual([
+    'Says only a hint did nothing within 5 seconds',
+    'Lies far below did nothing within 5 seconds',
+  ]);
+  expect(summary.pressedByPage).toEqual({ '/played': 4 });
+});
+
 for (const part of PART_NAMES) {
   test(`every control of ${part} works for real`, async ({ browser, playwright }, testInfo) => {
     test.setTimeout(5 * MINUTE);
+    const startedAt = performance.now();
+    const onPress = () => testInfo.setTimeout(performance.now() - startedAt + STANDS_STILL);
     const viewport = testInfo.project.use.viewport ?? { width: 1280, height: 720 };
     const laneCount = LANES_BY_PART[part];
 
@@ -481,7 +517,7 @@ for (const part of PART_NAMES) {
                 lane.page,
                 lane.context,
                 canonicalAddress,
-                { ...options, shard: { index: laneIdx, count: laneCount } },
+                { ...options, onPress, shard: { index: laneIdx, count: laneCount } },
                 summary,
                 seen,
               );
@@ -503,7 +539,7 @@ for (const part of PART_NAMES) {
             const options = laneEntries[idx]?.[1];
             if (!options) continue;
             try {
-              await walkPlaceControls(lane.page, lane.context, canonicalAddress, options, summary, seen);
+              await walkPlaceControls(lane.page, lane.context, canonicalAddress, { ...options, onPress }, summary, seen);
             } catch (err) {
               const msg = err instanceof Error ? err.message.split('\n').slice(0, 6).join(' ') : String(err);
               summary.faults.push({

@@ -17,7 +17,8 @@ const TOOLS = [
   { name: 'show_board', title: 'Show the board', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { topic } }, view: 'ui://boards/board' },
   { name: 'add_card', title: 'Add a card', inputSchema: { type: 'object', required: ['topic'], properties: { topic } }, view: 'ui://boards/board' },
   { name: 'draw_chart', title: 'Draw a chart', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', required: ['weeks'], properties: { weeks: { type: 'integer' } } }, view: 'ui://boards/chart' },
-].map(({ view, ...tool }) => ({ ...tool, _meta: { ui: { resourceUri: view } } }));
+  { name: 'board_moved', title: 'A card moved', isOfView: true, inputSchema: { type: 'object', required: ['topic'], properties: { topic } }, view: 'ui://boards/board' },
+].map(({ view, isOfView, ...tool }) => ({ ...tool, _meta: { ui: { resourceUri: view, ...(isOfView ? { visibility: ['app'] } : {}) } } }));
 
 /** A page somebody works in: it counts clicks, holds words, and says what it was told. Only a page that goes on keeps them. */
 const pageOf = ({ name }, origin) => `<!doctype html><html lang="en"><meta charset="utf-8">

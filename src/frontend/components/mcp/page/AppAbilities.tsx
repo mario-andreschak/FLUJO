@@ -5,6 +5,7 @@ import { Box, Stack, Typography, useMediaQuery, type Theme } from '@mui/material
 import { Fold, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { viewInWords } from '@/frontend/utils/shippedApps';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { mcpAppsEnabled, mcpSkillsEnabled } from '@/shared/utils/mcpClientFeatures';
 import AbilityList, { BesideTheList, roomFor } from './AbilityList';
@@ -94,7 +95,7 @@ export default function AppAbilities({ app, state, status, tool, isWhole = false
               title={t('apps.views')}
               action={t('apps.look')}
               {...list('view')}
-              items={value.views.map(({ uri, name: title, description }) => ({
+              items={value.views.map(view => viewInWords(view, t)).map(({ uri, name: title, description }) => ({
                 id: `view ${uri}`, name: title, about: description, body: () => <AppView serverName={app.name} name={title} uri={uri} />,
               }))}
             />

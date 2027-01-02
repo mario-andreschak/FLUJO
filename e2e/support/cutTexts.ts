@@ -112,13 +112,18 @@ const isCovered = (page: Page, { mark }: CutText) => page.locator(`[data-cut-tex
   return onTop !== null && !onTop.contains(element) && !element.contains(onTop);
 });
 
-/** A name that is shortened is fine when the pointer on it brings the whole one, as `CutText` does. */
+/**
+ * A name that is shortened is fine when the pointer on it brings the whole one, as `CutText` does. When the page moves it
+ * away from under the pointer, the pointer goes there once more, as a person's would.
+ */
 async function showsItAll(page: Page, { mark, text }: CutText): Promise<boolean> {
-  const element = page.locator(`[data-cut-text="${mark}"]`).first();
-  try {
-    await element.hover({ timeout: 1_000 });
+  const pointAtIt = async () => {
+    await page.locator(`[data-cut-text="${mark}"]`).first().hover({ timeout: 1_000 });
     await page.getByRole('tooltip').filter({ hasText: text }).first().waitFor({ timeout: 1_500 });
     return true;
+  };
+  try {
+    return await pointAtIt().catch(pointAtIt);
   } catch {
     return false;
   } finally {

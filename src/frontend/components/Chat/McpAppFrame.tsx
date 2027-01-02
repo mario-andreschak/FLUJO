@@ -761,7 +761,7 @@ export default function McpAppFrame({
   ref, conversationId, ownerScopeId, serverName, name, uri, toolName, toolArgs, toolResultContent, toolOwnerScope, toolUpdateId,
   toolCancelledReason, toolIsError, displayMode, onAppMessage, onUpdateModelContext, onRequestDisplayMode, onRequestClose, onKnown,
 }: McpAppFrameProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { settings, settingsHydrated } = useStorage();
   // Do not race an automatic mount against the persisted policy read. Test and
   // lightweight hosts that predate settingsHydrated omit it and are considered
@@ -1073,7 +1073,7 @@ export default function McpAppFrame({
               containerRef.current,
               latest.current.fills,
             ),
-            locale: navigator.language,
+            locale,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             userAgent: navigator.userAgent,
             deviceCapabilities: {
@@ -1267,7 +1267,7 @@ export default function McpAppFrame({
       setLoading(false);
       void teardown();
     }
-  }, [conversationId, latest, queueToolDelivery, serverName, teardown, theme.palette.mode, uri, t]);
+  }, [conversationId, latest, queueToolDelivery, serverName, teardown, theme.palette.mode, uri, t, locale]);
 
   // Every restart reads the latest tool and owner once the shared teardown settled.
   const restart = useCallback(() => {
@@ -1332,13 +1332,14 @@ export default function McpAppFrame({
     void bridgeRef.current.sendHostContextChange({ displayMode: mode });
   }, [displayMode]);
 
-  // Keep the app's theme in sync with FLUJO's.
+  // Keep the app's theme and language in sync with FLUJO's.
   useEffect(() => {
     if (!initializedRef.current || !bridgeRef.current) return;
     void bridgeRef.current?.sendHostContextChange({
       theme: theme.palette.mode === 'dark' ? 'dark' : 'light',
+      locale,
     });
-  }, [theme.palette.mode]);
+  }, [theme.palette.mode, locale]);
 
   // A server can revoke MCP Apps while a historical View is open. React to the
   // successful config mutation immediately; backend app-origin routes also

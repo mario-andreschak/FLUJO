@@ -161,8 +161,9 @@ export function filesystemListResources(): { resources: MCPResource[]; error?: s
       {
         uri: FILESYSTEM_APP_URI,
         name: 'filesystem_browser',
+        title: 'Files and folders',
         mimeType: APP_MIME_TYPE,
-        description: 'Interactive file browser (navigate, preview, upload, download) for the filesystem server.',
+        description: 'Go through the folders you allow, look into files, and add or download some.',
       },
       ...touchedFileResources(),
     ],
@@ -260,8 +261,8 @@ const FILESYSTEM_APP_HTML = `<!doctype html>
   function notify(method, params) { post({ jsonrpc: "2.0", method: method, params: params || {} }); }
 
   function applyTheme(ctx) {
-    var theme = ctx && ctx.theme ? ctx.theme : "light";
-    document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
+    if (!ctx || !ctx.theme) return;
+    document.documentElement.setAttribute("data-theme", ctx.theme === "dark" ? "dark" : "light");
   }
 
   function sendSize() {

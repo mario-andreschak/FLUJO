@@ -13,7 +13,8 @@ import { CutText, EmptyState, QuietButton, Reason, RowName, SearchField } from '
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
 import { useSteadyOrder } from '@/frontend/hooks/useSteadyOrder';
-import { nameOfTool } from './asking';
+import { viewInWords } from '@/frontend/utils/shippedApps';
+import { nameOfTool, offeredBy } from './asking';
 import styles from './chooser.module.css';
 import { openEmpty, openOffered } from './opening';
 import { appOf, liked } from './sides';
@@ -51,7 +52,7 @@ function OfferTile({ offer, saysApp, goal }: {
         <span className={styles.words}>
           <CutText className={styles.name} lines={2}>{name}</CutText>
           {saysApp && app !== name && <CutText className={styles.about}>{app}</CutText>}
-          {description !== undefined && <CutText className={styles.about} lines={2}>{description}</CutText>}
+          {description !== undefined && <CutText className={styles.about} lines={4}>{description}</CutText>}
         </span>
       </button>
       {mayWrite && tools.length > 1 && (
@@ -77,8 +78,10 @@ export function ViewChooser({ goal, invite }: {
   const query = search.trim();
 
   const offers = useMemo(
-    () => new Map(servers.flatMap(({ views, config }) => views.map((view): [string, Offer] => [appOf(view), { ...view, config }]))),
-    [servers],
+    () => new Map(servers.flatMap(({ views, config }) => views.map((view): [string, Offer] => (
+      [appOf(view), { ...viewInWords(view, t), tools: offeredBy(view, view.tools), config }]
+    )))),
+    [servers, t],
   );
   const order = useSteadyOrder(servers
     .toSorted((left, right) => Number(right.config.favorite ?? false) - Number(left.config.favorite ?? false)

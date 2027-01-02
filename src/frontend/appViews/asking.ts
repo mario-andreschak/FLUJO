@@ -4,7 +4,9 @@ import { serverNow } from '@/frontend/services/serverClock';
 import { RequestError } from '@/frontend/utils/request';
 import type { MCPToolResponse } from '@/shared/types/mcp';
 import { inWords } from '@/frontend/components/mcp/useMcpAppsDiscovery';
+import { shippedViewOf } from '@/frontend/utils/shippedApps';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
+import { isToolVisibleTo } from '@/shared/utils/toolAudience';
 import { appViews, changeView, viewOf, type AppView, type Ask } from './views';
 
 /** It changes nothing, so its answer can be fetched as often as somebody looks. */
@@ -28,6 +30,13 @@ export async function toolsOf({ serverName, uri }: Pick<AppView, 'serverName' | 
   if (error) throw new Error(error);
   return tools.filter(({ _meta }) => extractUiResourceUri(_meta) === uri);
 }
+
+/**
+ * What a person can have a view show. Some tools are there for the view alone, and the views that come with FLUJO have
+ * buttons of their own for all they can do.
+ */
+export const offeredBy = (view: Pick<AppView, 'serverName' | 'uri'>, tools: readonly MCPToolResponse[]): MCPToolResponse[] =>
+  shippedViewOf(view) ? [] : tools.filter(tool => isToolVisibleTo(tool, 'model'));
 
 /** Begins some work for a view. It ends when the view is closed or is asked for something else. */
 function beginWork(id: string): { signal: AbortSignal; says: (words?: string) => void; end: (change: Partial<AppView>) => void } {

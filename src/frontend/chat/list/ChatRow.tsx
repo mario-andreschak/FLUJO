@@ -106,7 +106,9 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const isAtStep = sign === 'working' && !doing && said === undefined && !row.waitsForAutomation;
   const stepSince = isAtStep && typeof row.activity === 'object' ? row.activity.startedAt : undefined;
   const isMeeting = row.source === 'meeting';
-  const helpers = row.helpers?.total ? tp(isMeeting ? 'chat.list.members' : 'chat.list.helpers', row.helpers.total) : undefined;
+  const helpers = row.helpers?.total
+    ? isMeeting ? tp('chat.list.members', row.helpers.takePart ?? row.helpers.total) : tp('chat.list.helpers', row.helpers.total)
+    : undefined;
   const nameId = `chat-${id}-name`;
   const isRun = !helper && props.automation !== undefined && row.title === props.automation;
   const when = runOf || isRun ? timeWords(runOf ? chatNewsAt(row) : chatTimeOf(row), startOfToday, i18n) : undefined;

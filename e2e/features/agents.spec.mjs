@@ -16,12 +16,22 @@ const AGENTS = [
   agent('report', 'Weekly report', 'Write the weekly report.'),
   agent('invoices', 'Invoices of the accounting department from the shared folder', 'Sort the new invoices.', { folder: 'Office' }),
 ];
+/** A step of each kind, without a name of its own, two ways deep. */
+const KINDS = ['process', 'human', 'subflow', 'static', 'signal'];
+const IN_WAYS = {
+  id: 'ways', name: 'Many ways',
+  nodes: [step('ways-start', 'start', 'Start'), step('first', 'process', 'Sort it'), step('second', 'process', 'Sort it again'), ...KINDS.map(type => step(`ways-${type}`, type, '')), step('ways-end', 'finish', 'End')],
+  edges: [
+    way('ways-start', 'start-bottom', 'first', 'process-top'), way('first', 'process-bottom', 'second', 'process-top'), way('first', 'process-bottom', 'ways-end', 'finish-top'),
+    ...KINDS.map(type => way('second', 'process-bottom', `ways-${type}`, `${type}-top`)),
+  ],
+};
 const TEMPLATE = { name: 'Reader', prompt: 'You read books aloud.' };
 
 test.beforeAll(async ({ playwright }) => {
   environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
   const flujo = await playwright.request.newContext({ baseURL: environment.baseURL });
-  for (const data of AGENTS) expect((await flujo.post('/api/flow', { data })).ok()).toBe(true);
+  for (const data of [...AGENTS, IN_WAYS]) expect((await flujo.post('/api/flow', { data })).ok()).toBe(true);
   expect((await flujo.post('/v1/roles', { data: TEMPLATE })).ok()).toBe(true);
   await flujo.dispose();
 });
@@ -197,6 +207,19 @@ test('the list keeps its search and its place while somebody looks into an agent
   await expect(page.getByRole('searchbox', { name: 'Search', exact: true })).toHaveValue('invoices');
   await expect(row(page, /^Weekly report/)).toHaveCount(0);
 });
+
+for (const locale of ['de-DE', 'es-ES', 'fr-FR']) {
+  test(`steps deep in the ways of an agent show the whole names FLUJO gives them, also on a small laptop (${locale})`, async ({ browser }, { project }) => {
+    const width = project.name === '360px' ? 360 : 1024;
+    const context = await browser.newContext({ viewport: { width, height: 768 }, locale, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    await open(page, `/flows?flow=ways&mode=edit${width === 1024 ? '&step=second' : ''}`);
+    const names = page.locator('[data-pane="list"] [data-row-text] > :first-child');
+    await expect(names).toHaveCount(KINDS.length + 2);
+    await expect.poll(() => names.evaluateAll(all => all.filter(name => name.scrollHeight > name.clientHeight + 2).map(name => name.textContent))).toEqual([]);
+    await context.close();
+  });
+}
 
 for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {
   test(`no text is cut at any width and at 200 % (${locale}, ${colorScheme})`, async ({ browser }, { project }) => {

@@ -12,6 +12,7 @@ import { useReading } from '@/frontend/hooks/useReading';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { mcpService } from '@/frontend/services/mcp';
+import { viewInWords } from '@/frontend/utils/shippedApps';
 import type { PersonaAppChange } from '@/frontend/services/personas';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import type { PersonaAppGrant } from '@/shared/types/enduringAgent';
@@ -57,7 +58,7 @@ function Tools({ grant, app, save, onOpen }: AppToolsProps) {
     <Stack spacing={2}>
       {files && viewsIn(app.name, files, tools).map((view) => (
         <QuietButton key={view.uri} sx={{ alignSelf: 'flex-start' }} onClick={() => onOpen(grant, view)}>
-          {t('agentPage.apps.open', { name: view.name })}
+          {t('agentPage.apps.open', { name: viewInWords(view, t).name })}
         </QuietButton>
       ))}
       <Typography color="textSecondary">{t('agentPage.apps.onlyThese')} {t('agentPage.apps.toolsHelp')}</Typography>

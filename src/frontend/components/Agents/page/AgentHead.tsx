@@ -156,7 +156,7 @@ export default function AgentHead({ work, isNew, ownerName, back, onTry, onSetup
       <PageHead
         back={back}
         title={<TextToChange key={agent.id} variant="inherit" isRequired isNew={isNew} value={shown.name} label={t('agentEdit.rename')} onChange={rename} onAsk={isPhone ? () => setAboutOpen(true) : undefined} />}
-        badge={<Typography role="status" variant="body2" color={saving === 'not-saved' ? 'error' : 'textSecondary'}>{note}</Typography>}
+        badge={<Typography role="status" variant="body2" color={saving === 'not-saved' ? 'error' : 'textSecondary'} sx={{ flex: '1 1 160px', minWidth: 0 }}>{note}</Typography>}
         description={<TextToChange variant="body2" value={shown.description ?? ''} label={t('agentEdit.changeDescription')} placeholder={t('agentEdit.addDescription')} onChange={describe} />}
         action={(
           <>
