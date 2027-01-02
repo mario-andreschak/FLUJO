@@ -106,6 +106,8 @@ export const FLOW_FIELDS = {
   personaOwnership: 'drop',
   /** A frozen Persona closure tied to the source workspace. */
   executionDependencies: 'drop',
+  /** Only on the copy of one run. */
+  inCopy: 'drop',
 } as const satisfies Record<keyof Required<Flow>, FieldRule>;
 
 export interface MissingDependency {
