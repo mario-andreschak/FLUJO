@@ -786,6 +786,17 @@ describe('filter and groups', () => {
     expect(within(rowOf('Meeting')).getByRole('checkbox')).toBeChecked();
     expect(store.getState().list.order).toEqual(['Meeting']);
   });
+
+  it('that no chat fits is said also above the one that is open', async () => {
+    await openPage(threeChats());
+    await press(linkOf(shownNames()[0]));
+    const opened = shownNames()[0];
+    await chooseMore('Filter and group…');
+    fireEvent.change(screen.getByRole('combobox', { name: 'State' }), { target: { value: 'paused' } });
+    await pass();
+    expect(shownGroups()).toEqual({ 'Open now': [opened] });
+    expect(screen.getByText('No chat fits.')).toBeVisible();
+  });
 });
 
 describe('the headings', () => {
