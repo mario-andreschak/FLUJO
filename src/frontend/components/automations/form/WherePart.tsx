@@ -6,6 +6,7 @@ import { isSamePath } from '@/frontend/chat/setup/folders';
 import { LevelChooser } from '@/frontend/chat/setup/LevelChooser';
 import { folderName, type ProjectInfo } from '@/frontend/chat/setup/projects';
 import { useSetupServices } from '@/frontend/chat/setup/services';
+import { useOwnFolder } from '@/frontend/chat/setup/useSetup';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
@@ -19,24 +20,31 @@ const nameOfFolder = (path: string, projects: readonly ProjectInfo[] = []) =>
   projects.find(project => isSamePath(project.path, path))?.name ?? folderName(path);
 
 /** Where it works and when it asks, as under the message box of a chat. */
-export default function WherePart({ draft: { workFolder, approvalPolicy, modelId, given }, worker, onChange }: {
+export default function WherePart({ draft: { workFolder, approvalPolicy, modelId, given }, worker, onChange, onBusy }: {
   draft: AutomationDraft;
   /** The name of who does it. */
   worker: string | undefined;
   onChange: (changes: Partial<AutomationDraft>) => void;
+  /** Git makes the folder, so there is something to wait for. */
+  onBusy: (isBusy: boolean) => void;
 }) {
   const { t } = useI18n();
   const { projects } = useSetupServices();
   const { value: known } = useReading('folders', projects, ['projects']);
   const folder = workFolder ? { path: workFolder, name: nameOfFolder(workFolder, known) } : undefined;
   const level = LEVELS[approvalPolicy];
+  const { change, ...inHand } = useOwnFolder(async ({ folder: next }) => {
+    onChange({ workFolder: next?.path ?? null });
+    return true;
+  }, onBusy);
   return (
     <Stack spacing={0.5}>
-      <Fold title={t('automations.form.choice', { what: t('chat.setup.folder'), chosen: folder?.name ?? t('chat.setup.noFolder') })}>
+      <Fold title={t('automations.form.choice', { what: t('chat.setup.folder'), chosen: inHand.folderWork?.isBusy ? t('chat.setup.folderComes') : folder?.name ?? t('chat.setup.noFolder') })}>
         <FolderChooser
           folder={folder}
+          inHand={inHand}
           works={modelId && worker ? { answerer: { kind: 'ai', id: modelId, name: worker }, apps: given?.apps ?? [] } : undefined}
-          onChange={next => onChange({ workFolder: next?.path ?? null })}
+          onChange={next => void change({ folder: next })}
         />
       </Fold>
       <Fold title={level ? t('automations.form.choice', { what: t('chat.box.level'), chosen: t(`chat.box.level.${level}`) }) : t('chat.box.level')} defaultOpen={!level}>

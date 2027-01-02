@@ -53,6 +53,7 @@ const emptyState: ChatPageState = {
   matters: new Map(),
   mattersLoaded: false,
   drafts: new Map(),
+  folders: new Map(),
   uploads: new Map(),
   unfolded: new Map(),
   problems: new Map(),
