@@ -409,6 +409,7 @@ jobs:
       - run: npm run check:unused
       - run: npm run check:repo-hygiene
       - run: npm run check:corrections
+      - run: npm run check:browser-checks
       - run: npm run check:feature-map
       - run: npm run check:dependency-engines
       # Model-checks docs/formal with the pinned official TLA+ tools; the runner image has Java 17. The result depends on
