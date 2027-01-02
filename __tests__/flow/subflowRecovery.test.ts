@@ -193,6 +193,52 @@ describe('subflow recovery coordinator', () => {
     });
   });
 
+  const helperOf = (at: number, status: SharedState['status'], lastResponse = ''): SharedState => ({
+    conversationId: `child-${at}`, parentRunId: 'parent', parentConversationId: 'parent', status, lastResponse, messages: [],
+    subflowLane: { laneIndex: at, invocationId: 'inv-saved-late', laneId: `lane-${at}`, parentNodeId: 'sub-node', conversationId: `child-${at}` },
+  } as unknown as SharedState);
+  const parentSavedBefore = (helpers: SharedState[]): SharedState => {
+    const parent = parentState({
+      version: 1, id: 'inv-saved-late', parentConversationId: 'parent', parentNodeId: 'sub-node', status: 'running', depth: 1,
+      showSteps: true, concurrencyLimit: 3, joinSeparator: '\n\n', errorStrategy: 'fail-fast', createdAt: 1, updatedAt: 1,
+      lanes: helpers.map(({ conversationId }, index) => ({
+        id: `lane-${index}`, index, count: helpers.length, subflowId: 'child-flow', conversationId: conversationId!,
+        status: 'running', attempt: 1, updatedAt: 1,
+      })),
+    });
+    for (const state of [parent, ...helpers]) FlowExecutor.conversationStates.set(state.conversationId!, state);
+    runFlowMock.mockImplementation(async () => {
+      parent.status = 'completed';
+      return { status: 'completed', conversationId: 'parent', outputText: 'parent done', sharedState: parent };
+    });
+    return parent;
+  };
+  const ends = (helper: SharedState, outputText: string) => {
+    helper.status = 'completed';
+    return reportSubflowRunOutcome({ status: 'completed', conversationId: helper.conversationId!, outputText, sharedState: helper }, runFlow);
+  };
+
+  it('goes on with the parent although FLUJO ended before the parent noted that the first helper had finished', async () => {
+    const helpers = [helperOf(0, 'completed', 'first'), helperOf(1, 'error'), helperOf(2, 'error')];
+    const parent = parentSavedBefore(helpers);
+
+    await ends(helpers[1], 'second');
+    expect(runFlowMock).not.toHaveBeenCalled();
+    await ends(helpers[2], 'third');
+
+    expect(runFlowMock).toHaveBeenCalledTimes(1);
+    expect(parent.subflowInvocations!['inv-saved-late'].lanes.map(({ status, outputText }) => [status, outputText])).toEqual([
+      ['completed', 'first'], ['completed', 'second'], ['completed', 'third'],
+    ]);
+  });
+
+  it('goes on with the parent once when its last helpers end at the same moment', async () => {
+    const helpers = [helperOf(0, 'completed', 'first'), helperOf(1, 'error'), helperOf(2, 'error')];
+    parentSavedBefore(helpers);
+    await Promise.all([ends(helpers[1], 'second'), ends(helpers[2], 'third'), ends(helpers[2], 'third')]);
+    expect(runFlowMock).toHaveBeenCalledTimes(1);
+  });
+
   it('offers active siblings and deepest leaves, but ignores an already-folded family', async () => {
     const invocation: SubflowInvocation = {
       version: 1,

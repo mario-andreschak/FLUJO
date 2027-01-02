@@ -210,8 +210,16 @@ function applyOutcome(lane: SubflowInvocationLane, result: SubflowRunOutcome): v
   }
 }
 
+/** A helper can have finished without a word in the saved parent, when FLUJO ended before the parent was saved again. */
+async function noteFinishedLanes(invocation: SubflowInvocation): Promise<void> {
+  for (const lane of invocation.lanes) {
+    if (lane.status === 'completed') continue;
+    if (!lane.attempt || !await syncLaneFromPersistedChild(lane)) return;
+  }
+}
+
 function invocationReady(invocation: SubflowInvocation): boolean {
-  return invocation.lanes.length > 0 && invocation.lanes.every((lane) => lane.status === 'completed');
+  return invocation.status !== 'folded' && invocation.lanes.length > 0 && invocation.lanes.every((lane) => lane.status === 'completed');
 }
 
 function findInvocation(
@@ -315,6 +323,11 @@ async function reportSubflowLaneOutcome(
   if (!lane || lane.conversationId !== result.conversationId) return false;
 
   applyOutcome(lane, result);
+  if (parent.status === 'error') {
+    await noteFinishedLanes(invocation).catch(error => {
+      log.error('Could not read a helper of a parent that waits to go on', { parentConversationId: parentId, error });
+    });
+  }
   invocation.updatedAt = Date.now();
   if (invocationReady(invocation)) {
     invocation.status = 'ready';
