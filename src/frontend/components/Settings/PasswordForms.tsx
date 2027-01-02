@@ -83,13 +83,38 @@ function PasswordForm({ form, isFilled, action, children }: {
   );
 }
 
+/** Nobody can bring this password back, so it is typed twice. */
+function NewPasswordFields({ help, password, onPassword, repeated, onRepeated }: {
+  help: string;
+  password: string;
+  onPassword: (password: string) => void;
+  repeated: string;
+  onRepeated: (repeated: string) => void;
+}) {
+  const { t } = useI18n();
+  const [isShown, setIsShown] = useState(false);
+  return (
+    <>
+      <PasswordField
+        label={t('settings.encryption.newPassword')}
+        help={help}
+        value={password}
+        onChange={onPassword}
+        autoComplete="new-password"
+        isShown={isShown}
+        onToggle={() => setIsShown((shown) => !shown)}
+      />
+      <PasswordField label={t('settings.encryption.confirmPassword')} value={repeated} onChange={onRepeated} autoComplete="new-password" isShown={isShown} />
+    </>
+  );
+}
+
 /** `locksSavedKeys`: the password every FLUJO starts with had them until now. */
 export function SetPasswordForm({ locksSavedKeys = false }: { locksSavedKeys?: boolean }) {
   const { t } = useI18n();
   const { setKey } = useStorage();
   const [password, setPassword] = useState('');
   const [repeated, setRepeated] = useState('');
-  const [isShown, setIsShown] = useState(false);
   const shortest = locksSavedKeys ? SHORTEST_FOR_SAVED_KEYS : SHORTEST_PASSWORD;
   const tooShort = locksSavedKeys ? 'encryption.recovery.minLength' : 'settings.encryption.minLength';
   const form = usePasswordForm(async () => {
@@ -102,16 +127,7 @@ export function SetPasswordForm({ locksSavedKeys = false }: { locksSavedKeys?: b
   }, 'settings.encryption.setSuccess');
   return (
     <PasswordForm form={form} isFilled={Boolean(password && repeated)} action={t('settings.encryption.setAction')}>
-      <PasswordField
-        label={t('settings.encryption.newPassword')}
-        help={t(tooShort)}
-        value={password}
-        onChange={setPassword}
-        autoComplete="new-password"
-        isShown={isShown}
-        onToggle={() => setIsShown((shown) => !shown)}
-      />
-      <PasswordField label={t('settings.encryption.confirmPassword')} value={repeated} onChange={setRepeated} autoComplete="new-password" isShown={isShown} />
+      <NewPasswordFields help={t(tooShort)} password={password} onPassword={setPassword} repeated={repeated} onRepeated={setRepeated} />
     </PasswordForm>
   );
 }
@@ -121,10 +137,11 @@ export function ChangePasswordForm() {
   const { changeKey, verifyKey } = useStorage();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
+  const [repeated, setRepeated] = useState('');
   const [isCurrentShown, setIsCurrentShown] = useState(false);
-  const [isNextShown, setIsNextShown] = useState(false);
   const form = usePasswordForm(async () => {
     if (next.length < SHORTEST_PASSWORD) return 'settings.encryption.minLength';
+    if (next !== repeated) return 'settings.encryption.mismatch';
     try {
       if (!await verifyKey(current)) return 'settings.encryption.currentIncorrect';
       return await changeKey(current, next) ? undefined : 'settings.encryption.changeFailed';
@@ -133,7 +150,7 @@ export function ChangePasswordForm() {
     }
   }, 'settings.encryption.changeSuccess');
   return (
-    <PasswordForm form={form} isFilled={Boolean(current && next)} action={t('settings.encryption.changeAction')}>
+    <PasswordForm form={form} isFilled={Boolean(current && next && repeated)} action={t('settings.encryption.changeAction')}>
       <PasswordField
         label={t('settings.encryption.currentPassword')}
         value={current}
@@ -142,14 +159,7 @@ export function ChangePasswordForm() {
         isShown={isCurrentShown}
         onToggle={() => setIsCurrentShown((shown) => !shown)}
       />
-      <PasswordField
-        label={t('settings.encryption.newPassword')}
-        value={next}
-        onChange={setNext}
-        autoComplete="new-password"
-        isShown={isNextShown}
-        onToggle={() => setIsNextShown((shown) => !shown)}
-      />
+      <NewPasswordFields help={t('settings.encryption.minLength')} password={next} onPassword={setNext} repeated={repeated} onRepeated={setRepeated} />
     </PasswordForm>
   );
 }

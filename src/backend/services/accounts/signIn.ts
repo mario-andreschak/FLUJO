@@ -45,25 +45,27 @@ async function personWith(rawName: unknown, rawPassword: unknown, now: number): 
   const password = typeof rawPassword === 'string' ? rawPassword : '';
   const state = await loadAccountsState();
   if (state.mode !== 'on') throw new SignInError(409, 'MULTI_USER_OFF', 'Sign-in with a name and password is not turned on here.');
-  const wait = signInWaitMs(name, now);
-  if (wait > 0) throw new SignInError(429, 'SIGN_IN_SLOWED', waitMessage(wait), wait);
   const user = USER_NAME_PATTERN.test(name) ? state.accounts.users.find(candidate => candidate.name === name) : undefined;
+  /** A new password is a new start. */
+  const tried = user ? `${name} ${user.generation}` : name;
+  const wait = signInWaitMs(tried, now);
+  if (wait > 0) throw new SignInError(429, 'SIGN_IN_SLOWED', waitMessage(wait), wait);
   if (!user || password.length === 0 || password.length > PASSWORD_MAX_LENGTH) {
     await verifyUnknownUser(password);
-    const waitMs = recordFailedSignIn(name, now);
+    const waitMs = recordFailedSignIn(tried, now);
     await appendAudit({ action: 'sign-in-failed', actorUserId: null, detail: { reason: 'unknown-name-or-empty' } });
     throw wrongPassword(waitMs);
   }
   const check = await verifyPassword(password, user.passwordHash);
   if (!check.ok) {
-    const waitMs = recordFailedSignIn(name, now);
+    const waitMs = recordFailedSignIn(tried, now);
     await appendAudit({ action: 'sign-in-failed', actorUserId: null, target: { type: 'user', id: user.id } });
     throw wrongPassword(waitMs);
   }
   if (user.disabled) {
     throw new SignInError(403, 'ACCOUNT_DISABLED', 'This account is turned off. Ask an admin to turn it on again.');
   }
-  recordSuccessfulSignIn(name);
+  recordSuccessfulSignIn(tried);
   if (check.needsRehash) {
     try { await upgradePasswordHash(user.id, await hashPassword(password)); }
     catch (error) { log.warn('Could not store a stronger password hash; the old one keeps working.', error); }

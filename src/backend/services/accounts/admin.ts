@@ -11,7 +11,7 @@ import type { OwnerPolicy } from '@/backend/services/security/ownerCredentials';
 import { mayManageAccounts, mayTransferWorkspace } from './access';
 import { hashPassword, passwordProblem } from './passwords';
 import { didPeopleSignInBefore } from './earlierSignIn';
-import { appendAudit, loadAccountsState, mutateAccounts, noteSignInIsOff, type AccountsMutation } from './store';
+import { AccountsConflictError, appendAudit, loadAccountsState, mutateAccounts, noteSignInIsOff, type AccountsMutation } from './store';
 import { endAllSessions, endSessionsForUser } from './sessions';
 import { DEFAULT_TOKEN_LIFETIME_MS, issueAccountToken, ownerTokensFor } from './tokens';
 import { RefusedError, type ProblemCode, type ProblemValues } from '@/shared/refusal';
@@ -128,10 +128,11 @@ export interface EnableContext {
 }
 
 /**
- * Turn multi-user mode on. The first time, this creates the first admin, gives
- * them every existing workspace and copies the owner policy tokens. When
- * people already exist (the mode was on before), it only switches it on again
- * and the name and password are not needed.
+ * Turn multi-user mode on. Whoever does it is an admin with this name and
+ * password and gets every workspace without an owner and the owner policy
+ * tokens. People from last time stay on the list; one of them with the same
+ * name signs in with this password from now on. Without a name it only
+ * switches on again, for the people from last time.
  *
  * While the list of people is not there, a name and password start a new list
  * and no name goes on with the list that lies here now. What belonged to people
@@ -143,8 +144,8 @@ export async function enableMultiUser(input: EnableInput, context: EnableContext
   const before = await loadAccountsState();
   if (before.mode === 'on') return { accounts: before.accounts, createdAdmin: null };
   const isListGone = before.mode === 'damaged';
-  const reuse = isListGone ? before.problem === 'other' && input.name === undefined
-    : before.accounts?.users.some(user => user.role === 'admin' && !user.disabled) === true;
+  const reuse = input.name === undefined && (isListGone ? before.problem === 'other'
+    : before.accounts?.users.some(user => user.role === 'admin' && !user.disabled) === true);
   let admin: AccountUser | null = null;
   if (!reuse) {
     const name = cleanName(input.name);
@@ -155,14 +156,21 @@ export async function enableMultiUser(input: EnableInput, context: EnableContext
       generation: 1, createdAt: now,
     };
   }
+  let isKnown = false;
   const next = await write(current => {
+    if (admin && current?.enabled) throw new AccountsConflictError();
     const file: AccountsFile = current ?? {
       schemaVersion: ACCOUNTS_SCHEMA_VERSION, enabled: true, revision: 0, users: [], teams: [], workspaces: {}, apiTokens: [],
     };
     file.enabled = true;
     if (admin) {
-      if (file.users.some(user => user.name === admin!.name)) throw new AccountInputError('SIGN_IN_NAME_TAKEN', 'That sign-in name is already taken.', 409);
-      file.users.push(admin);
+      const earlier = file.users.find(user => user.name === admin!.name);
+      isKnown = earlier !== undefined;
+      if (earlier) {
+        const { id, createdAt, generation } = earlier;
+        const displayName = cleanDisplayName(input.displayName, earlier.displayName);
+        admin = Object.assign(earlier, admin, { id, createdAt, displayName, generation: generation + 1 });
+      } else file.users.push(admin);
       const firstAdmin = admin;
       for (const workspace of isListGone ? [DEFAULT_WORKSPACE] : context.workspaces) {
         if (WORKSPACE_NAME_PATTERN.test(workspace) && !Object.prototype.hasOwnProperty.call(file.workspaces, workspace)) {
@@ -178,7 +186,9 @@ export async function enableMultiUser(input: EnableInput, context: EnableContext
   }, isListGone ? { goOnWith: reuse ? 'the-list-here' : 'a-new-list' } : {});
   if (isListGone) await endAllSessions();
   const actor = context.actorUserId ?? null;
-  if (admin) await appendAudit({ action: 'user-added', actorUserId: actor, target: { type: 'user', id: admin.id }, detail: { role: 'admin' } });
+  if (admin) {
+    await appendAudit({ action: isKnown ? 'password-changed' : 'user-added', actorUserId: actor, target: { type: 'user', id: admin.id }, detail: { role: 'admin' } });
+  }
   await appendAudit({ action: 'mode-enabled', actorUserId: actor ?? admin?.id ?? null, target: { type: 'installation', id: 'accounts' } });
   log.info('Multi-user mode was turned on.');
   return { accounts: next, createdAdmin: admin };
