@@ -64,15 +64,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.release.outputs.version }}
-          COMMIT: ${{ steps.release.outputs.commit }}
         run: |
           for workflow in verify-full.yml scorecard-source.yml; do
-            runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$COMMIT" --event workflow_dispatch --json databaseId --jq length)"
+            runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --branch "v$VERSION" --event workflow_dispatch --json databaseId --jq length)"
             if [ "$runs" = 0 ]; then
               gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "v$VERSION"
               echo "Started $workflow on v$VERSION."
             else
-              echo "$workflow already ran on $COMMIT."
+              echo "$workflow already ran on v$VERSION."
             fi
           done
 

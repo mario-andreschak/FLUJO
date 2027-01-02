@@ -29,11 +29,14 @@ reads the run from GitHub, waits until it has finished, and reports only on a
 full check on main. Runs the schedule or a person started still arrive by
 `workflow_run`. A run passes only when its `verification` job passed, so a run
 whose checks were skipped never closes the issue. The release evidence counts a
-full check only when it ran on the release tag, never a nightly one on main.
+full check only when it ran on the release tag, never a nightly one on main. So
+the release also starts its own whenever none ran on the tag: for 3.52.5 a
+cancelled one on main at the same commit had counted as "already ran".
 
 Enforced by:
 - `scripts/nightly-full-check/catch-up.test.mjs`
 - `scripts/nightly-full-check/report.test.mjs`
 - `scripts/collect-release-evidence.test.mjs`
+- `scripts/release-reassessment.test.mjs`
 - `planCatchUp` in `scripts/nightly-full-check/catch-up.mjs`
 - `finishedAttempt` in `scripts/nightly-full-check/report.mjs`

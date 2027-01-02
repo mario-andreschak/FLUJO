@@ -275,10 +275,13 @@ async function assertProtectedStreamableDispatch(client: Client, serverName: str
 async function startedWithSavedSettings(client: Client, serverName: string): Promise<boolean> {
   const launch = getLocalHostLaunch(client.transport);
   const saved = launch && await currentServerConfig(serverName);
-  return !launch || !saved || launch.assertCurrent(saved).then(() => true, () => false);
+  return !launch || !saved || launch.startedWith(saved).catch(() => false);
 }
 
-/** A local app that got other settings starts with them before it gets the call. */
+/**
+ * A local app that got other settings starts with them before it gets the call. A call that has its lease by then ends
+ * with the app as it was: its connection stays open beside the new one until the lease is given back.
+ */
 export async function leaseWithSavedSettings<T extends AcquireResult>(
   serverName: string, acquire: () => Promise<T>, startAgain: () => Promise<unknown>,
 ): Promise<T> {
@@ -296,7 +299,7 @@ export async function assertMcpIsolationDispatch(client: Client, serverName: str
     try {
       const stored = await currentServerConfig(serverName);
       if (!stored || !isSameApp(stored.name, serverName)) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-      await localLaunch.assertCurrent(stored);
+      localLaunch.assertAllowed(stored);
     } catch (error) {
       try { await client.close(); } catch { /* lifecycle receipts retain unknown cleanup */ }
       throw error;

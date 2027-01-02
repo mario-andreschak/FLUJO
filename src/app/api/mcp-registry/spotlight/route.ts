@@ -2,27 +2,27 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
-import { loadSpotlightCache, refreshSpotlightServers } from '@/backend/services/spotlight';
+import { readSpotlightServers, refreshSpotlightServers } from '@/backend/services/spotlight';
 
 const log = createLogger('app/api/mcp-registry/spotlight/route');
 
 /**
- * GET /api/mcp-registry/spotlight — return the cached curated-server list.
- * Never contacts the registry: the cache is written at FLUJO startup and by
- * POST below. `cache` is null when no refresh has completed yet.
+ * GET /api/mcp-registry/spotlight — return the curated-server list as it was
+ * last read. Asks the registry only while nothing of it was ever read; 502
+ * when the registry does not answer then.
  */
 async function GET_handler(_request: Request) {
   const _lock = await assertUnlocked();
   if (_lock) return _lock;
 
   try {
-    const cache = await loadSpotlightCache();
+    const cache = await readSpotlightServers();
     return NextResponse.json({ success: true, cache });
   } catch (error) {
-    log.error('Failed to load spotlight cache', error);
+    log.error('Failed to load the spotlight servers', error);
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : 'Unknown error' },
-      { status: 500 }
+      { status: 502 }
     );
   }
 }

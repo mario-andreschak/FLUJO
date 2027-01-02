@@ -1,5 +1,5 @@
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { STATISTICS_THIS_MACHINE, STATISTICS_WORKSPACE_OWNER, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
+import { STATISTICS_THIS_MACHINE, STATISTICS_WITHOUT_AGENT, STATISTICS_WORKSPACE_OWNER, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
 import { distinctNames } from '@/utils/shared/distinctNames';
 
 type Row = Pick<StatisticsRankingRow, 'id' | 'name' | 'since' | 'isGone'>;
@@ -8,6 +8,7 @@ type Row = Pick<StatisticsRankingRow, 'id' | 'name' | 'since' | 'isGone'>;
 export function useOwnWords(): Partial<Record<StatisticsDimension, Record<string, string>>> {
   const { t } = useI18n();
   return {
+    flows: { [STATISTICS_WITHOUT_AGENT]: t('chat.list.group.noAgent') },
     machines: { [STATISTICS_THIS_MACHINE]: t('usage.thisMachine') },
     people: { [STATISTICS_WORKSPACE_OWNER]: t('usage.nobodySignedIn') },
     providers: { fleet: t('aiModels.line.otherMachine'), a2a: t('models.outside.provider') },

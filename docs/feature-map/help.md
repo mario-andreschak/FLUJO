@@ -12,12 +12,14 @@ One page for a person who is stuck or new. At the top a question goes to FLUJO's
 - `help-tour`: "Tour" with "A walk through FLUJO" (the guided tour; it never opens by itself) and "Learn by doing", which remembers where the person stopped.
 - `help-problem`: "Report a problem": the button of the same name opens one field. "FLUJO adds its version and your system" shows what comes along; "Open on GitHub" opens the report there for the person to send.
 - `help-diagnostic-report`: under it, folded, "A report about this FLUJO, to send along" → "Create report" shows a read-only "Report (read it before you share it)" with "Copy" and "Save as file". It holds versions, counts and error counts only and is never sent (`GET /api/diagnostics/report`). Its "Runs" line splits every run into finished, failed, stopped, paused (waiting for an approval or the debugger), ended at a limit and unfinished, so the parts add up to the total. Testers in the user pilot share it by hand (`docs/pilots/product-fit/tester-guide.md`).
+- `help-phone`: "Use FLUJO on your phone" with "Show me how", which opens the page `/phone` (`phone.md`).
+- `help-feedback`: "Are you happy with FLUJO?": "Yes" or "Not really" and, if the person likes, up to 255 characters. "Send" thanks for it; while it does not get through, the page says why and offers "Open on GitHub".
 - `help-news`: "What is new" leads to the changes in each version.
 - `help-developers`: "For developers" → folded "Use FLUJO from other programs": the base address and "All addresses (API)".
 - `help-api-reference`: `/docs/api`, heading "Addresses for other programs (API)", with "Address" and the address of this FLUJO.
-- `help-api-search`: a search box ("Search by address, method or description…") that filters the list; no match shows "No endpoints match …".
+- `help-api-search`: a search box ("Search the addresses…") that filters the list by the address, its method, its description and the name of its group, as they stand on the page; no match shows "Nothing found for …".
 - `help-api-contents`: "Jump to a group" lists every group shown, with its number of addresses; each one jumps to that group. It follows the search box.
-- `help-api-groups`: groups such as "Chat — OpenAI compatible", "Chats and runs", "AI models", "Agents", "Automation — triggers" and "MCP servers".
+- `help-api-groups`: groups such as "Chat — OpenAI compatible", "Chats and runs", "AI models", "Agents", "Automations" and "Apps (MCP servers)".
 - `help-openapi-download`: "Download OpenAPI 3.1 (JSON)" saves `flujo-openapi.json`.
 - `help-workspace-header`: when a workspace other than the default is selected, "Current workspace: …" shows the header to send with requests.
 

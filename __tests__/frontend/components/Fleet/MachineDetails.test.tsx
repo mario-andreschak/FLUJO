@@ -347,7 +347,7 @@ describe('what it has', () => {
     await showMachine(IDS.laptop);
     const has = await openKind('machines.has.apps', 3);
     expect((await within(has).findByText('github')).closest('li')).toHaveTextContent(t('machines.app.running'));
-    expect(within(has).getByText('browser').closest('li')).toHaveTextContent(t('machines.app.stopped'));
+    expect(within(has).getByText(t('apps.shipped.browser')).closest('li')).toHaveTextContent(t('machines.app.stopped'));
   });
 
   it('shows what the person did there when they come back, without waking a machine that went to sleep', async () => {
@@ -439,7 +439,7 @@ describe('what it has', () => {
     fireEvent.click(await within(sheet).findByRole('button', { name: t('fleet.resources.useHereNamed', { name: 'Claude Opus' }) }));
     expect(await within(sheet).findByText(t('fleet.use.usedAs', { name: 'Claude Opus on Travel laptop' }))).toBeInTheDocument();
     expect(writes(FLEET_API.machineUse(IDS.laptop))).toEqual([expect.objectContaining({ body: { kind: 'model', id: 'mdl-opus' }, ownerHeader: true })]);
-    expect(within(sheet).getByText('browser')).toBeInTheDocument();
+    expect(within(sheet).getByText(t('apps.shipped.browser'))).toBeInTheDocument();
   });
 
   it('says of each AI who pays for it there', async () => {

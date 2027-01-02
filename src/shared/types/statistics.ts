@@ -702,6 +702,8 @@ export type StatisticsDimension = typeof STATISTICS_DIMENSIONS[number];
 export const STATISTICS_THIS_MACHINE = 'this';
 /** The person id of runs nobody signed in for, as on a FLUJO with one person. */
 export const STATISTICS_WORKSPACE_OWNER = 'workspace-owner';
+/** The agent id of everything an AI did without a saved agent. */
+export const STATISTICS_WITHOUT_AGENT = 'without-agent';
 
 export const STATISTICS_SORT_FIELDS = [
   'activity', 'runs', 'errors', 'failureRate', 'tokens', 'cost', 'duration', 'providerAttempts', 'providerErrors', 'nodeVisits', 'toolCalls',

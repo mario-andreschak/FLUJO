@@ -248,6 +248,7 @@ test('the release evidence workflow runs after every npm release and needs nobod
   const text = (job) => job.steps.map((step) => `${step.run ?? ''} ${JSON.stringify(step.with ?? {})}`).join('\n');
   assert.match(text(release), /gh workflow run "\$workflow" --repo "\$GITHUB_REPOSITORY" --ref "v\$VERSION"/);
   assert.match(text(release), /verify-full\.yml scorecard-source\.yml/);
+  assert.match(text(release), /gh run list [^\n]*--branch "v\$VERSION"/, 'a check of main at the same commit, also a cancelled one, is not the one of the release');
   assert.equal(soak.steps.find((step) => step.uses?.startsWith('actions/checkout')).with.ref, '${{ needs.release.outputs.commit }}');
   assert.match(text(soak), /run-persona-soak\.mjs --days=28 --activities-per-day=20 --with-learning --seed=459 --commit="\$COMMIT"/);
   assert.equal(reassess.if, "always() && needs.release.result == 'success'");

@@ -15,7 +15,9 @@ import {
   statisticsRanking,
 } from '@/backend/services/statistics/aggregation';
 import { statisticsDetails } from '@/backend/services/statistics/details';
-import type { StatisticsDateRange, StatisticsFilters } from '@/shared/types/statistics';
+import { STATISTICS_WITHOUT_AGENT, type StatisticsDateRange, type StatisticsFilters } from '@/shared/types/statistics';
+import { helperFlowId } from '@/utils/shared/helperFlowId';
+import { quickChatFlowId } from '@/utils/shared/quickChat';
 
 type Input = Parameters<typeof createStatisticsEvent>[0];
 
@@ -29,6 +31,8 @@ const RANGES = [
 
 const id = (name: string) => fc.integer({ min: 1, max: 3 }).map(number => `${name}-${number}`);
 const item = (name: string) => id(name).map(value => ({ id: value, name: value.toUpperCase() }));
+/** A saved agent, or what runs for one chat with an AI alone or one helper. */
+const agent = fc.oneof(item('agent'), fc.constantFrom(quickChatFlowId('chat-1'), quickChatFlowId('chat-2'), helperFlowId('chat-3')).map(made => ({ id: made })));
 const sometimes = <Value>(value: fc.Arbitrary<Value>) => fc.option(value, { nil: undefined, freq: 2 });
 const duration = fc.oneof(fc.integer({ min: 0, max: 90 }), fc.integer({ min: 0, max: 5_000_000 }), fc.integer({ min: 0, max: 900 }).map(ms => ms / 8));
 const outcome = fc.constantFrom('completed' as const, 'error' as const, 'cancelled' as const);
@@ -68,7 +72,7 @@ const run = fc.record({
   begin: fc.integer({ min: 0, max: DAYS * 24 * 60 - 1 }),
   minutes: fc.oneof({ weight: 5, arbitrary: fc.integer({ min: 0, max: 60 }) }, { weight: 1, arbitrary: fc.integer({ min: 0, max: 3000 }) }),
   about: fc.record({
-    source: fc.constantFrom('chat' as const, 'schedule' as const, 'subflow' as const), flow: item('agent'),
+    source: fc.constantFrom('chat' as const, 'schedule' as const, 'subflow' as const), flow: agent,
     plannedExecution: sometimes(item('automation')), conversationId: sometimes(id('chat')), personId: sometimes(id('person')),
     flowRevisionId: sometimes(id('rev')), parentRunId: sometimes(id('parent')),
   }, { requiredKeys: ['source', 'flow'] }),
@@ -110,7 +114,7 @@ function eventsOf({ runs, skips }: typeof history extends fc.Arbitrary<infer Val
 const some = <Value>(...values: Value[]) => fc.subarray(values, { minLength: 1, maxLength: 2 });
 const three = (name: string) => some(`${name}-1`, `${name}-2`, `${name}-3`);
 const FILTERS: { [Key in keyof Required<StatisticsFilters>]: fc.Arbitrary<unknown> } = {
-  modelIds: three('ai'), flowIds: three('agent'), appIds: three('app'), personIds: three('person'), conversationIds: three('chat'),
+  modelIds: three('ai'), flowIds: some('agent-1', 'agent-2', 'agent-3', STATISTICS_WITHOUT_AGENT), appIds: three('app'), personIds: three('person'), conversationIds: three('chat'),
   machineIds: some('this', `m_${'a'.repeat(26)}`), personaIds: three('persona'), activityIds: three('activity'), behaviorRevisionIds: three('behavior'),
   plannedExecutionIds: three('automation'), providerIds: three('service'), credentialIds: some(...KEYS), nodeIds: three('step'), toolIds: three('tool'),
   subflowIds: three('helper'), revisionIds: three('rev'), parentRunIds: three('parent'), sources: some('chat', 'schedule', 'subflow'),
@@ -119,7 +123,7 @@ const FILTERS: { [Key in keyof Required<StatisticsFilters>]: fc.Arbitrary<unknow
 };
 const one = <Key extends keyof typeof FILTERS>(key: Key, name: string) => id(name).map((value): StatisticsFilters => ({ [key]: [value] }));
 const single = fc.oneof(
-  one('modelIds', 'ai'), one('flowIds', 'agent'), one('appIds', 'app'), one('personIds', 'person'), one('conversationIds', 'chat'),
+  one('modelIds', 'ai'), FILTERS.flowIds.map(flowIds => ({ flowIds }) as StatisticsFilters), one('appIds', 'app'), one('personIds', 'person'), one('conversationIds', 'chat'),
   fc.constant<StatisticsFilters>({ machineIds: ['this'] }),
 );
 const several = fc.subarray(Object.keys(FILTERS) as Array<keyof typeof FILTERS>, { minLength: 1, maxLength: 3 })

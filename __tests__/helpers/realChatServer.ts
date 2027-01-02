@@ -510,11 +510,11 @@ export class RealChatServer {
     setEnvironment({ FLUJO_BASE_URL: server.address });
     const { fetch } = globalThis;
     globalThis.fetch = ((input: RequestInfo | URL, options?: RequestInit) => {
-      const ask = () => fetch(typeof input === 'string' ? new URL(input, server.address) : input, options);
+      const ask = () => fetch(input instanceof Request ? input : server.urlOf(input), options);
       return Life.ofThisWork()?.hear(ask) ?? ask();
     }) as typeof fetch;
     globalThis.EventSource = class extends EventSource {
-      constructor(url: string) { super(new URL(url, server.address)); }
+      constructor(url: string) { super(server.urlOf(url)); }
     } as unknown as typeof globalThis.EventSource;
     Reflect.deleteProperty(globalThis, 'BroadcastChannel');
     await server.boot(async () => {
@@ -528,6 +528,12 @@ export class RealChatServer {
       await migrateShippedMcpServers();
     });
     return server;
+  }
+
+  /** A page asks at its own address, and this FLUJO answers there. */
+  private urlOf(asked: string | URL): URL {
+    const url = new URL(asked, this.address);
+    return url.origin === globalThis.location?.origin ? new URL(`${url.pathname}${url.search}`, this.address) : url;
   }
 
   inDb(...parts: string[]): string {

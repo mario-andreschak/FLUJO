@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Stack } from '@mui/material';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -10,6 +10,7 @@ import type { AppChanges, AppProblem } from './appsStore';
 import ConnectionFields from './ConnectionFields';
 import { connectionChanges, connectionDraftOf, keysToEnterAgain, problemsOf } from './connectionDraft';
 import SaveFailed from './SaveFailed';
+import { useAppDrafts } from './useAppDrafts';
 
 /** Changes how a saved app is reached. Its fields only work together, so they are saved together. */
 export default function ConnectionForm({ app, needsClient, onSave }: {
@@ -20,13 +21,15 @@ export default function ConnectionForm({ app, needsClient, onSave }: {
 }) {
   const { t } = useI18n();
   const saved = connectionDraftOf(app);
-  const [draft, setDraft] = useState(saved);
+  const drafts = useAppDrafts();
+  const [draft, setDraft] = useState(drafts.get(app.name, 'connection') ?? saved);
   const [isAsked, setIsAsked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [problem, setProblem] = useState<AppProblem>();
   const startOver = () => { setDraft(saved); setIsAsked(false); setProblem(undefined); };
   useResetOnChange(JSON.stringify(saved), startOver);
   const isChanged = JSON.stringify(draft) !== JSON.stringify(saved);
+  useEffect(() => drafts.set(app.name, { connection: isChanged ? draft : undefined }), [drafts, app.name, draft, isChanged]);
 
   const save = async () => {
     setIsAsked(true);

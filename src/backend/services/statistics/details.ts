@@ -21,7 +21,7 @@ import {
   readCursor,
   STATISTICS_DEFAULT_DETAIL_LIMIT,
 } from './requests';
-import { isFiltered, matchingCells, runMatches } from './selection';
+import { isFiltered, matchingCells, RUN_FILTERS, runMatches } from './selection';
 
 interface Entry { timestamp: string; id: string; row: StatisticsDetailRow }
 type Place = Pick<Entry, 'timestamp' | 'id'>;
@@ -72,12 +72,14 @@ class RunsOfRange {
   }
 }
 
-function runEntry(run: RunPart, moment: string, day: string, name: string | undefined, filters: StatisticsFilters): Entry {
+function runEntry(run: RunPart, moment: string, day: string, names: DayRecords['names'], filters: StatisticsFilters): Entry {
   const totals = emptyTotals();
   for (const cell of matchingCells(run, filters)) addTally(totals, cell);
   const numbers = numbersOf(totals);
   const { head, finished } = run;
   const durationMs = finished?.ms ?? run.paused?.ms;
+  const agent = RUN_FILTERS.flowIds(run);
+  const agentName = agent && names.flows?.[agent];
   return {
     timestamp: moment,
     id: run.id,
@@ -88,7 +90,7 @@ function runEntry(run: RunPart, moment: string, day: string, name: string | unde
       timestamp: moment,
       ...(head.persona ? { personaAttribution: { ...head.persona } } : {}),
       ...(head.source ? { source: head.source } : {}),
-      ...(head.flow ? { flowId: head.flow, ...(name ? { flowName: name } : {}) } : {}),
+      ...(agent ? { flowId: agent, ...(agentName ? { flowName: agentName } : {}) } : {}),
       ...(head.plannedExecution ? { plannedExecutionId: head.plannedExecution } : {}),
       ...(head.parentRunId ? { parentRunId: head.parentRunId } : {}),
       ...(head.revision ? { revisionId: head.revision } : {}),
@@ -111,7 +113,7 @@ async function* runEntries(range: Range, runs: RunsOfRange, day: RangeDay, filte
   for (const run of matching) {
     const moment = runMoment(run);
     if (!moment || Date.parse(moment) < day.from || Date.parse(moment) >= day.to) continue;
-    yield runEntry(run, moment, range.local.dayOf(slotOf(moment))!, run.head.flow && names.flows?.[run.head.flow], filters);
+    yield runEntry(run, moment, range.local.dayOf(slotOf(moment))!, names, filters);
   }
 }
 
