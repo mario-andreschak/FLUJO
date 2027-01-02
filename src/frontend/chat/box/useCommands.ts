@@ -10,6 +10,7 @@ import {
 import {
   literalSlashText,
   parseSlashCommand,
+  type ParsedSlashCommand,
   type SlashCommandId,
   type SlashCommandNotice,
   type SlashCommandSpec,
@@ -137,6 +138,8 @@ export function createBoxCommands({
     commands,
     whyNot,
     find: (text: string) => parseSlashCommand(text, known),
+    /** Somebody works for it, as for a message. */
+    givesWork: ({ command, args }: ParsedSlashCommand) => args !== '' || command.id === 'workflow-command',
     /** "//goal" is the way to say "/goal" to the AI. */
     asText: (text: string) => literalSlashText(text, known) ?? text,
     /** Runs a command. The text of `written` stands in the box again when the command did nothing. */

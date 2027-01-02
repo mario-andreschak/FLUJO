@@ -632,7 +632,7 @@ describe('the day and the map', () => {
     fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Show' }));
     expect((await screen.findAllByRole('option')).map(({ textContent }) => textContent)).toEqual(['Everything', 'Made here', 'Shared Package']);
     await clickEl(screen.getByRole('option', { name: 'Made here' }));
-    expect(screen.getAllByRole('button', { name: /Made Here/ })).not.toHaveLength(0);
+    expect(await screen.findAllByRole('button', { name: /Made Here/ })).not.toHaveLength(0);
     await clickEl(screen.getByRole('tab', { name: 'Map' }));
     expect(await screen.findByRole('combobox', { name: 'Show' })).toHaveTextContent('Made here');
     await fetch(`/api/packages/${id}`, { method: 'DELETE' });

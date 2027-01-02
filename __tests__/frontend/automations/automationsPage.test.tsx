@@ -995,6 +995,35 @@ it('begins with who answers a new chat, its folder and when it asks, and lets an
   expect(create.mock.calls[0][0]).toMatchObject({ flowId: '', modelId: 'claude', workFolder: 'C:/work/Invoices', approvalPolicy: 'pause' });
 });
 
+it('is saved only when Git has made the separate copy it is to work in', async () => {
+  const at = { head: 'a', managed: false };
+  const site = { path: '/work/site', name: 'site', git: {
+    repoRoot: '/work/site', branch: 'main', head: 'a', changes: 0, upstream: null, ahead: 0, behind: 0,
+    branches: ['main'], remoteBranches: [], worktrees: [{ ...at, path: '/work/site', branch: 'main', main: true }],
+  } };
+  let finishCopy!: () => void;
+  const copied = new Promise<void>(resolve => { finishCopy = resolve; });
+  const { update } = renderPage([mail()], { address: '/automation/triggers?edit=mail' });
+  const baseFetch = global.fetch;
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    if (url !== '/api/projects') return baseFetch(url, init);
+    if (init?.method === 'POST') await copied;
+    return { ok: true, status: 200, json: async () => ({ projects: [site], ...(init?.method === 'POST' ? { worktree: '/work/site.worktrees/letters' } : {}) }) } as Response;
+  }) as typeof fetch;
+  const form = within(await screen.findByRole('dialog', { name: 'Change the automation' }));
+  await press(/^Folder:/);
+  fireEvent.click(await form.findByText('site'));
+  fireEvent.change(await form.findByLabelText('New branch'), { target: { value: 'letters' } });
+  await press('Make a separate copy');
+  expect(await button('Folder: Preparing the folder…')).toBeInTheDocument();
+  expect(await button('Save')).toBeDisabled();
+  await act(async () => finishCopy());
+  expect(await button('Folder: letters')).toBeInTheDocument();
+  await press('Save');
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0][1]).toMatchObject({ workFolder: '/work/site.worktrees/letters' });
+});
+
 it('takes the first agent when nobody answers a new chat yet', async () => {
   const { create } = renderPage([], { address: '/automation/triggers?add=1' });
   expect(await screen.findByRole('radio', { name: /^Ask when it matters/ })).toBeChecked();

@@ -12,7 +12,7 @@ import ScheduleRounded from '@mui/icons-material/ScheduleRounded';
 import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import OtherFields from '@/frontend/components/shared/setup/OtherFields';
 import SetupWindow, { type SetupPart } from '@/frontend/components/shared/setup/SetupWindow';
-import { Field, MainButton, Reason } from '@/frontend/components/ui';
+import { Field, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type SaveAnswer } from '@/frontend/services/plannedExecutions';
 import { serverNow } from '@/frontend/services/serverClock';
@@ -57,6 +57,9 @@ export interface AutomationFormProps {
 
 const NO_FLOWS: readonly never[] = [];
 
+/** Where the person fills in what is missing. Everything else belongs to the start. */
+const PART_OF: Partial<Record<string, string>> = { agent: 'what', condition: 'rules', checker: 'rules' };
+
 /** A new or an existing automation in one window. */
 export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, isOpen, timezone, save }: AutomationFormProps) {
   const { t } = useI18n();
@@ -64,6 +67,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
   const [filledIn, setFilledIn] = useState(work.draft);
   const [isAsked, setIsAsked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isFolderComing, setFolderComing] = useState(false);
   const [refused, setRefused] = useState<string>();
   const whatPart = useRef<HTMLDivElement>(null);
   const known = agents.flows ?? NO_FLOWS;
@@ -135,7 +139,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
       ),
     },
     ...(draft.personaId ? [] : [{ key: 'given', label: t('setup.automation.given'), icon: <AppsRounded />, content: <GivenPart draft={draft} onChange={change} /> }]),
-    { key: 'where', label: t('setup.automation.where'), icon: <FolderOpenRounded />, content: <WherePart draft={draft} worker={agent} onChange={change} /> },
+    { key: 'where', label: t('setup.automation.where'), icon: <FolderOpenRounded />, content: <WherePart draft={draft} worker={agent} onChange={change} onBusy={setFolderComing} /> },
     { key: 'rules', label: t('setup.automation.rules'), icon: <RuleRounded />, content: <RulesPart draft={draft} onChange={change} flows={known} /> },
     {
       key: 'name',
@@ -150,25 +154,24 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
       content: <OtherFields saved={savedAs(draft, name, opened.source)} places={automationFields(draft.trigger.type)} onChange={changes => change(withSavedFields(draft, changes))} />,
     },
   ];
-  const note = (
-    <>
-      {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(missing === 'past' ? 'automations.pause.over' : `automations.form.missing.${missing}`)}</Alert>}
-      {refused !== undefined && (
-        <Alert severity="error">
-          <Reason says={t('automations.form.notSaved')}>{refused}</Reason>
-        </Alert>
-      )}
-    </>
-  );
 
   return (
     <SetupWindow
       title={t(work.isSaved ? 'automations.form.change' : 'automations.page.add')}
       isOpen={isOpen}
       parts={parts}
-      note={(isAsked && missing && missing !== 'agent') || refused !== undefined ? note : undefined}
-      done={<MainButton type="submit" loading={isSaving || isAsking}>{t(work.isSaved ? 'common.save' : 'common.create')}</MainButton>}
-      onSubmit={() => void submit()}
+      note={refused !== undefined && (
+        <Alert severity="error">
+          <Reason says={t('automations.form.notSaved')}>{refused}</Reason>
+        </Alert>
+      )}
+      finish={{
+        label: t(work.isSaved ? 'common.save' : 'common.create'),
+        isNew: !work.isSaved,
+        isBusy: isSaving || isAsking || isFolderComing,
+        missing: missing && { part: PART_OF[missing] ?? 'when', says: t(missing === 'past' ? 'automations.pause.over' : `automations.form.missing.${missing}`) },
+        onFinish: () => void submit(),
+      }}
       onClose={onCancel}
     />
   );

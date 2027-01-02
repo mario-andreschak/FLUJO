@@ -690,6 +690,138 @@ test('a new chat works in the separate copy that was just made, also when Git ca
   expect(await folderOfStartedChat(page)).toEqual({ path: '/copies/my-idea', name: 'website', branch: 'my-idea' });
 });
 
+describe('somebody asks for a separate copy and closes the choice before Git has made it', () => {
+  const copy = { path: '/copies/my-idea', name: 'website', branch: 'my-idea' };
+  const shop: ProjectInfo = { path: '/projects/shop', name: 'shop', git: null };
+  const withCopy: ProjectInfo = {
+    ...website,
+    git: { ...website.git!, worktrees: [...website.git!.worktrees, { path: copy.path, branch: copy.branch, head: 'a', main: false, managed: true }] },
+  };
+  const folderButton = () => screen.findByRole('button', { name: /^Folder/ });
+  const openChat = (id: string) => act(() => window.history.pushState(null, '', `/chat?conversation=${id}`));
+  const waits = 'One moment… Your message goes out by itself.';
+
+  /** `folderOf` tells where a chat worked when this message came in. */
+  async function askForCopy({ chat, fails = false }: { chat?: string; fails?: boolean } = {}) {
+    const server = new StandInServer();
+    for (const id of ['garden', 'trip']) server.addChat({ id, title: id, setup: setupIn({ path: website.path, name: 'website' }) });
+    const folders = new Map<string, string | undefined>();
+    const take = server.send.bind(server);
+    server.send = (id, message) => {
+      const answer = take(id, message);
+      folders.set(message.text, server.openChat(id, {}).setup.folder?.path);
+      return answer;
+    };
+    const ready = heldAnswer<void>();
+    let projects = [website, shop];
+    const page = await start({ server, services: {
+      projects: async () => projects,
+      changeProjects: async () => {
+        await ready.answer;
+        if (fails) throw new Error('fatal: no room on the disk');
+        projects = [withCopy, shop];
+        return { projects, worktree: copy.path };
+      },
+    } });
+    if (chat) openChat(chat);
+    fireEvent.click(await folderButton());
+    if (!chat) {
+      fireEvent.click(await screen.findByRole('button', { name: /^website/ }));
+      fireEvent.click(await folderButton());
+    }
+    fireEvent.change(await screen.findByLabelText('New branch'), { target: { value: copy.branch } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make a separate copy' }));
+    const choice = screen.getByRole('dialog', { name: 'Folder' });
+    await within(choice).findByText('Preparing the folder…');
+    fireEvent.keyDown(choice, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await folderButton()).textContent).toBe('Preparing the folder…');
+    return { ...page, server, folderOf: (text: string) => folders.get(text), gitIsDone: () => ready.give() };
+  }
+  const sendAndWait = async (text: string) => {
+    write(text);
+    send();
+    expect(await screen.findByText(waits)).toBeTruthy();
+  };
+
+  test.each([['a new chat', undefined], ['a chat', 'garden']])('the message of %s waits for the copy and works in it', async (_what, chat) => {
+    const { server, folderOf, gitIsDone } = await askForCopy({ chat });
+    await sendAndWait('Go on');
+    expect(box()).toHaveProperty('value', 'Go on');
+    expect(server.gotText('Go on')).toBe(false);
+    await gitIsDone();
+    await waitFor(() => expect(server.gotText('Go on')).toBe(true));
+    expect(folderOf('Go on')).toBe(copy.path);
+    expect(screen.queryByText(waits)).toBeNull();
+    await waitFor(async () => expect((await folderButton()).textContent).toBe('website'));
+  });
+
+  test.each([['a new chat', undefined], ['a chat', 'garden']])('the message of %s also goes out while the person is in another one', async (_what, chat) => {
+    const { server, folderOf, gitIsDone } = await askForCopy({ chat });
+    await sendAndWait('Go on');
+    openChat('trip');
+    await waitFor(() => expect(box()).toHaveProperty('value', ''));
+    await gitIsDone();
+    await waitFor(() => expect(server.gotText('Go on')).toBe(true));
+    expect(folderOf('Go on')).toBe(copy.path);
+    expect(opened()).toBe('trip');
+    expect(server.openChat('trip', {}).setup.folder?.path).toBe(website.path);
+  });
+
+  test('what was typed behind it stays in the box of the chat it began', async () => {
+    const { server, gitIsDone } = await askForCopy();
+    await sendAndWait('Go on');
+    write('Go on and tidy up afterwards');
+    await gitIsDone();
+    await waitFor(() => expect(server.gotText('Go on')).toBe(true));
+    await waitFor(() => expect(box()).toHaveProperty('value', 'and tidy up afterwards'));
+    expect(opened()).not.toBeNull();
+  });
+
+  test('nothing goes out when the person took the words back, and closing another note sends nothing', async () => {
+    const { server, gitIsDone } = await askForCopy({ chat: 'garden' });
+    await sendAndWait('Go on');
+    fireEvent.click(screen.getByRole('button', { name: 'Speak instead of typing' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    expect(await screen.findByText(waits)).toBeTruthy();
+    expect(server.gotText('Go on')).toBe(false);
+    write('');
+    await waitFor(() => expect(screen.queryByText(waits)).toBeNull());
+    await gitIsDone();
+    await waitFor(() => expect(server.openChat('garden', {}).setup.folder?.path).toBe(copy.path));
+    expect(server.gotText('Go on')).toBe(false);
+  });
+
+  test('another folder that is chosen meanwhile counts, also when the copy is there later', async () => {
+    const { server, folderOf, gitIsDone } = await askForCopy({ chat: 'garden' });
+    await sendAndWait('Go on');
+    fireEvent.click(await folderButton());
+    fireEvent.click(await screen.findByRole('button', { name: /^shop/ }));
+    await waitFor(() => expect(server.gotText('Go on')).toBe(true));
+    expect(folderOf('Go on')).toBe(shop.path);
+    await gitIsDone();
+    await tryAgainNow();
+    expect(server.openChat('garden', {}).setup.folder?.path).toBe(shop.path);
+  });
+
+  test('when Git could not, the words stay, a note says why, and the next message goes to the folder as it is', async () => {
+    const { server, folderOf, gitIsDone } = await askForCopy({ chat: 'garden', fails: true });
+    await sendAndWait('Go on');
+    await gitIsDone();
+    const note = within((await screen.findByText('This did not work. The folder is as it was before.')).closest<HTMLElement>('[role=status]')!);
+    fireEvent.click(note.getByRole('button', { name: 'Details' }));
+    expect(await note.findByText(/no room on the disk/)).toBeTruthy();
+    expect(screen.queryByText(waits)).toBeNull();
+    expect(box()).toHaveProperty('value', 'Go on');
+    expect(server.gotText('Go on')).toBe(false);
+    fireEvent.click(note.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByText('This did not work. The folder is as it was before.')).toBeNull());
+    send();
+    await waitFor(() => expect(server.gotText('Go on')).toBe(true));
+    expect(folderOf('Go on')).toBe(website.path);
+  });
+});
+
 test('the buttons that come up under the name of a new branch are scrolled into view', async () => {
   await start({ services: { projects: async () => [website] } });
   const { sheet } = await chooseFolder();
