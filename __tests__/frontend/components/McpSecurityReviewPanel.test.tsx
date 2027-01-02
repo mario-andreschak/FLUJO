@@ -52,19 +52,30 @@ describe('Optional MCP repository review', () => {
     await act(async () => pending.resolve(response()));
     rerender(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
     expect(screen.getByText('Stopped.')).toBeInTheDocument();
-    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 B')).not.toBeInTheDocument();
     expect(reviewFetch).toHaveBeenCalledTimes(1);
   });
 
   it('preserves completed scanner evidence across tab suspension', async () => {
     const { rerender } = render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
-    await screen.findByText('Checked: 2 files · 420 bytes');
+    await screen.findByText('Checked: 2 files · 420 B');
     rerender(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} active={false} />);
-    expect(screen.getByText('Checked: 2 files · 420 bytes')).not.toBeVisible();
+    expect(screen.getByText('Checked: 2 files · 420 B')).not.toBeVisible();
     rerender(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-    expect(screen.getByText('Checked: 2 files · 420 bytes')).toBeVisible();
+    expect(screen.getByText('Checked: 2 files · 420 B')).toBeVisible();
     expect(reviewFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the size with its unit and shows the first of many places, which are the worst, and the others on a click', async () => {
+    const findings = Array.from({ length: 500 }, (_, place) => ({ severity: 'LOW', category: 'instructions', file: `file-${place}.md`, message: `Place ${place}` }));
+    reviewFetch.mockResolvedValueOnce(response({ ...report, source: { ...report.source!, fileCount: 12_345, bytes: 14_900_000 }, findings }));
+    render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
+    await screen.findByText('Checked: 12,345 files · 14 MB');
+    expect(screen.getAllByText(/^Place /).map(({ textContent }) => textContent)).toEqual(findings.slice(0, 10).map(({ message }) => message));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (490)' }));
+    expect(screen.getAllByText(/^Place /)).toHaveLength(60);
   });
 
   it('runs only on explicit request, binds the workspace, and renders evidence as text', async () => {
@@ -74,7 +85,7 @@ describe('Optional MCP repository review', () => {
     rerender(<McpSecurityReviewPanel repositoryUrl="https://github.com/Example/Tools.git/" />);
     expect(reviewFetch).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
-    await screen.findByText('Checked: 2 files · 420 bytes');
+    await screen.findByText('Checked: 2 files · 420 B');
     expect(reviewFetch).toHaveBeenCalledTimes(1);
     expect(reviewFetch).toHaveBeenCalledWith('/api/mcp/security-review?workspace=research', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ repositoryUrl }), signal: expect.any(AbortSignal),
@@ -83,7 +94,7 @@ describe('Optional MCP repository review', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Click' })).not.toBeInTheDocument();
     expect(screen.getByText(`Checked version: ${'a'.repeat(40)}`)).toBeInTheDocument();
-    expect(screen.getByText('Checked: 2 files · 420 bytes')).toBeInTheDocument();
+    expect(screen.getByText('Checked: 2 files · 420 B')).toBeInTheDocument();
     expect(screen.getByText(/without the internet$/)).toBeInTheDocument();
     expect(screen.queryByText(report.message)).not.toBeInTheDocument();
     expect(screen.getByText(/A good result is no guarantee/)).toBeInTheDocument();
@@ -118,10 +129,10 @@ describe('Optional MCP repository review', () => {
     expect(signal.aborted).toBe(true);
     rerender(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
     await act(async () => { old.resolve(response()); await old.promise; });
-    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 B')).not.toBeInTheDocument();
     expect(reviewFetch).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
-    await screen.findByText('Checked: 2 files · 420 bytes');
+    await screen.findByText('Checked: 2 files · 420 B');
   });
 
   it('cancels explicitly and ignores a response whose fetch mock ignores abort', async () => {
@@ -133,15 +144,15 @@ describe('Optional MCP repository review', () => {
     expect(reviewFetch.mock.calls[0][1].signal.aborted).toBe(true);
     await act(async () => { pending.resolve(response()); await pending.promise; });
     expect(screen.getByText('Stopped.')).toBeInTheDocument();
-    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 B')).not.toBeInTheDocument();
   });
 
   it('drops completed evidence and aborts pending work on workspace change', async () => {
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
-    await screen.findByText('Checked: 2 files · 420 bytes');
+    await screen.findByText('Checked: 2 files · 420 B');
     act(() => setSelectedWorkspace('other-workspace'));
-    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 B')).not.toBeInTheDocument();
     const pending = deferred();
     reviewFetch.mockReturnValueOnce(pending.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
@@ -149,7 +160,7 @@ describe('Optional MCP repository review', () => {
     act(() => setSelectedWorkspace('third-workspace'));
     expect(reviewFetch.mock.calls[1][1].signal.aborted).toBe(true);
     await act(async () => { pending.resolve(response()); await pending.promise; });
-    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 B')).not.toBeInTheDocument();
     expect(reviewFetch).toHaveBeenCalledTimes(2);
   });
 
@@ -240,7 +251,7 @@ describe('Optional MCP repository review', () => {
     render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Check the source text' }));
     await screen.findByText(UNCHECKED);
-    expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checked: 2 files · 420 B')).not.toBeInTheDocument();
   });
 
   it('never turns the vendor’s lowest risk category into a safety verdict', async () => {

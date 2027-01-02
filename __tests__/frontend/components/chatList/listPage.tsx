@@ -73,12 +73,21 @@ export async function openPage(server: StandInServer, { device = new StandInDevi
   return { server, network, device, view, store: store!, shownFirst };
 }
 
-/** What stands in the list, from top to bottom: every heading with the names of its chats. */
+/** What stands in the list, from top to bottom: every heading with the names of its chats. One that folds is called by its name alone. */
 export function shownGroups(): Record<string, string[]> {
   return Object.fromEntries([...document.querySelectorAll('section section:not([aria-labelledby="chat-list-also"])')].map(section => [
-    section.querySelector('h3')!.textContent,
+    (section.querySelector('h3 button > :first-child') ?? section.querySelector('h3')!).textContent,
     [...section.querySelectorAll('[data-part="title"]')].map(title => title.textContent),
   ]));
+}
+
+/** The heading of a group with its number, which opens and closes it. */
+export const headingOf = (name: string) => screen.getAllByRole('heading', { level: 3 })
+  .flatMap(heading => within(heading).queryAllByRole('button')).find(button => button.firstElementChild?.textContent === name)!;
+
+export async function press(element: HTMLElement) {
+  fireEvent.click(element);
+  await pass();
 }
 
 export function shownNames(): string[] {

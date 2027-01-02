@@ -75,17 +75,19 @@ export const TroubleRow = memo(function TroubleRow({ placed, top, startOfToday, 
         })}
         <ExpandMoreRounded aria-hidden />
       </span>
-      <button
-        type="button"
-        className={`${styles.more} ${styles.touchable}`}
-        tabIndex={tabIndex}
-        aria-haspopup="menu"
-        aria-expanded={props.menuOpen}
-        aria-label={t('chat.list.actionsOf', { name })}
-        data-part="more"
-      >
-        <MoreHorizRounded aria-hidden />
-      </button>
+      <span className={`${styles.acts} ${styles.touchable}`}>
+        <button
+          type="button"
+          className={styles.more}
+          tabIndex={tabIndex}
+          aria-haspopup="menu"
+          aria-expanded={props.menuOpen}
+          aria-label={t('chat.list.actionsOf', { name })}
+          data-part="more"
+        >
+          <MoreHorizRounded aria-hidden />
+        </button>
+      </span>
       <span id={`${words}-end`} className={styles.end}>
         <span className={`${styles.mark} ${styles.markFailed}`} aria-hidden>!</span>
         <span className="sr-only">{t('chat.list.state.failed')}</span>

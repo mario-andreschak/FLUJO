@@ -1,5 +1,5 @@
 .frame {
-  margin: 12px 0 0;
+  margin: 12px calc(-1 * var(--room, 0px)) 0 0;
 }
 
 .picture {

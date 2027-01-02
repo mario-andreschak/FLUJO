@@ -5,7 +5,7 @@ import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { panelRoute } from '@/frontend/components/AvatarWorld/AvatarPanelBridge';
 import QuickActionsMenu from '@/frontend/components/AvatarWorld/QuickActionsMenu';
 import { mcpService } from '@/frontend/services/mcp';
-import { subscribeLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
+import { appViews } from '@/frontend/appViews/views';
 import { showDetails } from '../../helpers/showDetails';
 
 jest.mock('@/frontend/services/mcp', () => ({
@@ -30,6 +30,12 @@ const service = mcpService as unknown as {
 
 const APP_MIME = 'text/html;profile=mcp-app';
 
+/** The views that stand in windows, each with the tool it was opened with. */
+const windows = () => appViews.getState().views.map(({ spot, serverName, uri, shown }) => {
+  expect(spot).toBe('window');
+  return `${serverName}|${uri}|${shown?.toolName ?? ''}`;
+});
+
 const renderMenu = () => {
   const onNavigate = jest.fn();
   const onAction = jest.fn();
@@ -52,6 +58,7 @@ const openMcpBranch = async () => {
 describe('Navigation quick actions (#396)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    appViews.setState({ views: [] });
     service.loadServerConfigs.mockResolvedValue([]);
     service.listServerResources.mockResolvedValue({ resources: [], resourceTemplates: [] });
     service.listServerTools.mockResolvedValue({ tools: [] });
@@ -117,28 +124,19 @@ describe('Navigation quick actions (#396)', () => {
       tools: [{ name: 'get_forecast', _meta: { ui: { resourceUri: 'ui://forecast' } } }],
     });
 
-    const requests: string[] = [];
-    const unsubscribe = subscribeLaunchGlobalMcpApp((request) => {
-      requests.push(`${request.serverName}|${request.uri}|${request.toolName ?? ''}`);
-    });
     const { onNavigate } = renderMenu();
     await openMcpBranch();
 
     // Linked tools no longer flood the app list; the trailing > owns them.
     expect(screen.queryByRole('menuitem', { name: 'Open the app for get_forecast' })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open Forecast' }));
-    expect(requests).toEqual(['weather|ui://forecast|']);
+    expect(windows()).toEqual(['weather|ui://forecast|']);
     expect(onNavigate).not.toHaveBeenCalled();
 
     await openMcpBranch();
     fireEvent.click(await screen.findByTitle('Tools of Forecast'));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open the app for get_forecast' }));
-    unsubscribe();
-
-    expect(requests).toEqual([
-      'weather|ui://forecast|',
-      'weather|ui://forecast|get_forecast',
-    ]);
+    expect(windows()).toEqual(['weather|ui://forecast|get_forecast']);
     expect(onNavigate).not.toHaveBeenCalled();
     // Starting the app supplies context only; Quick Actions never invokes a tool.
     expect(service.callTool).not.toHaveBeenCalled();
@@ -153,16 +151,13 @@ describe('Navigation quick actions (#396)', () => {
       resourceTemplates: [],
     });
 
-    const requests: string[] = [];
-    const unsubscribe = subscribeLaunchGlobalMcpApp((request) => requests.push(`${request.serverName}|${request.uri}`));
     const { onNavigate } = renderMenu();
     await openMcpBranch();
 
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open Forecast' }));
-    unsubscribe();
 
     expect(onNavigate).not.toHaveBeenCalled();
-    expect(requests).toEqual(['weather|ui://forecast']);
+    expect(windows()).toEqual(['weather|ui://forecast|']);
   });
 
   it('opens and leaves the linked-tools submenu with arrow keys', async () => {

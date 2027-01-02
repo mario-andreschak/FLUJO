@@ -35,6 +35,8 @@ export interface McpDiscoveredApp {
   description?: string;
   mimeType: string;
   toolNames: string[];
+  /** The tools whose answers it shows. */
+  tools: MCPToolResponse[];
   /** False when the app was only advertised through tool metadata. */
   listedResource: boolean;
 }
@@ -71,6 +73,10 @@ export interface McpAppsDiscoveryState {
   refresh: () => void;
 }
 
+/** Some apps name things only for programs: "file_browser" is "File browser". */
+export const inWords = (name: string): string =>
+  /^[\w-]*[_-][\w-]*$/.test(name) ? name.replace(/[-_]+/g, ' ').trim().replace(/^./, letter => letter.toUpperCase()) : name;
+
 export const appNameFromUri = (uri: string): string => {
   const tail = uri.replace(/^ui:\/\//i, '').split('/').filter(Boolean).at(-1);
   if (!tail) return uri;
@@ -86,6 +92,8 @@ const readableError = (error: unknown, fallback: string): string => error ? reas
 interface DiscoveryRequest extends Required<Omit<UseMcpAppsDiscoveryOptions, 'active'>> {
   refresh: boolean;
   t: ReturnType<typeof useI18n>['t'];
+  /** Hears what the apps said so far. One that takes long keeps nobody waiting for the others. */
+  onPart: (servers: McpServerDiscovery[]) => void;
   /** False once a newer run started; the run then stops early and its result is dropped. */
   isCurrent: () => boolean;
 }
@@ -95,16 +103,18 @@ interface DiscoveryOutcome {
   error: string | null;
 }
 
+const linkedTools = (tools: MCPToolResponse[] = []) => ({ tools, toolNames: tools.map(({ name }) => name) });
+
 /** The views an app publishes, as its files and its tools name them. */
 export function viewsIn(serverName: string, resources: readonly MCPResource[], tools: readonly MCPToolResponse[]): McpDiscoveredApp[] {
-  const toolsByResource = new Map<string, string[]>();
+  const toolsByResource = new Map<string, MCPToolResponse[]>();
   for (const tool of tools) {
     const uri = extractUiResourceUri(tool?._meta);
     if (!uri || typeof tool?.name !== 'string' || !tool.name.trim()) continue;
     const linked = toolsByResource.get(uri) || [];
     // A server may advertise the same tool twice (paging/duplicates);
     // the menu renders one entry per tool, so deduplicate here.
-    if (!linked.includes(tool.name)) linked.push(tool.name);
+    if (!linked.some(({ name }) => name === tool.name)) linked.push(tool);
     toolsByResource.set(uri, linked);
   }
 
@@ -114,7 +124,7 @@ export function viewsIn(serverName: string, resources: readonly MCPResource[], t
     const title = typeof resource.title === 'string' && resource.title.trim()
       ? resource.title.trim()
       : typeof resource.name === 'string' && resource.name.trim()
-        ? resource.name.trim()
+        ? inWords(resource.name.trim())
         : resource.uri;
     // Keyed by URI, so a resource listed twice yields a single app.
     appsByUri.set(resource.uri, {
@@ -125,7 +135,7 @@ export function viewsIn(serverName: string, resources: readonly MCPResource[], t
         ? resource.description.trim()
         : undefined,
       mimeType: resource.mimeType ?? MCP_APP_MIME_TYPE,
-      toolNames: toolsByResource.get(resource.uri) || [],
+      ...linkedTools(toolsByResource.get(resource.uri)),
       listedResource: true,
     });
   }
@@ -135,14 +145,14 @@ export function viewsIn(serverName: string, resources: readonly MCPResource[], t
   // resources/list. Include those linked URIs as launchable candidates;
   // McpAppFrame still performs the authoritative resources/read MIME,
   // URI, CSP, and HTML validation before anything is rendered.
-  for (const [uri, toolNames] of toolsByResource) {
+  for (const [uri, linked] of toolsByResource) {
     if (appsByUri.has(uri)) continue;
     appsByUri.set(uri, {
       serverName,
       uri,
       name: appNameFromUri(uri),
       mimeType: MCP_APP_MIME_TYPE,
-      toolNames,
+      ...linkedTools(linked),
       listedResource: false,
     });
   }
@@ -155,6 +165,7 @@ async function discoverMcpApps({
   favoritesOnly,
   requireApps,
   t,
+  onPart,
   isCurrent,
 }: DiscoveryRequest): Promise<DiscoveryOutcome | null> {
   try {
@@ -176,7 +187,12 @@ async function discoverMcpApps({
       && (!favoritesOnly || server.favorite === true)
     ));
 
-    const discoveries = await Promise.all(eligible.map(async (server): Promise<McpServerDiscovery> => {
+    // #396: "publishes apps" is a discovery outcome, not just configuration
+    // intent — a favorited, opted-in server that yields nothing is dropped.
+    // Servers that failed keep their error so the surface can scope it.
+    const shown = (server: McpServerDiscovery) => !requireApps || server.apps.length > 0 || server.error !== undefined;
+    const answered = new Map<string, McpServerDiscovery>();
+    const lookInto = async (server: MCPServerConfig): Promise<McpServerDiscovery> => {
       if (refresh) {
         mcpService.clearCapabilitiesCache(server.name);
         mcpService.clearToolsCache(server.name);
@@ -206,17 +222,13 @@ async function discoverMcpApps({
         config: server,
         apps,
       };
-    }));
-
-    // #396: "publishes apps" is a discovery outcome, not just configuration
-    // intent — a favorited, opted-in server that yields nothing is dropped.
-    // Servers that failed keep their error so the surface can scope it.
-    return {
-      servers: requireApps
-        ? discoveries.filter((server) => server.apps.length > 0 || server.error)
-        : discoveries,
-      error: null,
     };
+    const found = () => eligible.flatMap(({ name }) => answered.get(name) ?? []).filter(shown);
+    await Promise.all(eligible.map(async (server) => {
+      answered.set(server.name, await lookInto(server));
+      if (answered.size < eligible.length) onPart(found());
+    }));
+    return { servers: found(), error: null };
   } catch (caught) {
     return { servers: [], error: readableError(caught, t('mcp.apps.discoveryFailed')) };
   }
@@ -241,6 +253,7 @@ export function useMcpAppsDiscovery({
     favoritesOnly,
     requireApps,
     t,
+    onPart: (part) => { if (!refresh && requestId === requestIdRef.current) setServers(part); },
     isCurrent: () => requestId === requestIdRef.current,
   }).then((outcome) => {
     if (!outcome || requestId !== requestIdRef.current) return;

@@ -4,6 +4,7 @@ import { shortenedResultNote } from '@/shared/fleetModels';
 import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { AgentState } from '@/frontend/chat/api';
 import { reach } from '@/frontend/services/reach';
+import { wordsOfStoredResult } from '@/shared/utils/storedResult';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { standInSetup, type StandInServer } from '../standInServer';
 import { click, messageWith, openTalk, wait } from './openTalk';
@@ -43,6 +44,52 @@ describe('a step of the talk', () => {
     await wait(100);
     expect(screen.queryByText('Copied 4 of 9')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Stop this step' })).toBeNull();
+  });
+
+  it('shows the newest lines of a running command when it is opened, which stand still while somebody reads further up in them', async () => {
+    const { server } = await openTalk([asks('1'), answers('2')], on => on.callTool('chat', 'c', 'bash__run'));
+    const writes = async (message: string) => {
+      server.event('chat', { type: 'tool:progress', toolCallId: 'c', name: 'bash__run', progress: 1, message }, false);
+      await wait(100);
+    };
+    await writes('one\ntwo\n');
+    await click(/two/);
+    const lines = screen.getByLabelText('What came back');
+    expect(lines.textContent).toBe('one\ntwo\n');
+    Object.defineProperties(lines, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    await writes('three\n');
+    expect(lines.textContent).toBe('one\ntwo\nthree\n');
+    expect(lines.scrollTop).toBe(900);
+
+    fireEvent.scroll(lines, { target: { scrollTop: 100 } });
+    await writes('four\n');
+    expect(lines.textContent).toBe('one\ntwo\nthree\n');
+    expect(lines.scrollTop).toBe(100);
+    fireEvent.scroll(lines, { target: { scrollTop: 600 } });
+    expect(lines.textContent).toBe('one\ntwo\nthree\nfour\n');
+    expect(lines.scrollTop).toBe(900);
+
+    server.finishTool('chat', 'c');
+    await wait(100);
+    expect(lines.isConnected).toBe(false);
+  });
+
+  it('says how large the whole result is that the AI did not get, and copies its address', async () => {
+    const writeText = jest.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const address = 'flujo://run/chat/res-1';
+    await openTalk([
+      asks('1'), calls('2', 'c', 'bash__run', { command: 'ls -R' }),
+      results('3', 'c', `first\n[${wordsOfStoredResult(300_000, 20, address)} call read_resource]\nlast`), answers('4'),
+    ]);
+    await click(/1 action/);
+    await click(/^Ran ls/);
+    expect(screen.queryByText(/The whole result is stored/)).toBeNull();
+    await click('Show details');
+    expect(screen.getByText(/^The whole result is stored: 293 KB\./)).toBeTruthy();
+    await click('Copy address');
+    expect(writeText).toHaveBeenCalledWith(address);
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
   });
 
   it.each([-10, 10])('counts by the clock of the server when the one of the device is %i minutes off', async minutes => {
@@ -252,6 +299,35 @@ describe('who answers', () => {
       asks('10'), answers('11', 'Hi', { answeredBy: ai('Gemini') }),
     ], on => on.changeSetup('chat', { ...standInSetup, answerer: { kind: 'agent', id: 'another', name: 'Another' } }));
     expect(namesAbove('2', '3', '5', '7', '9', '11')).toEqual(['Writer', 'Checker', undefined, 'Claude', undefined, 'Gemini']);
+  });
+
+  it('is known in a chat from before FLUJO wrote it down, as far as somebody gave the step a name', async () => {
+    await openTalk([
+      asks('1'), answers('2', 'Draft', { processNodeId: 'one', stepName: 'Writer' }), answers('3', 'Fine', { processNodeId: 'two', stepName: 'Checker' }),
+      answers('4', 'Sent', { processNodeId: 'three', stepName: 'Process Node' }),
+    ]);
+    expect(namesAbove('2', '3', '4')).toEqual(['Writer', 'Checker', undefined]);
+  });
+
+  it('stands above every text with its time and its tokens for whoever wants to see everything, and the helpers are open', async () => {
+    window.localStorage.setItem('flujo-ui:chat:shown-work', JSON.stringify('everything'));
+    const used = { usage: { promptTokens: 900, completionTokens: 300, totalTokens: 1_200 } };
+    const helper = (id: string, at: number) => answers(`${at + 3}`, `Result of ${id}`, {
+      processNodeId: 'two', subflowResult: { subflowId: 'w', laneTitle: id, laneIndex: at, laneCount: 2, status: 'completed', conversationId: id },
+    });
+    await openTalk([
+      asks('1'), answers('2', 'Draft', { answeredBy: crew, processNodeId: 'one', ...used }), helper('Ann', 0), helper('Ben', 1), answers('5', 'Fine', { processNodeId: 'one' }),
+    ], on => ['Ann', 'Ben'].forEach(id => on.addChat({
+      id, title: id, source: 'subflow', parentConversationId: 'chat', rootConversationId: 'chat', messages: [asks('1'), answers('2', `Words of ${id}`, used)],
+    })));
+    await wait();
+    expect(namesAbove('2', '5')).toEqual([expect.stringMatching(/^Writer · .+ · 1,200 tokens$/), expect.stringMatching(/^Writer · [^·]+$/)]);
+    expect(screen.getByText(/^Ann, 1 of 2 · /)).toBeTruthy();
+    expect(screen.getByText('Words of Ben').closest('div[class*=helperWords]')!.textContent).toMatch(/1,200 tokens/);
+    await click(/Ann/);
+    expect(screen.queryByText('Words of Ann')).toBeNull();
+    expect(screen.getByText('Words of Ben')).toBeTruthy();
+    window.localStorage.clear();
   });
 
   it('never shows an id as a name', async () => {

@@ -195,9 +195,11 @@ function latestBy(activities: readonly Activity[], keyOf: (activity: Activity) =
   return latest;
 }
 
-/** The last Activity that worked on each task. */
-export function latestTaskActivities({ activities }: PersonaWork): ReadonlyMap<string, Activity> {
-  return latestBy(activities, ({ source }) => (source.kind === 'assignment' ? source.sourceId : undefined));
+/** The last Activity that worked on each of these tasks. */
+export function latestTaskActivities({ activities, workItems }: Pick<PersonaWork, 'activities' | 'workItems'>): ReadonlyMap<string, Activity> {
+  if (workItems.length === 0) return new Map();
+  const asked = new Set<string | undefined>(workItems.map(({ id }) => id));
+  return latestBy(activities, ({ source }) => (source.kind === 'assignment' && asked.has(source.sourceId) ? source.sourceId : undefined));
 }
 
 function currentActivity({ activities }: PersonaWork, activeActivityId?: string): Activity | undefined {
@@ -279,9 +281,9 @@ export interface TaskResults extends ActivityResults {
 export function withResults(
   tasks: readonly PersonaTaskSummary[], work: PersonaWork, { interruptedTaskIds, resultByActivityId }: TaskResults,
 ): PersonaTaskSummary[] {
-  const latestByTask = latestTaskActivities(work);
+  const latestByTask = latestTaskActivities({ ...work, workItems: work.workItems.filter(({ status }) => status === 'completed') });
   return tasks.map((task) => {
-    const latest = task.state === 'completed' ? latestByTask.get(task.id) : undefined;
+    const latest = latestByTask.get(task.id);
     const resultSummary = latest && resultByActivityId?.get(latest.id);
     return {
       ...task,

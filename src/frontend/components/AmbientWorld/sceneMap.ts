@@ -120,6 +120,7 @@ const ROUTE_SCENES: readonly RouteSceneRule[] = [
   { prefix: '/automation', scene: 'automations' },
   { prefix: '/models', scene: 'models' },
   { prefix: '/mcp', scene: 'mcp' },
+  { prefix: '/dashboard', scene: 'mcp' },
   { prefix: '/flows', scene: 'flows' },
   { prefix: '/personas', scene: 'flows' },
   { prefix: '/chat', scene: 'chat' },

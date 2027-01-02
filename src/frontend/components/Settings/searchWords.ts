@@ -313,6 +313,15 @@ export const SEARCH_WORDS: Readonly<Record<PlaceId | typeof ELSEWHERE[number]['i
     'uso custo custos gastos dinheiro moeda preço orçamento; uso estatísticas atividade custo custos preço dinheiro token tokens cota',
     '用量 费用 花费 货币 价格 预算; 用量 统计 活动 费用 价格 token 令牌 配额',
   ],
+  allAgents: [
+    'agents with memory team colleagues persona personas; overview dashboard status who works now crew staff coworkers assistants employees tasks goals',
+    'agentes con memoria equipo compañeros persona personas; resumen panel estado quién trabaja ahora colegas empleados asistentes tareas objetivos',
+    'Agenten mit Gedächtnis Team Kollegen Persona Personas; Übersicht Überblick Dashboard Status wer arbeitet gerade Mitarbeiter Assistenten Aufgaben Ziele',
+    'agents avec mémoire équipe collègues persona personas; aperçu tableau de bord état qui travaille maintenant employés assistants tâches objectifs',
+    'agenti con memoria squadra team colleghi persona personas; panoramica stato chi lavora adesso collaboratori assistenti attività obiettivi',
+    'agentes com memória equipe colegas persona personas; visão geral painel estado quem trabalha agora funcionários assistentes tarefas objetivos',
+    '有记忆的智能体 团队 同事 persona personas; 概览 面板 状态 谁在工作 员工 助理 任务 目标',
+  ],
   automations: [
     'automation automations schedule time zone every day; cron timer reminder clock time',
     'automatización automatizaciones horario zona horaria cada día; cron temporizador recordatorio hora reloj',

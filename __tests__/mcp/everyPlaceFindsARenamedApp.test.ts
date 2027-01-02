@@ -18,7 +18,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
   'gets the new name in followServerRenames (services/mcp/serverRename.ts)': [
     'mcpApps/appConsent.ts', 'services/approvals/permissions.ts', 'services/mcp/skillApprovalRegistry.ts', 'services/packages/installRecords.ts',
     'services/scheduler/index.ts', 'services/sharedItems/history.ts', 'services/enduringAgents/store.ts', 'services/enduringAgents/personaCopy.ts',
-    'services/fleet/inStepStore.ts',
+    'services/fleet/inStepStore.ts', 'services/dashboard.ts',
   ],
   'asks for the name of today when it is read (services/mcp/appNames.ts)': [
     'execution/flow/conversationFiles.ts', 'services/enduringAgents/personaDispatcher.ts', 'services/enduringAgents/personaDrafts.ts',
@@ -41,7 +41,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
     'services/newVersions/fetchBeside.ts', 'services/spotlight/index.ts', 'services/trash/index.ts',
   ],
 };
-const SAVES = /\b(save[A-Z]\w*Item\w*|save(Item|Config|File|Record)|writeFile\w*|inItemTurn|appendFile\w*|writeFleetFile|putInTrash)\b/;
+const SAVES = /\b(save[A-Z]\w*Item\w*|save(Item|Config|File|Record)|writeFile\w*|inItemTurn|appendFile\w*|writeFleetFile|putInTrash|moveToTrash)\b/;
 const SPEAKS_OF_APPS = /serverName|[mM]cpServer|boundServer|appRefs|\bservers\b|'mcp-server'|\bapp: string|appNames|renameApp|ItemKind|HistoryKind/;
 
 it('has every place that saves something about an app in the list above', () => {
@@ -75,6 +75,7 @@ const history = () => flujo.part<typeof import('@/backend/services/sharedItems/h
 const packages = () => flujo.part<typeof import('@/backend/services/packages/installRecords')>('backend/services/packages/installRecords');
 const roles = () => flujo.part<typeof import('@/backend/services/enduringAgents/roleAdmin')>('backend/services/enduringAgents/roleAdmin');
 const drafts = () => flujo.part<typeof import('@/backend/services/enduringAgents/personaDrafts')>('backend/services/enduringAgents/personaDrafts');
+const dashboards = () => flujo.part<typeof import('@/backend/services/dashboard')>('backend/services/dashboard');
 const tasks = () => flujo.part<typeof import('@/backend/services/mcp/remoteTaskStore')>('backend/services/mcp/remoteTaskStore');
 
 const app = (command: string) => ({ name: APP, transport: 'stdio', command, args: [], env: {}, disabled: true }) as never;
@@ -135,6 +136,8 @@ beforeAll(async () => {
     },
   } as unknown as PackageInstallsFile);
 
+  await dashboards().changeDashboard({ added: [{ id: 'inbox', serverName: APP, uri: URI, number: 1, width: 2, height: 4 }] });
+
   roleId = (await roles().createPublicRole({ name: 'Postman', prompt: 'You read mail.', suggestedApps: [{ mcpServerName: APP }] })).id;
   draftId = (await drafts().createPersonaCreationDraft({ payload: {
     step: 0, name: 'Pat', mission: '', avatarUrl: '', roleVersionId: '', coreFlowRef: '', behaviorFlowRefs: [], appRefs: [APP], appsEdited: true, memories: [], idempotencyKey: 'pat',
@@ -189,6 +192,10 @@ it('what a person allowed, and nobody else gets it', async () => {
   const skill = { conversationId: 'chat', skillUri: 'skill://mail/SKILL.md', manifestDigest: DIGEST };
   expect(await skills().getApprovedMcpSkill({ ...skill, serverName: NOW })).toBeDefined();
   expect(await skills().getApprovedMcpSkill({ ...skill, serverName: APP })).toBeUndefined();
+});
+
+it('a view of the app on the dashboard of a person', async () => {
+  expect((await dashboards().readDashboard()).tiles).toMatchObject([{ id: 'inbox', serverName: NOW, uri: URI }]);
 });
 
 it('the changes of the app', async () => {

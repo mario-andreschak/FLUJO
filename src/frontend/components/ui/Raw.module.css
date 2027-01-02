@@ -1,4 +1,8 @@
 .raw {
+  width: fit-content;
+  min-width: 100%;
+  max-width: calc(100% + var(--room, 0px));
+  box-sizing: border-box;
   margin: 4px 0 8px;
   padding: 8px 12px;
   border-radius: 8px;

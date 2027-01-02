@@ -12,7 +12,7 @@
 
 .notice {
   display: flex;
-  max-width: 808px;
+  max-width: var(--talk-width, 808px);
   align-items: center;
   gap: 8px;
   margin: 0 auto;

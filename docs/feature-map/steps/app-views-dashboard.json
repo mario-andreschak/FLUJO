@@ -1,0 +1,15 @@
+[
+  { "do": "expect-text", "text": "Keep views of your apps here" },
+  { "do": "click", "role": "button", "name": "Filesystem browser" },
+  { "do": "wait-for", "role": "button", "name": "More for Filesystem browser", "exact": true, "isNotOneText": true },
+  { "do": "expect-text", "text": "All views of your apps" },
+  { "do": "shot", "out": "app-views/dashboard.png" },
+  { "do": "click", "role": "button", "name": "More for Filesystem browser", "exact": true, "isNotOneText": true },
+  { "do": "click", "role": "menuitem", "name": "Higher", "exact": true },
+  { "do": "goto", "route": "/dashboard" },
+  { "do": "wait-for", "role": "button", "name": "Size of Filesystem browser", "exact": true, "isNotOneText": true },
+  { "do": "click", "role": "button", "name": "Close Filesystem browser", "exact": true, "isNotOneText": true },
+  { "do": "expect-text", "text": "Keep views of your apps here" },
+  { "do": "click", "role": "button", "name": "Undo", "exact": true },
+  { "do": "wait-for", "role": "button", "name": "More for Filesystem browser", "exact": true, "isNotOneText": true }
+]

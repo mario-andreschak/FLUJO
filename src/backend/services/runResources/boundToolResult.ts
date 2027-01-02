@@ -1,6 +1,7 @@
 import { createLogger } from '@/utils/logger';
 import type { RunResourceSettings } from '@/shared/types/runResources';
 import { resolveToolResultBound, type StepToolResultLimit, type ToolResultBound } from '@/shared/toolResultLimit';
+import { wordsOfStoredResult } from '@/shared/utils/storedResult';
 import { writeRunResource } from './index';
 import { countLines, measureText, measureToolResult } from './toolResultBound';
 
@@ -129,8 +130,8 @@ function buildPreview(
       'even though the tool result size limit allows more — '
     : '';
   const marker = uri
-    ? `\n…\n[tool result truncated for context — ${why}the full ${totalBytes}-byte (${totalLines}-line) ` +
-      `result is stored as run resource ${uri}; call read_resource with this uri ` +
+    ? `\n…\n[tool result truncated for context — ${why}${wordsOfStoredResult(totalBytes, totalLines, uri)} ` +
+      `call read_resource with this uri ` +
       '(use max_chars and start_char to read it in parts) to read all of it]\n…\n'
     : `\n…[tool result truncated for context — ${why}${totalBytes} bytes / ${totalLines} lines dropped; ` +
       `the full result could not be stored]\n…\n`;

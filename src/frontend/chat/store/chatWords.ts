@@ -3,6 +3,7 @@ import { chatRunAfter } from '@/shared/chatRun';
 import type { AnsweredBy, ChatPageWord, ChatSetup, ChatSnapshot } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { afterFilesBack, carriesFilesOf, withChangedFiles } from '@/shared/utils/changedFilesInTalk';
+import { roomIn } from '@/shared/utils/roomInAi';
 import { endIsLoaded, keepKnownMessages, leaveEndOpen, placeMessage } from './messagePages';
 import type { ChatContent, ChatTopic } from './state';
 
@@ -58,7 +59,7 @@ export function makesAnotherChat(word: ChatWord): boolean {
 }
 
 export function contentOf(snapshot: ChatSnapshot, before: ChatContent | undefined): ChatContent {
-  const { messages, before: older, begin, after: newer, end, setup, open, run, outbox, seen, todos } = snapshot;
+  const { messages, before: older, begin, after: newer, end, setup, open, run, room, outbox, seen, todos } = snapshot;
   return withChanges({
     ...(before?.changes ? { changes: before.changes } : {}),
     setup,
@@ -72,6 +73,7 @@ export function contentOf(snapshot: ChatSnapshot, before: ChatContent | undefine
     outbox,
     ...(open ? { open: open.message } : {}),
     ...(run ? { run } : {}),
+    ...(room ? { room } : {}),
     ...(seen ? { seen } : {}),
     ...(todos ? { todos } : {}),
   }, Object.keys(untouched) as ChatTopic[]);
@@ -90,12 +92,13 @@ function withEvent(chat: ChatContent, event: ExecutionEvent): ChatContent {
       return event.discard && chat.open?.id === event.messageId ? { ...chat, open: undefined } : chat;
     case 'message': {
       const open = chat.open?.id === event.message.id ? undefined : chat.open;
+      const room = roomIn(event.message.contextUsage) ?? chat.room;
       const pages = placeMessage(chat.pages, event.message);
       return pages
-        ? { ...chat, open, pages }
+        ? { ...chat, open, room, pages }
         : endIsLoaded(chat.pages)
-          ? { ...chat, open }
-          : { ...chat, open, pages: leaveEndOpen(chat.pages), unplacedSeq: event.seq };
+          ? { ...chat, open, room }
+          : { ...chat, open, room, pages: leaveEndOpen(chat.pages), unplacedSeq: event.seq };
     }
     case 'files:changed': {
       const messages = chat.pages.flatMap(page => page.messages);

@@ -1,5 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { UndoToast } from '@/frontend/components/ui';
 import { chatWithDetails, click, doing, press } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
@@ -7,35 +6,10 @@ import { standInSetup } from '../../chat/standInServer';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
-const appsAlive = new Map<string, number>();
-let putAway: (() => Promise<void>) | undefined;
-jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
-  __esModule: true,
-  default: function AppFrame({
-    serverName, uri, visible, toolResultContent, onRegisterTeardown, onUpdateModelContext,
-  }: Pick<McpAppFrameProps, 'serverName' | 'uri' | 'visible' | 'toolResultContent' | 'onRegisterTeardown' | 'onUpdateModelContext'>) {
-    const React = jest.requireActual<typeof import('react')>('react');
-    React.useEffect(() => { appsAlive.set(serverName, (appsAlive.get(serverName) ?? 0) + 1); }, [serverName]);
-    React.useEffect(() => {
-      onRegisterTeardown?.(`${serverName}::${uri}`, async () => putAway?.());
-      return () => onRegisterTeardown?.(`${serverName}::${uri}`, null);
-    }, [onRegisterTeardown, serverName, uri]);
-    const say = () => onUpdateModelContext?.(`${serverName}::${uri}`, { content: [{ type: 'text', text: 'Three rows are marked' }] });
-    return (
-      <>
-        <p>{`${serverName} ${visible ? 'shown' : 'hidden'}`}</p>
-        <p data-testid={serverName}>{toolResultContent}</p>
-        <button onClick={say}>Mark rows</button>
-      </>
-    );
-  },
-}));
 
 let width = 1400;
 beforeEach(() => {
   width = 1400;
-  putAway = undefined;
-  appsAlive.clear();
   localStorage.clear();
   sessionStorage.clear();
   window.matchMedia = (query: string) => ({
@@ -343,110 +317,6 @@ describe('in a window at 200 %', () => {
     await click(button());
     expect(panel()!.contains(document.activeElement)).toBe(true);
     expect(document.querySelector('[inert]')).toBeNull();
-  });
-});
-
-describe('app views opened large', () => {
-  const chart = { serverName: 'Chart', uri: 'ui://one', messageId: 'one' };
-  const chatWithApps = () => {
-    const chat = openedChat();
-    for (const [id, serverName] of [['one', 'Chart'], ['two', 'Map']]) {
-      chat.server.addMessage('a', { id, role: 'tool', content: '{}', ui: { uri: `ui://${id}`, serverName } } as never);
-    }
-    return chat;
-  };
-
-  it('have a part of their own only while there are any, and none of them starts again', async () => {
-    const { show } = chatWithApps();
-    const page = await show();
-    await doing(() => page.details().open());
-    expect(screen.queryByRole('tab', { name: 'Apps' })).toBeNull();
-    await doing(() => page.details().openApp(chart));
-    expect(await screen.findByText('Chart shown')).toBeVisible();
-    await doing(() => page.details().openApp({ serverName: 'Map', uri: 'ui://two', messageId: 'two' }));
-    expect(await screen.findByText('Map shown')).toBeVisible();
-    expect(screen.getByText('Chart hidden')).not.toBeVisible();
-    await click(tab('Progress'));
-    await click(screen.getByRole('button', { name: 'Close details' }));
-    await click(button());
-    await click(tab('Apps'));
-    expect(screen.getByText('Map shown')).toBeVisible();
-    expect([...appsAlive]).toEqual([['Chart', 1], ['Map', 1]]);
-
-    const close = () => click(within(panel()!).getByRole('button', { name: 'Close this app' }));
-    await close();
-    expect(screen.getByText('Chart shown')).toBeVisible();
-    await close();
-    expect(shownTab()).toBe('Progress');
-    expect(screen.queryByRole('tab', { name: 'Apps' })).toBeNull();
-  });
-
-  it('come back after a reload, and load only when somebody looks', async () => {
-    const { show } = chatWithApps();
-    const first = await show();
-    await doing(() => first.details().openApp(chart));
-    await screen.findByText('Chart shown');
-    await click(tab('Progress'));
-    first.unmount();
-    appsAlive.clear();
-    await show();
-    expect(appsAlive.size).toBe(0);
-    await click(tab('Apps'));
-    expect(await screen.findByText('Chart shown')).toBeVisible();
-  });
-
-  it('show the newest result of the app, and what is said in them reaches the AI', async () => {
-    const { server, show } = chatWithApps();
-    const page = await show();
-    await doing(() => page.details().openApp(chart));
-    await waitFor(() => expect(screen.getByTestId('Chart').textContent).toBe('{}'));
-    await doing(() => server.addMessage('a', { id: 'three', role: 'tool', content: 'newer', ui: { uri: 'ui://two', serverName: 'Map' } } as never));
-    await doing(() => server.addMessage('a', { id: 'four', role: 'tool', content: '4 rows', ui: { uri: 'ui://one', serverName: 'Chart' } } as never));
-    expect(screen.getByTestId('Chart').textContent).toBe('4 rows');
-    expect(appsAlive.get('Chart')).toBe(1);
-    await click(screen.getByRole('button', { name: 'Mark rows' }));
-    const sent = jest.spyOn(server, 'send');
-    await doing(() => page.store.send('a', { text: 'Go on', when: 'now' }));
-    expect(sent.mock.calls[0][1].appContexts).toEqual({
-      'Chart::ui://one': { content: [{ type: 'text', text: 'Three rows are marked' }] },
-    });
-  });
-
-  it('leave the talk where the person reads, also when their message stands far away', async () => {
-    const { server, device, show } = openedChat();
-    for (let index = 0; index < 600; index += 1) {
-      const ui = { uri: 'ui://one', serverName: 'Chart' };
-      server.addMessage('a', { id: `m${index}`, ...(index === 10 ? { role: 'tool', content: '{}', ui } : {}) } as never);
-    }
-    device.places.set('a', { chat: 'a', messageId: 'm300', offset: 0 });
-    const page = await show();
-    const loaded = () => page.store.getState().chats.get('a')!.pages.flatMap(({ messages }) => messages.map(({ id }) => id));
-    await doing();
-    const read = loaded();
-    expect(read).toContain('m300');
-    await doing(() => page.details().openApp({ ...chart, messageId: 'm10' }));
-    expect(await screen.findByText('Chart shown')).toBeVisible();
-    expect(loaded()).toEqual(read);
-  });
-
-  it('get a moment to put away their work, and close also when that goes wrong', async () => {
-    const { show } = chatWithApps();
-    const page = await show();
-    await doing(() => page.details().openApp(chart));
-    await screen.findByText('Chart shown');
-    let isDone!: (error: Error) => void;
-    putAway = () => new Promise((_, reject) => { isDone = reject; });
-    await click(screen.getByRole('button', { name: 'Close this app' }));
-    expect(screen.getByText('Chart shown')).toBeVisible();
-    await doing(() => isDone(new Error('It broke')));
-    expect(screen.queryByText('Chart shown')).toBeNull();
-  });
-
-  it('say so when their message is gone', async () => {
-    const { show } = chatWithApps();
-    const page = await show();
-    await doing(() => page.details().openApp({ serverName: 'Gone', uri: 'ui://gone', messageId: 'gone' }));
-    expect(await screen.findByText('This is no longer there.')).toBeVisible();
   });
 });
 

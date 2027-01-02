@@ -649,19 +649,39 @@ describe('apps', () => {
   });
 });
 
-it('reads a chat from before the records as it was, and goes on in it', async () => {
-  await chats.saveAgent('old', 'one', 'I am old.');
-  const messages = [
-    { id: 'q', role: 'user', content: 'Then', timestamp: 1 }, { id: 'a', role: 'assistant', content: 'Now', timestamp: 2 },
-  ] as FlujoChatMessage[];
+/** As an older FLUJO left it. */
+async function saveOldChat(id: string, flowId: string, messages: Array<Partial<FlujoChatMessage>>) {
   const old = {
-    conversationId: 'before', title: 'before', flowId: 'old', status: 'completed', messages, createdAt: 1, updatedAt: 2, requireApproval: true,
+    conversationId: id, title: id, flowId, status: 'completed', messages, createdAt: 1, updatedAt: 2, requireApproval: true,
     trackingInfo: { executionId: 'run', startTime: 1, nodeExecutionTracker: [] },
   } as unknown as SharedState;
-  await appendRawForState(old, messages.map(message => ({ type: 'message', message })));
-  await persistConversationState('conversations/before' as StorageKey, old);
-  await flushConversationLog('before');
+  await appendRawForState(old, old.messages.map(message => ({ type: 'message', message })));
+  await persistConversationState(`conversations/${id}` as StorageKey, old);
+  await flushConversationLog(id);
   getConversationStates().clear();
+}
+
+it('names the steps in a chat from before the records as they are called today, and never by what nobody called them', async () => {
+  const agent = await chats.saveAgent('old-crew', 'one', 'You work together.');
+  const [start, step, finish] = agent.nodes;
+  const named = (id: string, label: string) => ({ ...step, id, data: { ...step.data, label } });
+  await flowService.saveFlow({ ...agent, nodes: [start, named(step.id, 'Writer'), named('checks', 'Checker'), finish] });
+  const written = [step.id, 'checks', 'gone'];
+  await saveOldChat('before-crew', 'old-crew', [
+    { id: 'q', role: 'user', content: 'Write', timestamp: 1 },
+    ...written.map((processNodeId, at) => ({ id: `a${at}`, role: 'assistant' as const, content: `Text ${at}`, timestamp: 2 + at, processNodeId })),
+  ]);
+  const namesNow = async () => (await chats.read('before-crew')).messages.map(({ stepName }) => stepName);
+  expect(await namesNow()).toEqual([undefined, 'Writer', 'Checker', undefined]);
+  await flowService.deleteFlow('old-crew');
+  expect(await namesNow()).toEqual([undefined, undefined, undefined, undefined]);
+});
+
+it('reads a chat from before the records as it was, and goes on in it', async () => {
+  await chats.saveAgent('old', 'one', 'I am old.');
+  await saveOldChat('before', 'old', [
+    { id: 'q', role: 'user', content: 'Then', timestamp: 1 }, { id: 'a', role: 'assistant', content: 'Now', timestamp: 2 },
+  ]);
 
   const read = await chats.read('before');
   expect(read.messages.map(({ id, content, answeredBy }) => [id, content, answeredBy])).toEqual([['q', 'Then', undefined], ['a', 'Now', undefined]]);

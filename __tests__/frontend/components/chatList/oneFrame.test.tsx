@@ -68,7 +68,7 @@ describe('one frame for all pages', () => {
     await go('/automation/triggers');
     look();
     expect([...found]).toEqual(expect.arrayContaining([
-      '/', '/flows', '/automation/triggers', '/mcp', '/models', '/fleet', '/statistics', '/settings', '/docs',
+      '/', '/flows', '/automation/triggers', '/mcp', '/dashboard', '/models', '/fleet', '/statistics', '/settings', '/docs',
     ]));
   });
 

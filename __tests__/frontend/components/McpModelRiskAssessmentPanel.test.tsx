@@ -111,7 +111,7 @@ describe('Optional configured-model MCP risk assessment', () => {
     expect(screen.getByText('The AI sees a risk of 0 out of 100. More means riskier.')).toBeInTheDocument();
     expect(screen.getByText(`Checked version: ${'a'.repeat(40)}`)).toBeInTheDocument();
     expect(screen.getByText(/Reported problems: 2 open · 8 closed · 20% open/)).toBeInTheDocument();
-    expect(screen.getByText('Source text sent: 2 files · 500 bytes')).toBeInTheDocument();
+    expect(screen.getByText('Source text sent: 2 files · 500 B')).toBeInTheDocument();
     expect(screen.getByText(/Some files were long/)).toBeInTheDocument();
     expect(screen.getByText(/FLUJO still asks you before it installs/)).toBeInTheDocument();
   });

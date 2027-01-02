@@ -4,14 +4,18 @@ import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
+import TuneRounded from '@mui/icons-material/TuneRounded';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
+import { MenuHeading } from '@/frontend/components/ui';
 import { BringInSheet } from '@/frontend/components/BringIn/BringInSheet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeyNames } from '@/frontend/hooks/useKeyNames';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { isPartOfWord } from '@/frontend/utils/keyboard';
 import { useChatStore } from '../store/react';
+import { useStartOfToday } from '../store/timeWords';
 import { FilterPanel } from './FilterPanel';
+import { sayFilter } from './filterWords';
 import type { ListView } from './listView';
 import type { ListActions } from './useListActions';
 import styles from './ListHead.module.css';
@@ -41,9 +45,27 @@ function NewChat({ newChat, onlyIcon = false }: Pick<ListHeadProps, 'newChat'> &
   );
 }
 
+/** Says by a dot that not all chats are shown, and when one points at it, which. */
+function FilterButton({ view, onOpen }: { view: ListView; onOpen: (button: HTMLElement) => void }) {
+  const i18n = useI18n();
+  const today = useStartOfToday();
+  return (
+    <button
+      type="button"
+      className={`${styles.icon} ${view.isFiltered ? styles.filtered : ''}`}
+      aria-label={i18n.t('chat.list.filter.title')}
+      title={view.isFiltered ? sayFilter(view.filter, today, i18n) : i18n.t('chat.list.filter.title')}
+      aria-haspopup="dialog"
+      onClick={event => onOpen(event.currentTarget)}
+    >
+      <TuneRounded aria-hidden />
+    </button>
+  );
+}
+
 /** New chat, the search and the menu of the list. */
 export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHeadProps) {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const { withKeys } = useKeyNames();
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
@@ -52,6 +74,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
   const search = useRef<HTMLButtonElement>(null);
   const afterPaint = useAnimationFrame();
   const isEmpty = useChatStore(state => state.list.total === 0);
+  const all = useChatStore(state => state.list.whole);
   const isTrash = view.filter.view === 'deleted';
 
   const endSearch = () => {
@@ -75,17 +98,20 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
       {view.text === undefined ? (
         <>
           <NewChat newChat={newChat} />
-          <button
-            ref={search}
-            type="button"
-            className={styles.icon}
-            aria-label={t('chat.list.search')}
-            title={withKeys(t('chat.list.search'), 'Ctrl+K')}
-            aria-keyshortcuts="Control+K"
-            onClick={() => view.setText('')}
-          >
-            <SearchRounded aria-hidden />
-          </button>
+          <div className={styles.find}>
+            <button
+              ref={search}
+              type="button"
+              className={styles.icon}
+              aria-label={t('chat.list.search')}
+              title={withKeys(t('chat.list.search'), 'Ctrl+K')}
+              aria-keyshortcuts="Control+K"
+              onClick={() => view.setText('')}
+            >
+              <SearchRounded aria-hidden />
+            </button>
+            <FilterButton view={view} onOpen={setFilterAt} />
+          </div>
         </>
       ) : (
         <div className={styles.search} role="search">
@@ -110,6 +136,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
               event.stopPropagation();
             }}
           />
+          <FilterButton view={view} onOpen={setFilterAt} />
           <button type="button" className={styles.icon} aria-label={t('chat.list.endSearch')} onClick={endSearch}>
             <CloseRounded aria-hidden />
           </button>
@@ -127,6 +154,7 @@ export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHe
         <MoreHorizRounded aria-hidden />
       </button>
       <Menu open={Boolean(menuAt)} anchorEl={menuAt} onClose={() => setMenuAt(null)}>
+        {all !== undefined && <MenuHeading>{tp('chat.list.found', all)}</MenuHeading>}
         {item(t('chat.list.menu.filter'), () => setFilterAt(menuAt))}
         {!isLookOnly && item(t('chat.list.menu.choose'), onChoose)}
         {!isLookOnly && item(t('bringIn.title'), () => setIsBringingIn(true))}

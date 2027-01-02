@@ -56,6 +56,16 @@ describe('buildSingleServerJson (#110 — copy server JSON)', () => {
     expect(parsed.mcpServers.srv.url).toBe('http://localhost:4200/mcp-proxy/srv');
   });
 
+  it('leaves room for the API token where people sign in', () => {
+    const server = { name: 'srv', transport: 'stdio', command: 'node', args: [], env: { SECRET: 'shh' }, exposeAsMcpServer: true } as unknown as MCPServerConfig;
+    for (const config of [server, undefined]) {
+      const json = buildSingleServerJson('srv', config, 'http://localhost:4200', 'claude', { workspace: 'anna', needsToken: true });
+      expect(JSON.parse(json).mcpServers.srv).toEqual({
+        type: 'http', url: 'http://localhost:4200/mcp-proxy/srv?workspace=anna', headers: { Authorization: 'Bearer YOUR_API_TOKEN' },
+      });
+    }
+  });
+
   it('falls back to the proxy-only shape when no config is supplied', () => {
     const parsed = JSON.parse(buildSingleServerJson('lonely', undefined, 'http://localhost:4200'));
     expect(parsed).toEqual({

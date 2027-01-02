@@ -1,3 +1,4 @@
+import { CLOSED_GROUPS, GROUPED_BY, NAMED_AT_MOST } from '@/frontend/chat/store/firstList';
 import { PAGE_SIZE } from '@/frontend/chat/store/pageSize';
 import { DEFAULT_LOCALE, LOCALE_STORAGE_KEY, SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 import { WORD_FILES } from '@/frontend/i18n/wordFiles';
@@ -11,8 +12,7 @@ const LANGUAGES = Object.fromEntries(
   SUPPORTED_LOCALES.map(({ code, languageTag }) => [languageOf(code), [languageTag, WORD_FILES[code]]]),
 );
 
-/** What the frame shows first, and what Start does. A chat depends on the place where the person stopped reading it. */
-const FRAME_ASKS = ['/api/workspaces', `/v1/chat/conversations/list?limit=${PAGE_SIZE}`, '/api/needs-you'];
+/** What Start asks besides the frame. A chat depends on the place where the person stopped reading it. */
 const START_ASKS = ['/api/model', '/api/flow'];
 
 const PAUSE_BEFORE_NEXT_START_MS = 3_000;
@@ -62,7 +62,17 @@ export const startScript = (mayAsk: boolean) => `
     read('localStorage', '${WORKSPACE_STORAGE_KEY}'),
     '${DEFAULT_WORKSPACE}',
   ].find(name => /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name || ''));
-  const asks = ${JSON.stringify(FRAME_ASKS)};
+  const chosen = (key, otherwise) => { try { return JSON.parse(read('localStorage', key + ':' + workspace)) ?? otherwise; } catch { return otherwise; } };
+  const closed = chosen('${CLOSED_GROUPS}', []).slice(-${NAMED_AT_MOST}).join(',');
+  const now = new Date();
+  const list = new URLSearchParams({
+    by: chosen('${GROUPED_BY}', 'day'),
+    today: [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, '0')).join('-'),
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    limit: ${PAGE_SIZE},
+    ...(closed ? { closed } : {}),
+  });
+  const asks = ['/api/workspaces', '/v1/chat/conversations/list?' + list, '/api/needs-you'];
   if (${JSON.stringify(CHAT_PAGES)}.includes(window.location.pathname) && !address.get('conversation')) asks.push(...${JSON.stringify(START_ASKS)});
   for (const path of asks) {
     ask(path + (path.includes('?') ? '&' : '?') + '${WORKSPACE_QUERY_PARAM}=' + workspace, { cache: 'no-store' });

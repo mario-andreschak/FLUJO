@@ -18,7 +18,7 @@
   { "do": "shot", "out": "meetings/over.png" },
   { "do": "aria", "out": "meetings/over.yml" },
   { "do": "goto", "route": "/meetings" },
-  { "do": "expect-text", "text": "Meetings · 1 chat", "isNotOneText": true },
+  { "do": "expect-text", "text": "Meetings · 1 of", "isNotOneText": true },
   { "do": "click", "role": "link", "name": "Which name fits a small tea shop best?" },
   { "do": "expect-text", "text": "Round 2" },
   { "do": "shot", "out": "meetings/list.png" }

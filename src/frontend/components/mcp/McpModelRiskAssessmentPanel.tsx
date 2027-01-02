@@ -9,6 +9,7 @@ import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { supportsMcpModelRiskAssessment, type McpModelRiskAssessment } from '@/shared/mcpModelRiskAssessment';
+import { formatBytes } from '@/shared/chatAttachments/formats';
 import type { Model } from '@/shared/types/model';
 import { createDraftStore } from '@/frontend/hooks/useDrafts';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
@@ -263,7 +264,7 @@ export default function McpModelRiskAssessmentPanel({ repositoryUrl, active = tr
         <Typography variant="body2">{t('mcp.modelRisk.repositorySignals', { stars: signal(source.repository.stars), forks: signal(source.repository.forks), commit: signal(source.repository.lastCommitAt) })}</Typography>
         <Typography variant="body2">{t('mcp.modelRisk.issueSignals', { open: signal(source.repository.openIssues), closed: signal(source.repository.closedIssues), ratio: source.repository.openIssueRatio === null ? unknown : `${Math.round(source.repository.openIssueRatio * 100)}%` })}</Typography>
         <Typography variant="body2">{t('mcp.modelRisk.authorSignals', { login: source.author.login, followers: signal(source.author.followers), repositories: signal(source.author.publicRepositories), age: signal(source.author.accountAgeDays) })}</Typography>
-        <Typography variant="body2">{t('mcp.modelRisk.coverage', { files: source.fileCount, bytes: source.bytes })}</Typography>
+        <Typography variant="body2">{t('mcp.modelRisk.coverage', { files: source.fileCount, size: formatBytes(source.bytes) })}</Typography>
         <Typography variant="subtitle2">{t('mcp.securityReview.limitations')}</Typography>
         <Box component="ul" sx={{ m: 0, pl: 2 }}>{source.limitations.map((item, index) => <Typography component="li" variant="body2" key={index}>{t(`mcp.modelRisk.limit.${item}`)}</Typography>)}</Box>
       </Box>}

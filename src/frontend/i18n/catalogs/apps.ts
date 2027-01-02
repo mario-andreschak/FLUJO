@@ -20,7 +20,6 @@ export const appsMessageRows = {
   'apps.sort.used': ['Most used', 'Más usadas', 'Am meisten benutzt', 'Les plus utilisées', 'Più usate', 'Mais usados', '最常使用'],
   'apps.view.here': ['On the computer of FLUJO', 'En el equipo de FLUJO', 'Auf dem Rechner von FLUJO', 'Sur l’ordinateur de FLUJO', 'Sul computer di FLUJO', 'No computador do FLUJO', '在 FLUJO 所在的电脑上'],
   'apps.view.elsewhere': ['Somewhere else', 'En otro lugar', 'Woanders', 'Ailleurs', 'Altrove', 'Em outro lugar', '在其他地方'],
-  'apps.view.open': ['Open it', 'Abrir', 'Öffnen', 'Ouvrir', 'Apri', 'Abrir', '打开'],
   'apps.group.trouble': ['Needs you', 'Te necesita', 'Braucht dich', 'A besoin de vous', 'Ha bisogno di te', 'Precisa de você', '需要你处理'],
   'apps.group.on': ['On', 'Activadas', 'An', 'Activées', 'Attive', 'Ligados', '已开启'],
   'apps.group.off': ['Off', 'Desactivadas', 'Aus', 'Désactivées', 'Disattivate', 'Desligados', '已关闭'],
@@ -244,6 +243,7 @@ export const appsMessageRows = {
   'apps.others.about': ['For example Claude Desktop or Cursor, at an address of FLUJO.', 'Por ejemplo Claude Desktop o Cursor, en una dirección de FLUJO.', 'Zum Beispiel Claude Desktop oder Cursor, unter einer Adresse von FLUJO.', 'Par exemple Claude Desktop ou Cursor, à une adresse de FLUJO.', 'Per esempio Claude Desktop o Cursor, a un indirizzo di FLUJO.', 'Por exemplo Claude Desktop ou Cursor, em um endereço do FLUJO.', '例如 Claude Desktop 或 Cursor，通过 FLUJO 的地址使用。'],
   'apps.others.copyAddress': ['Copy the address', 'Copiar la dirección', 'Adresse kopieren', 'Copier l’adresse', 'Copia l’indirizzo', 'Copiar o endereço', '复制地址'],
   'apps.others.copyJson': ['Copy as JSON', 'Copiar como JSON', 'Als JSON kopieren', 'Copier en JSON', 'Copia come JSON', 'Copiar como JSON', '复制为 JSON'],
+  'apps.others.token': ['People sign in to this FLUJO, so the program also needs one of your API tokens. In the JSON it goes in place of YOUR_API_TOKEN.', 'En este FLUJO las personas inician sesión, así que el programa necesita también uno de tus tokens de API. En el JSON va en lugar de YOUR_API_TOKEN.', 'Bei diesem FLUJO melden sich Personen an, deshalb braucht das Programm auch eines deiner API-Token. Im JSON steht es anstelle von YOUR_API_TOKEN.', 'Sur ce FLUJO, chacun se connecte : le programme a donc aussi besoin d’un de vos jetons d’API. Dans le JSON, il remplace YOUR_API_TOKEN.', 'In questo FLUJO le persone accedono, quindi al programma serve anche uno dei tuoi token API. Nel JSON va al posto di YOUR_API_TOKEN.', 'Neste FLUJO as pessoas entram com login, então o programa também precisa de um dos seus tokens de API. No JSON ele fica no lugar de YOUR_API_TOKEN.', '此 FLUJO 需要登录，因此该程序还需要你的一个 API 令牌。在 JSON 中用它替换 YOUR_API_TOKEN。'],
   'apps.copy': ['Copy', 'Copiar', 'Kopieren', 'Copier', 'Copia', 'Copiar', '复制'],
   'apps.copied': ['Copied', 'Copiado', 'Kopiert', 'Copié', 'Copiato', 'Copiado', '已复制'],
 

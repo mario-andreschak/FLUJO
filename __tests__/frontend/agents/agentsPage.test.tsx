@@ -271,6 +271,16 @@ describe('the list', () => {
     expect(screen.queryByRole('heading', { name: 'Used by' })).not.toBeInTheDocument();
   });
 
+  it('leads to the page with all agents with memory as soon as there is one', async () => {
+    renderAgents({ agents: [report()] });
+    await screen.findByRole('button', { name: 'New agent' });
+    expect(screen.queryByRole('link', { name: 'All agents with memory' })).not.toBeInTheDocument();
+    cleanup();
+    mockWithMemory = [{ id: 'mina', name: 'Mina', mission: 'Remembers', status: 'up-next', updatedAt: 1 }];
+    renderAgents({ agents: [report()] });
+    expect(await screen.findByRole('link', { name: 'All agents with memory' })).toHaveAttribute('href', expect.stringMatching(/^\/personas\b/));
+  });
+
   it('has a way to all tests', async () => {
     renderAgents({ agents: [report()] });
     click(await screen.findByRole('button', { name: 'More for this list' }));

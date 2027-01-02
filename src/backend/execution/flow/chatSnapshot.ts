@@ -1,9 +1,10 @@
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import { bringToMemberChat } from '@/backend/services/ultrateam/chatTeams';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { isUnread, sourceOf, type ChatSnapshot, type ConversationListItem, type MessagePage, type SeenMessage } from '@/shared/types/chatPage';
+import { isUnread, sourceOf, type ChatSnapshot, type ConversationListItem, type MessagePage, type RoomInAi, type SeenMessage } from '@/shared/types/chatPage';
 import { belongsToTalk, isFromPerson } from '@/shared/utils/talkTurns';
 import { createLogger } from '@/utils/logger';
+import { roomIn } from '@/shared/utils/roomInAi';
 import type { FollowedEvent } from './chatNews';
 import { openOutbox, outboxEntries } from './chatOutbox';
 import { inOutboxLane } from './chatOutboxStore';
@@ -12,6 +13,7 @@ import { ChatInOtherWorkspaceError, ChatRequestError } from './chatRequestError'
 import { setupOfChat } from './chatSetup/setupOfChat';
 import { noteSetup } from './chatSetup/tellSetup';
 import { chatRunOf } from './chatWork';
+import { buildContextInfo } from './conversationContextInfo';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import {
   ConversationMessageNotFoundError, savedConversationMessages, savedMessageBytes, type ConversationMessagePage, type ConversationMessagePageQuery,
@@ -125,6 +127,12 @@ async function lastSeen(
   return undefined;
 }
 
+/** A page further up does not say it, the end of the talk does. */
+async function roomOf(chat: string, page: ConversationPage): Promise<RoomInAi | undefined> {
+  const { contextUsage, state } = (page.hasMoreAfter ? await readConversationPage(chat, { limit: 1 }) : undefined) ?? page;
+  return contextUsage && roomIn(await buildContextInfo({ ...state, messages: [contextUsage] }));
+}
+
 /** Whoever opens a chat may write in it next. All of it is read meanwhile, so that message goes out at once. */
 function getReadyForMessage(chat: string, { live, state }: ConversationPage): void {
   if (live || !canBeGivenBack(state) || !hasRoomToReadAhead(savedMessageBytes(state))) return;
@@ -156,11 +164,14 @@ export async function readChatSnapshot(
       const matters = await followMatters({ personas, machines: false }, chat);
       const marks = await loadConversationMarks();
       const seen = await lastSeen(chat, page.state, rowMaker(await visibleChats(chat, personas), marks)(chat), signedInPerson(marks));
+      const roomBefore = await roomOf(chat, page);
       const chats = await visibleChats(chat, personas);
       if (news.some(isRewrite)) continue;
       const open = getConversationStates().get(chat)?.openMessage;
       const run = chatRunOf(chat) ?? heldRunOf(page.state as SharedState);
       const todos = news.flatMap(event => event.type === 'todo:update' && !event.depth ? [event.todos] : []).at(-1) ?? page.state.todos;
+      const room = news.map(event => event.type === 'message' && !event.depth ? roomIn(event.message.contextUsage) : undefined)
+        .findLast(said => said !== undefined) ?? roomBefore;
       const talk = messagePageOf(page);
       getReadyForMessage(chat, page);
       return {
@@ -171,6 +182,7 @@ export async function readChatSnapshot(
         setup: news.findLast(event => event.type === 'setup')?.setup ?? setup,
         ...(open ? { open: { message: open } } : {}),
         ...(run ? { run } : {}),
+        ...(room ? { room } : {}),
         outbox: outboxEntries(chat),
         matters: matters.of(chat),
         ...(todos?.length ? { todos } : {}),

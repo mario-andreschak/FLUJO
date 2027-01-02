@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ChatBubbleOutlineRounded from '@mui/icons-material/ChatBubbleOutlineRounded';
+import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import BuildOutlined from '@mui/icons-material/BuildOutlined';
 import DataObjectRounded from '@mui/icons-material/DataObjectRounded';
 import DescriptionOutlined from '@mui/icons-material/DescriptionOutlined';
@@ -18,6 +19,7 @@ import type { Skill } from './useSkills';
 
 const kinds: Record<Mentionable['kind'], { group?: TranslationKey; icon: ReactNode }> = {
   agent: { group: 'chat.box.agents', icon: <PersonOutlineRounded fontSize="small" /> },
+  step: { group: 'chat.box.steps', icon: <AccountTreeOutlined fontSize="small" /> },
   app: { group: 'chat.box.apps', icon: <ExtensionOutlined fontSize="small" /> },
   tool: { icon: <BuildOutlined fontSize="small" /> },
   resource: { icon: <DescriptionOutlined fontSize="small" /> },
@@ -30,6 +32,8 @@ interface Options {
   search: Search | undefined;
   chatId: string | undefined;
   folder: string | undefined;
+  /** The agent that answers, when it is one. */
+  agent: string | undefined;
   commands: Commands;
   skills: readonly Skill[];
   onCommand: (command: SlashCommandSpec, search: Search) => void;
@@ -44,7 +48,7 @@ const placeOf = ({ sign, start }: Search) => `${sign}${start}`;
  * The list for the command or the name that is being typed. It is open while it has something to offer, or looks for a
  * single word. Closed by hand, it stays closed until the cursor leaves.
  */
-export function useSuggestions({ search, chatId, folder, commands, skills, onCommand, onSkill, onMention, onChooseFolder }: Options) {
+export function useSuggestions({ search, chatId, folder, agent, commands, skills, onCommand, onSkill, onMention, onChooseFolder }: Options) {
   const { t } = useI18n();
   const [closed, setClosed] = useState<string>();
   const place = search && placeOf(search);
@@ -55,7 +59,7 @@ export function useSuggestions({ search, chatId, folder, commands, skills, onCom
   useEffect(() => {
     if (wantsCommand) loadCommands();
   }, [wantsCommand, loadCommands]);
-  const { items, isSearching } = useMentions(wanted?.sign === '@' ? wanted : undefined, { chatId, folder });
+  const { items, isSearching } = useMentions(wanted?.sign === '@' ? wanted : undefined, { chatId, folder, agent });
 
   const commandsFor = (given: Search): Option[] => [
     ...filterSlashCommands(commands.commands, given.query, command => describeSlashCommand(command, t)).map((command): Option => ({

@@ -1,6 +1,8 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { mcpService } from '@/frontend/services/mcp';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { needsRightText, type AppForPeople } from '@/shared/types/mcp/appUse';
 import { valueWaitsText } from '@/shared/types/valuePlaces';
 import { app } from './app';
@@ -81,5 +83,27 @@ describe('who may use an app', () => {
     fireEvent.click(within(question).getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(screen.queryByText(/Cleo wanted to use/)).toBeNull());
     expect(answer).toHaveBeenCalledWith('bash', 'seen');
+  });
+});
+
+describe('a program outside FLUJO', () => {
+  const offer = async () => {
+    openPage({}, { exposeAsMcpServer: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Others may use it' }));
+    await screen.findByRole('button', { name: 'Copy the address' });
+  };
+
+  it('needs nothing but the address where nobody signs in', async () => {
+    await offer();
+    expect(screen.queryByRole('link', { name: 'Your API tokens' })).toBeNull();
+  });
+
+  it('also needs a token where people sign in, and the page leads to them', async () => {
+    const before = knownWorkspaces.get();
+    await offer();
+    act(() => knownWorkspaces.set([{ name: getSelectedWorkspace(), color: '#6656E8', isDefault: false, roots: [], may: ['read', 'edit', 'run'] }]));
+    expect(screen.getByText(/the program also needs one of your API tokens/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Your API tokens' })).toHaveAttribute('href', expect.stringContaining('/settings?section=users&open=tokens'));
+    act(() => knownWorkspaces.set(before));
   });
 });

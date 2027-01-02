@@ -77,7 +77,7 @@ export const goal = (id: string, state: NonNullable<PersonaWorkItem['goal']>['st
   title: `Goal ${id}`,
   goal: {
     state, successCriteria: 'All mails answered', completionPolicy: 'success_criteria', continuationIntervalMs: 900_000,
-    maxConsecutiveFailures: 3, maxRoundsPerDay: 48, rounds: 2, consecutiveFailures: 0, dailyWindowStartedAt: 1, roundsInWindow: 1,
+    maxConsecutiveFailures: 3, maxRoundsPerDay: 48, rounds: 2, consecutiveFailures: 0, dailyWindowStartedAt: Date.now(), roundsInWindow: 1,
   },
   ...part,
 });
@@ -120,6 +120,7 @@ export function agentDetail({ persona, tasks = [], presentation, detail }: Agent
       reconciliation: { attempted: false, changed: false, remainingStuck: false },
     },
     presentation: { tasks, current: null, queuedInputCount: 0, ...presentation },
+    asks: [],
     ...detail,
   } as PersonaDetail;
 }

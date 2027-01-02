@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useEffectEvent, type ReactNode } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useEffectEvent, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import { useMyPeopleNews } from '@/frontend/access/PeopleNews';
 import { useGuideTarget } from '@/frontend/components/Tour/useGuideTarget';
 import { AppFrame, useFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { PAGES_AHEAD } from '@/frontend/components/ui/places';
 import { useOnTheWay } from '@/frontend/hooks/useOnTheWay';
+import { useOpenChat } from '@/frontend/hooks/useOpenChat';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import { usePagesAhead } from '@/frontend/hooks/usePagesAhead';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
@@ -31,18 +32,18 @@ export interface ChatFrameProps {
 const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { message });
 
 /** A link to a part of the chats shows them in the list, and the list, wherever it is. */
-function PartOfLink({ setFilter, showNeedsYou }: Pick<ListView, 'setFilter' | 'showNeedsYou'>) {
+function PartOfLink({ visit, showNeedsYou }: Pick<ListView, 'visit' | 'showNeedsYou'>) {
   const frame = useFrame();
   const search = useSearchOf(...CHAT_PAGES);
   const show = useEffectEvent(() => {
     const part = listOfLink(search);
     const news = newsOfLink(search);
     if (!part && !news) return;
-    if (news) setFilter(news);
-    else if (part === 'meetings') setFilter({ source: 'meeting' });
-    else if (part === 'answers') setFilter({ source: 'schedule' });
-    else if (part === 'working') setFilter({ state: 'working' });
-    else if (part === 'connected') setFilter({ only: 'with-helpers' });
+    if (news) visit(news);
+    else if (part === 'meetings') visit({ source: 'meeting' });
+    else if (part === 'answers') visit({ source: 'schedule' });
+    else if (part === 'working') visit({ state: 'working' });
+    else if (part === 'connected') visit({ only: 'with-helpers' });
     else if (part) showNeedsYou(part);
     if (frame?.column === 'narrow') frame.setNarrow(false);
     if (frame?.column === 'away') frame.openColumn();
@@ -80,7 +81,7 @@ function ColumnForGuide({ text, setText }: Pick<ListView, 'text' | 'setText'>) {
 
 /** The frame inside of a `ChatStoreProvider`. */
 export function FrameWithChats({ above, below, children }: ChatFrameProps) {
-  const router = useRouter();
+  const open = useOpenChat();
   const pathname = usePathname();
   const openedChat = useOpenedChatId();
   const chatToMark = useOnTheWay(openedChat, chatOfAddress);
@@ -92,18 +93,11 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   useAway();
   useEffect(() => rememberPage(pathname), [pathname]);
 
-  const open = useCallback((chatId?: string, message?: string) => {
-    const address = addressOf(chatId, message);
-    const here = window.location;
-    if (!isChatPage(here.pathname)) router.push(address);
-    else if (`${here.pathname}${here.search}` !== address) writeAddress('pushState', address);
-  }, [router]);
-
   return (
     <AppFrame
       waiting={waiting}
       isWorld={pathname === WORLD}
-      notices={<><Undos /><PartOfLink setFilter={view.setFilter} showNeedsYou={view.showNeedsYou} /><PagesAhead /></>}
+      notices={<><Undos /><PartOfLink visit={view.visit} showNeedsYou={view.showNeedsYou} /><PagesAhead /></>}
       above={above}
       below={below}
       column={<ChatColumn view={view} people={people} openedChat={entryToMark} addressOf={addressOf} onOpen={open} />}

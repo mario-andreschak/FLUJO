@@ -47,7 +47,6 @@ export const SlotCard = memo(function SlotCard({ slot, chatId, openedAt, onShow 
         message={slot.message}
         step={slot.step}
         isNew={slot.message.timestamp > openedAt}
-        onShow={onShow}
       />
     );
   }

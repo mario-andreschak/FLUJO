@@ -280,6 +280,38 @@ describe('the pages', () => {
     expect(first.rows.map(chatGroupOf)).toEqual(['pinned', 'others', 'others', 'others']);
   });
 
+  it('by headings count every chat in the time zone of the person, and give only what is asked for', async () => {
+    const at = (day: string) => Date.parse(`2026-${day}:00Z`);
+    for (const [id, day] of [['a', '12-31T09:00'], ['b', '12-30T23:30'], ['c', '12-30T12:00'], ['d', '11-05T12:00'], ['e', '11-04T12:00'], ['f', '11-03T12:00']] as const) {
+      await saveChat(server, id, { updatedAt: at(day), lastUserMessageAt: at(day) });
+    }
+    await saveChat(server, 'asks', { updatedAt: at('01-01T12:00'), status: 'awaiting_tool_approval', pendingToolCalls: [{ id: 'c', type: 'function', function: { name: 'mail', arguments: '{}' } }] });
+    const ask = async (more: string) => {
+      const { query, ...page } = server.list.chatListQueryOfUrl(new URLSearchParams(`by=day&today=2026-12-31&zone=Europe/Berlin&${more}`));
+      const { groups, sections, read, rows, total } = await server.list.readChatList(query, page, true);
+      return {
+        needsYou: groups.needsYou.map(({ id }) => id), sections: sections!.map(({ key, count }) => `${key}: ${count}`), rows: rows.map(({ id }) => id).join(''), total,
+        read: read!.map(({ key, rows: count, end }) => `${key}: ${count}${end ? ` and more behind ${end.id}` : ''}`),
+      };
+    };
+    const known = { needsYou: ['asks'], sections: ['today: 2', 'yesterday: 1', 'month 2026-11: 3'], total: 7 };
+    expect(await ask('limit=4')).toEqual({ ...known, rows: 'abcd', read: ['today: 2', 'yesterday: 1', 'month 2026-11: 1 and more behind d'] });
+    expect(await ask('limit=2&closed=today,yesterday')).toEqual({ ...known, rows: 'de', read: ['month 2026-11: 2 and more behind e'] });
+    expect(await ask(`limit=2&section=month 2026-11&after=${at('11-05T12:00')} d`)).toEqual({ ...known, rows: 'ef', read: ['month 2026-11: 2'] });
+    expect(await ask('limit=3&section=today')).toEqual({ ...known, rows: 'abc', read: ['today: 2', 'yesterday: 1'] });
+    expect(await ask('limit=1&again=month 2026-11:2')).toEqual({ ...known, rows: 'ade', read: ['today: 1 and more behind a', 'month 2026-11: 2 and more behind e'] });
+    expect(await ask('limit=0')).toEqual({ ...known, rows: '', read: [] });
+    expect(await ask('limit=3&section=gone')).toEqual({ ...known, rows: '', read: [] });
+  });
+
+  it('by headings refuse what does not fit, but not a time zone only the browser knows', () => {
+    const read = (address: string) => server.list.chatListQueryOfUrl(new URLSearchParams(address));
+    for (const wrong of ['by=size', 'by=day&today=soon', 'by=day&section=a;b', 'by=day&after=x', 'by=day&again=today', 'by=day&closed=', 'limit=0']) {
+      expect(() => read(wrong)).toThrow(server.list.ChatListQueryError);
+    }
+    expect(read('by=day&zone=Moon/Crater&q=word')).toMatchObject({ query: { q: 'word' }, grouping: { by: 'day' } });
+  });
+
   it('refuse a place they do not know', async () => {
     await expect(server.list.readChatList({}, { limit: 1, cursor: 'nonsense' }, true)).rejects.toThrow(server.list.ChatListQueryError);
   });

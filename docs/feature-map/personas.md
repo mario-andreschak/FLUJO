@@ -2,10 +2,14 @@
 
 Routes: `/personas`, `/personas/[personaId]`
 
-An agent with memory stays: it remembers what matters, keeps a list of tasks and can be given a goal that it works on by itself, also after a restart, while FLUJO is running. It stands in the list of [Agents](agents.md) with the words "with memory"; beside the list stands what it is for, what it does now and what needs the user. Its own page has five parts: "Overview", "Setup", "Memory", "Tasks" and "History". Everything on that page saves by itself, and what is removed can be brought back.
+An agent with memory stays: it remembers what matters, keeps a list of tasks and can be given a goal that it works on by itself, also after a restart, while FLUJO is running. `/personas` shows all of them as cards: who needs the user, who is at work on what, what comes next and what got done. Each also stands in the list of [Agents](agents.md) with the words "with memory". Its own page has five parts: "Overview", "Setup", "Memory", "Tasks" and "History". Everything on that page saves by itself, and what is removed can be brought back.
 
 ## Sub-features
 
+- `personas-all`: "Agents with memory" (`/personas`), over the whole width, with "Agents" as the way back, "Search agents" (name, what it is for, folder) and "New agent with memory". Under it "All", "Need you", "At work", "Resting" and "Paused" with their numbers; a click shows only those, and none that is zero stands there. Who needs the user stands first, and within a group the ones with a star, then who did something last. The cards follow each other without a gap; the name of a group stands above its first card. The choice and the words stand in the address (`show`, `search`). 24 cards stand there at first, more come while scrolling or with "Show more". No card changes its place while the pointer or the keyboard is on one.
+- `personas-card`: from top to bottom, each part only when there is something: the name (a link to its page), template and state ("Asks you something", "Does not get any further", "Working", "Resting", "Paused", "Turned off"); what it is for; "Needs you" with the questions, approvals and forms of its chats to be answered right there, work that is stuck with "Go on", and the notes to look at; "Now" with "Pause"; "Next" with what starts by itself and the tasks that wait or are paused ("Go on"); "Goals" with how often it worked today; "Done lately"; the numbers of its notes, apps and abilities; its AI with what is left of the plan, which opens on a click. "Chat", "Give a task" (opens "Task for <name>", and the task starts at once) and "More for <name>" with a goal, pause, meeting, improve, star, folder, copy, file and delete.
+- `personas-all-nobody`: without any agent with memory the page says what one is and offers "Personal assistant", "Project keeper" and "Learning partner" with "Make this one", and "Make your own".
+- `personas-all-unfinished`: an agent nobody finished stands at the end of the first group with the time, "Go on making it" and "Discard" (with "Undo"). One whose files cannot be read says "This agent cannot be read right now." with "Try again"; the others stay.
 - `personas-list`: "Agents" shows agents with memory among the others; "With memory" beside "Search" shows only them. The details have the main button "Chat" (or "Turn on"), "Open" to its page, "More for <name>", and what "Overview" of its page shows. "More for this list" → "Recently deleted" lists deleted ones with "Restore".
 - `personas-create`: "New agent" → "An agent with memory" asks for "Name", "What is it there for?" and the template it "Starts from"; the template brings its apps. "Create" opens its page. Without an AI, "Connect an AI" stands in the same place and goes on after it. Everything else is set on its page. "AI model" shows the one of the template; another one is given to all its steps.
 - `personas-drafts`: what was typed for an agent nobody finished is kept by itself, also when the sheet or the browser is closed. The list says "not finished" for it and offers "Go on" and "Delete".
@@ -25,14 +29,16 @@ An agent with memory stays: it remembers what matters, keeps a list of tasks and
 
 ## How to get to it (user POV)
 
-- Choose "Agents" in the left column, then "With memory" beside "Search".
-- Open `http://127.0.0.1:<port>/flows?show=memory` (`/personas` leads there), or `/personas/<id>?area=tasks` to land on one part (`area` is one of `overview`, `setup`, `memory`, `tasks`, `history`). `section` leads further: `abilities`, `apps` or `suggestions` in the setup, `chats` in the history, a note id in the memory, a task id in the tasks. The old areas `behaviors`, `apps`, `conversations`, `improvements` and `settings` lead to their new places.
+- Open `http://127.0.0.1:<port>/personas`, choose "Keep an agent with memory" on Help, or type "agents with memory", "team" or "colleagues" into the quick search (Ctrl+K).
+- Choose "Agents" in the left column, then "With memory" beside "Search" for the list.
+- Open `http://127.0.0.1:<port>/flows?show=memory`, or `/personas/<id>?area=tasks` to land on one part (`area` is one of `overview`, `setup`, `memory`, `tasks`, `history`). `section` leads further: `abilities`, `apps` or `suggestions` in the setup, `chats` in the history, a note id in the memory, a task id in the tasks. The old areas `behaviors`, `apps`, `conversations`, `improvements` and `settings` lead to their new places.
 
 ## Driving it with flujo-drive
 
 Preconditions: a throwaway instance from the verify-flujo skill with a working AI under AI models. Without a template of your own, the first agent starts from "Helper", which is saved with it.
 
-- **Open the list**: `node scripts/flujo-drive.mjs open /personas` → "Agents" with "With memory" chosen; on a fresh instance "No agent with memory yet."
+- **See all of them**: `node scripts/flujo-drive.mjs open /personas` → "Agents with memory"; on a fresh instance "No agent with memory yet." and three examples.
+- **Open the list**: `node scripts/flujo-drive.mjs open "/flows?show=memory"` → "Agents" with "With memory" chosen.
 - **Start one**: `node scripts/flujo-drive.mjs open "/flows?new=memory"` → "New agent" with "Name", "What is it there for?" and "Starts from".
 - **Make one, leave it unfinished first** (needs the stand-in model): `node scripts/flujo-drive.mjs steps "/flows?new=memory" --file docs/feature-map/steps/personas-create.json` types a name, closes the sheet, finds it as "not finished", goes on and makes it → its page opens on "Overview".
 - **Look at one part**: `node scripts/flujo-drive.mjs click /personas/<id> --role tab --name "Tasks" --then-aria personas-tasks.aria.txt` → "Goals" and "Tasks" with "New task".

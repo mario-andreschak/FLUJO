@@ -83,6 +83,18 @@ describe('the chat list', () => {
     expect(page.state().rows.get(inNextPage)?.title).toBe('Newest word');
   });
 
+  it('rests when chats change that stand below what is loaded', async () => {
+    const server = new StandInServer();
+    server.addChats(300);
+    const page = await openWindow(server);
+    const { order } = page.state().list;
+    const asked = page.network.count('list');
+    for (let index = 200; index < 250; index += 1) server.changeRow(`chat-${index}`, { title: `Chat ${index}, at work` });
+    await settle(aWhile);
+    expect(page.state().list.order).toBe(order);
+    expect(page.network.count('list')).toBeLessThanOrEqual(asked + 1);
+  });
+
   it('asks once for a page that is asked for twice', async () => {
     const server = new StandInServer();
     server.addChats(150);
@@ -114,7 +126,7 @@ describe('the chat list', () => {
     const server = new StandInServer();
     server.addChats(1_000);
     const page = await openWindow(server);
-    await page.store.showAll();
+    while (page.state().list.more) await page.store.showMore();
     expect(page.state().list.order).toEqual(server.wholeList());
     expect(page.network.count('list')).toBe(6);
   });

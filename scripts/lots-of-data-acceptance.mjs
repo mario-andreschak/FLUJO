@@ -290,7 +290,7 @@ function chatSteps(seeded, baseUrl) {
       await more.click();
       const asked = Date.now();
       await page.getByRole('menuitem', { name: 'All meetings' }).click();
-      const found = page.getByText(/^Meetings · [\d,]+ chats/);
+      const found = page.getByText(/^Meetings · [\d,]+ of [\d,]+ chats/);
       await found.waitFor({ timeout: PATIENCE_MS });
       return { reached: true, waitMs: Date.now() - asked, note: await found.innerText() };
     } },

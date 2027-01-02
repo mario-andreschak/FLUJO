@@ -51,7 +51,6 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  padding: var(--global-mcp-dock-top) var(--global-mcp-dock-right) var(--global-mcp-dock-bottom) var(--global-mcp-dock-left);
 }
 
 .strip {
@@ -66,13 +65,13 @@
 }
 
 .strip[data-at="top"] {
-  top: var(--global-mcp-dock-top);
+  top: 0;
   max-height: 50dvh;
   overflow-y: auto;
 }
 
 .strip[data-at="bottom"] {
-  bottom: var(--global-mcp-dock-bottom);
+  bottom: 0;
 }
 
 .menuRow {

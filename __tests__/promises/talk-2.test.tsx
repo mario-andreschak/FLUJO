@@ -2578,8 +2578,8 @@ return scan;`,
         await flujo.ai.goOn('Audit modules in parallel', 'Started Module Audit.');
 
         await until(
-          () => /1 helper at work|helpers at work/i.test(document.body.textContent ?? ''),
-          'helpers at work bar shown above message box',
+          () => screen.queryByRole('group', { name: 'Module Audit · 0 of 1 done' }) !== null,
+          'the workflow in the line above the message box',
         );
         const showHelpersBtn = await untilFound(
           () => document.querySelector<HTMLButtonElement>(`[data-chat="${chat}"] [data-part="helpers"]`),

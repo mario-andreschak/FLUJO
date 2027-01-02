@@ -76,7 +76,7 @@ async function ensureSurfaceReady(page: Page, address: string): Promise<void> {
     ).toBeVisible({ timeout: 20_000 });
     return;
   }
-  if (address.startsWith('/personas/')) {
+  if (address.startsWith('/personas')) {
     await expect(
       page.locator('main button:not(:disabled):visible, main input:not(:disabled):visible, [role="dialog"] button:visible').first(),
     ).toBeVisible({ timeout: 20_000 });
@@ -104,6 +104,21 @@ async function openColumnIfNarrow(page: Page): Promise<void> {
   await expect(page.locator('[data-chat]:visible').first()).toBeVisible({ timeout: 15_000 });
 }
 
+/** Another place begins without what was pressed on the last one: which groups of the chats are closed, what they are filtered by. */
+async function forgetOnDevice(page: Page, parts: readonly string[]): Promise<void> {
+  await page
+    .evaluate(names => {
+      for (const key of Object.keys(localStorage)) if (names.some(name => key.includes(name))) localStorage.removeItem(key);
+    }, parts)
+    .catch(() => undefined);
+}
+
+async function openChats(page: Page, baseURL: string): Promise<void> {
+  await forgetOnDevice(page, ['chat-list']);
+  await page.goto(`${baseURL}/chat`, { waitUntil: 'domcontentloaded' });
+  await openColumnIfNarrow(page);
+}
+
 function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWalkOptions>> {
   const goTo = (address: string): ((page: Page) => Promise<void>) => async (page: Page) => {
     if (address === '/' && page.url().startsWith(flujo.baseURL)) {
@@ -111,13 +126,9 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
         .evaluate(() => {
           localStorage.removeItem('flujo-ui:workspace');
           sessionStorage.removeItem('flujo-ui:tab-workspace');
-          for (const key of Object.keys(localStorage)) {
-            if (key.includes('narrow') || key.includes('column') || key.includes('rail')) {
-              localStorage.removeItem(key);
-            }
-          }
         })
         .catch(() => undefined);
+      await forgetOnDevice(page, ['narrow', 'column', 'rail', 'chat-list']);
     }
     await page.goto(flujo.baseURL + address, { waitUntil: 'domcontentloaded' });
     await ensureSurfaceReady(page, address);
@@ -225,8 +236,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       },
       '/chat (recently deleted)': {
         open: async page => {
-          await page.goto(`${flujo.baseURL}/chat`, { waitUntil: 'domcontentloaded' });
-          await openColumnIfNarrow(page);
+          await openChats(page, flujo.baseURL);
           await page.getByRole('button', { name: 'More for the chat list' }).click();
           await page.getByRole('menuitem', { name: 'Deleted chats' }).click();
           await expect(page.getByRole('menu')).toBeHidden();
@@ -238,8 +248,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       },
       '/chat (folders filter)': {
         open: async page => {
-          await page.goto(`${flujo.baseURL}/chat`, { waitUntil: 'domcontentloaded' });
-          await openColumnIfNarrow(page);
+          await openChats(page, flujo.baseURL);
           await page.getByRole('button', { name: 'More for the chat list' }).click();
           await page.getByRole('menuitem', { name: 'Filter and group…' }).click();
           await expect(page.getByRole('menu')).toBeHidden();
@@ -264,6 +273,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
         within: '[role="dialog"], main',
         unfoldSelector: '[role="dialog"], main',
       },
+      '/personas': { open: goTo('/personas') },
       [`/personas/${flujo.personaId}`]: { open: goTo(`/personas/${flujo.personaId}`) },
       '/roles': {
         open: async page => {
@@ -336,6 +346,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       },
       '/statistics/all': { open: goTo('/statistics/all') },
       '/statistics': { open: goTo('/statistics') },
+      '/dashboard': { open: goTo('/dashboard') },
       '/automation/triggers?automation=news': {
         open: goTo('/automation/triggers?automation=news'),
       },

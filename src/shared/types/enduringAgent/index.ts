@@ -6,3 +6,4 @@ export * from './settings';
 export * from './personaCapabilityManifest';
 export * from './personaMemoryGateway';
 export * from './versions';
+export * from './personaOverview';

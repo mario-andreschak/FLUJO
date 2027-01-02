@@ -2,12 +2,13 @@ import memoize from 'lodash/memoize';
 import once from 'lodash/once';
 import { v4 as uuid } from 'uuid';
 import type {
-  AgentState, AskedForOpinion, ChatPageApi, MeetingWish, OpinionAction, RestoreMode, RevertPreview, WorkflowAction,
+  AgentState, AskedForOpinion, BranchHalf, ChatPageApi, MeetingWish, OpinionAction, RestoreMode, RevertPreview, WorkflowAction,
 } from '@/frontend/chat/api';
 import { mcpService } from '@/frontend/services/mcp';
 import { getConversationMcpSkills, recordConversationMcpSkill } from '@/frontend/services/mcp/skillSessionStore';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { ChatGoalAction } from '@/shared/types/chatGoal';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
 import type { createActions } from './actions';
 import { detailOf, isRefusal, problemOf, statusOf, type Asking, type Waiting } from './asking';
@@ -188,12 +189,12 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     async branchChat(
       chatId: string,
       messageId: string,
-      { answerer, ...waiting }: Waiting & { answerer?: ChatSetup['answerer'] } = {},
+      { answerer, half, ...waiting }: Waiting & { answerer?: ChatSetup['answerer']; half?: BranchHalf } = {},
     ) {
       await workBefore(chatId);
       const setup = core.server.content(chatId)?.setup;
       const id = uuid();
-      const branch = await asking.until(() => api.branchChat(chatId, messageId, id), { isFinal: isRefusal, ...waiting });
+      const branch = await asking.until(() => api.branchChat(chatId, messageId, id, half), { isFinal: isRefusal, ...waiting });
       if (waiting.signal?.aborted) void actions.deleteChats([branch]);
       waiting.signal?.throwIfAborted();
       if (setup && answerer) void actions.changeSetup(branch, { ...setup, answerer }, OTHER_NOT_TAKEN);
@@ -257,6 +258,10 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       await api.actOnSecondOpinion(id, action);
       await work.look(chatId, 'opinions');
     },
+    async actOnGoal(chatId: string, action: ChatGoalAction) {
+      await api.actOnGoal(chatId, action);
+      await work.look(chatId, 'goal');
+    },
     async actOnWorkflow(chatId: string, runId: string, action: WorkflowAction) {
       await api.actOnWorkflow(chatId, runId, action);
       await work.look(chatId, 'workflows');
@@ -282,6 +287,13 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
         },
       };
       undos.offer(stopped);
+    },
+    async letHelpersGoOn(chatId: string, which: 'this' | 'all') {
+      try {
+        await api.letHelpersGoOn(chatId, which);
+      } finally {
+        await work.look(chatId, 'stuckHelpers');
+      }
     },
     async goOnWithMeeting(chatId: string, rounds?: number) {
       await api.goOnWithMeeting(chatId, rounds);

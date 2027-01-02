@@ -2,20 +2,18 @@ import orderBy from 'lodash/orderBy';
 import sortBy from 'lodash/sortBy';
 import uniqBy from 'lodash/uniqBy';
 import {
-  chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, isOwnChat, placeOfMatter, type ConversationListItem, type Matter,
+  asksNow, chatNewsAt, chatOfEnd, chatStateOf, compareChats, isInChatList, isNewFailure, isOwnChat, placeOfMatter, type ConversationListItem, type Matter,
 } from '@/shared/types/chatPage';
 import type { ChatPageState } from './store';
 
 type Row = ConversationListItem;
 
-/** As in the list, an archived chat waits quietly, and a try of an agent is no work. */
 const isListed = (row: Row) => isInChatList(row, {});
-const isAsked = ({ chat, isTry }: Matter, rows: ChatPageState['rows']) => rows.has(chat) ? isListed(rows.get(chat)!) : !isTry;
 const hasFailed = (row: Row) => isListed(row) && isNewFailure(row);
 const works = (row: Row) => isListed(row) && chatStateOf(row) === 'working';
 
 const openMatters = ({ matters, rows }: ChatPageState): Matter[] => [...matters.values()].filter(matter =>
-  matter.answeredAt === undefined && chatOfEnd(matter.id) === undefined && isAsked(matter, rows));
+  chatOfEnd(matter.id) === undefined && asksNow(matter, rows.get(matter.chat)));
 
 /** The first question of each chat, in the order of the list. */
 export function chatsThatAsk(state: ChatPageState): Matter[] {

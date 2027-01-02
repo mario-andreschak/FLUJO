@@ -67,12 +67,20 @@ export interface ToClaudeFormatOptions {
   proxyBaseUrl?: string;
   /** Workspace made explicit on exported FLUJO proxy endpoints. */
   workspace?: string;
+  /** People sign in to this FLUJO, so whoever uses an exported proxy endpoint puts an API token where this leaves room for it. */
+  needsToken?: boolean;
 }
 
-export function exposedProxyUrl(base: string, name: string, workspace?: string): string {
+function exposedProxyUrl(base: string, name: string, workspace?: string): string {
   const url = `${base.replace(/\/$/, '')}/mcp-proxy/${encodeURIComponent(name)}`;
   return workspace ? `${url}?workspace=${encodeURIComponent(workspace)}` : url;
 }
+
+/** Where another program finds an app at this FLUJO, and what it shows there. */
+export const exposedProxyEntry = (base: string, name: string, { workspace, needsToken }: ToClaudeFormatOptions): Pick<ClaudeServerEntry, 'url' | 'headers'> => ({
+  url: exposedProxyUrl(base, name, workspace),
+  ...(needsToken && { headers: { Authorization: 'Bearer YOUR_API_TOKEN' } }),
+});
 
 /**
  * Convert FLUJO server configs into a Claude-format config object.
@@ -91,10 +99,7 @@ export function toClaudeFormat(
     // mcp-proxy, so external clients should connect to the proxy URL — not the
     // server's own transport. Emit it as a bare http endpoint.
     if ((server as MCPServerConfig).exposeAsMcpServer) {
-      mcpServers[server.name] = {
-        type: 'http',
-        url: exposedProxyUrl(proxyBaseUrl, server.name, options.workspace),
-      };
+      mcpServers[server.name] = { type: 'http', ...exposedProxyEntry(proxyBaseUrl, server.name, options) };
       continue;
     }
 
@@ -104,8 +109,7 @@ export function toClaudeFormat(
     switch (server.transport) {
       case 'stdio': {
         if (server.http) {
-          entry.type = 'http';
-          entry.url = exposedProxyUrl(proxyBaseUrl, server.name, options.workspace);
+          Object.assign(entry, { type: 'http' }, exposedProxyEntry(proxyBaseUrl, server.name, options));
           break;
         }
         // stdio is Claude's default transport, so we omit `type` to match the

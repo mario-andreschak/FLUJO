@@ -140,7 +140,7 @@ Rules for the store (#574):
 | Format | `flo_v1_` + 43 base64url characters (`API_TOKEN_PATTERN`), the same as owner tokens |
 | Stored | SHA-256 digest in `accounts.json` → `apiTokens`, with id, person, optional label, scopes, issue, expiry and revoke time (`accountApiTokenSchema`). The token is shown once. |
 | Sent as | `Authorization: Bearer <token>` only. Never in a query string or cookie. |
-| Scopes | The owner policy names (`ACCOUNT_TOKEN_SCOPES` equals `OWNER_SCOPES`, tested): `openai:read`, `openai:execute`, `mcp:access`, `control:admin`, `secrets:read`, `avatar:voice`. Each route needs the scopes `requiredOwnerScopes` gives today. |
+| Scopes | The owner policy names (`ACCOUNT_TOKEN_SCOPES` equals `OWNER_SCOPES`, tested): `openai:read`, `openai:execute`, `mcp:access`, `control:admin`, `secrets:read`, `avatar:voice`. Each route needs the scopes `requiredOwnerScopes` gives today, except `/mcp-flows` and `/mcp-proxy/**`, which need only `mcp:access`: what changes FLUJO there (the tools that make agents or add apps, and FLUJO's own app) asks for `control:admin` and `secrets:read` itself (`tokenRights.ts`). The page makes two kinds: to use agents, AI models and apps, or for everything its person may do. |
 | Never more than the person | A token only narrows. Access is "what the person may do" and "what the scopes allow". A member's `control:admin` token still cannot open admin routes. |
 | One workspace | A token with `workspaceId` reaches only that workspace's workspace routes; admin, host and account routes refuse it. |
 | Expiry | Every token has one. New tokens default to one year; the person may pick a shorter time. |

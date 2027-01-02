@@ -6,7 +6,7 @@ import {
   ToClaudeFormatOptions,
   flattenEnv,
   fromClaudeFormat,
-  exposedProxyUrl,
+  exposedProxyEntry,
 } from './claudeFormat';
 
 /**
@@ -52,7 +52,7 @@ export function toClineFormat(
       mcpServers[server.name] = {
         ...common,
         type: 'streamableHttp',
-        url: exposedProxyUrl(proxyBaseUrl, server.name, options.workspace),
+        ...exposedProxyEntry(proxyBaseUrl, server.name, options),
       };
       continue;
     }

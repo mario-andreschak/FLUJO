@@ -18,7 +18,7 @@ The shapes that the page and the server share are in `src/shared/types/chatPage.
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/chat/conversations/list` | A page of a list with its filter. The first page holds everything that needs the person or works. The cursor names the last row, so the next page goes on there whatever moved. |
+| `GET /v1/chat/conversations/list` | A page of a list with its filter. The first page holds everything that needs the person or works. The cursor names the last row, so the next page goes on there whatever moved. With `by` (day, folder, agent, source, automation), `today` and `zone` the answer is cut by headings: `sections` names each with its number, `read` says how many of the rows belong to which and behind which chat a section goes on, `section` and `after` go on in one, `again` reads several as far as they were shown, `closed` names those whose rows nobody wants, and `limit=0` gives only the numbers. |
 | `GET /v1/chat/conversations/ids` | The ids of all chats of a list, for "Choose all" and "Delete all". |
 | `POST /v1/chat/conversations/people` | How many of these chats, or of the chats of a list, other people began, and their names: said before many are deleted. |
 | `GET /v1/chat/conversations/{id}/helpers` | The helpers of a chat as a tree. |

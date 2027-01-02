@@ -10,6 +10,7 @@
 
 .newChat,
 .icon,
+.find,
 .search {
   display: flex;
   align-items: center;
@@ -91,10 +92,42 @@
   display: none;
 }
 
+.find .icon,
 .search .icon {
   height: 34px;
   border: 0;
   background: none;
+}
+
+.find .icon {
+  width: 32px;
+}
+
+.find .icon:hover,
+.search .icon:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.search .icon + .icon {
+  margin-inline-start: -8px;
+}
+
+.icon.filtered {
+  position: relative;
+  color: var(--text);
+}
+
+.filtered::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--raised);
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .rail {
@@ -121,6 +154,11 @@
   padding: 4px 10px;
   color: var(--text-2);
   font-size: var(--font-small);
+}
+
+.found > a,
+.found > button {
+  margin-inline: -10px;
 }
 
 .found span {
@@ -186,13 +224,21 @@
 @media (pointer: coarse) {
   .newChat,
   .icon,
+  .find,
   .search,
+  .find .icon,
   .search .icon {
     height: 44px;
   }
 
-  .icon {
+  .icon,
+  .find .icon {
     width: 44px;
+  }
+
+  .filtered::after {
+    top: 9px;
+    right: 9px;
   }
 
   .rail .icon,

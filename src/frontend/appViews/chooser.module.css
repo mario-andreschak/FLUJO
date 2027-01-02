@@ -1,0 +1,150 @@
+/* The place decides how large a tile is, not the window: the same chooser stands in a sheet and on a page. */
+.chooser {
+  container-type: inline-size;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.tools > .search {
+  flex: 1 1 240px;
+  max-width: 420px;
+}
+
+.count {
+  flex: 1;
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+@container (max-width: 480px) {
+  .tools > .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
+.group {
+  margin-top: 22px;
+}
+
+.group > h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.offers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+}
+
+.offer:hover {
+  border-color: var(--strong);
+}
+
+.open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 0 12px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.open:focus-visible {
+  border-radius: 12px;
+  outline-offset: -2px;
+}
+
+.open > .picture {
+  display: grid;
+  place-items: center;
+  height: 96px;
+  margin-bottom: 9px;
+  background: var(--side);
+}
+
+.open:hover > .picture {
+  background: var(--hover);
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 12px;
+}
+
+.words > .name {
+  font-weight: 570;
+}
+
+.words > .about {
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 19px;
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  padding: 2px 6px 6px;
+  border-top: 1px solid var(--line);
+}
+
+/* On a phone each is a row that a thumb reaches, and more of them are in sight. */
+@container (max-width: 520px) {
+  .offers {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .open {
+    flex-direction: row;
+    align-items: center;
+    min-height: 60px;
+    padding: 8px 10px;
+  }
+
+  .open > .picture {
+    flex: none;
+    height: auto;
+    margin: 0;
+    background: none;
+  }
+
+  .open:hover > .picture {
+    background: none;
+  }
+
+  .words {
+    flex: 1;
+    padding: 0 0 0 4px;
+  }
+}

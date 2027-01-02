@@ -1,6 +1,7 @@
 import minBy from 'lodash/minBy';
 import type { ChatHelper } from '@/shared/types/chatPage';
-import { chatsOf, type ListEntry, type ListGroup } from './listEntries';
+import type { ListGroup } from '@/shared/chat/chatSections';
+import { chatsOf, type ListEntry } from './listEntries';
 
 /** How high the parts are, in pixels. The rows of a long list are placed without asking the browser. */
 export interface ListHeights {
@@ -11,7 +12,7 @@ export interface ListHeights {
   threeLines: number;
 }
 
-export interface PlacedRow extends Pick<ListEntry, 'id' | 'twoLines' | 'runs' | 'all'> {
+export interface PlacedRow extends Pick<ListEntry, 'id' | 'twoLines' | 'runs' | 'all' | 'heading'> {
   top: number;
   height: number;
   /** The number of the row in the whole list, from 0. */
@@ -27,7 +28,7 @@ export interface PlacedGroup {
   group: ListGroup;
   top: number;
   height: number;
-  /** The rows of this group, with the opened helpers. */
+  /** The rows of this group, with the opened helpers and without its heading. */
   first: number;
   end: number;
   /** The chats of this group, without helpers. */
@@ -59,7 +60,7 @@ export function layoutOf(
   let top = 0;
 
   const place = (row: Omit<PlacedRow, 'top' | 'height' | 'place' | 'group'>) => {
-    const height = row.runs ? heights.threeLines : row.twoLines ? heights.twoLines : heights.oneLine;
+    const height = row.heading ? heights.heading : row.runs ? heights.threeLines : row.twoLines ? heights.twoLines : heights.oneLine;
     rows.push({ ...row, top, height, place: rows.length, group: groups.length - 1 });
     top += height;
   };
@@ -73,14 +74,15 @@ export function layoutOf(
   for (const { group, ...entry } of entries) {
     if (groups.at(-1)?.group.key !== group.key) {
       groups.push({ group, top, height: 0, first: rows.length, end: rows.length, chats: 0, own: 0 });
-      if (group.key !== 'needs-you' || !needsYouIsNamed) top += heights.heading;
+      if (!entry.heading && (group.key !== 'needs-you' || !needsYouIsNamed)) top += heights.heading;
     }
     place(entry);
+    if (entry.heading) groups.at(-1)!.first = rows.length;
     placeHelpers(openHelpers.get(entry.id) ?? [], entry.id, 1);
     if (openRuns.has(entry.id)) for (const id of entry.runs ?? []) place({ id, twoLines: false, runOf: entry.id });
     const current = groups.at(-1)!;
     current.chats = entry.all ?? current.chats + chatsOf(entry).length;
-    current.own += 1;
+    current.own += Number(!entry.heading);
     current.end = rows.length;
     current.height = top - current.top;
   }

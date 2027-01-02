@@ -73,6 +73,9 @@ const BIG_APP = 'npx playwright test --config=playwright.features-first-use.conf
 const BROWSER_CHECKS = 'npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }}';
 /** The screens of playwright.features.config.mjs. */
 export const BROWSER_SCREENS = ['desktop', '360px'];
+/** Its projects for other kinds of browsers. They only have files of the part "pages". */
+export const OTHER_BROWSERS = ['firefox', 'webkit'];
+const THE_BROWSER = "npx playwright install --with-deps ${{ matrix.browser || 'chromium' }}";
 const FRONT_DOOR = 'npm run journey:front-door';
 const TOOL_RESULT_LIMIT = 'npm run check:tool-result-limit';
 const FEATURE_STEPS = 'npm run journey:feature-steps';
@@ -162,16 +165,17 @@ export function assertBrowserChecksJob(workflow) {
   const steps = job?.steps ?? [];
   const at = (run) => steps.findIndex(step => step.run === run);
   const build = sharedBuildAt(job, LINUX_BUILD);
-  const [browser, checks] = ['timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium', BROWSER_CHECKS].map(at);
+  const [browser, checks] = [`timeout 300 ${THE_BROWSER} || ${THE_BROWSER}`, BROWSER_CHECKS].map(at);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
-  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS, part: Object.keys(BROWSER_PARTS) } })
+  const matrix = { screen: BROWSER_SCREENS, part: Object.keys(BROWSER_PARTS), include: OTHER_BROWSERS.map(browser => ({ screen: browser, part: 'pages', browser })) };
+  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix })
       || browser < 0 || browser > build || steps[build].id !== 'build' || checks <= build
       || steps[checks].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}' || steps[checks].env.FEATURE_BROWSER_PART !== '${{ matrix.part }}'
       || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
       || evidence?.if !== 'always()' || evidence.with['if-no-files-found'] !== 'error'
       || !['test-results/features/', 'feature-browser-artifacts/'].every(folder => kept.includes(folder))) {
-    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) in the parts ${Object.keys(BROWSER_PARTS).join(', ')} `
+    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) in the parts ${Object.keys(BROWSER_PARTS).join(', ')}, and the pages in ${OTHER_BROWSERS.join(' and ')} `
       + `${TAKES_THE_BUILD}, unfiltered and with nothing optional, and keep their screenshots and reports even when they fail.`);
   }
 }

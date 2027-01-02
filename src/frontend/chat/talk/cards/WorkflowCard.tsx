@@ -7,6 +7,7 @@ import { ownWords } from '@/frontend/i18n/ownWords';
 import { Reason } from '@/frontend/components/ui';
 import type { WorkflowHelperState, WorkflowRunView } from '@/shared/types/workflow';
 import { useChatActions, useChatWork } from '../../store/react';
+import { steerWorkflow } from '../../store/steering';
 import { textOf } from '../messageContent';
 import type { TalkStep, TalkTarget } from '../types';
 import { LineCard, Mark, Working } from './Card';
@@ -45,15 +46,11 @@ export function WorkflowCard({ id, chatId, step, onShow }: {
   onShow: (target: TalkTarget) => void;
 }) {
   const { t } = useI18n();
-  const { actOnWorkflow } = useChatActions();
+  const store = useChatActions();
   const run = runOf(step, useChatWork(chatId, 'workflows') ?? []);
   if (!run) return null;
-  const act = (action: 'pause' | 'continue' | 'stop') => () => actOnWorkflow(chatId, run.runId, action);
-  const canGoOn = run.status === 'paused' || run.status === 'stopped' || run.status === 'failed';
   const actions: WorkAction[] = [
-    ...(run.status === 'running' ? [{ name: 'chat.card.pause' as const, run: act('pause') }] : []),
-    ...(canGoOn ? [{ name: 'chat.card.goOn' as const, run: act('continue') }] : []),
-    ...(run.status === 'running' || run.status === 'paused' ? [{ name: 'chat.card.stop' as const, run: act('stop') }] : []),
+    ...steerWorkflow(store, chatId, run),
     { name: 'chat.card.showAll', run: () => onShow({ kind: 'workflow', runId: run.runId }) },
   ];
   const done = run.helpers.filter(({ state }) => state === 'completed').length;

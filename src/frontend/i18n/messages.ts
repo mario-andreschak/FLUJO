@@ -20,6 +20,7 @@ import { flujoToolMessageRows } from './catalogs/flujoTools';
 import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatCardMessageRows } from './catalogs/chatCards';
 import { chatDetailsMessageRows } from './catalogs/chatDetails';
+import { viewsMessageRows } from './catalogs/views';
 import { filesMessageRows } from './catalogs/files';
 import { chatListMessageRows } from './catalogs/chatList';
 import { chatMeetingMessageRows } from './catalogs/chatMeeting';
@@ -48,6 +49,7 @@ import { agentStepMessageRows } from './catalogs/agentStep';
 import { setupMessageRows } from './catalogs/setup';
 import { agentEditMessageRows } from './catalogs/agentEdit';
 import { agentsMessageRows } from './catalogs/agents';
+import { allAgentsMessageRows } from './catalogs/allAgents';
 import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
@@ -161,6 +163,7 @@ export const messageRows = {
   ...chatBoxMessageRows,
   ...chatCardMessageRows,
   ...chatDetailsMessageRows,
+  ...viewsMessageRows,
   ...filesMessageRows,
   ...chatListMessageRows,
   ...chatMeetingMessageRows,
@@ -191,6 +194,7 @@ export const messageRows = {
   ...agentEditMessageRows,
   ...agentsMessageRows,
   ...agentPageMessageRows,
+  ...allAgentsMessageRows,
   ...agentMemoryMessageRows,
   ...agentSetupMessageRows,
   ...personasMessageRows,

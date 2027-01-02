@@ -275,6 +275,9 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
 
   const start = (message: FirstMessage, box?: string) => {
     const chat = uuid();
+    const told = appContexts.get(NEW_CHAT);
+    if (told) appContexts.set(chat, told);
+    appContexts.delete(NEW_CHAT);
     send(chat, { ...message, when: 'now' }, box);
     return chat;
   };
@@ -412,6 +415,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     saveAgain(chatId: string) {
       for (const { message } of messagesTo(chatId)) void kept(save(message));
     },
+    /** Without anything in it the AI no longer knows from the app what it was told before. */
     setAppContext(chatId: string, app: string, context: McpAppModelContext) {
       appContexts.set(chatId, { ...appContexts.get(chatId), [app]: context });
     },

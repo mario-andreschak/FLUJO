@@ -251,11 +251,11 @@ test('the search finds a chat far below, and the arrows open it', async ({ page 
   await expect(page.getByRole('searchbox')).toBeFocused();
   await page.keyboard.type('chat 987');
   const found = list(page).getByRole('status').filter({ hasNotText: 'Elsewhere in FLUJO' });
-  await expect(found).toHaveText('20 chats');
+  await expect(found).toHaveText(/^20 of [\d,]+ chats$/);
   await page.keyboard.type('6');
-  await expect(found).toHaveText('1 chat');
+  await expect(found).toHaveText(/^1 of [\d,]+ chats$/);
   await page.keyboard.press('Backspace');
-  await expect(found).toHaveText('20 chats');
+  await expect(found).toHaveText(/^20 of [\d,]+ chats$/);
   await page.keyboard.type('6');
   await expect(rows(page)).toHaveCount(1);
   await expect(rowOf(page, 'chat-9876')).toBeVisible();
@@ -311,7 +311,69 @@ test('a day is typed into the filter with the keys', async ({ page }) => {
   await page.keyboard.press('Escape');
   // One chat every half hour since that day began, apart from the few that the checks before this one deleted.
   const written = Math.floor((Date.now() - new Date(`${day}T00:00`)) / (30 * MINUTE));
-  await expect.poll(async () => Math.abs(written - Number.parseInt(await list(page).getByRole('status').textContent(), 10))).toBeLessThan(10);
+  const found = async () => Number.parseInt((await list(page).getByRole('status').textContent()).split(' · ').at(-1), 10);
+  await expect.poll(async () => Math.abs(written - await found())).toBeLessThan(10);
+});
+
+const headingOf = (page, name) => list(page).getByRole('heading', { name }).getByRole('button');
+
+test('every heading says how many chats stand below it, closes and opens at once, and stays closed after a reload', async ({ page }) => {
+  await open(page);
+  const numbers = () => list(page).locator('h3 button').evaluateAll(buttons => buttons.map(button => Number(button.textContent.split('· ')[1].replace(',', ''))));
+  await page.getByRole('button', { name: 'Filter and group' }).click();
+  await expect(page.getByRole('button', { name: 'Close all' })).toBeVisible();
+  const closing = await workWithoutBreak(page, async () => {
+    [...document.querySelectorAll('[role="dialog"] button')].find(button => button.textContent === 'Close all').click();
+    await new Promise(resolve => { requestAnimationFrame(() => setTimeout(resolve, 0)); });
+  });
+  test.info().annotations.push({ type: 'pauses', description: `closing all: longest ${closing.slice(0, 3).join(', ')} ms` });
+  expect(closing[0]).toBeLessThanOrEqual(50);
+  await page.keyboard.press('Escape');
+  await expect(rowOf(page, 'chat-0')).toHaveCount(0);
+  await expect(rowOf(page, 'waiting')).toBeVisible();
+  const total = (await environment.request('/v1/chat/conversations/list?limit=1')).total;
+  await expect.poll(async () => (await numbers()).reduce((sum, count) => sum + count, 0)).toBe(total - 1);
+
+  await page.reload();
+  await openList(page);
+  await expect(rowOf(page, 'waiting')).toBeVisible();
+  await expect(rowOf(page, 'chat-0')).toHaveCount(0);
+  await headingOf(page, 'Yesterday').click();
+  await expect(rows(page).nth(5)).toBeVisible();
+  await expect(headingOf(page, 'Yesterday')).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('Stop and the star of a row come and go without moving anything', async ({ page }) => {
+  test.skip(!isWide(page), 'A finger does not rest over a list.');
+  await open(page);
+  const row = rowOf(page, 'chat-4');
+  const places = () => list(page).evaluate(node => [...node.querySelectorAll('[data-part="title"], [data-chat], h3')]
+    .map(part => { const { x, y, width, height } = part.getBoundingClientRect(); return [x, y, width, height]; }));
+  const before = await places();
+  await row.hover();
+  await expect(row.getByRole('button', { name: 'Star Chat 4' })).toBeVisible();
+  expect(await places()).toEqual(before);
+  await row.getByRole('button', { name: 'Star Chat 4' }).click();
+  await expect(row.getByRole('button', { name: 'Unstar Chat 4' })).toBeVisible();
+  expect(await places()).toEqual(before);
+  await row.getByRole('button', { name: 'Unstar Chat 4' }).click();
+  await expect(row.getByRole('button', { name: 'Star Chat 4' })).toBeVisible();
+});
+
+test('the filter stays after a reload, and a link opens a chat it hides and shows its row', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Filter and group' }).click();
+  await page.getByRole('button', { name: '7 days' }).click();
+  await page.keyboard.press('Escape');
+  const line = list(page).getByText(/^7 days · \d+ of [\d,]+ chats$/);
+  await expect(line).toBeVisible();
+  await page.goto(`${environment.baseURL}/chat?conversation=chat-900`);
+  await openList(page);
+  await expect(line).toBeVisible();
+  await expect(list(page).locator('[data-chat="chat-900"]')).toBeInViewport();
+  await expect(rowOf(page, 'chat-0')).toBeVisible();
+  await list(page).getByRole('button', { name: 'Show all chats' }).click();
+  await expect(line).toHaveCount(0);
 });
 
 test('all of the filter can be reached in a low window, also when its choices arrive late', async ({ page }) => {

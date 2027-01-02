@@ -94,10 +94,6 @@ export function createSaid({ api, asking, core, onRow }: Options) {
     },
     read,
     readOn,
-    async readAll() {
-      const of = query;
-      while (query === of && (reading || cursor !== undefined)) await readOn();
-    },
     has: (chatId: string) => said?.places.has(chatId) ?? false,
   };
 }

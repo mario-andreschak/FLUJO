@@ -159,10 +159,11 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
         ...(said ? { messages: said, before: undefined, run: undefined, seen: undefined } : {}),
       };
     },
-    async messages(_, { before, after, around: middle, limit = 60 }) {
+    async messages(_, { before, after, around: middle, from, limit = 60 }) {
       await pause(ANSWER_AFTER);
       if (before !== undefined) return page(indexOf(before) - limit, indexOf(before));
       if (after !== undefined) return page(indexOf(after) + 1, indexOf(after) + 1 + limit);
+      if (from !== undefined) return page(from, from + limit);
       return around(middle, limit);
     },
     stream(_, handlers) {

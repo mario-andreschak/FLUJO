@@ -4,7 +4,7 @@ import {
   ACCOUNTS_SCHEMA_VERSION, ACCOUNT_TOKEN_SCOPES, INSTALLATION_ROLES, USER_NAME_PATTERN, WORKSPACE_NAME_PATTERN,
   type AccountApiToken, type AccountTokenScope, type AccountUser, type AccountsFile, type InstallationRole,
 } from '@/shared/types/accounts';
-import { signInNameFrom } from '@/shared/types/accountRules';
+import { signInNameFrom, TOKEN_SCOPES_TO_USE } from '@/shared/types/accountRules';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import type { OwnerPolicy } from '@/backend/services/security/ownerCredentials';
@@ -414,7 +414,7 @@ export async function createToken(userId: string, input: TokenInput, now = Date.
   await enabledAccounts();
   const scopes = Array.isArray(input.scopes)
     ? ACCOUNT_TOKEN_SCOPES.filter(scope => (input.scopes as unknown[]).includes(scope))
-    : ['openai:read', 'openai:execute', 'mcp:access'] as AccountTokenScope[];
+    : TOKEN_SCOPES_TO_USE;
   if (scopes.length === 0) throw new AccountInputError('token-needs-permission', 'Choose at least one permission for the token.');
   const days = typeof input.expiresInDays === 'number' && Number.isFinite(input.expiresInDays) ? input.expiresInDays : 365;
   const label = typeof input.label === 'string' && input.label.trim() ? input.label.trim().slice(0, 100) : undefined;

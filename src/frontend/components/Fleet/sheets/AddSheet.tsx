@@ -86,7 +86,7 @@ export default function AddSheet({ address, page, accounts, building, onAgentCon
     }
   };
   return (
-    <Sheet isWide open={Boolean(addPage)} title={t(TITLES[addPage ?? 'choose'])} onClose={() => { if (uncompared) show(uncompared); else address.closeAdd(); }}>
+    <Sheet width="md" open={Boolean(addPage)} title={t(TITLES[addPage ?? 'choose'])} onClose={() => { if (uncompared) show(uncompared); else address.closeAdd(); }}>
       <Stack spacing={1.5}>
         {addPage && addPage !== 'choose' && addPage !== 'agent' && !uncompared && (
           <div><QuietButton size="small" sx={{ ml: -1 }} startIcon={<ArrowBackRounded />} onClick={() => add('choose')}>{t('ui.back')}</QuietButton></div>

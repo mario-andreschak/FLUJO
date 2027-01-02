@@ -179,6 +179,8 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
 
   const renderStep = useCallback((step: TalkStep) => <StepResult step={step} chatId={chatId} />, [chatId]);
 
+  const onShowHelpers = useCallback(() => onShow({ kind: 'helpers' }), [onShow]);
+
   const openedAbout = opened?.message.id;
   const close = useCallback(() => {
     returnsTo.current = openedAbout;
@@ -218,6 +220,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
           helpers={helpers}
           renderSlot={renderSlot}
           renderStep={renderStep}
+          onShowHelpers={onShowHelpers}
           onReadHelper={onReadHelper}
           onOpenVersion={openVersion}
           onAction={act}

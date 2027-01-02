@@ -21,6 +21,7 @@ import { createPersonaFromRole } from './fixtures/personaFactory';
 
 let workspaces = 0;
 const fresh = (task: () => Promise<void>) => () => runWithWorkspace(`persona-page-${process.pid}-${workspaces += 1}`, task);
+const HERE = { personas: true };
 const WORKS = 60;
 const SHOW = { look: 50, important: 50, remembered: 50, forgotten: 50 };
 
@@ -53,7 +54,7 @@ async function agentWithWork({ chatsGone = 0 } = {}) {
     at: 1_000_000 * (index + 1), asked: `Question ${index}`, answer: `Answer ${index}`, isTask: index % 3 === 0,
   })));
   await Promise.all(Array.from({ length: WORKS - chatsGone }, (_, index) => saveChat(`chat-ada-${chatsGone + index}`)));
-  await readPersonaPage(persona.id, { endedTasks: 0 });
+  await readPersonaPage(persona.id, { endedTasks: 0 }, HERE);
 }
 
 it('shows the same tasks, history and state as the whole record of the agent', fresh(async () => {
@@ -62,7 +63,7 @@ it('shows the same tasks, history and state as the whole record of the agent', f
   await enqueuePersonaMailboxItem({ personaId: 'ada', idempotencyKey: 'next', kind: 'assignment', source: { kind: 'assignment', sourceId: 'next' }, summary: 'Next' });
   await claimNextPersonaActivity({ personaId: 'ada', ttlMs: 120_000 });
   const [page, history, snapshot, dispatches] = await Promise.all([
-    readPersonaPage('ada', { endedTasks: 50 }), readPersonaHistory('ada', { chats: 1_000, entries: 1_000 }),
+    readPersonaPage('ada', { endedTasks: 50 }, HERE), readPersonaHistory('ada', { chats: 1_000, entries: 1_000 }),
     readPersonaRuntimeSnapshot('ada'), listPersonaFlowDispatches('ada'),
   ]);
   const whole = projectPersonaPresentation(snapshot!.bundle, {
@@ -97,15 +98,15 @@ it('lets others work in between while it looks through all finished work', fresh
 
 it('opens the results of the tasks it shows and no other finished work', fresh(async () => {
   await agentWithWork();
-  const { value: page, opened } = await openedDuring('flowDispatches', () => readPersonaPage('ada', { endedTasks: 2 }));
+  const { value: page, opened } = await openedDuring('flowDispatches', () => readPersonaPage('ada', { endedTasks: 2 }, HERE));
   expect(opened.sort()).toEqual([`dispatch-ada-${WORKS - 3}`, `dispatch-ada-${WORKS - 6}`].sort());
   expect(page!.presentation.tasks.map(({ resultSummary }) => resultSummary).filter(Boolean)).toEqual([`Answer ${WORKS - 3}`, `Answer ${WORKS - 6}`]);
-  expect((await openedDuring('activities', () => readPersonaPage('ada', { endedTasks: 2 }))).opened).toEqual([]);
+  expect((await openedDuring('activities', () => readPersonaPage('ada', { endedTasks: 2 }, HERE))).opened).toEqual([]);
 }));
 
 it('gives the result of the task somebody opened, however long ago it ended', fresh(async () => {
   await agentWithWork();
-  const page = await readPersonaPage('ada', { endedTasks: 1, task: 'work-ada-0' });
+  const page = await readPersonaPage('ada', { endedTasks: 1, task: 'work-ada-0' }, HERE);
   expect(page!.presentation.tasks.map(({ resultSummary }) => resultSummary).filter(Boolean)).toEqual([`Answer ${WORKS - 3}`, 'Answer 0']);
 }));
 
@@ -153,7 +154,7 @@ it('counts the suggestions to look at like the page of the notes does, without o
   const suggestion = (id: string) => note(id, { status: 'candidate', trust: 'model_inference' });
   await saveMemoryItems('ada', ['a', 'b', 'c'].map(suggestion));
   await damage(suggestion('b'));
-  expect((await readPersonaPage('ada', { endedTasks: 0 }))!.memory.toLookAt).toBe(2);
+  expect((await readPersonaPage('ada', { endedTasks: 0 }, HERE))!.memory.toLookAt).toBe(2);
   expect((await readPersonaNotes('ada', { show: SHOW }))!.groups.look.count).toBe(2);
 }));
 
@@ -215,7 +216,7 @@ it('names no chat that is gone, in the history, at the tasks and at a note', fre
   expect(history!.chats).toMatchObject({ count: 2, shown: there.map((conversationId) => ({ conversationId })) });
   expect(history!.count).toBe(WORKS);
   expect(history!.entries.flatMap(({ recordLinks }) => recordLinks)).toEqual(there.map((id) => ({ kind: 'conversation', id })));
-  expect((await readPersonaPage('ada', { endedTasks: 5 }))!.presentation.tasks.flatMap(({ recordLinks = [] }) => recordLinks)).toEqual([]);
+  expect((await readPersonaPage('ada', { endedTasks: 5 }, HERE))!.presentation.tasks.flatMap(({ recordLinks = [] }) => recordLinks)).toEqual([]);
 
   const from = (chat: string, observedAt: number) => ({ kind: 'user_statement' as const, id: chat, uri: `flujo://conversation/${chat}`, observedAt });
   await saveMemoryItems('ada', [note('learned', { sourceRefs: [from('chat-ada-0', 9), from(there[0], 5)] }), note('old', { sourceRefs: [from('chat-ada-0', 9)] })]);

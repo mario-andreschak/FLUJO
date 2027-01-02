@@ -3,6 +3,7 @@ import {
   ClaudeConfig,
   ImportResult,
   ToClaudeFormatOptions,
+  exposedProxyEntry,
   toClaudeFormat,
   fromClaudeFormat,
 } from './claudeFormat';
@@ -57,7 +58,8 @@ export function getMcpFormat(id: McpFormatId): McpFormat {
  *
  * When a full `serverConfig` is available we call the real exporter with a
  * one-element array. For an *exposed* server the exporter emits only
- * `{ type: 'http', url: <proxy-url> }` — no env vars, no headers, no secrets —
+ * `{ type: 'http', url: <proxy-url> }`, with room for an API token where people
+ * sign in — no env vars, no secrets —
  * which is exactly what belongs on the clipboard. When no config is passed
  * (defensive fallback) we synthesise the same proxy-only shape from the name.
  */
@@ -66,19 +68,11 @@ export function buildSingleServerJson(
   serverConfig: MCPServerConfig | undefined,
   proxyBaseUrl: string,
   formatId: McpFormatId = 'claude',
-  workspace?: string,
+  { workspace, needsToken }: Pick<ToClaudeFormatOptions, 'workspace' | 'needsToken'> = {},
 ): string {
   const base = (proxyBaseUrl || '').replace(/\/$/, '');
   const cfg: ClaudeConfig = serverConfig
-    ? getMcpFormat(formatId).export([serverConfig], { proxyBaseUrl: base, workspace })
-    : {
-        mcpServers: {
-          [name]: {
-            type: 'http',
-            url: `${base}/mcp-proxy/${encodeURIComponent(name)}`
-              + (workspace ? `?workspace=${encodeURIComponent(workspace)}` : ''),
-          },
-        },
-      };
+    ? getMcpFormat(formatId).export([serverConfig], { proxyBaseUrl: base, workspace, needsToken })
+    : { mcpServers: { [name]: { type: 'http', ...exposedProxyEntry(base, name, { workspace, needsToken }) } } };
   return JSON.stringify(cfg, null, 2);
 }

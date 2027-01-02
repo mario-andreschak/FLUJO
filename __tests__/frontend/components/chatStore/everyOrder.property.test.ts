@@ -1,6 +1,9 @@
 import * as fc from 'fast-check';
+import groupBy from 'lodash/groupBy';
 import { NEW_CHAT, problemId } from '@/frontend/chat/store';
+import { listGrouping } from '@/frontend/chat/store/listGrouping';
 import { endIsLoaded } from '@/frontend/chat/store/messagePages';
+import { startOfToday } from '@/frontend/chat/store/timeWords';
 import { openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
 
@@ -248,7 +251,9 @@ function compare({ server, windows, device, sent, deleted }: Awaited<ReturnType<
 
     const refusedNewChats = [...state.rows.keys()].filter(id => !server.has(id));
     const order = state.list.order.filter(id => !refusedNewChats.includes(id));
-    expect(order).toEqual(server.wholeList().slice(0, order.length));
+    const { groupOf } = listGrouping('day', startOfToday());
+    const [known, all] = [order, server.wholeList()].map(ids => groupBy(ids, id => groupOf(server.row(id)).key));
+    expect(order).toEqual(Object.entries(all).flatMap(([key, ids]) => ids.slice(0, known[key]?.length ?? 0)));
     if (!state.list.more) expect(order).toEqual(server.wholeList());
     for (const id of order) expect(state.rows.get(id)).toEqual(server.row(id));
     expect([...state.matters.keys()].sort()).toEqual(server.openMatters());

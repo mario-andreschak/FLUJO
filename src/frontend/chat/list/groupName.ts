@@ -1,6 +1,6 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatListQuery } from '@/shared/types/chatPage';
-import type { ListGroup } from './listEntries';
+import type { ListGroup } from '@/shared/chat/chatSections';
 import { sourceNames } from './rowFacts';
 
 /** Months of another year say their year. */
@@ -10,6 +10,7 @@ export function groupNameOf(
   { t, formatDate }: Pick<ReturnType<typeof useI18n>, 't' | 'formatDate'>,
 ): string {
   switch (group.kind) {
+    case 'opened': return t('chat.list.group.opened');
     case 'needs-you': return t('chat.list.group.needsYou');
     case 'working': return t('chat.list.group.working');
     case 'paused': return t('chat.list.state.paused');
@@ -26,6 +27,8 @@ export function groupNameOf(
     }
     case 'folder': return group.name ?? t('chat.list.group.noFolder');
     case 'agent': return group.name ?? t('chat.list.group.noAgent');
+    case 'automation': return group.name ?? t('chat.list.group.noAutomation');
+    case 'others': return '';
     case 'source': return t(sourceNames()[group.name as NonNullable<ChatListQuery['source']>]!);
   }
 }

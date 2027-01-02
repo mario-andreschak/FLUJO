@@ -27,7 +27,6 @@ import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { randomUUID } from 'node:crypto';
 import { connectionName, newestName } from './connectionNames';
-import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { MCPShutdownObservation, MCPShutdownReceipt } from '@/shared/types/mcp/shutdown';
 
 const log = createLogger('backend/services/mcp/lifecycleCoordinator');
@@ -53,8 +52,6 @@ export interface McpRuntimeRecord {
    * lease that captured an older generation is stale and must be a no-op.
    */
   generation: number;
-  /** Fingerprint of the configuration the current runtime was built from. */
-  configFingerprint?: string;
   /** Shared connect promise — concurrent callers fold onto this. */
   connectPromise?: Promise<unknown>;
   /** Ends the attempt behind `connectPromise`: nobody wants that connection any more. */
@@ -193,26 +190,13 @@ export async function beginConnect<T>(
   return promise;
 }
 
-/**
- * What decides which program or address an app is started with. It only tells that a runtime belongs to an older
- * configuration, and never holds a resolved secret.
- */
-export function configFingerprint(config: MCPServerConfig | string): string | undefined {
-  if (typeof config === 'string') return undefined;
-  const { transport, command, args, url, websocketUrl, rootPath, disabled } = config as MCPServerConfig & {
-    command?: string; args?: string[]; url?: string; websocketUrl?: string;
-  };
-  return [transport, command ?? '', (args ?? []).join(' '), url ?? '', websocketUrl ?? '', rootPath ?? '', disabled ? 'disabled' : 'enabled'].join('\0');
-}
-
 /** Record success without invalidating leases when the same client was revalidated. */
-export function markConnected(serverName: string, configFingerprint?: string, reusedClient = false): number {
+export function markConnected(serverName: string, reusedClient = false): number {
   const record = getRuntime(serverName);
   const newGeneration = !reusedClient || record.generation === 0;
   if (newGeneration) record.generation += 1;
   record.shutdownReceipt = undefined;
   record.state = 'warm';
-  if (newGeneration || configFingerprint !== undefined) record.configFingerprint = configFingerprint;
   record.retryAttempts = 0;
   record.lastError = undefined;
   if (newGeneration) record.warmSince = Date.now();
@@ -288,7 +272,6 @@ export function beginTeardown(
       if (record.generation === generation) {
         record.state = 'cold';
         record.warmSince = undefined;
-        record.configFingerprint = undefined;
       }
       if (record.teardownPromise === promise) record.teardownPromise = undefined;
     }

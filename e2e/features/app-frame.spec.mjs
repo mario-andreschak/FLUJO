@@ -4,7 +4,7 @@ import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
 import { workWithoutBreak } from './workWithoutBreak.ts';
 
 const PLACES = [
-  ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['AI models', '/models'],
+  ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['Dashboard', '/dashboard'], ['AI models', '/models'],
   ['Machines', '/fleet'], ['Usage', '/statistics'], ['Settings', '/settings'], ['Help', '/docs'],
 ];
 const PAGES_WITH_HEAD = [

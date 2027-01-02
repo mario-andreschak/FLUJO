@@ -15,8 +15,9 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
  *
  * Both protocol generations are served: 2026-07-28 requests go to the modern
  * handler (flowsTasksServer.ts), older clients keep this stateless v1 server.
- * The route wrapper enforces the configured owner policy. The localhost guard
- * also blocks DNS rebinding; durable Tasks require an explicit owner bearer.
+ * The route wrapper enforces the configured owner policy, or where people sign in
+ * the API token of a person. The localhost guard also blocks DNS rebinding;
+ * durable Tasks require an explicit owner bearer.
  */
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -24,11 +25,8 @@ import { isLocalRequest } from '@/backend/services/mcp/proxyForward';
 import { flowToolsListTools, flowToolsCallTool, ownerScopeOf } from '@/backend/services/mcp/flowTools';
 import { runWithPassOf } from '@/backend/services/mcp/runPass';
 import { handleStatelessMcpRequest } from '@/backend/services/mcp/statelessHttpTransport';
-import {
-  authoringToolDefinitions,
-  authoringCallTool,
-  isAuthoringTool,
-} from '@/backend/services/mcp/flowAuthoringTools';
+import { isAuthoringTool } from '@/backend/services/mcp/flowAuthoringTools';
+import { authoringToolsForCaller, callAuthoringToolForCaller } from '@/backend/services/mcp/authoringForCaller';
 import { createLogger } from '@/utils/logger';
 import { handleModernFlowsMcpRequest } from '@/backend/services/mcp/flowsTasksServer';
 import { classifyMcpHttpRequest } from '@/backend/services/mcp/mcpEraRouting';
@@ -59,7 +57,7 @@ function buildFlowsServer(requestSignal?: AbortSignal): Server {
     // Authoring tools (create_flow / validate_flow_spec / list_flow_building_blocks)
     // are listed alongside flows-as-tools. Their names are reserved: a flow whose
     // slug collides is shadowed (with a warning) rather than breaking dispatch.
-    const authoring = authoringToolDefinitions();
+    const authoring = authoringToolsForCaller();
     const { tools } = await flowToolsListTools();
     const flowTools = tools.filter((t) => {
       if (isAuthoringTool(t.name)) {
@@ -73,7 +71,7 @@ function buildFlowsServer(requestSignal?: AbortSignal): Server {
   server.setRequestHandler(CallToolRequestSchema, (req, extra) => {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     if (isAuthoringTool(req.params.name)) {
-      return authoringCallTool(req.params.name, args);
+      return callAuthoringToolForCaller(req.params.name, args);
     }
     const abortSignal = requestSignal ? AbortSignal.any([extra.signal, requestSignal]) : extra.signal;
     return runWithPassOf(req.params._meta, () => flowToolsCallTool(req.params.name, args, {

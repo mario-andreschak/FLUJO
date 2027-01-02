@@ -107,7 +107,7 @@ export default function AddAppSheet({ at, notice, onClose, ...actions }: AddingA
   };
   return (
     <>
-      <Sheet open={isOpen} isWide title={t('apps.add')} onClose={onClose}>
+      <Sheet open={isOpen} width="md" title={t('apps.add')} onClose={onClose}>
         {notice}
         {isOpen && <Ways key={keyOf(at)} at={at} text={text} onText={setText} {...ways} />}
       </Sheet>

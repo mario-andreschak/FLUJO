@@ -24,6 +24,7 @@ import NotRead from '@/frontend/components/shared/NotRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
 import { useFileDrop } from '@/frontend/hooks/useFileDrop';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
 import { rowAfter } from '@/frontend/utils/rowAfter';
 import { shippedAppOf } from '@/frontend/utils/shippedApps';
@@ -33,7 +34,7 @@ import type { AppForPeopleAnswer } from '@/shared/types/mcp/appUse';
 import { getMcpFormat, MCP_FORMATS, type McpFormatId } from '@/utils/mcp/mcpFormats';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import AddAppSheet from './add/AddAppSheet';
-import { useMay } from '@/frontend/access/rights';
+import { useMay, useNeedsToken } from '@/frontend/access/rights';
 import AddFailed, { NEEDS_HOST_ACCESS } from './add/AddFailed';
 import { appsIn } from './add/AddMenu';
 import AppDetails from './AppDetails';
@@ -83,10 +84,13 @@ export default function AppsPage() {
     setAddedName(name);
   };
   const adding = useAddingApps({ load, onAdded: showAdded });
+  const needsToken = useNeedsToken();
   const look = useListLook('apps');
   const order = useListOrder('apps');
   const { bundle, addBundles, forgetBundle } = useWaitingBundles();
-  const [failed, setFailed] = useState<{ text: string; reason: string }>();
+  const [failed, setFailed] = useState<{ text: string; reason: string; notStarted?: string }>();
+  const notStarted = appNamed(failed?.notStarted, apps, newNames);
+  useResetOnChange(notStarted && statuses[notStarted.name]?.status, (now, before) => { if (before && now === 'connected') setFailed(undefined); });
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [isComputerOpen, setIsComputerOpen] = useState(false);
   const [setupName, setSetupName] = useState<string>();
@@ -145,8 +149,9 @@ export default function AppsPage() {
   const mayUseComputer = useMay('host');
   const mayStart = (app: AppConfig) => mayUseComputer || !runsHere(app) || app.isolation !== undefined;
   const restart = async (name: string) => {
+    setFailed(undefined);
     const reason = await store.restart(name);
-    if (reason !== undefined) setFailed({ text: t('apps.restartFailed'), reason });
+    if (reason !== undefined) setFailed({ text: t('apps.restartFailed'), reason, notStarted: name });
   };
   const install = async (name: string, kind: AppInstallation['kind']) => {
     const refusal = await store.startInstallation(name, kind);
@@ -198,7 +203,7 @@ export default function AppsPage() {
   const exportApps = (id: McpFormatId) => {
     const format = getMcpFormat(id);
     const list = chosenApps.length ? chosenApps : apps;
-    download(format.fileName, JSON.stringify(format.export([...list], { proxyBaseUrl: window.location.origin, workspace: getSelectedWorkspace() }), null, 2));
+    download(format.fileName, JSON.stringify(format.export([...list], { proxyBaseUrl: window.location.origin, workspace: getSelectedWorkspace(), needsToken }), null, 2));
   };
 
   const usedBy = (app: AppConfig) => usage && (usage[app.name] ?? []);
