@@ -1,6 +1,5 @@
 import { rm } from 'node:fs/promises';
 import type { TestType } from '@playwright/test';
-import { removeFolder } from '../../bin/remove-folder.mjs';
 
 type Module = typeof import('../../scripts/feature-surface-acceptance/browser-environment.mjs');
 type Tests = Pick<TestType<object, object>, 'beforeAll' | 'afterAll'>;
@@ -14,6 +13,7 @@ export function flujoFor({ beforeAll, afterAll }: Tests) {
   });
   afterAll(async () => {
     if (!running) return;
+    const { removeFolder } = await import('../../bin/remove-folder.mjs');
     try {
       await running.verifyServerSelection();
     } finally {

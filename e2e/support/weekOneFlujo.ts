@@ -3,7 +3,6 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { OWNER_ACTION_HEADERS } from '../../src/frontend/utils/ownerAction';
-import { removeFolder } from '../../bin/remove-folder.mjs';
 
 type BrowserEnv = Awaited<
   ReturnType<typeof import('../../scripts/feature-surface-acceptance/browser-environment.mjs')['createFeatureBrowserEnvironment']>
@@ -94,6 +93,7 @@ export async function createWeekOneFlujo(
     '../../scripts/first-journey/stub-model.mjs'
   );
   const { writeUsage } = await import('../features/usage-records.mjs');
+  const { removeFolder } = await import('../../bin/remove-folder.mjs');
 
   let stub: StubServer | undefined;
   let environment: BrowserEnv | undefined;

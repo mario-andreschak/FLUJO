@@ -91,6 +91,7 @@
     "check:feature-map": "node scripts/check-feature-map.mjs",
     "check:dependency-engines": "node scripts/check-dependency-engines.mjs",
     "check:corrections": "node scripts/check-corrections.mjs",
+    "check:browser-checks": "node scripts/check-browser-checks.mjs",
     "eval:harness": "node scripts/harness-eval/run.mjs",
     "check:hotspots": "node scripts/check-hotspot-sizes.mjs",
     "check:harness-size": "node scripts/check-harness-size.mjs",

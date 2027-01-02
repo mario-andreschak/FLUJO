@@ -89,6 +89,7 @@ export const FIXES = {
   'npm run check:feature-map': 'Add or fix the page\'s entry in docs/feature-map/.',
   'npm run check:dependency-engines': 'Pick a version that runs on every Node version in package.json "engines", or hold the update in scripts/dependency-holds.json.',
   'npm run check:corrections': 'Fix the rule file in docs/corrections/ that it names; `npm run check:corrections -- --list` shows every rule and its check.',
+  'npm run check:browser-checks': 'In a TypeScript file under e2e/, load an .mjs file that imports something itself with `await import()`, as e2e/support/flujo.ts does.',
   'npm run test:dependency-glob': 'Review what changed in the Next lint adapter, then move the reviewed pin in scripts/next-lint-glob.test.mjs.',
 };
 
