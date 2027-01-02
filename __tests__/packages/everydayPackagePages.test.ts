@@ -49,8 +49,8 @@ describe('an agent for somebody else', () => {
     await act(async () => { fireEvent.change(choose, { target: { files: [file] } }); });
     await press('Install');
     await pageSays('Agent is installed.');
-    const agents = (await (await fetch('/api/flow')).json()) as Array<{ id: string }>;
-    const brought = agents.find(({ id }) => id !== 'agent')!.id;
+    const agents = (await (await fetch('/api/flow')).json()) as Array<{ id: string; name: string }>;
+    const brought = agents.find(({ id, name }) => name === 'Agent' && id !== 'agent')!.id;
 
     cleanup();
     openPage('(chats)/layout', `/?flow=${brought}`);

@@ -80,7 +80,8 @@ describe('the first meeting of a person', () => {
     await fill('Note', 'Ask my sister');
     await press('Keep it');
     await pageSays('Ask my sister');
-    fireEvent.click((await screen.findAllByRole('button', { name: 'New meeting about this' }))[0]);
+    await pageSays('New meeting about this');
+    fireEvent.click(screen.getAllByRole('button', { name: 'New meeting about this' })[0]);
     const next = await sheet();
     await fill('What it is about', 'And the colors?', next);
     await fill('Rounds at most', '1', next);
@@ -140,7 +141,8 @@ describe('the first meeting of a person', () => {
     const file = await wordsOf(mockSaved[0]);
     for (const words of ['It will be Tuesday.', 'My aunt bakes.', ...inPrivate]) expect(file).toContain(words);
 
-    fireEvent.click((await screen.findAllByRole('button', { name: 'New meeting about this' }))[0]);
+    await pageSays('New meeting about this');
+    fireEvent.click(screen.getAllByRole('button', { name: 'New meeting about this' })[0]);
     const next = await sheet();
     await fill('What it is about', 'And at what time?', next);
     await press('Start the meeting', next);

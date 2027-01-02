@@ -4,7 +4,7 @@
  */
 import { letPagesRun } from './pageBesideServer';
 import { createElement, type ComponentType } from 'react';
-import { configure, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { configure, fireEvent, render, within } from '@testing-library/react';
 import { FetchXmlHttpRequest } from './uploadRequest';
 import { waitUntil, wordsOfPage } from './waitFor';
 
@@ -35,6 +35,7 @@ export const pageSays = (words: string) =>
 
 /** Presses a button as soon as it can be pressed. */
 export async function press(name: string | RegExp, part: HTMLElement = document.body): Promise<void> {
-  await waitFor(() => expect(within(part).getByRole('button', { name })).toBeEnabled());
-  fireEvent.click(within(part).getByRole('button', { name }));
+  const found = () => within(part).queryAllByRole('button', { name });
+  await waitUntil(() => found().length === 1 && found()[0].matches(':enabled'), { waitingFor: `one button ${name} that can be pressed` });
+  fireEvent.click(found()[0]);
 }
