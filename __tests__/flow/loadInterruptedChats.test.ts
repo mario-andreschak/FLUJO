@@ -11,7 +11,7 @@ import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadRunState } from '@/backend/execution/flow/runStateLoading';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { StorageKey } from '@/shared/types/storage';
-import { CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { onePerProcessor } from '@/utils/waitingLine';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
 import { goneProcess } from '../helpers/goneProcess';
 import { waitUntil } from '../helpers/waitFor';
@@ -19,7 +19,7 @@ import { waitUntil } from '../helpers/waitFor';
 beforeAll(keepLogsNextToChats);
 
 it('opens any number of chats at once whose run ended with the program, and others next to them', async () => {
-  const interrupted = Array.from({ length: CONVERSATION_LOG_READ_CONCURRENCY }, (_, index) => `interrupted-${index}`);
+  const interrupted = Array.from({ length: onePerProcessor() }, (_, index) => `interrupted-${index}`);
   for (const id of interrupted) {
     const state = newChat(id);
     state.status = 'running';

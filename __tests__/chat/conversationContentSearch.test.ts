@@ -88,9 +88,10 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
     expect(body).toEqual({ count: 1 });
   });
 
-  it('preserves the paged and presence response shapes before the data directory exists', async () => {
+  it('preserves every response shape before the data directory exists', async () => {
     await fs.rm(convDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
+    await expect(getJson()).resolves.toEqual({ status: 200, body: [] });
     await expect(getJson('?paged=1')).resolves.toMatchObject({
       status: 200,
       body: { items: [], total: 0, hasMore: false },
@@ -127,13 +128,30 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
     expect(JSON.stringify(body[0])).not.toContain('needle');
   });
 
-  it('does NOT scan content for the default (title) dimension — returns all items', async () => {
+  it('looks at what the list shows of a chat unless somebody asks for its texts', async () => {
     await writeConv('a', { title: 'Alpha', messages: [{ role: 'user', content: 'needle' }] });
     await writeConv('b', { title: 'Beta', messages: [{ role: 'user', content: 'plain' }] });
-    // dimension defaults to title; the backend returns the full list and the
-    // client does title filtering itself.
-    const { body } = await getJson('?search=needle');
-    expect(body.map((c: any) => c.id).sort()).toEqual(['a', 'b']);
+    const found = async (query: string) => (await getJson(query)).body.map((c: any) => c.id).sort();
+    expect(await found('')).toEqual(['a', 'b']);
+    expect(await found('?search=alpha')).toEqual(['a']);
+    expect(await found('?search=needle')).toEqual([]);
+  });
+
+  it('knows the agent and the name of a chat also when that chat is saved in the moment in which it is read', async () => {
+    await writeConv('busy', { title: 'Busy' });
+    const { writeFileAtomic } = await import('@/utils/storage/backend');
+    const file = path.join(convDir, 'busy.json');
+    const saved = await fs.readFile(file, 'utf8');
+    const realOpen = fs.open.bind(fs);
+    let saves = 0;
+    const open = jest.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      if (String(args[0]) === file && saves++ === 0) await writeFileAtomic(file, saved);
+      return realOpen(...args);
+    });
+    const { body } = await getJson();
+    open.mockRestore();
+    expect(saves).toBeGreaterThan(0);
+    expect(body).toEqual([expect.objectContaining({ id: 'busy', title: 'Busy', flowId: 'flow-1', status: 'completed' })]);
   });
 
   it('returns stable cursor-paged lightweight summaries for the sidebar', async () => {
