@@ -78,7 +78,8 @@ The dashboard is one file, `dashboards.json` in the data of the workspace
 (`src/backend/services/dashboard.ts`, `GET` and `PATCH /api/dashboard`). A window
 sends only what changed there. What the person changed here and the server does
 not know yet counts more than what the server says, and a tile taken off in one
-window is not brought back by another (`src/frontend/appViews/dashboard.ts`).
+window is not brought back by another (`src/frontend/appViews/dashboard.ts`). An
+app that gets another name keeps its tiles (`followServerRenames`).
 
 ## Room
 

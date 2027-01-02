@@ -1,5 +1,6 @@
 // The views of apps that each person keeps on the dashboard of a workspace.
 import isPlainObject from 'lodash/isPlainObject';
+import mapValues from 'lodash/mapValues';
 import { computerSignInHolder } from '@/backend/services/accounts/access';
 import { loadAccountsState } from '@/backend/services/accounts/store';
 import { personAtWork } from '@/backend/services/approvals/permissions';
@@ -56,6 +57,12 @@ export function changeDashboard(change: DashboardChange): Promise<Dashboard> {
     return { tiles };
   });
 }
+
+export const renameAppOnDashboards = (from: string, to: string): Promise<void> => inItemTurn(StorageKey.DASHBOARDS, async save => {
+  const stored = await load();
+  if (!Object.values(stored).flat().some(({ serverName }) => serverName === from)) return;
+  await save(mapValues(stored, tiles => tiles.map(tile => tile.serverName === from ? { ...tile, serverName: to } : tile)) satisfies Stored);
+});
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 const isSize = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0;
