@@ -24,6 +24,8 @@ export type AppState = {
   | { kind: 'waitsForYes'; value: string; name: string; address: string }
   | { kind: 'broken'; reason?: string; output?: string; errorCode?: string; away?: AppAway });
 
+export type BrokenState = Extract<AppState, { kind: 'broken' }>;
+
 /** Nothing is said about an app FLUJO has not asked yet. */
 export function stateOf(app: AppConfig, status: AppStatus | undefined, isStarting: boolean): AppState | undefined {
   const installation = status?.installation;

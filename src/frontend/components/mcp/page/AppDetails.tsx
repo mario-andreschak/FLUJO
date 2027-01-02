@@ -13,7 +13,7 @@ import { isInstalling, type AppInstallation as Installation } from '@/shared/typ
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import type { WhereUsedRef } from '@/utils/shared/whereUsed';
 import AppAbilities from './AppAbilities';
-import { nameOfApp, type AppConfig, type AppState } from './appFacts';
+import { nameOfApp, type AppConfig, type AppState, type BrokenState } from './appFacts';
 import AppForOthers from './AppForOthers';
 import AppInstallation from './AppInstallation';
 import AppPeople from './AppPeople';
@@ -68,6 +68,14 @@ export interface AppDetailsProps {
 
 const USES_THE_COMPUTER = new Set(['browser', 'screen']);
 
+/** What is wrong with an app stays there while it tries again, with everything the person has open in it. */
+function useTrouble(state: AppState | undefined): BrokenState | undefined {
+  const [last, setLast] = useState<BrokenState>();
+  const trouble = state?.kind === 'broken' ? state : state?.kind === 'starting' ? last : undefined;
+  if (trouble !== last) setLast(trouble);
+  return trouble;
+}
+
 /** Everything about one app. Every change is saved by itself; only what makes the app start anew has a button. */
 export default function AppDetails({ app, status, state, line, usedBy, tool, menu, ...act }: AppDetailsProps) {
   const { t, formatList } = useI18n();
@@ -83,6 +91,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
   const { source } = app;
   const shipped = shippedAppOf(app);
   const ownValues = missingRequiredValues(app);
+  const trouble = useTrouble(state);
   const sharedValues = state?.kind === 'needsValues' ? state.names.filter(name => !ownValues.includes(name)) : [];
 
   return (
@@ -124,7 +133,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
         onNeedsClient={() => setNeedsClient(true)}
       />
       {state?.kind === 'waitsForYes' && <Typography sx={{ overflowWrap: 'anywhere' }}>{t('problem.SHARED_VALUE_WAITS', state)}</Typography>}
-      {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
+      {trouble && <AppTrouble app={app} state={trouble} isStarting={state?.kind === 'starting'} onRestart={act.onRestart} onSave={act.onSave} />}
       <InstallationNews name={app.name} installation={installation} onInstall={() => act.onInstall('install')} onWaitNoLonger={act.onWaitNoLonger} onChooseFile={act.onChooseFile} onEnd={act.onEndInstallation} />
       {(state?.kind === 'startUnknown' || state?.kind === 'noAddress') && (
         <QuietButton changes onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t(state.kind === 'noAddress' ? 'apps.enterAddress' : 'apps.repository.myself')}</QuietButton>
