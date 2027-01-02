@@ -17,7 +17,7 @@ import { Client as LegacyClient } from '@modelcontextprotocol/sdk/client/index.j
 import { StreamableHTTPClientTransport as LegacyTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createSmokeOperator } from './smoke-bundled-operator.mjs';
 import { ensurePrivateDirectory, writePrivateJson } from './local-instance.mjs';
-import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
+import { ownStartValues, UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 if (process.argv.slice(2).join(' ') !== '--production') throw new Error('Usage: smoke-mcp-tasks.mjs --production (build first)');
 const application = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -112,7 +112,7 @@ async function start() {
   const value = await port(); base = `http://127.0.0.1:${value}`; log = '';
   child = spawn(process.execPath, [path.join(application, 'scripts', 'launch-next.mjs'), 'start', '-p', String(value), '-H', '127.0.0.1'], {
     cwd: runtimeApplication, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...safeEnvironment(), ...operator.env, FLUJO_DATA_DIR: data, FLUJO_APP_ROOT: runtimeApplication,
+    env: { ...safeEnvironment(), ...operator.env, ...ownStartValues(data), FLUJO_APP_ROOT: runtimeApplication,
       FLUJO_BASE_URL: base, FLUJO_PORT: String(value), FLUJO_EXPOSURE_MODE: 'localhost',
       FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1', FLUJO_MCP_APP_SANDBOX_PORT: String(await port()) },
   });
