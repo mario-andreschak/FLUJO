@@ -5,7 +5,9 @@ import { followMatters, type MatterViewer } from './matterNews';
 
 /** The Persona that works in a chat, or in the chat it helps. */
 function personaOf(chats: Chats, chat: string): string | undefined {
-  for (let id: string | null | undefined = chat; id;) {
+  const seen = new Set<string>();
+  for (let id: string | null | undefined = chat; id && !seen.has(id);) {
+    seen.add(id);
     const summary = chats.get(id);
     if (summary?.personaId) return summary.personaId;
     id = summary?.parentConversationId;
