@@ -1,9 +1,10 @@
 'use client';
 
-import { Menu, MenuItem, Typography } from '@mui/material';
+import { Box, Menu, MenuItem, Stack, Typography } from '@mui/material';
 import { MenuHeading, useOffered, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { NodeType } from '@/shared/types/flow';
+import { StepIcon } from '../steps/stepLook';
 
 export interface MapPoint { x: number; y: number }
 
@@ -25,9 +26,12 @@ export default function MapMenu({ at, label, isQuestion = false, items: all, onC
 export function KindLabel({ type }: { type: FollowingKind }) {
   const { t } = useI18n();
   return (
-    <span>
-      <Typography component="span" sx={{ display: 'block' }}>{t(`agentEdit.kind.${type}`)}</Typography>
-      <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{t(`agentEdit.kind.${type}.about`)}</Typography>
-    </span>
+    <Stack component="span" direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
+      <StepIcon type={type} />
+      <Box component="span" sx={{ minWidth: 0 }}>
+        <Typography component="span" sx={{ display: 'block' }}>{t(`agentEdit.kind.${type}`)}</Typography>
+        <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{t(`agentEdit.kind.${type}.about`)}</Typography>
+      </Box>
+    </Stack>
   );
 }

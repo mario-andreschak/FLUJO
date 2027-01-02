@@ -23,7 +23,8 @@ import {
   suggestedName,
 } from '@/frontend/components/automations/form/automationDraft';
 import { doneBy } from '@/frontend/components/automations/form/WhatPart';
-import { sectionsOf } from '@/frontend/components/automations/page/automationOrder';
+import { automationLens } from '@/frontend/components/automations/page/automationOrder';
+import { shownIn, t } from '../frontend/list/shownIn';
 import { automationState, isMissed, runState } from '@/frontend/components/automations/page/automationState';
 import { calendarDayBounds, planOfDay, startsOfDay } from '@/frontend/components/automations/plan/dayCalendar';
 import { followedFrom } from '@/frontend/components/automations/plan/followed';
@@ -1581,9 +1582,9 @@ const rows: EverydayAutomationRow[] = [
           })).success,
         ).toBe(true);
         const allListed = (await plannedExecutionsService.list({ throwOnError: true })).executions;
-        const groupedSections = sectionsOf(allListed, 'all', { stateName: s => s, startName: s => s });
-        expect(groupedSections[0].entries[0].execution.id).toBe(copiedHook.id);
-        expect(groupedSections.some(sec => sec.title === 'Operations')).toBe(true);
+        const groupedSections = shownIn(automationLens(t, { whenOf: () => '', whomOf: () => undefined }), allListed);
+        expect(groupedSections[0][1]).toBe('Starred Ops Webhook');
+        expect(groupedSections.some(([title]) => title === 'Operations')).toBe(true);
 
         // Build a package from templateAgent + originalHook and install it into a SECOND workspace while default-workspace stays open
         const builtPkg = await withBrowserWindow(() =>

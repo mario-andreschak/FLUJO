@@ -333,16 +333,27 @@ describe('for somebody who may only look', () => {
     expect(namesOf('button').filter(name => /^(Add|Remove|Tidy|Weekly report|Try it)/.test(name ?? ''))).toEqual([]);
     expect(namesOf('button').filter(name => /^More for/.test(name ?? ''))).toEqual(['More for Weekly report']);
     click(button('More for Weekly report'));
-    expect(namesOf('menuitem')).toEqual(['Check it', 'Copy link']);
+    expect(namesOf('menuitem')).toEqual(['All settings', 'Check it', 'Copy link']);
     fireEvent.keyDown(document.body, { key: 'Delete' });
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     expect(saveChanges).not.toHaveBeenCalled();
   });
 
+  it.each([['an agent', ''], ['a step', '&step=write']])('the window with all settings of %s can only be read', async (_what, at) => {
+    renderAgents({ agents: [{ ...report(), allowedModels: ['Claude'] }], address: `/flows?flow=report&mode=edit${at || '&settings=1'}` });
+    if (at) click((await screen.findAllByRole('button', { name: 'All settings' }))[0]);
+    const shown = within(await screen.findByRole('dialog'));
+    await shown.findAllByRole('button', { name: 'Everything else' });
+    const fields = ['textbox', 'checkbox', 'switch', 'radio', 'spinbutton'].flatMap(role => shown.queryAllByRole(role));
+    expect(fields.length).toBeGreaterThan(5);
+    const open = fields.filter(field => !(field as HTMLInputElement).disabled && !(field as HTMLInputElement).readOnly && field.getAttribute('contenteditable') !== 'false' && field.getAttribute('aria-readonly') !== 'true');
+    expect(open.map(field => field.outerHTML.slice(0, 200))).toEqual([]);
+  });
+
   it('the list of agents offers only what looks', async () => {
     renderAgents({ agents: [report()] });
     click(await screen.findByRole('button', { name: 'More for Weekly report' }));
-    expect(namesOf('menuitem')).toEqual(['Share or copy', 'Copy link']);
+    expect(namesOf('menuitem')).toEqual(['Chat', 'All settings', 'Share or copy', 'Copy link']);
     expect(screen.getByRole('searchbox')).toBeEnabled();
   });
 });
@@ -450,6 +461,26 @@ describe('the page of an agent', () => {
     click(screen.getByRole('switch', { name: 'The ones of the AI model' }));
     expect(await screen.findByText('Without them')).toBeInTheDocument();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows everything about a step in a window, where a way to another step leads on', async () => {
+    const helped = addHelper(report(), 'write', { id: 'other', name: 'Looks things up', description: '' });
+    const { flujo } = renderAgents({ agents: [helped, report('other', 'Looks things up')], address: page });
+    click(await screen.findByRole('button', { name: 'All settings' }));
+    const window = await screen.findByRole('dialog', { name: /^Write/ });
+    expect(within(window).getByRole('group', { name: 'Thinking and limits' })).toBeInTheDocument();
+    click(within(window).getByRole('radio', { name: 'Last message' }));
+    click(within(window).getByRole('radio', { name: 'Only its answer' }));
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'write')).toMatchObject({ inputMode: 'latest-message', outputMode: 'latest-message' }));
+    click(within(window).getByRole('button', { name: 'Looks things up' }));
+    const next = await screen.findByRole('dialog', { name: /^Looks things up/ });
+    click(within(next).getByRole('radio', { name: 'Several jobs' }));
+    click(within(next).getByRole('radio', { name: 'One after the other' }));
+    expect(within(next).getByRole('group', { name: 'The jobs' })).toBeInTheDocument();
+    const helper = helped.nodes.find(node => node.data.type === 'subflow')!;
+    await waitFor(() => expect(valuesOf(flujo.agents[0], helper.id)).toMatchObject({ subflowId: 'other', spawnBriefs: [''], concurrencyLimit: 1 }));
+    click(within(next).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('tries exactly this agent, in a new chat each time', async () => {

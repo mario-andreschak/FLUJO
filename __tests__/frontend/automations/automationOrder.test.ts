@@ -1,4 +1,5 @@
-import { sectionsOf, type ListView } from '@/frontend/components/automations/page/automationOrder';
+import { automationLens } from '@/frontend/components/automations/page/automationOrder';
+import { shownIn, t } from '../list/shownIn';
 import { entry, minutesAgo, run } from './automations';
 
 const entries = [
@@ -9,20 +10,26 @@ const entries = [
   entry('c', { folder: 'home' }, { status: { running: true } }),
   entry('d', {}, { lastRun: run('3', { status: 'error', firedAt: minutesAgo(9) }) }),
 ];
-const shown = (view: ListView) => sectionsOf(entries, view, { stateName: state => state, startName: type => type })
-  .map(({ title, entries: found }) => [title, ...found.map(({ execution }) => execution.id)]);
+const lens = automationLens(t, { whenOf: () => '', whomOf: () => undefined });
+const shown = (look: { sort?: string; group?: string } = {}) => shownIn({ ...lens, nameOf: lens.idOf }, entries, look);
+const inOne = (sort: string) => shown({ sort, group: 'none' })[0].slice(1);
 
 it('puts starred ones first, then the others, then the folders by name', () => {
-  expect(shown('all')).toEqual([[undefined, 'Z', 'b', 'd'], ['home', 'c'], ['Work', 'a9', 'a10']]);
+  expect(shown()).toEqual([[undefined, 'Z', 'b', 'd'], ['home', 'c'], ['Work', 'a9', 'a10']]);
 });
 
 it('orders by name, last run and age without headings', () => {
-  expect(shown('name')).toEqual([[undefined, 'a9', 'a10', 'b', 'c', 'd', 'Z']]);
-  expect(shown('recent')[0].slice(1, 4)).toEqual(['a10', 'b', 'd']);
-  expect(shown('newest')[0][1]).toBe('b');
+  expect(inOne('name')).toEqual(['a9', 'a10', 'b', 'c', 'd', 'Z']);
+  expect(inOne('used').slice(0, 3)).toEqual(['a10', 'b', 'd']);
+  expect(inOne('newest')[0]).toBe('b');
+});
+
+it('counts the run that goes on now as the last one', () => {
+  const now = entry('now', {}, { lastRun: run('4', { firedAt: minutesAgo(90) }), now: [{ runId: '5', since: minutesAgo(1) }] });
+  expect(shownIn({ ...lens, nameOf: lens.idOf }, [...entries, now], { sort: 'used', group: 'none' })[0][1]).toBe('now');
 });
 
 it('groups by state with what needs a look first, and by what starts them', () => {
-  expect(shown('state')).toEqual([['problem', 'd'], ['working', 'c'], ['on', 'a9', 'a10', 'b'], ['off', 'Z']]);
-  expect(shown('start').map(([title]) => title)).toEqual(['schedule', 'webhook']);
+  expect(shown({ group: 'state' })).toEqual([['Need a look', 'd'], ['Working', 'c'], ['Switched on', 'a9', 'a10', 'b'], ['Switched off', 'Z']]);
+  expect(shown({ group: 'start' }).map(([title]) => title)).toEqual(['At a set time', 'Other programs']);
 });

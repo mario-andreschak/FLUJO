@@ -48,7 +48,7 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
 /**
  * PUT /api/mcp/servers/{name}
  * Update an existing MCP server configuration. The body may be a partial config; the
- * provided fields are merged onto the stored config. The path name identifies which
+ * provided fields are merged onto the stored config, and a field that is `null` is taken out. The path name identifies which
  * server to update. Saving the config also drives the connection state (a server with
  * `disabled: false` is (re)connected, `disabled: true` is disconnected).
  *

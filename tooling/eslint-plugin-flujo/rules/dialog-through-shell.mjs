@@ -6,10 +6,10 @@ const importedName = (specifier) => specifier.imported?.name ?? specifier.import
 export default {
   meta: {
     type: 'problem',
-    docs: { description: 'Dialogs, side panels and pictures in full size use the shared shells Question, Sheet and Picture' },
+    docs: { description: 'Questions, windows and pictures in full size use the shared shells Question, Sheet and Picture' },
     schema: [],
     messages: {
-      useShell: 'Use Question for a dialog, Sheet for a side panel or Picture for a picture in full size so focus, sizing, and close behavior stay consistent.',
+      useShell: 'Use Question for a question, Sheet for a window over the page or Picture for a picture in full size so focus, sizing, and close behavior stay consistent.',
     },
   },
   create(context) {

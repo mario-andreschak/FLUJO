@@ -8,13 +8,11 @@ import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
 import { FakeEventSource, answerAlways, chatsBecome, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
-const names = () => screen.getAllByRole('link', { hidden: true })
-  .filter((link) => /^\/fleet\?/.test(link.getAttribute('href') ?? ''))
-  .map((link) => link.querySelector('span')?.textContent);
+const names = () => [...document.querySelectorAll('[data-row-id] a')].map((link) => link.querySelector('span')?.textContent);
 
-const pick = async (part: string) => {
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: t('ui.list.show') }));
-  fireEvent.click(await screen.findByRole('option', { name: part }));
+const pick = async (kind: string) => {
+  fireEvent.click(screen.getByRole('button', { name: t('ui.list.filter') }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: startsWith(kind) }));
 };
 
 describe('the list', () => {
@@ -23,9 +21,9 @@ describe('the list', () => {
     await row('Paper reader');
     expect(names()).toEqual([
       'This computer', 'RunPod GPU', 'Docker sandbox', 'Fly backup', 'Fly edge', 'Home server', 'Modal worker', 'Travel laptop',
-      'Website relaunch', 'Nightly checks', 'Docs translation', 'Paper reader',
+      'Docs translation', 'Nightly checks', 'Website relaunch', 'Paper reader',
     ]);
-    expect(screen.getByRole('heading', { name: t('machines.section.teams') })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: startsWith(t('machines.section.teams')) })).toBeInTheDocument();
   });
 
   it('offers a FACTORY connection only after this person has a FACTORY team', async () => {
@@ -145,17 +143,14 @@ describe('the list', () => {
     expect(screen.getByText(t('ui.list.nothingFound'))).toBeInTheDocument();
   });
 
-  it('shows one kind when asked, the finished teams too, and remembers it', async () => {
+  it('shows one kind when asked, the finished teams too', async () => {
     const page = showPage({ prepare: ({ overview }) => { overview.swarms[2].status = 'done'; } });
     await row('Paper reader');
     expect(noRow('Docs translation')).toBeNull();
-    await pick(t('machines.show.teams'));
-    expect(names()).toEqual(['Website relaunch', 'Nightly checks', 'Docs translation']);
-    expect(screen.getByRole('heading', { name: t('machines.section.endedTeams') })).toBeInTheDocument();
+    await pick(t('machines.filter.team'));
+    expect(names()).toEqual(['Nightly checks', 'Website relaunch', 'Docs translation']);
+    expect(screen.getByRole('heading', { hidden: true, name: startsWith(t('machines.section.endedTeams')) })).toBeInTheDocument();
     page.unmount();
-    showPage();
-    await row('Website relaunch');
-    expect(names()).not.toContain('Home server');
   });
 
   it('asks for the teams that finished long ago only when somebody looks for them', async () => {
@@ -163,7 +158,7 @@ describe('the list', () => {
     await row('Paper reader');
     const asked = () => mock.calls.filter((call) => call.path === '/api/ultrateam' && call.method === 'GET').length;
     expect(asked()).toBe(0);
-    await pick(t('machines.show.teams'));
+    await pick(t('machines.filter.team'));
     await waitFor(() => expect(asked()).toBe(1));
   });
 

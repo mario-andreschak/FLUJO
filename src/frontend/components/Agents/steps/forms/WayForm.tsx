@@ -2,7 +2,8 @@
 
 import type { Edge } from '@xyflow/react';
 import { Checkbox, FormControlLabel, FormGroup, Stack } from '@mui/material';
-import { Field } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { CheckedField, Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   EDGE_CONDITION_KINDS, EDGE_CONDITION_TARGETS, VALUELESS_CONDITION_KINDS, VARIABLE_SOURCES,
@@ -16,7 +17,7 @@ import { helpersOf, withChoicesInInstructions } from '../stepEdits';
 import { stepName } from '../stepWords';
 import { useGoals } from '../useGoals';
 import { moveWay } from '../wayEdits';
-import { CheckedField, Choice } from './parts';
+import { Choice } from './parts';
 
 /** Lets the way lead somewhere else, with the same rule. */
 function LeadsTo({ edge, from }: { edge: Edge; from: FlowNode }) {
@@ -70,6 +71,7 @@ export default function WayForm({ edge }: { edge: Edge }) {
   const set = (patch: Partial<EdgeCondition>) => {
     if (rule) store(withoutEmpty({ ...rule, ...patch }));
   };
+  useHasControl(!isToHelper && (stored === undefined || rule !== undefined) && 'data.condition');
   const needsValue = rule && !VALUELESS_CONDITION_KINDS.includes(rule.kind);
 
   return (

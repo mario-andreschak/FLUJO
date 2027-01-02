@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { CheckedField, Group } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { buildKvRef, isValidKvName, parseKvRef, type KvRefScope } from '@/utils/shared/resolveKvRefs';
 import { useStep } from '../editor';
-import { CheckedField, Choice, Group, SavedName } from './parts';
+import { Choice, SavedName } from './parts';
 
 const text = (value: unknown) => typeof value === 'string' ? value : undefined;
 
@@ -13,6 +15,7 @@ const text = (value: unknown) => typeof value === 'string' ? value : undefined;
 export default function SavedAnswer({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { values, set } = useStep(step);
+  useHasControl('properties.captureVariable', 'properties.captureResource', 'properties.captureKv');
   const kept = parseKvRef(text(values.captureKv) ?? '');
   const [scope, setScope] = useState<KvRefScope>(kept.scope);
   return (

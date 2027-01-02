@@ -2,6 +2,7 @@
 
 import { MenuItem, Switch } from '@mui/material';
 import { useReading } from '@/frontend/hooks/useReading';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, NumberField, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelService } from '@/frontend/services/model';
@@ -17,6 +18,7 @@ const loadModels = () => modelService.loadModels();
 function Sampling({ policy, onChange }: { policy: MCPSamplingPolicy; onChange: (policy: MCPSamplingPolicy) => void }) {
   const { t } = useI18n();
   const { value: models = [] } = useReading('models', loadModels);
+  useHasControl('sampling.modelId', 'sampling.maxCallsPerMinute');
   const isKnown = models.some(({ id }) => id === policy.modelId);
   return (
     <>
@@ -46,6 +48,7 @@ function Sampling({ policy, onChange }: { policy: MCPSamplingPolicy; onChange: (
 /** What an app may do besides offering its tools. Every switch saves itself. */
 export default function AppPermissions({ app, onChange }: { app: AppConfig; onChange: (changes: AppChanges) => void }) {
   const { t } = useI18n();
+  useHasControl('elicitation.enabled', 'enableMcpApps', 'enableMcpSkills', 'sampling.enabled');
   const switches: { key: 'questions' | 'views' | 'skills' | 'ai'; isOn: boolean; change: (isOn: boolean) => AppChanges }[] = [
     { key: 'questions', isOn: mcpElicitationEnabled(app), change: enabled => ({ elicitation: { ...app.elicitation, enabled } }) },
     { key: 'views', isOn: mcpAppsEnabled(app), change: enableMcpApps => ({ enableMcpApps }) },

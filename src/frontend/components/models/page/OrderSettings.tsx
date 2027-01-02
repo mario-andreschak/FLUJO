@@ -6,6 +6,7 @@ import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { GuidanceField } from '@/frontend/components/models/GuidanceField';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, Fold, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
@@ -48,6 +49,7 @@ export default function OrderSettings({ model, models, isOpen, onOpen, onChange 
   const isLookOnly = useIsLookOnly();
   const policy = model.fallbackPolicy;
   const { modelIds } = policy;
+  useHasControl('displayName', 'fallbackPolicy', isOpen && 'guidance', isOpen && 'name');
   const names = distinctModelNames(models);
   const triggers = policy.triggers ?? DEFAULT_FALLBACK_TRIGGERS;
   const change = (changes: Partial<typeof policy>) => onChange({ fallbackPolicy: { ...policy, ...changes } });

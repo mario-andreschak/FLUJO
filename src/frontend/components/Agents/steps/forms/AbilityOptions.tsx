@@ -1,11 +1,13 @@
 'use client';
 
 import { Checkbox, FormControlLabel, FormGroup, FormHelperText } from '@mui/material';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { Group } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { PERSONA_NATIVE_ABILITY_IDS, type PersonaNativeAbilityId } from '@/shared/types/enduringAgent';
 import type { FlowNode } from '@/shared/types/flow';
 import { useStep } from '../editor';
-import { Choice, Group } from './parts';
+import { Choice } from './parts';
 
 /** Left out of "Learns and keeps things in order": they delete, or steer the work of the agent itself. */
 const ONLY_IN_ALL = new Set<PersonaNativeAbilityId>(['forget', 'work_item_goal_create', 'work_item_runtime_read']);
@@ -21,6 +23,7 @@ const SETS: Record<'off' | 'context' | 'helpful' | 'full', readonly PersonaNativ
 export default function AbilityOptions({ step, title }: { step: FlowNode; title: string }) {
   const { t } = useI18n();
   const { values, set } = useStep(step);
+  useHasControl('properties.personaTools');
   const stored: unknown[] = Array.isArray(values.personaTools) ? values.personaTools : [];
   const chosen = PERSONA_NATIVE_ABILITY_IDS.filter(id => stored.includes(id));
   const known = (Object.keys(SETS) as (keyof typeof SETS)[]).find(key => SETS[key].length === chosen.length && SETS[key].every(id => chosen.includes(id)));

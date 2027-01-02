@@ -2,7 +2,7 @@
 
 Controls fixed to the window covered text or other controls at small window
 sizes. Page actions now stay in the page. A message with Undo uses `UndoToast`,
-a side panel `Sheet` and a question `Question`; they are the only parts that
+a window `Sheet` and a question `Question`; they are the only parts that
 stand above a page.
 
 The rule finds `position: 'fixed'` (also inside conditions and responsive

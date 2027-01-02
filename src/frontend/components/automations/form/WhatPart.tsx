@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import isEmpty from 'lodash/isEmpty';
 import { Autocomplete, MenuItem, Stack, Typography } from '@mui/material';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
@@ -73,6 +74,7 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
   const { t } = useI18n();
   const { behaviorSlotKey, prompt } = draft;
   const worker = workerOf(draft);
+  useHasControl('flowId', 'modelId', 'personaId', 'behaviorSlotKey', 'prompt');
   const { skills, isFailed, readAgain } = memoryAgent;
   const listed = choices.find(({ kind, id }) => kind === worker?.kind && id === worker.id);
   const selectedKey = skillKeyOf(behaviorSlotKey);
@@ -94,7 +96,6 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
 
   return (
     <Stack spacing={1.5}>
-      <Typography component="h3" variant="h2">{t('automations.form.what')}</Typography>
       <Autocomplete
         disableClearable={chosen !== undefined}
         loading={agents.isLooking}
@@ -141,7 +142,8 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
       )}
       <Field
         multiline
-        minRows={3}
+        minRows={6}
+        maxRows={24}
         label={t(worker?.kind === 'ai' ? 'automations.form.messageToAi' : 'automations.form.message')}
         help={t('automations.form.messageHelp')}
         value={prompt}

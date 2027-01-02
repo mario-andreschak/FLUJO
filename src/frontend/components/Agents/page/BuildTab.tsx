@@ -12,6 +12,7 @@ import { useAgentEditor } from '../steps/editor';
 import AddStep from '../steps/AddStep';
 import StepList from '../steps/StepList';
 import StepPanel from '../steps/StepPanel';
+import StepWindows from '../steps/StepWindow';
 import { onlyStepOf, stepList } from '../steps/stepTree';
 
 const MapView = lazyEssential(() => import('../map/MapView'), { name: 'MapView', loading: () => <Spinner /> });
@@ -35,8 +36,12 @@ export function ViewChoice({ view, onView }: { view?: View; onView: (view: View)
   );
 }
 
-/** The steps, as a list or on a map, and everything about the chosen one beside it. */
+/** The steps, as a list or on a map, and everything about the chosen one beside it or in a window. */
 export default function BuildTab({ view, shown }: { view?: View; shown?: string }) {
+  return <StepWindows shown={shown}><Steps view={view} shown={shown} /></StepWindows>;
+}
+
+function Steps({ view, shown }: { view?: View; shown?: string }) {
   const { agent, open } = useAgentEditor();
   const items = useMemo(() => stepList(agent), [agent]);
   const isForAll = agent.nodes.some(({ id, data }) => data.type === 'start' && (id === shown || data.properties?.promptTemplate));

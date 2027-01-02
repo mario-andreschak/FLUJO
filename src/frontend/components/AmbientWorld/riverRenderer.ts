@@ -1,6 +1,6 @@
 import type { LandmarkKind, RiverScene, RiverSceneId } from './sceneMap';
 import { themeColors } from '@/frontend/utils/paletteTokens';
-import { flowNodeColors } from '@/frontend/utils/flowPaletteTokens';
+import { riverColors } from './riverColors';
 
 export interface RiverCamera {
   x: number;
@@ -61,17 +61,17 @@ const LIGHT_PALETTE: RiverPalette = {
   hillFar: themeColors.light.border,
   hillNear: themeColors.light.textDisabled,
   grass: themeColors.light.domain.signal,
-  grassLight: flowNodeColors.dark.signal,
+  grassLight: riverColors.dark.signal,
   bank: themeColors.light.surface,
-  waterTop: flowNodeColors.dark.mcp,
-  waterBottom: flowNodeColors.light.process,
+  waterTop: riverColors.dark.mcp,
+  waterBottom: riverColors.light.process,
   waterLine: 'rgba(255,255,255,0.72)',
   trunk: themeColors.light.textSecondary,
-  leaf: flowNodeColors.light.resource,
-  leafLight: flowNodeColors.dark.resource,
+  leaf: riverColors.light.resource,
+  leafLight: riverColors.dark.resource,
   structure: themeColors.light.surfaceRaised,
   structureDark: themeColors.light.textSecondary,
-  window: flowNodeColors.dark.subflow,
+  window: riverColors.dark.subflow,
   mist: 'rgba(245,247,255,0.34)',
 };
 
@@ -83,17 +83,17 @@ const DARK_PALETTE: RiverPalette = {
   hillFar: themeColors.dark.surface,
   hillNear: themeColors.dark.surfaceRaised,
   grass: themeColors.dark.domain.signal,
-  grassLight: flowNodeColors.light.signal,
+  grassLight: riverColors.light.signal,
   bank: themeColors.dark.border,
-  waterTop: flowNodeColors.light.mcp,
-  waterBottom: flowNodeColors.dark.process,
+  waterTop: riverColors.light.mcp,
+  waterBottom: riverColors.dark.process,
   waterLine: 'rgba(49,210,237,0.42)',
   trunk: themeColors.dark.textDisabled,
-  leaf: flowNodeColors.light.resource,
-  leafLight: flowNodeColors.dark.resource,
+  leaf: riverColors.light.resource,
+  leafLight: riverColors.dark.resource,
   structure: themeColors.dark.surfaceRaised,
   structureDark: themeColors.dark.border,
-  window: flowNodeColors.dark.subflow,
+  window: riverColors.dark.subflow,
   mist: 'rgba(139,124,255,0.12)',
 };
 
@@ -686,7 +686,7 @@ function drawControlHouse(context: CanvasRenderingContext2D, palette: RiverPalet
   roundedRect(context, -48, -70, 38, 31, 6);
   context.fill();
   context.shadowBlur = 0;
-  [accent, flowNodeColors.dark.resource, flowNodeColors.dark.subflow].forEach((color, index) => {
+  [accent, riverColors.dark.resource, riverColors.dark.subflow].forEach((color, index) => {
     context.fillStyle = color;
     context.beginPath();
     context.arc(22 + index * 18, -54, 4 + Math.sin(time * 0.002 + index), 0, TAU);

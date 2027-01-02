@@ -21,7 +21,7 @@ export function scopeText(scopes: readonly FleetScope[], { t, formatList }: Pick
 }
 
 /** What a linked machine may do here. Each switch saves by itself. */
-function ScopeSwitches({ machine, page }: { machine: FleetMachineView; page: PageParts }) {
+export function ScopeSwitches({ machine, page }: { machine: FleetMachineView; page: PageParts }) {
   const { t } = useI18n();
   const [saving, setSaving] = useState<readonly FleetScope[] | null>(null);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
