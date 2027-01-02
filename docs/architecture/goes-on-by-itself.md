@@ -193,6 +193,10 @@ A FLUJO that works is never ended:
 - Once somebody closes FLUJO, the 25 seconds for closing count instead. When it stands still while it only waits for something to
   be saved before it closes, it is closed and not started again.
 
+One thing that held FLUJO up was its terminal. Windows holds up whoever prints to a window in which somebody marks text, and a single
+click is enough for that. Ctrl+S does the same in every terminal. So what FLUJO says there is printed by a thread of its own
+(`bin/terminal-output.mjs`): the lines wait, and the work goes on.
+
 Others do it in the same way, and this is what FLUJO took from them:
 
 - [native-watchdog](https://www.npmjs.com/package/native-watchdog): whoever watches is not on the thread that can be stuck.
@@ -265,6 +269,7 @@ AI its check that it still works.
 - `scripts/server-watch.test.mjs`, `scripts/bootstrap-launcher.test.mjs` and, with a built FLUJO and a chat at work,
   `scripts/ending-acceptance.mjs`: a FLUJO that stands still is there again, and a sleeping computer, a slow start and a
   debugger are no reason to end it.
+- `scripts/terminal-output.test.mjs`: a terminal that holds up what FLUJO says does not hold up FLUJO, and has all of it afterwards.
 - `__tests__/enduringAgents/readByTheVersionBefore.test.ts`: 3.51.4 reads what is written here.
 - `__tests__/flow/waitingForPerson.test.ts`: what each kind of call gets after a restart,
   a pause and its end, helpers, other AIs, Stop, and a kill after every single write.

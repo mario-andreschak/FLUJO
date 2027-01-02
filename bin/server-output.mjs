@@ -1,4 +1,8 @@
 import { stripVTControlCharacters } from 'node:util';
+import { printBesideTheWork } from './terminal-output.mjs';
+
+// This is loaded before anything else in the server (productionNodeArgs in scripts/launch-next.mjs).
+printBesideTheWork();
 
 const INTRODUCTION = /^\s*(▲ Next\.js|- (Local|Network):|✓ (Ready in|Running next\.config))/;
 

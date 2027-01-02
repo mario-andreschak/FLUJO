@@ -31,7 +31,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/open-page.mjs', 'bin/port-number.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/server-watch.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs', 'bin/start-values.mjs', 'bin/take-along.mjs', 'bin/remove-folder.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/open-page.mjs', 'bin/port-number.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/server-watch.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/server-output.mjs', 'bin/terminal-output.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs', 'bin/start-values.mjs', 'bin/take-along.mjs', 'bin/remove-folder.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs',

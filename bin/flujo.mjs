@@ -42,6 +42,7 @@ import { openPageWhenReady } from './open-page.mjs';
 import { OWN_MARK } from './process-tree.mjs';
 import { loadSaved, leaveOutWhatFailed, whereToStart } from './start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
+import { printBesideTheWork, untilPrinted } from './terminal-output.mjs';
 import { terminalText } from './terminal-texts.mjs';
 import { installedVersion, readJson, START_AGAIN, TRY_AGAIN, versionToStart } from './versions.mjs';
 
@@ -143,10 +144,12 @@ const whatWorks = await leaveOutWhatFailed({ directory: bootstrapRoot, given: gi
 let { port } = place;
 port = checkedPortOrEnd(port);
 process.env.FLUJO_DATA_DIR = place.dataRoot;
+printBesideTheWork();
 
 /** Ends as the FLUJO it stands for: on Mac and Linux with the same signal, on Windows with a number. */
 function endAs({ code, signal }) {
   if (!signal || process.platform === 'win32') process.exit(code ?? (signal ? 1 : 0));
+  untilPrinted();
   process.removeAllListeners(signal);
   process.kill(process.pid, signal);
   return new Promise(() => {});
