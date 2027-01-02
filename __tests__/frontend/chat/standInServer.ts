@@ -142,6 +142,8 @@ export class StandInServer {
   askedForOpinion: Array<[messageId: string, asked: AskedForOpinion]> = [];
   workflows = new Map<string, WorkflowRunView[]>();
   goals = new Map<string, ChatGoal>();
+  /** How many helpers of a chat did not finish. */
+  readonly stuckHelpers = new Map<string, number>();
   /** Agents with memory, and how they are. */
   agents = new Map<string, AgentState>();
   readonly stoppedSteps: Array<[chat: string, step: string]> = [];
@@ -149,7 +151,7 @@ export class StandInServer {
   /** Chats that are meetings. */
   meetings = new Map<string, MeetingRecord>();
   notes = new Map<string, MeetingNote[]>();
-  readonly wishes: Array<[chat: string, wish: MeetingWish | { rounds?: number } | { team: string }]> = [];
+  readonly wishes: Array<[chat: string, wish: MeetingWish | { rounds?: number } | { team: string } | { goOn: 'this' | 'all' }]> = [];
   private readonly corrections = new Map<string, Omit<NonNullable<ChatVersion['corrected']>, 'message'>>();
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
@@ -1223,6 +1225,8 @@ export class StandInNetwork {
       }),
       teamsOfMeeting: id => ask('teamsOfMeeting', () => server.teams.get(id) ?? []),
       startTeamInMeeting: (id, team) => ask('startTeamInMeeting', () => { server.wishes.push([id, { team }]); }),
+      stuckHelpers: id => ask('stuckHelpers', () => server.stuckHelpers.get(id) ?? 0),
+      letHelpersGoOn: (id, which) => ask('letHelpersGoOn', () => { server.wishes.push([id, { goOn: which }]); }),
       goal: id => ask('goal', () => server.goals.get(id) ?? null),
       teams: id => ask('teams', () => server.teams.get(id) ?? []),
       actOnTeam: (teamId, { action }) => ask('actOnTeam', () => {

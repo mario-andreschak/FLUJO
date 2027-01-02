@@ -8,6 +8,7 @@ import { useAgentRests } from './useAgentRests';
 import { useEndedCard } from './useEndedCard';
 import { useOtherNotTakenCard } from './useOtherNotTakenCard';
 import { PausedCard } from './PausedCard';
+import { useHelpersLine } from './useHelpersLine';
 import { useRestingTeam } from './useRestingTeam';
 import { SecondOpinions, useSecondOpinions } from './SecondOpinions';
 import styles from './Cards.module.css';
@@ -22,8 +23,9 @@ export function useEndCards(chatId: string, onShow: (target: TalkTarget) => void
   const ended = useEndedCard(chatId);
   const isHeld = useChatStore(state => isHeldBeforeStep(state, chatId));
   const restingTeam = useRestingTeam(chatId, onShow);
+  const helpers = useHelpersLine(chatId, onShow);
   const isMeeting = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.kind === 'meeting');
-  if (!opinions.length && !resumesAt && !otherNotTaken && !otherAi && !agentRests && !ended && !restingTeam && !isHeld && !isMeeting) return undefined;
+  if (!opinions.length && !resumesAt && !otherNotTaken && !otherAi && !agentRests && !ended && !helpers && !restingTeam && !isHeld && !isMeeting) return undefined;
   return (
     <div className={styles.end}>
       <SecondOpinions chatId={chatId} opinions={opinions} onShow={onShow} />
@@ -33,6 +35,7 @@ export function useEndCards(chatId: string, onShow: (target: TalkTarget) => void
       {otherAi && <div>{otherAi}</div>}
       {agentRests}
       {isMeeting ? <MeetingNow chatId={chatId} onShow={onShow} /> : ended}
+      {helpers}
       {restingTeam}
     </div>
   );

@@ -115,10 +115,12 @@ export interface TalkTurn {
   gapBefore?: TalkGap;
   /** Only behind the last loaded turn. */
   gapAfter?: TalkGap;
-  /** `stepCount`, `files` and both times are the ones of the whole turn, loaded or not. */
+  /** `stepCount`, `files`, `tokens` and both times are the ones of the whole turn, loaded or not. */
   isCounted: boolean;
   stepCount: number;
   files: readonly TurnFile[];
+  /** What the AI used for it. Missing when nobody counted it. */
+  tokens?: number;
   startedAt: number;
   endedAt: number;
 }
@@ -146,6 +148,8 @@ export type TalkTarget =
   | { kind: 'file'; path: string }
   /** All files the chat changed. */
   | { kind: 'files' }
+  /** All helpers of the chat. */
+  | { kind: 'helpers' }
   | { kind: 'workflow'; runId: string }
   | { kind: 'team'; teamId: string }
   | { kind: 'meeting'; id: string }
@@ -213,6 +217,7 @@ export interface ReadingColumnProps {
   renderSlot?: (slot: TalkSlot) => ReactNode;
   /** What an opened step shows below its line, for example its result. */
   renderStep?: (step: TalkStep) => ReactNode;
+  onShowHelpers?: () => void;
   onReadBefore: (messageId: string) => void;
   onReadAfter: (messageId: string) => void;
   onReadAround: (messageId: string) => void;

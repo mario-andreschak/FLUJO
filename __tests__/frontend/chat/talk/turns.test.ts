@@ -376,6 +376,17 @@ describe('turns while the chat goes on', () => {
     expect(turnsOf([cut(0, 2)], undefined, [])[0].gapAfter).toEqual({ fromAbove: { side: 'around', messageId: '8' } });
   });
 
+  it('adds up what the AI used for a turn, also for what is not loaded, and says nothing when nobody counted it', () => {
+    const used = (message: FlujoChatMessage, tokens: number, known = 0) =>
+      ({ ...message, usage: { promptTokens: tokens - 10, completionTokens: 10, totalTokens: tokens, cacheReadTokens: known } }) as FlujoChatMessage;
+    const tokensOf = (...pages: Parameters<typeof turnsOf>[0]) => turnsOf(pages, undefined, []).map(({ tokens }) => tokens);
+    expect(tokensOf({ messages: [asks('1'), used(calls('2', 'a'), 100), results('3', 'a'), used(answers('4'), 250, 50), asks('5')] })).toEqual([300, 0]);
+    const older = { messages: [asks('1'), used(answers('2'), 100)], after: '2' };
+    const newer = (begin: object) => ({ messages: [used(answers('9'), 30)], before: '9', begin: { id: '1', at: 1000, steps: 0, files: [], ...begin } });
+    expect(tokensOf(older, newer({ tokens: 700 }))).toEqual([730]);
+    expect(tokensOf(older, newer({}))).toEqual([undefined]);
+  });
+
   it('takes an answered question out of the steps, also when its result stands behind missing messages', () => {
     const both = {
       ...answers('2', ''),

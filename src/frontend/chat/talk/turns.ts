@@ -4,7 +4,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { AnsweredBy, ChatRun, Matter, MessagePage, StepLine, TurnBegin } from '@/shared/types/chatPage';
 import { isHandoffToolName, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
-import { belongsToTalk, startsTurn, stepsIn, withFiles } from '@/shared/utils/talkTurns';
+import { belongsToTalk, startsTurn, stepsIn, tokensIn, withFiles } from '@/shared/utils/talkTurns';
 import { isStoppedCallText } from '@/shared/utils/stoppedCall';
 import { isFailedToolResult } from '@/shared/utils/toolResult';
 import { refusalIn } from '@/shared/utils/refusalText';
@@ -344,7 +344,12 @@ function workOf(
       work.addSlot({ kind: 'answer-again-files', id: `answer-again-files:${key}`, files: answerAgainFiles });
     }
   }
-  return { parts: work.parts, stepCount: work.stepCount(), files };
+  const since = gaps.at(-1);
+  const usedBefore = since || begin ? (since?.begin ?? begin)?.tokens : 0;
+  return {
+    parts: work.parts, stepCount: work.stepCount(), files,
+    ...(usedBefore === undefined ? {} : { tokens: usedBefore + tokensIn(...messages.slice(since?.at)) }),
+  };
 }
 
 const stretches = new WeakMap<TalkTurn, Stretch>();
@@ -378,9 +383,9 @@ export function turnsOf(
     if (before && !live && !before.live && isSameStretch(stretch, stretches.get(before)!)) return before;
     const isOfEarlierTurn = (step: string) => loaded.slice(0, index).some(earlier =>
       earlier.messages.some(message => message.role === 'assistant' && message.tool_calls?.some(({ id }) => id === step)));
-    const { parts, stepCount, files } = workOf(key, stretch, live ? run : undefined, isOfEarlierTurn);
+    const { parts, ...counted } = workOf(key, stretch, live ? run : undefined, isOfEarlierTurn);
     const turn: TalkTurn = {
-      key, messages, hasBegin, hasEnd, live, stepCount, files,
+      key, messages, hasBegin, hasEnd, live, ...counted,
       isCounted: hasEnd && (hasBegin || begin !== undefined),
       ...(gapBefore ? { gapBefore } : {}),
       ...(gapAfter ? { gapAfter } : {}),

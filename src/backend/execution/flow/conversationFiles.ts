@@ -560,11 +560,13 @@ async function turnsCutInFiles(
     const before = placed.filter(({ start }) => start < startIndex);
     let steps = 0;
     let files: TurnPart['files'] = [];
+    let tokens: TurnPart['tokens'] = 0;
     let begin: TurnPart['begin'];
     for (const place of before.toReversed()) {
       const part = await partOf(place, 0, startIndex);
       steps += part.steps;
       files = withFiles(part.files, files);
+      tokens = tokens === undefined || part.tokens === undefined ? undefined : tokens + part.tokens;
       begin = part.begin;
       if (begin) break;
     }
@@ -574,7 +576,7 @@ async function turnsCutInFiles(
       if (oldest.id !== first.id) begin = { id: oldest.id, at: oldest.timestamp };
       break;
     }
-    if (begin) cut.begin = { ...begin, steps, files };
+    if (begin) cut.begin = { ...begin, steps, files, ...(tokens === undefined ? {} : { tokens }) };
   }
 
   for (const place of placed.filter(({ end }) => end > endIndex)) {

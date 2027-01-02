@@ -5,6 +5,7 @@ import { ReadingColumn } from '@/frontend/chat/talk/ReadingColumn';
 import type { ReadingColumnProps, TalkHandle, TalkSlot, TalkStep } from '@/frontend/chat/talk/types';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { OwnMessage } from '@/frontend/chat/store';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, Matter } from '@/shared/types/chatPage';
 import { composeTriggerPrompt } from '@/shared/utils/automationMessage';
 import { needsRightText } from '@/shared/types/mcp/appUse';
@@ -108,6 +109,78 @@ describe('ReadingColumn', () => {
     expect(dayMarks()).toEqual(['May 4', 'May 5', 'May 7', 'May 8']);
     expect(screen.getByText('Read 2 files')).toBeTruthy();
     expect(screen.getByText('Read d.ts')).toBeTruthy();
+  });
+
+  describe('the line at the end while the agent works', () => {
+    const minute = 60_000;
+    const line = () => document.querySelector('.workNow')?.textContent;
+    const used = (message: FlujoChatMessage, totalTokens: number) => ({ ...message, usage: { promptTokens: totalTokens, completionTokens: 0, totalTokens } }) as FlujoChatMessage;
+    const inTeam = (facts: Partial<ChatRun> = {}): ChatRun => ({
+      id: 'r', startedAt: Date.now() - 4 * minute, heardAt: Date.now(), steps: [],
+      answeredBy: { kind: 'agent', id: 'team', name: 'Shop', ais: [], apps: [], level: 'never', steps: { s1: 'The team' } }, at: { step: 's1', ai: 'Gemini' }, ...facts,
+    });
+    const working = [asks('1', 'Look at it'), used(calls('2', 'a', 'bash__run', { command: 'npm test' }), 12_000), results('3', 'a')];
+
+    beforeEach(() => { jest.useFakeTimers({ now: new Date(2026, 4, 4, 12) }); });
+    afterEach(() => { jest.useRealTimers(); });
+
+    it('says what it does, which step it is, for how long and what it used', () => {
+      const { change } = show({ pages: pagesOf(working), run: inTeam() });
+      expect(line()).toBe('Thinking · The team · Gemini · 4 min · 12,000 tokens');
+      change({ run: inTeam(), open: answers('9', 'It goes') });
+      expect(line()).toBe('The team · 4 min · 12,000 tokens');
+      change({ pages: pagesOf([...working, answers('9', 'It goes')]), run: inTeam(), open: undefined });
+      expect(line()).toBe('The team · 4 min · 12,000 tokens');
+      act(() => { jest.advanceTimersByTime(1000); });
+      expect(line()).toMatch(/^Thinking · The team/);
+      change({ run: inTeam(), stopping: true });
+      expect(line()).toMatch(/^Stopping/);
+      change({ pages: pagesOf([...working, used(answers('9', 'Done'), 300)]), run: undefined, stopping: false });
+      expect(line()).toBeUndefined();
+      expect(screen.getByRole('button', { name: /1 action · 12,300 tokens/ })).toBeTruthy();
+    });
+
+    it('counts on without painting a message again, once a minute after the first, and not while nobody sees it', () => {
+      show({ pages: pagesOf(working), run: inTeam({ startedAt: Date.now() - 58_000 }), open: answers('9', 'It goes') });
+      markdown.mockClear();
+      const isAt = (time: string) => expect(line()).toBe(`The team · ${time} · 12,000 tokens`);
+      isAt('58 sec');
+      act(() => { jest.advanceTimersByTime(1000); });
+      isAt('59 sec');
+      act(() => { jest.advanceTimersByTime(1000); });
+      isAt('1 min');
+      const isSeen = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      fireEvent(document, new Event('visibilitychange'));
+      act(() => { jest.advanceTimersByTime(2 * minute); });
+      isAt('1 min');
+      isSeen.mockRestore();
+      fireEvent(document, new Event('visibilitychange'));
+      expect(line()).toMatch(/3 min/);
+      expect(markdown).not.toHaveBeenCalled();
+    });
+
+    it('says calmly that nothing came for two minutes, and what it waits for when that is known', () => {
+      const silent = { heardAt: Date.now() - 2 * minute };
+      const { change } = show({ pages: pagesOf(working), run: inTeam(silent) });
+      expect(line()).toMatch(/^Nothing new for 2 min · The team · .*4 min/);
+      act(() => { jest.advanceTimersByTime(minute); });
+      expect(line()).toMatch(/^Nothing new for 3 min/);
+      change({ pages: pagesOf([...working, calls('4', 'b', 'bash__run', { command: 'sleep 999' })]) });
+      expect(line()).toMatch(/^Waits until the action is done/);
+      change({ run: inTeam() });
+      expect(line()).toMatch(/^The team/);
+    });
+
+    it('counts the helpers, and a press shows them', () => {
+      const helper = (id: string, state: 'working' | 'done' | 'failed') => ({ id, toolName: 'subflow', startedAt: Date.now(), state, helperChat: id });
+      const onShowHelpers = jest.fn();
+      const steps = [helper('a', 'working'), helper('b', 'working'), helper('c', 'done'), helper('d', 'failed')];
+      const { change } = show({ pages: pagesOf(working), run: inTeam({ steps, heardAt: Date.now() - 3 * minute }), onShowHelpers });
+      fireEvent.click(screen.getByRole('button', { name: '2 helpers work, 1 done, 1 failed' }));
+      expect(onShowHelpers).toHaveBeenCalled();
+      change({ run: inTeam({ steps: [helper('a', 'working')] }) });
+      expect(screen.getByRole('button', { name: '1 helper works' })).toBeTruthy();
+    });
   });
 
   it('shows only the answer, or the work at once, to whoever wants that', () => {

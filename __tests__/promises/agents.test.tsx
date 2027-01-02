@@ -1891,7 +1891,7 @@ const rows: PromiseRow[] = [
       expect(chatRunOf(tryChatId)?.at).toMatchObject({ step: 's1', ai: 'Played AI' });
       cleanup();
       await mountChatPage(`/chat?conversation=${encodeURIComponent(tryChatId)}`, agent.id);
-      expect(await screen.findByText(/Played AI · Thinking/)).toBeInTheDocument();
+      expect(await screen.findByText(/ · Played AI$/)).toBeInTheDocument();
       flujo.ai.finishAll();
     },
   },

@@ -16,6 +16,7 @@ import { act, cleanup, configure, fireEvent, render, screen, within } from '@tes
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
 import type { ChatStore } from '@/frontend/chat/store';
 import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import { StandInDevice } from '../frontend/chat/standInServer';
@@ -168,6 +169,7 @@ async function addSecondModel() {
   await saveItem(StorageKey.MODELS, [
     ...models,
     { ...played, id: 'played-two', name: 'Played Two' },
+    { ...played, id: 'played-wide', name: 'Played Wide', contextWindow: 200_000 },
   ]);
   secondAi = { answerer: { kind: 'ai', id: 'played-two', name: 'Played Two' }, apps: [], level: 'never' };
 }
@@ -309,6 +311,21 @@ async function confirmGoBack(msgEl: HTMLElement, radioLabel?: RegExp) {
   }
   await clickButton(goBtn);
   await until(() => screen.queryByRole('dialog') === null, 'GoBackSheet closed');
+}
+
+/** The quiet line at the end of the talk while the agent works. */
+const workLine = () => [...document.querySelectorAll<HTMLElement>('[data-talk] [role="listitem"]')]
+  .findLast(item => item.querySelector('[class*="nowSays"]') && !item.querySelector('[role="listitem"]'))?.textContent ?? '';
+
+const details = () => screen.queryByRole('complementary', { name: 'Details' });
+
+async function saveAgent(id: string, name: string, steps: Array<[type: string, label: string, properties: object]>) {
+  const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+  const nodes = [['start', 'start', {}] as const, ...steps].map(([type, label, properties], at) => (
+    { id: `s${at}`, type, position: { x: 0, y: 0 }, data: { label, type, properties } }));
+  const edges = steps.map((_, at) => ({ id: `e${at}`, source: `s${at}`, target: `s${at + 1}`, data: { edgeType: 'standard' } }));
+  await flowService.saveFlow({ id, name, nodes, edges } as unknown as Flow);
+  return { answerer: { kind: 'agent', id, name }, apps: [], level: 'never' } satisfies ChatSetup;
 }
 
 async function typeInField(field: HTMLElement, value: string) {
@@ -713,6 +730,100 @@ const ROWS: Row[] = [
 
         await until(() => lastAiHeard(`queued followup ${tag}`).includes(`Followup file ${tag}`), 'waiting after message with file to deliver after resumed turn finishes');
         await until(() => talkMessage(`queued followup ${tag}`) !== undefined, 'queued followup delivered into talk on page');
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'the line at the end says what the AI does, for how long and what it used, while it thinks, writes, runs a command and is silent; the ring in the head says how full its memory is',
+    run: async () => {
+      const tag = `line-${chats}`;
+      const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+        'backend/execution/flow/handlers/toolNamespace',
+      );
+      flujo.ai.thinks = true;
+      flujo.ai.uses = { prompt_tokens: 61_000, completion_tokens: 1_000 };
+      await flujo.api().sendMessage(chat, {
+        clientId: 'line',
+        text: `long work ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played-wide', name: 'Played Wide' }, apps: [{ server: 'formapp' }], level: 'never' },
+      });
+      const page = await mountPage({ chatId: chat });
+      try {
+        await until(() => /^Thinking · \d+ sec$/.test(workLine()), 'the line while it thinks');
+        expect(screen.queryByRole('button', { name: /The memory of the AI/ })).toBeNull();
+
+        await flujo.ai.begin(tag, 'I look at it.');
+        await until(() => /^\d+ sec$/.test(workLine()), 'the line below text that is being written');
+        await flujo.ai.goOn(tag, [{ name: encodeToolName('formapp', 'slow_step'), args: {} }]);
+        await until(() => /^\d+ sec · 62,000 tokens$/.test(workLine()), 'the line below a running command');
+
+        await until(async () => (await open()).run?.steps.some(({ state }) => state === 'working') === true, 'the command to run');
+        const { now } = Date;
+        const later = jest.spyOn(Date, 'now').mockImplementation(() => now() + 130_000);
+        await until(() => /^Waits until the action is done · 2 min · 62,000 tokens$/.test(workLine()), 'the line after two silent minutes');
+        later.mockRestore();
+
+        const ring = await untilFound(() => screen.queryByRole('button', { name: 'The memory of the AI for this chat: 62,000 of 200,000, 31%.' }), 'the ring');
+        await clickButton(ring);
+        await until(() => within(details()!).queryByText('The AI has 62,000 of 200,000 tokens in view (31%)') !== null, 'the numbers in Details');
+
+        flujo.ai.uses = { prompt_tokens: 168_000, completion_tokens: 2_000 };
+        await clickButton(await untilFound(() => screen.queryByRole('button', { name: 'Stop' }), 'Stop'));
+        await until(() => workLine() === '', 'the line to go when the work ends');
+        flujo.ai.thinks = false;
+        await flujo.rest();
+        await flujo.api().sendMessage(chat, { clientId: 'more', text: `more ${tag}`, when: 'now' });
+        const nearlyFull = /170,000 of 200,000, 85%\. When it is full, the older parts are put together/;
+        await until(() => screen.queryByRole('button', { name: nearlyFull })?.textContent === '85%', 'the ring with its number');
+        await flujo.rest();
+        const reloaded = await page.reload(chat);
+        await until(() => screen.queryByRole('button', { name: nearlyFull }) !== null, 'the ring after a reload');
+        expect(screen.getAllByRole('button', { name: /1 action.* · 62,000 tokens/ })).toHaveLength(1);
+        reloaded.unmount();
+      } finally {
+        flujo.ai.uses = undefined;
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'the line counts the helpers, opens their list, and lets all go on that did not finish, there and above the list',
+    run: async () => {
+      const tag = `helpers-${chats}`;
+      const jobs = ['one', 'two', 'three'].map(job => `job-${job}-${tag}`);
+      const setup = await saveAgent(`coordinator-${chats}`, 'Coordinator', [
+        ['subflow', 'Workers', { name: 'Worker', subflowId: 'agent', spawnBriefs: jobs, errorStrategy: 'fail-fast' }],
+        ['process', 'Summary', { boundModel: 'played', promptTemplate: 'Sum it up.' }],
+      ]);
+      const { saveItem } = flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend');
+      await saveItem(StorageKey.SPEECH_SETTINGS, { goOnAfterRestart: false });
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'h', text: `coordinate ${tag}`, when: 'now', setup });
+      let page = await mountPage({ chatId: chat });
+      try {
+        await until(() => workLine().startsWith('3 helpers work · Workers'), 'the line with three helpers');
+        await flujo.ai.goOn(jobs[0]);
+        await until(() => workLine().startsWith('2 helpers work, 1 done'), 'the line with one that is done');
+        await clickButton(screen.getByRole('button', { name: '2 helpers work, 1 done' }));
+        await until(() => details() !== null && within(details()!).queryByRole('heading', { name: 'Helpers · 3' }) !== null, 'their list');
+
+        page.unmount();
+        await flujo.restart();
+        page = await mountPage({ chatId: chat, device: page.device });
+        const allGoOn = () => screen.queryAllByRole('button', { name: 'Let all 2 go on' });
+        await until(() => allGoOn().length > 0, 'the button in the talk');
+        expect(screen.getByText('2 helpers did not finish')).toBeInTheDocument();
+        await clickButton(await untilFound(() => screen.queryByRole('button', { name: 'Show everything' }), 'the way to their list'));
+        await until(() => allGoOn().length === 2, 'the same button above the list');
+
+        flujo.ai.thinks = false;
+        await clickButton(allGoOn()[0]);
+        await until(async () => (await open()).row.status === 'completed', 'all of it to finish');
+        await flujo.rest();
+        await until(() => allGoOn().length === 0, 'the button to go');
       } finally {
         page.unmount();
       }

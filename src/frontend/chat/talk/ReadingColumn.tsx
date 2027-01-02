@@ -75,7 +75,7 @@ function placeIn(turns: readonly TalkTurn[], { messageId, offset, isAnswer }: Re
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
     ref, chatId, pages, open, run, stopping = false, own, matters, seen, openedAt, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
-    editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, end, renderSlot, renderStep, onReadHelper, onOpenVersion, onUnfold, onAction,
+    editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, end, renderSlot, renderStep, onShowHelpers, onReadHelper, onOpenVersion, onUnfold, onAction,
   } = props;
   const i18n = useI18n();
   const { t, tp } = i18n;
@@ -199,7 +199,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
   }, [sentNow, sentBefore, goToEnd]);
 
   const talk = useMemo<TalkContextValue>(() => ({
-    unfolded, shownWork, folder, helpers, editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, renderSlot, renderStep, onShowHelpers, onReadHelper,
     onAction,
     onOpenVersion(chat, messageId, answer) {
       const from = answer && messageElement(content.current!, answer);
@@ -210,7 +210,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
       onUnfold(ids, isOpen);
     },
   }), [
-    unfolded, shownWork, folder, helpers, editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, renderSlot, renderStep, onReadHelper,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, askingAgain, onlyForward, versions, meeting, renderSlot, renderStep, onShowHelpers, onReadHelper,
     onOpenVersion, onAction, onUnfold,
   ]);
 

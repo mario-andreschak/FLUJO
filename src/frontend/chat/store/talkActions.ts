@@ -283,6 +283,13 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       };
       undos.offer(stopped);
     },
+    async letHelpersGoOn(chatId: string, which: 'this' | 'all') {
+      try {
+        await api.letHelpersGoOn(chatId, which);
+      } finally {
+        await work.look(chatId, 'stuckHelpers');
+      }
+    },
     async goOnWithMeeting(chatId: string, rounds?: number) {
       await api.goOnWithMeeting(chatId, rounds);
       await work.look(chatId, 'meeting');

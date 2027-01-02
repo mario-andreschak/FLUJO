@@ -28,6 +28,16 @@ describe('what a chat works on', () => {
     expect(after(begun, status(facts))).toMatchObject({ waitsFor });
   });
 
+  it('notes when something came last, but not for every word, and not that a command still runs', () => {
+    const at = (timestamp: number, facts: object) => ({ timestamp, ...facts }) as unknown as Facts;
+    const heard = (...events: Facts[]) => after(begun, ...events)?.heardAt;
+    const word = { type: 'model:delta' };
+    expect(heard(at(9_000, word))).toBeUndefined();
+    expect(heard(at(11_000, word), at(20_000, word))).toBe(11_000);
+    expect(heard(at(11_000, word), at(21_000, { ...word, depth: 1 }))).toBe(21_000);
+    expect(heard(at(11_000, word), at(40_000, { type: 'tool:progress', toolCallId: 'a', message: '[command still running: 30s]' }))).toBe(11_000);
+  });
+
   it('names the app that is being updated, until it is ready', () => {
     const wait = (state: string) => status({ kind: APP_UPDATE_WAIT_STATUS, state, app: 'Notes' });
     expect(after(begun, wait('waiting'))).toMatchObject({ waitsFor: 'app', app: 'Notes' });

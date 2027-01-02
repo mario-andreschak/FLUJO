@@ -268,11 +268,9 @@ export function useUnfold(ids: readonly string[]): [isOpen: boolean, toggle: () 
 }
 
 /** Steps of work that goes on: the last lines and what is open, with the others folded into a line above. */
-export function LastSteps({ steps, gaps = noGaps, idsToOpen, isLast, isThinking }: StepsProps & {
+export function LastSteps({ steps, gaps = noGaps, idsToOpen, isLast }: StepsProps & {
   idsToOpen: readonly string[];
   isLast: boolean;
-  /** Another line stands below and says so. Together they are always as high. */
-  isThinking: boolean;
 }) {
   const { tp } = useI18n();
   const [isOpen, toggle] = useUnfold(idsToOpen);
@@ -282,9 +280,9 @@ export function LastSteps({ steps, gaps = noGaps, idsToOpen, isLast, isThinking 
   const lines = useLines(loaded, noGaps);
   const shown = useMemo(() => {
     if (!isLast) return [];
-    const last = new Set(lines.slice(isThinking ? 1 - LAST_STEPS : -LAST_STEPS).flatMap(line => line.steps));
+    const last = new Set(lines.slice(-LAST_STEPS).flatMap(line => line.steps));
     return steps.filter(step => last.has(step) || unfolded.has(idToOpen('step', step)));
-  }, [steps, lines, isLast, isThinking, unfolded]);
+  }, [steps, lines, isLast, unfolded]);
   const folded = steps.length - shown.length + gaps.reduce((missing, gap) => missing + gap.steps, 0);
   return (
     <>

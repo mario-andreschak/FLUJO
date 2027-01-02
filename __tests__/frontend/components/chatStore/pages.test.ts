@@ -122,7 +122,7 @@ describe('a long talk', () => {
     }) as FlujoChatMessage;
     server.addChat({ id: 'a', messages: Array.from({ length: 1000 }, (_, index) => step(index)) });
     const page = await openWindow(server, { chat: 'a' });
-    expect(pagesOf(page)[0].begin).toEqual({ id: 'm-0', at: 1, steps: 939, files: [] });
+    expect(pagesOf(page)[0].begin).toEqual({ id: 'm-0', at: 1, steps: 939, files: [], tokens: 0 });
 
     await page.store.readAround('a', 'm-500');
     await settle();

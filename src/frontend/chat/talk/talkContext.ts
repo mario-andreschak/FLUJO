@@ -5,7 +5,7 @@ import type { ReadingColumnProps } from './types';
 export type TalkContextValue = Pick<
   ReadingColumnProps,
   | 'unfolded' | 'shownWork' | 'folder' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'askingAgain' | 'onlyForward' | 'versions' | 'meeting' | 'renderSlot' | 'renderStep'
-  | 'onReadHelper' | 'onUnfold' | 'onAction'
+  | 'onShowHelpers' | 'onReadHelper' | 'onUnfold' | 'onAction'
 > & {
   /** `answer`: the person comes from this answer and gets the other one at the same place. */
   onOpenVersion: (chatId: string, messageId: string, answer?: string) => void;

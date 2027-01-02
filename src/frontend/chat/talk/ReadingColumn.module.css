@@ -329,7 +329,7 @@ button.step:hover {
   display: none;
 }
 
-.work:has(+ .now),
+.work:has(+ .workNow),
 .work:has(+ .line:not(:empty)) {
   margin-bottom: 0;
 }
@@ -371,8 +371,48 @@ button.step {
   color: var(--text);
 }
 
-.turn > .now {
+.turn > .workNow {
   margin-bottom: 16px;
+}
+
+.nowSays {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.nowSays > :not(.sentence, .facts) {
+  white-space: normal;
+}
+
+.nowSays button {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.nowSays button:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.nowSays button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.names {
+  flex-shrink: 9;
+}
+
+.facts {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .sentence {

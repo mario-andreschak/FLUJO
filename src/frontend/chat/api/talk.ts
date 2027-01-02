@@ -85,6 +85,10 @@ export interface TalkApi {
   actOnWorkflow(chatId: string, runId: string, action: WorkflowAction): Promise<void>;
   teams(chatId: string): Promise<UltrateamView[]>;
   actOnTeam(teamId: string, action: UltrateamAction): Promise<void>;
+  /** How many helpers did not finish and can go on together. */
+  stuckHelpers(chatId: string): Promise<number>;
+  /** The helper this chat belongs to goes on, or `all` that did not finish. It answers when they are done, and is an error when one did not start. */
+  letHelpersGoOn(chatId: string, which: 'this' | 'all'): Promise<void>;
   /** How an agent with memory is. Nothing: it is not there any more. */
   stateOfAgent(agentId: string): Promise<AgentState | undefined>;
   /** Turns an agent on that was off, paused or got stuck. */
@@ -131,6 +135,11 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
     actOnWorkflow: (chatId, runId, action) => workflowService.act(chatId, runId, action),
     teams: chatId => readChatTeams(chatId),
     actOnTeam: async (teamId, action) => { await actOnTeam(teamId, action); },
+    stuckHelpers: chatId => chatService.countStuckHelpers(chatId),
+    async letHelpersGoOn(chatId, which) {
+      const { failed } = await chatService.retrySubflowRecovery(chatId, which === 'all' ? 'deepest' : 'branch');
+      if (failed.length) throw new Error(failed.map(({ error }) => error).join('\n'));
+    },
     stateOfAgent: async agentId => (await personasService.list()).find(({ id }) => id === agentId)?.lifecycleState,
     async wakeAgent(agentId, state) {
       if (state === 'error') await personasService.recoverRuntime(agentId);

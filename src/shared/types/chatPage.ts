@@ -622,6 +622,12 @@ export interface StepLine {
   retryAt?: number;
 }
 
+/** How much the AI has in view, and how much it can have, in tokens. Nobody knows it of every AI. */
+export interface RoomInAi {
+  used: number;
+  total: number;
+}
+
 /** What comes next in work that is held before each step. */
 export interface HeldWork {
   does: 'starts' | 'begins' | 'uses' | 'goesOn' | 'answered' | 'ends';
@@ -637,6 +643,8 @@ export interface ChatRun {
   /** Who writes the next message. */
   answeredBy?: AnsweredBy;
   startedAt: number;
+  /** When something came last, give or take ten seconds. Missing while it has hardly begun. */
+  heardAt?: number;
   /** The step of the agent that is at work, by its id, and the name of the AI it asks. */
   at?: { step: string; ai?: string; insteadOf?: string };
   steps: StepLine[];
@@ -886,10 +894,12 @@ export interface TurnBegin {
   /** The tools that were called and the helpers that answered. */
   steps: number;
   files: TurnFile[];
+  /** Missing when an older FLUJO saved some of it: nobody counted them then. */
+  tokens?: number;
 }
 
 /** What messages that stand behind one another add to the turn that goes through them. */
-export interface TurnPart extends Pick<TurnBegin, 'steps' | 'files'> {
+export interface TurnPart extends Pick<TurnBegin, 'steps' | 'files' | 'tokens'> {
   /** The last turn that begins here. Without it the turn from before goes on. */
   begin?: Pick<TurnBegin, 'id' | 'at'>;
   /** The last message here of the turn from before. */
@@ -929,6 +939,7 @@ export interface ChatSnapshot extends MessagePage {
   open?: { message: FlujoChatMessage };
   /** Only while the chat works. */
   run?: ChatRun;
+  room?: RoomInAi;
   /** Messages that wait or failed. One that was given to the agent stands in `messages`. */
   outbox: OutboxEntry[];
   /** What is open in this chat, also when it is the chat of a helper. */

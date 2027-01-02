@@ -393,6 +393,7 @@ export function createChatStore(
     actOnSecondOpinion: talk.actOnSecondOpinion,
     actOnWorkflow: talk.actOnWorkflow,
     actOnTeam: talk.actOnTeam,
+    letHelpersGoOn: talk.letHelpersGoOn,
     goOnWithMeeting: talk.goOnWithMeeting,
     askMeeting: talk.askMeeting,
     notesOfMeeting: api.notesOfMeeting,

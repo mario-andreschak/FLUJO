@@ -11,6 +11,7 @@ import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { saveFile } from '@/frontend/utils/saveFile';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { DetailsButton } from './details/Details';
+import { RoomRing } from './details/RoomRing';
 import { fileNameOf, writtenTalk } from './exportTalk';
 import { actionsFor, NameField, RowMenu, useListActions, type MenuEntry } from './list';
 import { ListQuestions } from './list/ListQuestions';
@@ -117,6 +118,7 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
         </Tooltip>
       )}
       <span className={styles.space} />
+      <RoomRing chatId={chatId} />
       <DetailsButton />
       <IconButton
         aria-label={t('chat.list.actionsOf', { name: title })}

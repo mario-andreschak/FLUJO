@@ -30,7 +30,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
       if (isInPanel) openItem({ ...item, chat: chatId });
       else open({ part, item });
     };
-    const showPart = (place: { part: DetailsPart; section?: 'people' }) => {
+    const showPart = (place: { part: DetailsPart; section?: 'people' | 'helpers' }) => {
       if (!isInPanel) return open(place);
       leaveOpened(chatId);
       onOpen(chatId, undefined, place.part);
@@ -64,7 +64,8 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, o
         show('progress', target);
         break;
       case 'people':
-        showPart({ part: 'progress', section: 'people' });
+      case 'helpers':
+        showPart({ part: 'progress', section: target.kind });
         break;
       case 'test':
         showPart({ part: 'steps' });

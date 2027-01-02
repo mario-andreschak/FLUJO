@@ -83,8 +83,19 @@ export const waitsForItsTurn = (run: ChatRun | undefined): boolean =>
 
 export const runIdOf = ({ seq }: Pick<ExecutionEvent, 'seq'>): string => `run-${seq}`;
 
+const HEARD_EVERY = 10_000;
+
+/** That a command still runs is no news. What came is noted now and then, so that the page is not painted again for every word. */
+function withSignOfLife(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
+  if (!run || event.timestamp - (run.heardAt ?? run.startedAt) < HEARD_EVERY) return run;
+  return event.type === 'tool:progress' && isStatusLine(event.message ?? '') ? run : { ...run, heardAt: event.timestamp };
+}
+
 /** What a chat is working on after this event. The page and the server both know it from here. */
-export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
+export const chatRunAfter = (before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined =>
+  withSignOfLife(workAfter(before, event), event);
+
+function workAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
   const run = goesOn(before, event);
   if (event.depth) return afterHelperEvent(run, event);
   switch (event.type) {

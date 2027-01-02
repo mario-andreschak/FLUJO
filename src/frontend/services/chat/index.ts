@@ -457,6 +457,14 @@ class ChatService {
     return parse<ChatSearchAnswer>(await fetch(`${BASE}/search?${params}`, { signal: query.signal }));
   }
 
+  /** How many helpers of this chat did not finish and can go on with one request. */
+  async countStuckHelpers(id: string): Promise<number> {
+    const { canRetryDeepest, deepestFailedCount } = await parse<{ canRetryDeepest: boolean; deepestFailedCount: number }>(
+      await fetch(`${BASE}/${encodeURIComponent(id)}/recovery`),
+    );
+    return canRetryDeepest ? deepestFailedCount : 0;
+  }
+
   async retrySubflowRecovery(
     id: string,
     scope: SubflowRecoveryScope,
