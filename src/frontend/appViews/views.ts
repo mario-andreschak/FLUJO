@@ -25,6 +25,8 @@ export interface WindowOfView {
   isFolded?: boolean;
   /** The highest is in front. */
   level: number;
+  /** It stands above the message box, and stays there when the browser has less room. */
+  isAboveBox?: boolean;
 }
 
 /** How large a tile of the dashboard is, in columns and rows. */

@@ -69,6 +69,33 @@ describe('a view in a window', () => {
     expect(at(page)).toMatchObject({ width: beforePull.width + 40, height: beforePull.height + 30 });
   });
 
+  it('leaves the message box free when the browser gets smaller, until somebody pulls it there', async () => {
+    const { innerHeight } = window;
+    const makeBrowser = (height: number) => act(() => {
+      window.innerHeight = height;
+      window.dispatchEvent(new Event('resize'));
+    });
+    try {
+      makeBrowser(1000);
+      await openApp('/docs');
+      openInWindow(notes);
+      const page = await shown();
+      const grip = screen.getByRole('button', { name: 'Move the window Notes' });
+      for (let steps = 0; steps < 10; steps += 1) fireEvent.keyDown(grip, { key: 'ArrowDown' });
+      const bottom = () => at(page).y + at(page).height;
+      expect(bottom()).toBeGreaterThan(700);
+      makeBrowser(700);
+      expect(bottom()).toBe(700 - 170);
+      makeBrowser(1000);
+      expect(bottom()).toBeGreaterThan(700);
+      for (let steps = 0; steps < 10; steps += 1) fireEvent.keyDown(grip, { key: 'ArrowDown' });
+      makeBrowser(700);
+      expect(bottom()).toBe(700);
+    } finally {
+      makeBrowser(innerHeight);
+    }
+  });
+
   it('opens once for a view, comes to the front again, and shows with the tool that was chosen for it', async () => {
     await openApp('/docs');
     openInWindow(notes);
