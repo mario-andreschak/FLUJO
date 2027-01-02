@@ -3,6 +3,7 @@ import type { MessageRow } from '../schema';
 /** The message box of the chat page. Order: en, es, de, fr, it, pt, zh. */
 export const chatBoxMessageRows = {
   'chat.box.message': ['Message', 'Mensaje', 'Nachricht', 'Message', 'Messaggio', 'Mensagem', '消息'],
+  'chat.box.height': ['Height of the message box', 'Altura del cuadro de mensaje', 'Höhe des Nachrichtenfelds', 'Hauteur du champ de message', 'Altezza del campo del messaggio', 'Altura da caixa de mensagem', '消息框高度'],
   'chat.box.placeholder': ['Write a message', 'Escribe un mensaje', 'Schreib eine Nachricht', 'Écrivez un message', 'Scrivi un messaggio', 'Escreva uma mensagem', '写一条消息'],
   'chat.box.placeholderAsked': ['Say what should be different', 'Di qué debería ser diferente', 'Sag, was anders sein soll', 'Dites ce qui doit changer', 'Di’ che cosa deve essere diverso', 'Diga o que deve ser diferente', '说说应该怎么改'],
   'chat.box.placeholderWorking': ['Add something, or wait for the answer', 'Añade algo o espera la respuesta', 'Ergänze etwas oder warte ab', 'Ajoutez quelque chose ou attendez', 'Aggiungi qualcosa o aspetta la risposta', 'Acrescente algo ou espere a resposta', '补充内容，或等待回答'],

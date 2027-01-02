@@ -1,5 +1,7 @@
 .ask,
 .quiet {
+  --room: 0px;
+
   min-width: 0;
   color: var(--text);
   font-size: 15px;
@@ -373,6 +375,9 @@ svg.chevron {
 
 .files {
   overflow: hidden;
+  width: fit-content;
+  min-width: 100%;
+  max-width: calc(100% + var(--room, 0px));
   border: 1px solid var(--line);
   border-radius: 12px;
 }

@@ -242,7 +242,7 @@ function createWork(run: ChatRun | undefined, done: number) {
       : steps.get(fact.id);
     if (known) {
       known.startedAt = Math.min(known.startedAt, fact.startedAt);
-      if (!known.result || fact.state === 'failed') Object.assign(known, { state: fact.state, endedAt: fact.endedAt, said: fact.said });
+      if (!known.result || fact.state === 'failed') Object.assign(known, { state: fact.state, endedAt: fact.endedAt, said: fact.said, output: fact.output });
       return;
     }
     if (!isMessageLoaded()) return;

@@ -11,6 +11,7 @@ import { ownTextIn } from '@/shared/ownTexts';
 import { useChatActions } from '../store/react';
 import { WorkButtons } from './cards/WorkButtons';
 import { textOf } from './messageContent';
+import { RunningOutput } from './RunningOutput';
 import { FoldLine, useUnfold } from './Steps';
 import type { TalkStep } from './types';
 import styles from './ReadingColumn.module.css';
@@ -50,6 +51,7 @@ export function StepResult({ step, chatId }: { step: TalkStep; chatId: string })
         <WorkButtons actions={[{ name: 'chat.talk.stopStep', run: () => stopStep(step.chat ?? chatId, step.id) }]} />
       )}
       <WhatStepDid step={step} result={answer?.content} failed={step.state === 'failed'} />
+      {step.output && <RunningOutput text={step.output} />}
       {answer?.note && <p className={styles.helperName}>{answer.note}</p>}
       <div className={styles.more}>
         <FoldLine isOpen={isRawOpen} onToggle={toggleRaw}>{t(isRawOpen ? 'models.test.hideDetails' : 'models.test.showDetails')}</FoldLine>

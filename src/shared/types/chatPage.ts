@@ -618,6 +618,8 @@ export interface StepLine {
   helperName?: string;
   /** The last line it wrote while it works. */
   said?: string;
+  /** The end of everything it wrote, as long as it works. */
+  output?: string;
   /** Set while its AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
 }

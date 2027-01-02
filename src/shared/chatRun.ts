@@ -5,6 +5,7 @@ import { FLEET_UNREACHABLE_STATUS } from './fleetModels';
 import { APP_AWAY_WAIT_STATUS, APP_UPDATE_WAIT_STATUS } from './types/mcp/appWait';
 import { ANTIGRAVITY_RESTART_STATUS } from './types/model/antigravityProblems';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from './types/model/antigravitySignIn';
+import { withLiveOutput } from './utils/liveOutput';
 import { isStatusLine } from './utils/statusLine';
 import { factsOf } from './utils/stepLineOf';
 
@@ -127,7 +128,9 @@ function workAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun 
     }
     case 'tool:progress': {
       const said = event.message?.trim().split(/\r?\n/).at(-1);
-      return said && !isStatusLine(said) && run?.steps.some(step => step.id === event.toolCallId) ? withStep(run, event, event.toolCallId, { said, retryAt: undefined }) : run;
+      const step = run?.steps.find(({ id }) => id === event.toolCallId);
+      return said && !isStatusLine(said) && step
+        ? withStep(run, event, step.id, { said, output: withLiveOutput(step.output ?? '', event.message!), retryAt: undefined }) : run;
     }
     case 'tool:call': return withStep(run, event, event.toolCallId, { ...factsOf(event), arguments: event.args });
     case 'tool:result':
@@ -135,6 +138,7 @@ function workAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun 
         ...factsOf(event),
         endedAt: event.timestamp,
         state: event.isError ? 'failed' : 'done',
+        output: undefined,
       });
     default: return run;
   }

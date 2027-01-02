@@ -45,6 +45,34 @@ describe('a step of the talk', () => {
     expect(screen.queryByRole('button', { name: 'Stop this step' })).toBeNull();
   });
 
+  it('shows the newest lines of a running command when it is opened, which stand still while somebody reads further up in them', async () => {
+    const { server } = await openTalk([asks('1'), answers('2')], on => on.callTool('chat', 'c', 'bash__run'));
+    const writes = async (message: string) => {
+      server.event('chat', { type: 'tool:progress', toolCallId: 'c', name: 'bash__run', progress: 1, message }, false);
+      await wait(100);
+    };
+    await writes('one\ntwo\n');
+    await click(/two/);
+    const lines = screen.getByLabelText('What came back');
+    expect(lines.textContent).toBe('one\ntwo\n');
+    Object.defineProperties(lines, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+    await writes('three\n');
+    expect(lines.textContent).toBe('one\ntwo\nthree\n');
+    expect(lines.scrollTop).toBe(900);
+
+    fireEvent.scroll(lines, { target: { scrollTop: 100 } });
+    await writes('four\n');
+    expect(lines.textContent).toBe('one\ntwo\nthree\n');
+    expect(lines.scrollTop).toBe(100);
+    fireEvent.scroll(lines, { target: { scrollTop: 600 } });
+    expect(lines.textContent).toBe('one\ntwo\nthree\nfour\n');
+    expect(lines.scrollTop).toBe(900);
+
+    server.finishTool('chat', 'c');
+    await wait(100);
+    expect(lines.isConnected).toBe(false);
+  });
+
   it.each([-10, 10])('counts by the clock of the server when the one of the device is %i minutes off', async minutes => {
     jest.spyOn(reach, 'is').mockReturnValue(true);
     const { server } = await openTalk([asks('1'), answers('2')], on => { on.clockAhead = minutes * 60_000; });

@@ -7,7 +7,7 @@
 
 .findRow {
   display: flex;
-  max-width: 808px;
+  max-width: var(--talk-width, 808px);
   align-items: center;
   gap: 4px;
   margin: 0 auto;
@@ -36,7 +36,7 @@
 }
 
 .hits {
-  max-width: 808px;
+  max-width: var(--talk-width, 808px);
   max-height: min(280px, 40vh);
   margin: 0 auto;
   overflow: auto;
@@ -79,7 +79,7 @@
 }
 
 .note {
-  max-width: 808px;
+  max-width: var(--talk-width, 808px);
   margin: 0 auto;
   padding: 0 24px 6px;
   color: var(--text-3);

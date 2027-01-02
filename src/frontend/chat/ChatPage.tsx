@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
+import { useTalkWidth } from '@/frontend/hooks/useTalkWidth';
 import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { QuietButton } from '@/frontend/components/ui';
 import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
@@ -226,6 +227,7 @@ export function ChatPage() {
   const isElsewhere = chatId !== undefined && hasNoChatHere(chatId);
   const chatHere = isElsewhere ? undefined : chatId;
   const keyboardHeight = useKeyboardHeight();
+  const [width] = useTalkWidth();
   useEffect(() => openChat(chatHere), [openChat, chatHere]);
   const followUp = useFollowUp(useCallback(folder => {
     open();
@@ -238,7 +240,7 @@ export function ChatPage() {
     [open, followUp],
   );
   return (
-    <div className={styles.page} data-new={chatId === undefined || undefined} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
+    <div className={styles.page} data-new={chatId === undefined || undefined} data-width={chatId === undefined ? undefined : width} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
       <ChatWithDetails chatId={chatHere} startsAt={partOf(details)} opensAtFirst={place.opensDetails} renderTalk={renderTalk} openSetup={openSetup} followUp={followUp}>
         {isElsewhere
           ? <ChatElsewhere key={chatId} chatId={chatId} />

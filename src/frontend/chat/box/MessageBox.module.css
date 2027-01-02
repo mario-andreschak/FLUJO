@@ -1,7 +1,10 @@
 .dock {
+  --window: calc(100dvh - var(--keyboard-height, 0px));
+  --chosen: clamp(46px, var(--text-height, 46px), var(--window) * 0.6);
+
   display: flex;
   width: 100%;
-  max-width: 808px;
+  max-width: var(--talk-width, 808px);
   min-height: 0;
   flex-direction: column;
   margin: 0 auto;
@@ -12,7 +15,7 @@
 .dock:has(.suggestions) {
   --least-height: 0px;
 
-  max-height: max(55%, 136px);
+  max-height: max(55%, 136px, calc(var(--chosen) + 90px));
 }
 
 .box {
@@ -27,6 +30,31 @@
   box-shadow: var(--overlay-shadow);
 }
 
+.edge {
+  position: absolute;
+  z-index: 1;
+  top: -6px;
+  right: 18px;
+  left: 18px;
+  height: 11px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.edge:hover::after,
+.edge:active::after,
+.edge:focus-visible::after {
+  position: absolute;
+  border-top: 3px solid var(--accent);
+  border-radius: 2px;
+  content: "";
+  inset: 4px 0;
+}
+
+.edge:focus {
+  outline: none;
+}
+
 .box:focus-within {
   border-color: var(--text-2);
 }
@@ -38,8 +66,8 @@
 
 .text {
   display: grid;
-  min-height: 46px;
-  max-height: calc((100dvh - var(--keyboard-height, 0px)) * 0.4);
+  min-height: var(--chosen);
+  max-height: max(var(--window) * 0.4, var(--chosen));
   grid-template-rows: minmax(0, 1fr);
 }
 

@@ -127,6 +127,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     send({ id, result: { tools: [
       { name: 'ask_form', description: 'Ask a shipping form', inputSchema: { type: 'object', properties: {} } },
       { name: 'slow_step', description: 'Wait until stopped', inputSchema: { type: 'object', properties: {} } },
+      { name: 'write_lines', description: 'Write lines until stopped', inputSchema: { type: 'object', properties: {} } },
       { name: 'ping_app', description: 'Return pong', inputSchema: { type: 'object', properties: {} } },
     ] } });
   } else if (method === 'tools/call' && params.name === 'ask_form') {
@@ -139,7 +140,10 @@ createInterface({ input: process.stdin }).on('line', line => {
       message: 'Enter shipping city',
       requestedSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
     } });
-  } else if (method === 'tools/call' && params.name === 'slow_step') {
+  } else if (method === 'tools/call' && (params.name === 'slow_step' || params.name === 'write_lines')) {
+    if (params.name === 'write_lines') {
+      for (const line of [1, 2, 3]) send({ method: 'notifications/progress', params: { progressToken: params._meta.progressToken, progress: line, message: 'line ' + line + '\\n' } });
+    }
     const timer = setInterval(() => {
       if (cancelled.has(String(id))) {
         clearInterval(timer);
@@ -786,6 +790,53 @@ const ROWS: Row[] = [
         reloaded.unmount();
       } finally {
         flujo.ai.uses = undefined;
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'a running command shows what it writes when it is opened; the width of the talk and the height of the box are set by the person and stay after a reload',
+    run: async () => {
+      const tag = `command-${chats}`;
+      const { encodeToolName } = flujo.part<typeof import('@/backend/execution/flow/handlers/toolNamespace')>(
+        'backend/execution/flow/handlers/toolNamespace',
+      );
+      const restoreWindow = stubMatchMedia(query => query.includes('min-width: 900px'));
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, {
+        clientId: 'command',
+        text: `write lines ${tag}`,
+        when: 'now',
+        setup: { answerer: { kind: 'ai', id: 'played-wide', name: 'Played Wide' }, apps: [{ server: 'formapp' }], level: 'never' },
+      });
+      let page = await mountPage({ chatId: chat });
+      try {
+        await flujo.ai.goOn(tag, [{ name: encodeToolName('formapp', 'write_lines'), args: {} }]);
+        await clickButton(await untilFound(() => screen.queryByRole('button', { name: /line 3/ }), 'the running command with its last line'));
+        await until(() => screen.queryByLabelText('What came back')?.textContent === 'line 1\nline 2\nline 3\n', 'everything it wrote so far');
+
+        const widthOfTalk = () => document.querySelector<HTMLElement>('[data-width]')!.dataset.width;
+        expect(widthOfTalk()).toBe('normal');
+        await clickButton(document.querySelector<HTMLElement>('[data-chat] header [aria-haspopup="menu"]')!);
+        await clickButton(await untilFound(() => screen.queryByRole('menuitem', { name: 'View' }), 'the view in the menu'));
+        await clickButton(await untilFound(() => screen.queryByRole('menuitemradio', { name: 'Wide' }), 'the widths'));
+        await act(async () => { fireEvent.keyDown(screen.getByRole('menuitemradio', { name: 'Wide' }), { key: 'Escape' }); });
+        const edge = () => screen.getByRole('separator', { name: 'Height of the message box', hidden: true });
+        fireEvent.keyDown(edge(), { key: 'End' });
+        const height = edge().getAttribute('aria-valuenow');
+        expect(Number(height)).toBeGreaterThan(200);
+        page = await page.reload(chat);
+        expect([widthOfTalk(), edge().getAttribute('aria-valuenow')]).toEqual(['wide', height]);
+        fireEvent.doubleClick(edge());
+        await until(() => edge().getAttribute('aria-valuenow') === '46', 'the usual height');
+
+        await clickButton(await untilFound(() => screen.queryByRole('button', { name: 'Stop' }), 'Stop'));
+        await flujo.rest();
+      } finally {
+        flujo.ai.thinks = false;
+        restoreWindow();
+        window.localStorage.removeItem('flujo-ui:chat:width');
+        window.localStorage.removeItem('flujo-ui:chat:box-height');
         page.unmount();
       }
     },

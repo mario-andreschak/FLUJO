@@ -42,7 +42,7 @@ const pieceOfList: MarkdownParts = {
 function Block({ block }: { block: Exclude<TextBlock, { kind: 'code' }> }) {
   const List = block.kind === 'list' && block.start !== undefined ? 'ol' : 'ul';
   return (
-    <div className={styles.block} data-text-block="" dir="auto">
+    <div className={block.kind === 'table' ? styles.block : `${styles.block} ${styles.words}`} data-text-block="" dir="auto">
       {block.kind === 'markdown' && <Markdown text={block.text} parts={parts} />}
       {block.kind === 'list' && (
         <List start={block.start}>

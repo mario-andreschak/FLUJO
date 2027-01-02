@@ -19,8 +19,11 @@
   outline: none;
 }
 
+/* `--room`: what stands beside the text here, up to the edge of the window. */
 .content {
-  max-width: 808px;
+  --room: clamp(0px, (var(--view-width, 0px) - 808px) / 2, var(--room-beside, 0px));
+
+  max-width: var(--talk-width, 808px);
   margin: 0 auto;
   padding: 8px 24px 16px;
 }
@@ -73,6 +76,11 @@
   max-width: 82%;
   margin-left: auto;
   line-height: 23px;
+}
+
+.mine,
+.said {
+  --room: 0px;
 }
 
 .mine > .body,
@@ -346,7 +354,7 @@ button.step:hover {
 
 .step {
   display: flex;
-  width: 100%;
+  width: calc(100% + var(--room, 0px));
   min-width: 0;
   min-height: 28px;
   align-items: center;
@@ -493,6 +501,11 @@ button.step {
   border-left: 1px solid var(--line);
 }
 
+/** About a third of the window. */
+.output {
+  max-height: 33vh;
+}
+
 .helperWords {
   margin: 4px 0;
   color: var(--text-2);
@@ -542,7 +555,7 @@ button.step {
 
 @media (min-width: 900px) {
   .toEnd {
-    right: max(24px, calc(50% - 404px));
+    right: max(24px, calc(50% - var(--talk-width, 808px) / 2));
   }
 }
 

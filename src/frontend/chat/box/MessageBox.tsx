@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useEffectEvent, useId, useImperativeHandle, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useEffectEvent, useId, useImperativeHandle, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import omit from 'lodash/omit';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import ForumOutlined from '@mui/icons-material/ForumOutlined';
@@ -18,6 +18,7 @@ import { levelThatCounts, type ChatSetup, type MatterOptions, type SendMessage }
 import { MIN_MEETING_PARTICIPANTS } from '@/shared/types/meeting';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
+import { BoxEdge, styleOfHeight, useBoxHeight } from './BoxEdge';
 import { BoxText } from './BoxText';
 import { Chooser } from './Chooser';
 import { Files } from './Files';
@@ -101,6 +102,8 @@ export function MessageBox({
   const store = useChatActions();
   const listId = useId();
   const box = chatId ?? NEW_CHAT;
+  const dock = useRef<HTMLDivElement>(null);
+  const [height] = useBoxHeight();
   const { run, isStopping } = useChatStore(({ chats }) => {
     const chat = chatId === undefined ? undefined : chats.get(chatId);
     return { run: chat?.run?.id, isStopping: chat?.stopping ?? false };
@@ -260,7 +263,7 @@ export function MessageBox({
   });
 
   return (
-    <div className={styles.dock} data-new={chatId === undefined || undefined}>
+    <div ref={dock} className={styles.dock} data-new={chatId === undefined || undefined} style={chatId === undefined ? undefined : styleOfHeight(height)}>
       <div className={above.above}>
         <Notes
           box={box}
@@ -292,6 +295,7 @@ export function MessageBox({
       </div>
       {isLookOnly ? text.trim() && <div className={styles.box}><BoxText {...boxText.fieldProps} id={MESSAGE_FIELD} aria-label={t('chat.box.message')} readOnly /></div> : (
         <div className={styles.box} data-tour="chat-input" data-dropping={isDropping || undefined}>
+          {chatId !== undefined && <BoxEdge dock={dock} field={boxText.fieldProps.ref} />}
           {suggestions.isOpen && <Suggestions id={listId} options={suggestions.options} marked={index} onMark={mark} />}
           <Files box={box} files={files} nameOfPastedText={nameOfPastedText} onIntoText={file => void putIntoText(file)} onRemoved={comeBack} />
           <SkillChips

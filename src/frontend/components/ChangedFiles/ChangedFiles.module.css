@@ -20,6 +20,9 @@
 }
 
 .lines {
+  width: fit-content;
+  min-width: 100%;
+  max-width: calc(100% + var(--room, 0px));
   padding: 8px 0;
   overflow-x: auto;
   border-radius: 8px;

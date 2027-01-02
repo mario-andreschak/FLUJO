@@ -4,6 +4,10 @@ import type { MessageRow } from '../schema';
 export const chatPageMessageRows = {
   'chat.head.setup': ['Setup', 'Configuración', 'Einrichtung', 'Configuration', 'Impostazioni', 'Configuração', '设置'],
   'chat.head.view': ['View', 'Vista', 'Ansicht', 'Affichage', 'Vista', 'Visualização', '显示方式'],
+  'chat.head.width': ['Width of the chat', 'Ancho del chat', 'Breite des Chats', 'Largeur du chat', 'Larghezza della chat', 'Largura do chat', '聊天宽度'],
+  'chat.head.width.normal': ['Normal', 'Normal', 'Normal', 'Normale', 'Normale', 'Normal', '标准'],
+  'chat.head.width.wide': ['Wide', 'Ancho', 'Breit', 'Large', 'Ampia', 'Larga', '较宽'],
+  'chat.head.width.full': ['The whole window', 'Toda la ventana', 'Das ganze Fenster', 'Toute la fenêtre', 'Tutta la finestra', 'A janela toda', '整个窗口'],
   'chat.head.export': ['Export', 'Exportar', 'Exportieren', 'Exporter', 'Esporta', 'Exportar', '导出'],
   'chat.head.notExported': ['The chat could not be read completely, so no file was made. Try again.', 'No se pudo leer el chat completo, así que no se creó ningún archivo. Inténtalo de nuevo.', 'Der Chat konnte nicht ganz gelesen werden, deshalb wurde keine Datei erstellt. Versuche es noch einmal.', 'Le chat n’a pas pu être lu en entier, aucun fichier n’a donc été créé. Réessayez.', 'Non è stato possibile leggere tutta la chat, quindi non è stato creato alcun file. Riprova.', 'Não foi possível ler o chat inteiro, por isso nenhum arquivo foi criado. Tente de novo.', '无法完整读取此聊天，因此没有生成文件。请重试。'],
   'chat.head.branchOf': ['Began in “{name}”', 'Empezó en «{name}»', 'Begann in „{name}“', 'Commencé dans « {name} »', 'Iniziata in «{name}»', 'Começou em “{name}”', '始于“{name}”'],
