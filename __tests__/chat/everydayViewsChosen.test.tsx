@@ -7,7 +7,7 @@ import { playedApps } from '../helpers/playedAppPage';
 import {
   boardOf, callsOf, choose, goesOn, letShow, openChat, pagesInSight, sideOf, stage, views, workIn,
 } from '../helpers/viewsStage';
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { startBoardsApp } from '../../e2e/support/boardsApp.mjs';
 import { START } from '@/frontend/utils/chatAddresses';
 import { stubMatchMedia } from '../helpers/scrollStub';
@@ -63,6 +63,40 @@ describe('a view that somebody opens', () => {
     const again = await fromTheBox();
     await countIn(again);
     expect(headings(again).slice(0, 2)).toEqual(['Opened last', 'Boards']);
+  });
+
+  it('keeps the entries of its open menu where they are while its app still says what it can show', async () => {
+    await letShow('Alpha');
+    await openChat();
+    const list = mcp().listServerTools.bind(mcp());
+    const release = Promise.withResolvers<void>();
+    const asked: Promise<unknown>[] = [];
+    const held = jest.spyOn(mcp(), 'listServerTools').mockImplementation(name => {
+      const answer = release.promise.then(() => list(name));
+      asked.push(answer);
+      return answer;
+    });
+    try {
+      await press('Open');
+      const page = await boardOf('Alpha');
+      await choose('On the right');
+      await waitUntil(() => sideOf(page) === 'right' && asked.length > 0, { waitingFor: 'the view to ask for its tools' });
+      const entries = () => ['menuitemradio', 'menuitem'].flatMap(role => screen.getAllByRole(role)).map(({ textContent }) => textContent);
+      await press('More for Boards');
+      const before = entries();
+      expect(before).not.toContain('Show the board');
+      await act(async () => {
+        release.resolve();
+        await Promise.all(asked);
+      });
+      expect(entries()).toEqual(before);
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      await waitUntil(() => screen.queryByRole('menu') === null, { waitingFor: 'the menu to close' });
+      await press('More for Boards');
+      expect(entries()).toContain('Show the board');
+    } finally {
+      held.mockRestore();
+    }
   });
 
   it('comes from the left column on every page: into a window there, beside an open chat, and on a phone from the menu', async () => {

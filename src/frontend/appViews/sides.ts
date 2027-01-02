@@ -72,6 +72,15 @@ export function changeSide(chatId: string, side: Side, change: Partial<SideOfCha
   });
 }
 
+/** What a phone shows one at a time: the views around the chat on this page, and the ones in windows. */
+export const viewsOnPhone = ({ views, chatOnPage }: Pick<AppViews, 'views' | 'chatOnPage'>): AppView[] => [
+  ...(chatOnPage === undefined ? [] : SIDES.flatMap(side => tabsOf(views, chatOnPage, side))),
+  ...views.filter(({ spot }) => spot === 'window'),
+];
+
+export const lastLookedAt = (views: readonly AppView[]): AppView | undefined =>
+  views.toSorted((left, right) => right.lookedAt - left.lookedAt)[0];
+
 /** No view has the whole screen of the phone any more. */
 export const foldOnPhone = (): void => appViews.setState({ onPhone: undefined });
 
@@ -117,10 +126,12 @@ export async function putInTalk(id: string): Promise<void> {
   await moveView(id, { spot: 'talk', chatId: view.result.chatId, news: undefined });
 }
 
-/** The person closes it, so the next one of this app does not come beside the chat by itself. */
+/** The person closes it, so the next one of this app does not come beside the chat by itself. A phone shows the view before it. */
 export async function closeByHand(id: string): Promise<void> {
   const view = viewOf(id);
   if (view && isSide(view.spot)) likesBeside(view, false);
+  const all = appViews.getState();
+  if (all.onPhone === id) appViews.setState({ onPhone: lastLookedAt(viewsOnPhone(all).filter(other => other.id !== id))?.id });
   await closeView(id);
 }
 

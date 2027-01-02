@@ -212,10 +212,11 @@ test('a closed view leaves nothing behind: no page, no listener and no work in i
   }
   expect(await page.evaluate(() => window.listeners())).toBeGreaterThan(before.listeners);
   if (isPhone(page)) await page.getByRole('button', { name: '2 views open' }).click();
-  for (const left of [1, 0]) {
-    await choose(page, 'Close');
-    await expect(page.locator('iframe')).toHaveCount(left);
-  }
+  if (isPhone(page)) await choose(page, 'Close');
+  else await page.getByRole('region', { name: 'Boards' }).getByRole('button', { name: 'Close Boards' }).click();
+  await expect(page.locator('iframe')).toHaveCount(1);
+  await choose(page, 'Close');
+  await expect(page.locator('iframe')).toHaveCount(0);
   await expect.poll(running).toBe(before.running);
   expect(await page.evaluate(() => window.listeners())).toBe(before.listeners);
   await expect(page.locator('[data-view]')).toHaveCount(0);
@@ -330,6 +331,7 @@ test('every page opens a view from the left column', async ({ page }) => {
     await chooser.getByRole('button', { name: /^Board/ }).first().click();
     await expect(appIn(page).getByText('Shows: everything')).toBeVisible();
     if (path === '/dashboard') await expect(page.locator('[data-tile]')).toHaveCount(1);
+    else await choose(page, 'Close');
   }
 });
 

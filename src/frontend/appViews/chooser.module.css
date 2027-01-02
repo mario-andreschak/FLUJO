@@ -21,6 +21,13 @@
   font-size: 13.5px;
 }
 
+@container (max-width: 480px) {
+  .tools > .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
 .group {
   margin-top: 22px;
 }

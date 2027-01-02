@@ -27,6 +27,7 @@ import { MenuHeading } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { useOpenChat } from '@/frontend/hooks/useOpenChat';
+import type { MCPToolResponse } from '@/shared/types/mcp';
 import { askAgain, nameOfTool } from './asking';
 import { askForChat, putOnDashboard, takeOffDashboard, takeOut } from './giving';
 import { startTool } from './opening';
@@ -52,7 +53,12 @@ const sideIcons: Record<Side, ReactNode> = {
   left: <BorderLeftRounded />, right: <BorderRightRounded />, top: <BorderTopRounded />, bottom: <BorderBottomRounded />,
 };
 
-/** Everything a person can do with a view, wherever it stands: what can be pulled can be chosen here too. */
+const NONE: readonly MCPToolResponse[] = [];
+
+/**
+ * Everything a person can do with a view, wherever it stands: what can be pulled can be chosen here too. An open menu keeps
+ * its entries, so that none moves away under the pointer.
+ */
 export function ViewMenu({ view, ways = [] }: {
   view: AppView;
   /** What only its place offers. */
@@ -69,9 +75,10 @@ export function ViewMenu({ view, ways = [] }: {
   const chats = useChatActions();
   const openChat = useOpenChat();
   const mayWrite = useMay('edit');
-  const chat = useChatOfView(isOpen && (spot === 'window' && isPhone || spot === 'dashboard') ? chatId : undefined);
+  const chatNow = useChatOfView(spot === 'window' && isPhone || spot === 'dashboard' ? chatId : undefined);
   /** In the talk it shows one answer of that chat. */
-  const tools = useToolsOf(isOpen && mayWrite && spot !== 'talk' ? view : undefined);
+  const { value: toolsNow = NONE } = useToolsOf(mayWrite && spot !== 'talk' ? view : undefined);
+  const [{ chat, tools }, setOpenedWith] = useState({ chat: chatNow, tools: toolsNow });
   const neighbours = useAppViews(({ views }) => isSide(spot) || spot === 'window' || spot === 'dashboard' ? neighboursOf(views, view) : []);
   const at = isSide(spot) || spot === 'dashboard' ? neighbours.findIndex(other => other.id === view.id) : -1;
   /** The person goes along to the chat of the view. */
@@ -101,7 +108,7 @@ export function ViewMenu({ view, ways = [] }: {
       onSelect: () => void putOnDashboard(chats, view.id, name),
     },
   ];
-  const shows: Way[] = (tools.value ?? []).map(tool => ({
+  const shows: Way[] = tools.map(tool => ({
     key: `tool ${tool.name}`, label: nameOfTool(tool), icon: <ActionIcon.Run />, onSelect: () => startTool(view, tool),
   }));
   const isWhole = isPhone && (isSide(spot) || spot === 'window');
@@ -156,7 +163,10 @@ export function ViewMenu({ view, ways = [] }: {
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls={isOpen ? id : undefined}
-        onClick={event => setAnchor(event.currentTarget)}
+        onClick={event => {
+          setOpenedWith({ chat: chatNow, tools: toolsNow });
+          setAnchor(event.currentTarget);
+        }}
       >
         <MoreHorizRounded fontSize="small" />
       </IconButton>

@@ -151,4 +151,21 @@ describe.each([['upright', 'max-width'], ['turned', 'max-height']])('on a phone,
     await press('1 view open');
     expect(within(await shown()).getByText('Stands fullscreen')).toBeVisible();
   });
+
+  it('closing a view shows the one before it, and closing the last one leads back to the talk', async () => {
+    await letShow('Alpha');
+    openPhone();
+    await openChat();
+    await press('Open');
+    const page = await boardOf('Alpha');
+    await choose('Beside the chat');
+    await waitUntil(() => pagesInSight()[0] === page && sideOf(page) === 'right', { waitingFor: 'the view beside the chat' });
+    openInWindow(notes);
+    await waitUntil(() => pagesInSight()[0] !== page, { waitingFor: 'the second view' });
+    await choose('Close');
+    await waitUntil(() => pagesInSight()[0] === page, { waitingFor: 'the view before it' });
+    await choose('Close');
+    await waitUntil(() => screen.queryByRole('dialog', { name: 'Boards' }) === null, { waitingFor: 'the talk' });
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeVisible();
+  });
 });
