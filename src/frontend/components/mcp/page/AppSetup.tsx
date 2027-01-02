@@ -39,7 +39,7 @@ export default function AppSetup({ app, state, status, tool, note, onTool, onCha
   const updating = useAppUpdate(app, goesOn);
   const parts: SetupPart[] = [
     { key: 'settings', label: t('apps.settings'), icon: <KeyRounded />, content: <AppSettings app={app} onRename={onRename} onSave={onSave} /> },
-    { key: 'tools', label: t('setup.app.tools'), icon: <BuildRounded />, content: <AppAbilities app={app} state={state} status={status} tool={tool} onTool={onTool} /> },
+    { key: 'tools', label: t('setup.app.tools'), icon: <BuildRounded />, content: <AppAbilities isWhole app={app} state={state} status={status} tool={tool} onTool={onTool} /> },
     { key: 'may', label: t('apps.may'), icon: <VerifiedUserRounded />, content: <Stacked><AppPermissions app={app} onChange={onChange} /></Stacked> },
     { key: 'presets', label: t('apps.presets'), icon: <PlaylistAddCheckRounded />, content: <Stacked><AppPresets app={app} state={state} onChange={onChange} /></Stacked> },
     { key: 'others', label: t('apps.others'), icon: <ShareRounded />, content: <Stacked><AppForOthers app={app} onChange={onChange} /></Stacked> },

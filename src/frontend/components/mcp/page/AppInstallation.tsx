@@ -8,18 +8,10 @@ import type { AppConfig } from './appFacts';
 import type { AppChanges } from './appsStore';
 import type { Updating } from './AppUpdate';
 
-/** The commands that make a downloaded app ready, and the way to a newer version. */
-export default function AppInstallation({ app, updating, isInstalling, onInstall, onChange }: {
-  app: AppConfig;
-  updating: Updating;
-  isInstalling: boolean;
-  onInstall: () => void;
-  onChange: (changes: AppChanges) => void;
-}) {
+/** The commands that make a downloaded app ready. */
+export function InstallCommands({ app, onChange }: { app: Pick<AppConfig, '_installCommand' | '_buildCommand'>; onChange: (changes: AppChanges) => void }) {
   const { t } = useI18n();
-  const { found } = updating;
   useHasControl('_installCommand', '_buildCommand');
-  const hasCommand = Boolean(app._installCommand?.trim() || app._buildCommand?.trim());
   return (
     <>
       <Field
@@ -36,6 +28,24 @@ export default function AppInstallation({ app, updating, isInstalling, onInstall
         value={app._buildCommand ?? ''}
         onChange={event => onChange({ _buildCommand: event.target.value })}
       />
+    </>
+  );
+}
+
+/** The commands that make a downloaded app ready, and the way to a newer version. */
+export default function AppInstallation({ app, updating, isInstalling, onInstall, onChange }: {
+  app: AppConfig;
+  updating: Updating;
+  isInstalling: boolean;
+  onInstall: () => void;
+  onChange: (changes: AppChanges) => void;
+}) {
+  const { t } = useI18n();
+  const { found } = updating;
+  const hasCommand = Boolean(app._installCommand?.trim() || app._buildCommand?.trim());
+  return (
+    <>
+      <InstallCommands app={app} onChange={onChange} />
       {hasCommand && (
         <QuietButton changes loading={isInstalling} onClick={onInstall} sx={{ alignSelf: 'flex-start', ml: -1.5 }}>{t('apps.install.now')}</QuietButton>
       )}

@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef } from 'react';
-import { FormControlLabel, Radio, RadioGroup, Stack } from '@mui/material';
+import { Stack } from '@mui/material';
+import { ChoiceCards } from '@/frontend/components/ui';
 import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
@@ -15,6 +16,7 @@ import AppEventStart from '../start/AppEventStart';
 import FileStart from '../start/FileStart';
 import HowOften from '../start/HowOften';
 import WebsiteStart from '../start/WebsiteStart';
+import { START_ICONS } from '../page/startIcons';
 import { newStart, START_TYPES } from './automationDraft';
 import { controlsOfStart } from './automationFields';
 
@@ -63,9 +65,17 @@ export default function WhenPart(props: WhenPartProps) {
   };
   return (
     <Stack spacing={1.5}>
-      <RadioGroup aria-label={t('automations.form.when')} value={trigger.type} onChange={(_event, type) => choose(type as TriggerType)}>
-        {START_TYPES.map((type, index) => <FormControlLabel key={type} value={type} control={<Radio autoFocus={!props.isSaved && index === 0} />} label={t(`automations.form.when.${type}`)} />)}
-      </RadioGroup>
+      <ChoiceCards<TriggerType>
+        isLabelHidden
+        autoFocus={!props.isSaved}
+        label={t('automations.form.when')}
+        value={trigger.type}
+        onChange={choose}
+        options={START_TYPES.map(type => {
+          const Icon = START_ICONS[type];
+          return { value: type, label: t(`automations.form.when.${type}`), about: t(`automations.form.when.${type}.about`), icon: <Icon fontSize="small" /> };
+        })}
+      />
       <StartSettings key={trigger.type} {...props} />
     </Stack>
   );

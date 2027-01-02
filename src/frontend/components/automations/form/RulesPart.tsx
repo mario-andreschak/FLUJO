@@ -3,7 +3,7 @@
 import { useId } from 'react';
 import { FormControlLabel, MenuItem, Radio, RadioGroup, Stack, Switch, Typography } from '@mui/material';
 import { useHasControl } from '@/frontend/components/shared/setup/controls';
-import { Field, Group } from '@/frontend/components/ui';
+import { ChoiceCards, Field, Group } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
@@ -56,13 +56,20 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
         <Typography variant="body2" color="textSecondary">{t('automations.tell.help')}</Typography>
       </Group>
       <Group title={t('automations.form.fold.overlap')}>
-        <RadioGroup
-          aria-label={t('automations.form.fold.overlap')}
+        <ChoiceCards<OverlapStrategy>
+          isLabelHidden
+          label={t('automations.form.fold.overlap')}
           value={overlapStrategy}
-          onChange={(_event, value) => onChange({ overlapStrategy: value as OverlapStrategy })}
-        >
-          {OVERLAPS.map(item => <FormControlLabel key={item} value={item} control={<Radio />} label={t(item === 'skip' && draft.trigger.type === 'file-watch' ? 'automations.form.overlap.skipFiles' : `automations.form.overlap.${item}`)} />)}
-        </RadioGroup>
+          onChange={next => onChange({ overlapStrategy: next })}
+          options={OVERLAPS.map(item => {
+            const isCollecting = item === 'skip' && draft.trigger.type === 'file-watch';
+            return {
+              value: item,
+              label: t(isCollecting ? 'automations.form.overlap.skipFiles' : `automations.form.overlap.${item}`),
+              about: isCollecting ? undefined : t(`automations.form.overlap.${item}.about`),
+            };
+          })}
+        />
       </Group>
       <Group title={t('automations.form.fold.others')}>
         <Stack spacing={1.5}>

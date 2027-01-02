@@ -203,6 +203,8 @@ export const machinesMessageRows = {
   'machines.copy.different': ['Different there', 'Allí es diferente', 'Dort anders', 'Différent là-bas', 'Diverso lì', 'Diferente lá', '那边不同'],
   'machines.copy.partly': ['Not everything copied', 'No se copió todo', 'Nicht alles kopiert', 'Tout n’a pas été copié', 'Non tutto copiato', 'Nem tudo foi copiado', '未全部复制'],
   'machines.copy.notCopied': ['Not copied', 'No copiado', 'Nicht kopiert', 'Non copié', 'Non copiato', 'Não copiado', '未复制'],
+  'machines.accounts.connected.one': ['{count} connected', '{count} conectada', '{count} verbunden', '{count} connecté', '{count} collegato', '{count} conectada', '已连接 {count} 个'],
+  'machines.accounts.connected.other': ['{count} connected', '{count} conectadas', '{count} verbunden', '{count} connectés', '{count} collegati', '{count} conectadas', '已连接 {count} 个'],
   'machines.accounts.checking': ['Checking…', 'Comprobando…', 'Wird geprüft …', 'Vérification…', 'Verifica…', 'Verificando…', '正在检查…'],
   'machines.accounts.inUse': ['For {machines}', 'Para {machines}', 'Für {machines}', 'Pour {machines}', 'Per {machines}', 'Para {machines}', '用于 {machines}'],
   'machines.accounts.removed': [

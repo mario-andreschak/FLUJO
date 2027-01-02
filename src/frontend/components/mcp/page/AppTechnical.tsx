@@ -38,32 +38,12 @@ function RootsField({ roots, onChange }: { roots: string[]; onChange: (roots: st
   );
 }
 
-/** How an app is reached and what only people who know programs need. */
-export default function AppTechnical({ app, needsClient, onChange, onSave }: {
-  app: AppConfig;
-  needsClient: boolean;
-  onChange: (changes: AppChanges) => void;
-  /** Resolves to what went wrong, or to nothing. */
-  onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
-}) {
+/** When an app runs, and which folders it may see. */
+export function HowItRuns({ app, onChange }: { app: AppConfig; onChange: (changes: AppChanges) => void }) {
   const { t } = useI18n();
-  const [problem, setProblem] = useState<AppProblem>();
-  const byFlujo = startedByFlujo(app);
   useHasControl('alwaysOn', 'roots', runsHere(app) && 'runtimeHomeMode');
-  const letFlujoStart = async ({ name: _, ...changes }: AppChanges) => setProblem(await onSave(changes));
-  const launch = 'launch' in app ? app.launch : undefined;
   return (
     <>
-      {launch && (
-        <Alert
-          severity="info"
-          action={byFlujo && <QuietButton changes onClick={() => void letFlujoStart(byFlujo)}>{t('apps.launch.letFlujo')}</QuietButton>}
-        >
-          {t('apps.launch.byHand', { command: [launch.command, ...launch.args ?? []].join(' ') })}
-        </Alert>
-      )}
-      <SaveFailed problem={problem} />
-      <ConnectionForm app={app} needsClient={needsClient} onSave={onSave} />
       <SettingRow label={t('apps.alwaysOn')} description={t('apps.alwaysOn.about')}>
         {({ id, descriptionId }) => (
           <Switch
@@ -86,6 +66,36 @@ export default function AppTechnical({ app, needsClient, onChange, onSave }: {
         </Field>
       )}
       <RootsField roots={app.roots ?? []} onChange={roots => onChange({ roots })} />
+    </>
+  );
+}
+
+/** How an app is reached and what only people who know programs need. */
+export default function AppTechnical({ app, needsClient, onChange, onSave }: {
+  app: AppConfig;
+  needsClient: boolean;
+  onChange: (changes: AppChanges) => void;
+  /** Resolves to what went wrong, or to nothing. */
+  onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
+}) {
+  const { t } = useI18n();
+  const [problem, setProblem] = useState<AppProblem>();
+  const byFlujo = startedByFlujo(app);
+  const letFlujoStart = async ({ name: _, ...changes }: AppChanges) => setProblem(await onSave(changes));
+  const launch = 'launch' in app ? app.launch : undefined;
+  return (
+    <>
+      {launch && (
+        <Alert
+          severity="info"
+          action={byFlujo && <QuietButton changes onClick={() => void letFlujoStart(byFlujo)}>{t('apps.launch.letFlujo')}</QuietButton>}
+        >
+          {t('apps.launch.byHand', { command: [launch.command, ...launch.args ?? []].join(' ') })}
+        </Alert>
+      )}
+      <SaveFailed problem={problem} />
+      <ConnectionForm app={app} needsClient={needsClient} onSave={onSave} />
+      <HowItRuns app={app} onChange={onChange} />
     </>
   );
 }

@@ -10,6 +10,8 @@ export { default as Face } from './Face';
 export { default as ItemRow, PickRow } from './ItemRow';
 export { default as ChoiceRow } from './ChoiceRow';
 export { default as ChoiceCards } from './ChoiceCards';
+export { default as BigChoices } from './BigChoices';
+export type { BigChoice } from './BigChoices';
 export { default as RowName } from './RowName';
 export { default as Tick } from './Tick';
 export { default as StatusLabel } from './StatusLabel';

@@ -23,11 +23,11 @@ Stop it once it waits for input; FLUJO starts it itself. Then, in **Apps → Add
 - **Command**: only the program, for example `uv`.
 - **Arguments**: one line per word: `run`, `--with`, `fastmcp`, `python`, `/absolute/path/to/server.py`. Add more `--with` and package lines before `python` if the server needs other packages.
 - **Folder it starts in**: the folder that holds `server.py`.
-- Put API keys under **What the app needs to know**, not in the command.
+- Put API keys under **Keys and values**, not in the command.
 
 If the packages are already installed in a virtual environment, set **Command** to that environment's Python (for example `/path/to/.venv/bin/python` or `C:\path\to\.venv\Scripts\python.exe`) and use the path to `server.py` as the only argument.
 
-Press **Add**. When the app says **Works**, open it and try a tool.
+Press **Try it first** to see whether it starts, then **Add**. When the app says **Works**, open it and try a tool.
 
 ## When the app does not start
 

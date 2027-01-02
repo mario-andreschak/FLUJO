@@ -180,8 +180,16 @@ describe('a rented machine', () => {
 
   it('says for each place what it is and whether its account works', async () => {
     const sheet = await showAdd('cloud', {});
-    expect(await within(sheet).findByRole('radio', { name: startsWith('Fly.io') })).toHaveAccessibleName(expect.stringContaining(t('fleet.cloud.accountReady')));
-    expect(within(sheet).getByRole('radio', { name: /^RunPod/ })).toHaveAccessibleName(expect.stringContaining(t('fleet.cloud.accountBroken')));
+    expect(await within(sheet).findByRole('radio', { name: startsWith('Fly.io') })).toHaveAccessibleDescription(expect.stringContaining(t('fleet.cloud.accountReady')));
+    expect(within(sheet).getByRole('radio', { name: /^RunPod/ })).toHaveAccessibleDescription(expect.stringContaining(t('fleet.cloud.accountBroken')));
+  });
+
+  it('shows the connected accounts in the same window', async () => {
+    const sheet = await showAdd('cloud', {});
+    const accounts = await within(sheet).findByRole('button', { name: startsWith(t('fleet.accounts.title')) });
+    expect(within(sheet).queryByRole('list', { name: t('fleet.accounts.listLabel') })).toBeNull();
+    fireEvent.click(accounts);
+    expect(within(sheet).getByRole('list', { name: t('fleet.accounts.listLabel') })).toBeInTheDocument();
   });
 
   it('keeps its data on a network volume when RunPod offers sizes without a GPU only', async () => {
@@ -207,16 +215,16 @@ describe('a rented machine', () => {
     fireEvent.click(within(sizes).getAllByRole('radio')[0]);
     expect(disk()).toBeDisabled();
     expect(volume()).toBeChecked();
-    expect(disk()).toHaveAccessibleName(expect.stringContaining(t('fleet.storage.diskNeedsGpu')));
+    expect(disk()).toHaveAccessibleDescription(expect.stringContaining(t('fleet.storage.diskNeedsGpu')));
 
     fireEvent.click(gpu());
     await waitFor(() => expect(disk()).toBeChecked());
-    expect(gpu()).toHaveAccessibleName(expect.stringContaining(t('fleet.cost.sleepingPerMonth', { amount: '$2.00' })));
-    expect(gpu()).toHaveAccessibleName(expect.stringContaining(t('fleet.cost.note.asleepDiskDouble', { gb: 10 })));
+    expect(gpu()).toHaveAccessibleDescription(expect.stringContaining(t('fleet.cost.sleepingPerMonth', { amount: '$2.00' })));
+    expect(gpu()).toHaveAccessibleDescription(expect.stringContaining(t('fleet.cost.note.asleepDiskDouble', { gb: 10 })));
 
     fireEvent.click(volume());
-    expect(gpu()).toHaveAccessibleName(expect.stringContaining(t('fleet.cost.note.asleepVolume', { gb: 10 })));
-    expect(gpu()).not.toHaveAccessibleName(expect.stringContaining(t('fleet.cost.note.asleepDiskDouble', { gb: 10 })));
+    expect(gpu()).toHaveAccessibleDescription(expect.stringContaining(t('fleet.cost.note.asleepVolume', { gb: 10 })));
+    expect(gpu()).not.toHaveAccessibleDescription(expect.stringContaining(t('fleet.cost.note.asleepDiskDouble', { gb: 10 })));
     fireEvent.click(await start(sheet, 'RunPod'));
     await waitFor(() => expect(made()[0]).toMatchObject({ storage: 'network-volume', size: { gpu: 'NVIDIA RTX 2000 Ada Generation' } }));
   });

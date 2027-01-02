@@ -80,6 +80,21 @@ it('shows what comes with FLUJO in plain words, files first, and wakes nothing b
   expect(await screen.findByText('find')).toBeInTheDocument();
 });
 
+it('switches an app off right in the list, and offers more only while nobody added one', async () => {
+  const { flujo } = renderPage([shipped('bash')]);
+  await heading('Commands');
+  click(screen.getAllByRole('switch', { name: /: Commands$/ })[0]);
+  await waitFor(() => expect(flujo.apps[0].disabled).toBe(true));
+  click(screen.getByRole('button', { name: 'Connect mail, calendar or the web' }));
+  expect(await wantedField()).toBeInTheDocument();
+});
+
+it('has no offer to connect more once a person added an app', async () => {
+  renderPage([shipped('bash'), app('mail')]);
+  await heading('Commands');
+  expect(screen.queryByRole('button', { name: 'Connect mail, calendar or the web' })).toBeNull();
+});
+
 it('uses the plain name of a built-in app from another machine', async () => {
   const linked = namedInWords({ ...app('filesystem-laptop'), shownName: 'filesystem · Laptop' });
   renderPage([linked]);
@@ -516,6 +531,59 @@ describe('adding', () => {
     type(screen.getAllByRole('textbox', { name: 'Name' }).at(-1)!, 'mine');
     click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'mine', command: 'node', args: ['server.js', '--fast'] })));
+  });
+
+  const myself = async () => {
+    const page = renderPage(three(), { address: '/mcp?add=myself' });
+    return { ...page, form: await screen.findByRole('dialog', { name: 'New app' }) };
+  };
+
+  it('has every setting of a new app in one window and saves them together', async () => {
+    const { create, form } = await myself();
+    type(within(form).getByRole('textbox', { name: 'Name' }), 'mine');
+    type(within(form).getByRole('textbox', { name: 'Command' }), 'node');
+    click(within(form).getByRole('button', { name: 'Add a value' }));
+    fireEvent.paste(within(form).getAllByRole('textbox', { name: 'Name' }).at(-1)!, { clipboardData: { getData: () => 'PLACE=here\nA_KEY=secret' } });
+    type(within(form).getByRole('textbox', { name: 'Command that installs it' }), 'npm ci');
+    click(within(form).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'mine', command: 'node', _installCommand: 'npm ci', env: { PLACE: expect.objectContaining({ value: 'here' }), A_KEY: { value: 'secret', metadata: { isSecret: true } } },
+    })));
+  });
+
+  it('takes an app from GitHub whose folder is here already', async () => {
+    renderPage(three(), { address: '/mcp?add=menu' });
+    await paste('https://github.com/example/notes-app');
+    click(await screen.findByRole('button', { name: 'I have its folder on this computer already' }));
+    const form = await screen.findByRole('dialog', { name: 'New app' });
+    expect(within(form).getByRole('textbox', { name: 'Name' })).toHaveValue('notes-app');
+    expect(within(form).getByRole('textbox', { name: /^Folder it starts in/ })).toBeInTheDocument();
+  });
+
+  it('keeps what was typed when the window is closed and opened again', async () => {
+    const { form } = await myself();
+    type(within(form).getByRole('textbox', { name: 'Command' }), 'node');
+    fireEvent.keyDown(form, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New app' })).toBeNull());
+    click(screen.getByRole('button', { name: 'Add an app' }));
+    await wantedField();
+    click(screen.getByRole('button', { name: /^Enter everything myself/ }));
+    expect(await screen.findByRole('textbox', { name: 'Command' })).toHaveValue('node');
+  });
+
+  it('tries an app before anything is saved, and says what came of it', async () => {
+    const { create, form } = await myself();
+    const test = jest.spyOn(mcpService, 'testConnection').mockResolvedValueOnce({ success: false, error: 'spawn nod ENOENT' }).mockResolvedValueOnce({ success: true, data: { toolCount: 2 } });
+    click(within(form).getByRole('button', { name: 'Try it first' }));
+    expect(test).not.toHaveBeenCalled();
+    type(within(form).getByRole('textbox', { name: 'Name' }), 'mine');
+    type(within(form).getByRole('textbox', { name: 'Command' }), 'node');
+    click(within(form).getByRole('button', { name: 'Try it first' }));
+    expect(await within(form).findByText('Does not start')).toBeInTheDocument();
+    click(within(form).getByRole('button', { name: 'Try it first' }));
+    expect(await within(form).findByText('Works, 2 tools')).toBeInTheDocument();
+    expect(test).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'mine', command: 'node' }));
+    expect(create).not.toHaveBeenCalled();
   });
 
   const dropFiles = (...texts: string[]) => {

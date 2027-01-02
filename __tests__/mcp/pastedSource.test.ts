@@ -49,6 +49,40 @@ describe('readPastedSource', () => {
     expect(readPastedSource(text)).toEqual({ kind: 'config', text: config });
   });
 
+  const appIn = (text: string) => {
+    const source = readPastedSource(text);
+    return source.kind === 'config' ? (JSON.parse(source.text) as { mcpServers: Record<string, unknown> }).mcpServers : source;
+  };
+  const NOTES = { command: 'npx', args: ['-y', 'notes'] };
+
+  it.each([
+    ['Claude with values', 'claude mcp add --transport stdio --env KEY="a b" notes -- npx -y notes', { ...NOTES, env: { KEY: 'a b' } }],
+    ['Claude without a separator', 'claude mcp add notes npx -y notes', NOTES],
+    ['Claude on Windows', 'claude mcp add notes -- cmd /c npx -y notes', NOTES],
+    ['Claude in several lines', 'claude mcp add notes \\\n  -- npx -y notes', NOTES],
+    ['Claude with an address', 'claude mcp add --transport http notes https://notes.example/mcp --header "Authorization: Bearer x:y"', { type: 'http', url: 'https://notes.example/mcp', headers: { Authorization: 'Bearer x:y' } }],
+    ['Claude with JSON', `claude mcp add-json notes '{"command":"npx","args":["-y","notes"]}'`, NOTES],
+    ['Codex', 'codex mcp add notes --env KEY=1 -- npx -y notes', { ...NOTES, env: { KEY: '1' } }],
+    ['the settings of Codex', 'model = "x"\n[mcp_servers.notes]\ncommand = "npx"\nargs = ["-y", "notes"]\n[mcp_servers.notes.env]\nKEY = "1"', { ...NOTES, env: { KEY: '1' } }],
+    ['Zed', '{"theme":"One","context_servers":{"notes":{"command":{"path":"npx","args":["-y","notes"],"env":{"KEY":"1"}}}}}', { ...NOTES, env: { KEY: '1' } }],
+    ['OpenCode', '{"mcp":{"notes":{"type":"local","command":["npx","-y","notes"],"enabled":false,"environment":{"KEY":"1"}}}}', { ...NOTES, type: 'stdio', env: { KEY: '1' }, disabled: true }],
+    ['OpenCode with an address', '{"mcp":{"notes":{"type":"remote","url":"https://notes.example/mcp"}}}', { type: 'http', url: 'https://notes.example/mcp' }],
+    ['Visual Studio Code', '{"mcp":{"servers":{"notes":{"command":"cmd","args":["/c","npx","-y","notes"]}}}}', NOTES],
+  ])('understands what is written for %s', (_who, text, app) => expect(appIn(text)).toEqual({ notes: app }));
+
+  it.each([
+    ['KEY=x OTHER="a b" npx -y notes', { KEY: 'x', OTHER: 'a b' }],
+    ['export KEY=x && npx -y notes', { KEY: 'x' }],
+    ['$env:KEY = "x"; npx -y notes', { KEY: 'x' }],
+    ['$ cmd /c npx -y notes', undefined],
+  ])('takes the values that stand before a command: %s', (text, env) => {
+    expect(readPastedSource(text)).toEqual({ kind: 'command', text: 'npx -y notes', env });
+  });
+
+  it('leaves an app that is named like a place alone', () => {
+    expect(readPastedSource('{"mcp":{"command":"npx"}}')).toEqual({ kind: 'config', text: '{"mcp":{"command":"npx"}}' });
+  });
+
   it('takes a command out of a code block', () => {
     expect(readPastedSource('```bash\nnpx -y thing\n```')).toEqual({ kind: 'command', text: 'npx -y thing' });
   });

@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Typography } from '@mui/material';
+import { Box, Switch, Typography } from '@mui/material';
 import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
 import { CutText, ItemRow, RowName, QuietButton } from '@/frontend/components/ui';
@@ -11,7 +11,7 @@ import AppStateText from './AppStateText';
 import { useWhyBroken } from './useWhyBroken';
 
 /** One app: its name, what it does or who uses it, and whether it works. */
-export default function AppRow({ app, line, state, isOpenToAll, href, isOpen, isChosen, onSelect, onInstall }: {
+export default function AppRow({ app, line, state, isOpenToAll, href, isOpen, isChosen, onSelect, onInstall, onSwitch }: {
   app: AppConfig;
   line: string;
   state?: AppState;
@@ -24,6 +24,7 @@ export default function AppRow({ app, line, state, isOpenToAll, href, isOpen, is
   isChosen?: boolean;
   onSelect: () => void;
   onInstall: () => void;
+  onSwitch: (isOn: boolean) => void;
 }) {
   const { t } = useI18n();
   const name = nameOfApp(app);
@@ -49,6 +50,9 @@ export default function AppRow({ app, line, state, isOpenToAll, href, isOpen, is
           </>
         )}
         state={state && <AppStateText state={state} />}
+        trailing={isChosen === undefined && (
+          <Switch size="small" checked={!app.disabled} onChange={event => onSwitch(event.target.checked)} slotProps={{ input: { 'aria-label': `${t('apps.isOn')}: ${name}` } }} />
+        )}
       />
       {isChosen === undefined && <Box sx={{ pl: 7.5, pb: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="app" itemId={app.name} />{state?.kind === 'notInstalled' && !state.needsFile && <QuietButton changes onClick={onInstall}>{t(state.hasFailed ? 'ui.tryAgain' : 'apps.installNow')}</QuietButton>}</Box>}
     </Box>

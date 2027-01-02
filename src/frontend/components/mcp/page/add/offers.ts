@@ -22,7 +22,12 @@ export interface AppOffer {
   about?: string;
   /** Who offers it, as the market names it. */
   origin?: string;
+  /** Missing where nobody says whether its maker was checked. */
   isUnverified?: boolean;
+  /** In the last week. */
+  downloads?: number;
+  /** On GitHub. */
+  stars?: number;
   repositoryUrl?: string;
   website?: string;
   notes: string[];
@@ -37,13 +42,15 @@ const githubPage = (server: RegistryServer) => {
 };
 
 export function offerFromMarket(result: RegistryServerResult, env?: Record<string, string>): AppOffer {
-  const { server } = result;
+  const { server, quality } = result;
   return {
     id: server.name,
     title: displayName(server),
     about: server.description,
     origin: server.name,
     isUnverified: !isVerifiedStatus(verificationStatusOf(result)),
+    downloads: quality?.weeklyDownloads,
+    stars: quality?.stars,
     repositoryUrl: githubPage(server),
     website: server.websiteUrl,
     notes: [],

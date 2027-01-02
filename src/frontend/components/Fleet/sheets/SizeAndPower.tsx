@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { RadioGroup, Stack, Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { Field, MainButton, Sheet } from '@/frontend/components/ui';
+import { ChoiceCards, Field, MainButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FleetMachineSize, FleetMachineView, FleetPowerMode, FleetProvider } from '@/shared/types/fleet';
@@ -13,7 +13,6 @@ import { dollars, formatCost, formatSize } from '../fleetText';
 import type { MachineActions } from '../page/useMachineActions';
 import { useMachinesInfo } from '../useMachinesInfo';
 import { MAX_IDLE_MINUTES, MIN_IDLE_MINUTES, POWER_HELP, clampIdleMinutes, typedIdleMinutes } from './power';
-import Choice from './Choice';
 import SheetButtons from './SheetButtons';
 
 const SIZE_LABELS: Record<string, TranslationKey> = { small: 'fleet.size.small', medium: 'fleet.size.medium', large: 'fleet.size.large', gpu: 'fleet.size.withGpu' };
@@ -22,19 +21,20 @@ export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizeChoic
   const words = useI18n();
   const { t } = words;
   return (
-    <RadioGroup aria-label={name} value={sizes.findIndex((preset) => value && sameSize(preset.size, value))} onChange={(event) => onChange(sizes[Number(event.target.value)].size)}>
-      {sizes.map(({ id, size, cost }, index) => {
+    <ChoiceCards
+      isLabelHidden
+      label={name}
+      value={sizes.find((preset) => value && sameSize(preset.size, value))?.id}
+      onChange={(id) => { const chosen = sizes.find((preset) => preset.id === id); if (chosen) onChange(chosen.size); }}
+      options={sizes.map(({ id, size, cost }) => {
         const label = SIZE_LABELS[id] ? t(SIZE_LABELS[id]) : id;
-        return (
-          <Choice
-            key={id}
-            value={index}
-            label={id === 'medium' ? `${label} · ${t('fleet.size.recommended')}` : label}
-            lines={[formatSize(size, words), ...formatCost(cost, t, (amount) => dollars(amount, words))]}
-          />
-        );
+        return {
+          value: id,
+          label: id === 'medium' ? `${label} · ${t('fleet.size.recommended')}` : label,
+          about: [formatSize(size, words), ...formatCost(cost, t, (amount) => dollars(amount, words))],
+        };
       })}
-    </RadioGroup>
+    />
   );
 }
 
@@ -48,10 +48,16 @@ export function PowerOptions({ provider, power, idleMinutes, onChange }: {
   const [typed, setTyped] = useState<string | null>(null);
   return (
     <Stack spacing={1}>
-      <RadioGroup aria-label={t('fleet.power.title')} value={power} onChange={(event) => onChange(event.target.value === 'always-on' ? 'always-on' : 'sleep-when-idle', idleMinutes)}>
-        <Choice value="sleep-when-idle" label={t('fleet.power.sleepWhenIdle')} lines={[t(POWER_HELP[provider]['sleep-when-idle'])]} />
-        <Choice value="always-on" label={t('fleet.power.alwaysOn')} lines={[t(POWER_HELP[provider]['always-on'])]} />
-      </RadioGroup>
+      <ChoiceCards<FleetPowerMode>
+        isLabelHidden
+        label={t('fleet.power.title')}
+        value={power}
+        onChange={(next) => onChange(next, idleMinutes)}
+        options={[
+          { value: 'sleep-when-idle', label: t('fleet.power.sleepWhenIdle'), about: t(POWER_HELP[provider]['sleep-when-idle']) },
+          { value: 'always-on', label: t('fleet.power.alwaysOn'), about: t(POWER_HELP[provider]['always-on']) },
+        ]}
+      />
       {power === 'sleep-when-idle' && (
         <Field
           type="number"

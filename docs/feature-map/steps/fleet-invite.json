@@ -1,6 +1,5 @@
 [
-  { "do": "click", "role": "button", "name": "Add a machine" },
-  { "do": "click", "role": "button", "name": "Invite another computer", "within": { "role": "dialog", "name": "Add a machine" } },
+  { "do": "click", "role": "button", "name": "Invite another computer" },
   { "do": "wait-for", "role": "dialog", "name": "Invite another computer" },
   { "do": "wait-for", "role": "textbox", "name": "Invite link", "within": { "role": "dialog", "name": "Invite another computer" } },
   { "do": "expect-text", "text": "Check that both screens show the same four words." },
