@@ -136,7 +136,7 @@ export type Goal = { spot: 'window' } | { spot: 'dashboard' } | { spot: 'beside'
 export type OfferedView = Pick<McpDiscoveredApp, 'serverName' | 'uri' | 'name' | 'tools'>;
 
 /** The person says what a tool needs to know before its answer comes into a view: a new one at `goal`, or the open one `id`. */
-export type Filling = { view: Pick<OfferedView, 'serverName' | 'name'>; tool: MCPToolResponse; args?: Ask['args'] }
+export type Filling = { view: Pick<AppView, 'serverName' | 'uri' | 'name'>; tool: MCPToolResponse; args?: Ask['args'] }
   & ({ offered: OfferedView; goal: Goal } | { id: string });
 
 /** What this window knows of the dashboard of the person. */

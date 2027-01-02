@@ -44,7 +44,7 @@ class PointerMoves extends MouseEvent {
 /** Pulls something with the pointer, `x` and `y` far. */
 export const pull = (element: Element, x: number, y: number) => {
   fireEvent.pointerDown(element, { pointerId: 1, button: 0, clientX: 300, clientY: 20 });
-  fireEvent.pointerMove(window, { pointerId: 1, clientX: 300 + x, clientY: 20 + y });
+  fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, clientX: 300 + x, clientY: 20 + y });
   fireEvent.pointerUp(window, { pointerId: 1, clientX: 300 + x, clientY: 20 + y });
 };
 

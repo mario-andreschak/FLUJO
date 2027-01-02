@@ -1,8 +1,10 @@
 'use client';
 
+import { nameOfApp } from '@/frontend/components/mcp/page/appFacts';
 import { appNameFromUri } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { appNameInWords } from '@/frontend/utils/shippedApps';
+import { useKnownApps } from './KnownApps';
 import type { AppView } from './views';
 
 type Named = Pick<AppView, 'name' | 'serverName' | 'title' | 'uri'> & { number?: number };
@@ -10,13 +12,18 @@ type Named = Pick<AppView, 'name' | 'serverName' | 'title' | 'uri'> & { number?:
 /** What the person knows the app of a view by. */
 export function useAppName(): (view: Pick<Named, 'serverName'>) => string {
   const { t } = useI18n();
-  return ({ serverName }) => appNameInWords(serverName, t);
+  const appOf = useKnownApps();
+  return ({ serverName }) => {
+    const app = appOf(serverName);
+    return app ? nameOfApp(app) : appNameInWords(serverName, t);
+  };
 }
 
 /** What the person knows a view by. Among others of the same name it also says which one it is. */
 export function useViewName(): (view: Named, others?: readonly Named[]) => string {
+  const { t } = useI18n();
   const appNameOf = useAppName();
-  const nameOf = (view: Named) => view.name ?? appNameOf(view);
+  const nameOf = (view: Named) => view.name ? appNameInWords(view.name, t) : appNameOf(view);
   return (view, others = []) => {
     const name = nameOf(view);
     const alike = others.filter(other => other !== view && nameOf(other) === name);

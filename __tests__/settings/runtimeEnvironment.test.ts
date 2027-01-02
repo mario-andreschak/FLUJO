@@ -30,6 +30,10 @@ import {
   writeRuntimeEnvironmentFile,
 } from '@/backend/services/runtimeEnvironment';
 
+it('a test neither reads nor changes the start values of the checkout', () => {
+  expect(savedRuntimeEnvironmentDir).toContain('flujo-jest-data-');
+});
+
 describe('runtime environment settings file', () => {
   beforeEach(async () => {
     delete process.env.FLUJO_RUNTIME_ENV_DIR;

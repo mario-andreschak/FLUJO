@@ -28,8 +28,29 @@
   }
 }
 
-.group {
+.groups {
+  --between: 12px;
+  --tile: calc((100cqi - (var(--columns) - 1) * var(--between)) / var(--columns) - 0.5px);
+  --columns: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px var(--between);
   margin-top: 22px;
+}
+
+@container (min-width: 654px) { .groups { --columns: 3; } }
+@container (min-width: 876px) { .groups { --columns: 4; } }
+@container (min-width: 1098px) { .groups { --columns: 5; } }
+@container (min-width: 1320px) { .groups { --columns: 6; } }
+@container (min-width: 1542px) { .groups { --columns: 7; } }
+@container (min-width: 1764px) { .groups { --columns: 8; } }
+
+/* As wide as its tiles: apps with few views stand side by side. Without a number it has the whole row. */
+.group {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, calc(var(--count, 99) * (var(--tile) + var(--between)) - var(--between)));
+  min-width: 0;
 }
 
 .group > h3 {
@@ -39,8 +60,9 @@
 
 .offers {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 12px;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--tile) - 1px), 1fr));
+  gap: var(--between);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -120,6 +142,10 @@
 
 /* On a phone each is a row that a thumb reaches, and more of them are in sight. */
 @container (max-width: 520px) {
+  .group {
+    width: 100%;
+  }
+
   .offers {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;

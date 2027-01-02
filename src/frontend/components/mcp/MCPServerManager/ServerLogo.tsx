@@ -3,19 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { useTheme } from '@mui/material';
 import { Face } from '@/frontend/components/ui';
+import { pictureOfShippedApp, shippedAppOf } from '@/frontend/utils/shippedApps';
 import type { MCPServerConfig, MCPServerIcon } from '@/shared/types/mcp';
-
-const BUNDLED_ICON_BY_PACKAGE: Record<string, string> = {
-  '@mario.andreschak/mcp-flujo': '/mcp-icons/flujo.svg',
-  '@mario.andreschak/mcp-filesystem': '/mcp-icons/filesystem.svg',
-  '@mario.andreschak/mcp-bash': '/mcp-icons/bash.svg',
-  '@mario.andreschak/mcp-browser': '/mcp-icons/browser.svg',
-  // Package IDs used by FLUJO before the standalone servers moved scopes.
-  '@flujo-ai/mcp-flujo': '/mcp-icons/flujo.svg',
-  '@flujo-ai/mcp-filesystem': '/mcp-icons/filesystem.svg',
-  '@flujo-ai/mcp-bash': '/mcp-icons/bash.svg',
-  '@flujo-ai/mcp-browser': '/mcp-icons/browser.svg',
-};
 
 const registryIconCache = new Map<string, MCPServerIcon[] | null>();
 const registryIconRequests = new Map<string, Promise<MCPServerIcon[] | null>>();
@@ -88,14 +77,11 @@ export function resolveServerLogo(
   config: MCPServerConfig | undefined,
   mode: 'light' | 'dark',
 ): string | null {
-  const source = config?.source;
-  const bundled = source?.type === 'marketplace'
-    ? BUNDLED_ICON_BY_PACKAGE[source.id]
-    : undefined;
+  const shipped = config && shippedAppOf(config);
   const safeIcons = normalizeRegistryIcons(config?.icons);
   const themed = safeIcons.find((icon) => icon.theme === mode);
   const neutral = safeIcons.find((icon) => !icon.theme);
-  return themed?.src ?? neutral?.src ?? safeIcons[0]?.src ?? bundled ?? null;
+  return themed?.src ?? neutral?.src ?? safeIcons[0]?.src ?? (shipped && pictureOfShippedApp(shipped)) ?? null;
 }
 
 interface ServerLogoProps {

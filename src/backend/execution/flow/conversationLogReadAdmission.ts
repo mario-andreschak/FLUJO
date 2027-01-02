@@ -1,8 +1,6 @@
 import { getHeapStatistics } from 'node:v8';
-import { onePerProcessor, waitingLine } from '@/utils/waitingLine';
+import { waitingLine } from '@/utils/waitingLine';
 
-/** How many histories a listing prepares at once; the line below decides how many of them are read. */
-export const CONVERSATION_LOG_READ_CONCURRENCY = onePerProcessor();
 /** UTF-16 text (2x) plus parsed objects and projection; measured well below this. */
 const ROOM_FACTOR = 6;
 

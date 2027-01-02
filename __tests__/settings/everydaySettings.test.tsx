@@ -28,7 +28,6 @@ beforeAll(async () => {
   stubMatchMedia(() => false);
   Object.assign(process.env, { NO_UPDATE_NOTIFIER: '1', FLUJO_TELEMETRY_URL: 'http://127.0.0.1:9' });
   flujo = await RealChatServer.start();
-  process.env.FLUJO_RUNTIME_ENV_DIR = process.env.FLUJO_DATA_DIR;
 });
 afterEach(cleanup);
 afterAll(() => flujo.close());

@@ -210,6 +210,8 @@ export function usePointerDrag(): {
     };
     const handleMove = (move: PointerEvent) => {
       if (move.pointerId !== pointerId) return;
+      const wasReleasedUnheard = move.buttons === 0;
+      if (wasReleasedUnheard) return finish();
       if (!isPulling) {
         if (Math.hypot(move.clientX - clientX, move.clientY - clientY) < after) return;
         pull();

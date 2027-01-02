@@ -8,15 +8,17 @@ import { MainButton, QuietButton, Sheet, SheetFooter } from '@/frontend/componen
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ask, nameOfTool, needsWords } from './asking';
 import { endChoosing, openEmpty, openOffered } from './opening';
+import { useViewName } from './useViewName';
 import type { Filling } from './views';
 
 /** The person fills in what a tool needs to know, and the view shows its answer. */
 export default function FillFields({ filling }: { filling: Filling }) {
   const { t } = useI18n();
   const { view, tool } = filling;
+  const name = useViewName()(view);
   const [values, setValues] = useState(filling.args ?? {});
   const [isReadable, setIsReadable] = useState(true);
-  const isMissing = (name: string) => values[name] === undefined || values[name] === '';
+  const isMissing = (field: string) => values[field] === undefined || values[field] === '';
   const isReady = isReadable && !tool.inputSchema.required?.some(isMissing);
   const show = () => {
     const args = typedArguments(tool.inputSchema, values);
@@ -34,7 +36,7 @@ export default function FillFields({ filling }: { filling: Filling }) {
           if (isReady) show();
         }}
       >
-        {needsWords(tool) && <Typography>{t('views.choose.needs', { view: view.name })}</Typography>}
+        {needsWords(tool) && <Typography>{t('views.choose.needs', { view: name })}</Typography>}
         <SchemaParamsForm schema={tool.inputSchema} values={values} onChange={setValues} onValidityChange={setIsReadable} />
         <SheetFooter>
           {'goal' in filling && <QuietButton onClick={() => openEmpty(filling.offered, filling.goal)}>{t('views.choose.without')}</QuietButton>}

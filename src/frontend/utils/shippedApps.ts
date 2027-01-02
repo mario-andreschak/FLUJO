@@ -20,6 +20,12 @@ export function appNameInWords(name: string, t: Translator): string {
   return SHIPPED_APPS.has(app) ? [t(`apps.shipped.${app as ShippedApp}`), ...machine].join(' · ') : name;
 }
 
+/** The picture of an app that comes with FLUJO, also of one on another machine. */
+export function pictureOfShippedApp(name: string): string | undefined {
+  const [app] = name.split(' · ');
+  return SHIPPED_APPS.has(app) ? `/mcp-icons/${app}.svg` : undefined;
+}
+
 /** A step in the language of the person, or in the words of the program that works. `isNow`: it goes on. */
 export function sayStep(step: StepSentence | string, t: Translator, isNow: boolean): string {
   if (typeof step === 'string') return step;

@@ -11,11 +11,12 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import ViewColumnOutlined from '@mui/icons-material/ViewColumnOutlined';
 import WebAssetOutlined from '@mui/icons-material/WebAssetOutlined';
 import { visuallyHidden } from '@mui/utils';
-import { CutText, Face } from '@/frontend/components/ui';
+import { CutText } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { AppFace } from './AppFace';
 import { chooseView } from './opening';
 import { changeSide, closeByHand, showOnSide } from './sides';
-import { useAppName, useViewName } from './useViewName';
+import { useViewName } from './useViewName';
 import { ViewMenu } from './ViewMenu';
 import type { AppView, Side } from './views';
 import styles from './views.module.css';
@@ -40,7 +41,6 @@ export function ViewTabs({ label, tabs, active, isUpright = false, before, onSho
 }) {
   const { t } = useI18n();
   const nameOf = useViewName();
-  const appNameOf = useAppName();
   const list = useRef<HTMLDivElement>(null);
   const onKeyDown = (event: KeyboardEvent) => {
     const at = tabs.findIndex(({ id }) => id === active?.id);
@@ -75,7 +75,7 @@ export function ViewTabs({ label, tabs, active, isUpright = false, before, onSho
                 onClick={() => onShow(view.id)}
                 onPointerDown={event => onPull?.(event, view)}
               >
-                <Face name={appNameOf(view)} isThing size={18} />
+                <AppFace app={view.serverName} size={18} />
                 {isUpright ? <span style={visuallyHidden}>{name}</span> : <CutText className={styles.tabName}>{name}</CutText>}
                 {(view.hasNews || view.news) && <span className={styles.sign}><span style={visuallyHidden}>{t('views.isNew')}</span></span>}
               </button>

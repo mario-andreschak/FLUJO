@@ -44,7 +44,7 @@ export interface McpDiscoveredApp {
 export interface McpServerDiscovery {
   name: string;
   /** The app as it is installed, for lists that show more of it. */
-  config?: MCPServerConfig;
+  config: MCPServerConfig;
   apps: McpDiscoveredApp[];
   error?: string;
 }

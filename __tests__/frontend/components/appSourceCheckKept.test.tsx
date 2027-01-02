@@ -114,7 +114,7 @@ it('keeps completed source and model risk checks when the add-app sheet is close
   await screen.findByRole('button', { name: 'Check the source text' });
 
   fireEvent.click(screen.getByRole('button', { name: 'Check the source text' }));
-  expect(await screen.findByText('Checked: 2 files · 420 bytes')).toBeInTheDocument();
+  expect(await screen.findByText('Checked: 2 files · 420 B')).toBeInTheDocument();
   expect(screen.getByText('Reads configuration from disk.')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Ask an AI about the risk' }));
@@ -127,20 +127,20 @@ it('keeps completed source and model risk checks when the add-app sheet is close
   expect(riskCalls).toBe(1);
 
   fireEvent.click(screen.getByRole('button', { name: 'Check its code first' }));
-  expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
+  expect(screen.queryByText('Checked: 2 files · 420 B')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Check its code first' }));
-  expect(screen.getByText('Checked: 2 files · 420 bytes')).toBeInTheDocument();
+  expect(screen.getByText('Checked: 2 files · 420 B')).toBeInTheDocument();
   expect(screen.getByText('Reads local configuration files.')).toBeInTheDocument();
 
   fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0]);
   await waitFor(() => expect(window.location.search).toBe(''));
-  expect(screen.queryByText('Checked: 2 files · 420 bytes')).not.toBeInTheDocument();
+  expect(screen.queryByText('Checked: 2 files · 420 B')).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Add an app' }));
   const reopenedFold = await openRepository();
   expect(reopenedFold).toHaveAttribute('aria-expanded', 'true');
 
-  expect(screen.getByText('Checked: 2 files · 420 bytes')).toBeInTheDocument();
+  expect(screen.getByText('Checked: 2 files · 420 B')).toBeInTheDocument();
   expect(screen.getByText('Reads configuration from disk.')).toBeInTheDocument();
   expect(screen.getByRole('combobox', { name: 'This AI looks at it' })).toHaveValue('text-b');
   expect(screen.getByRole('checkbox', { name: 'Also send some of the source text' })).toBeChecked();
@@ -155,7 +155,7 @@ it('keeps completed source and model risk checks when the add-app sheet is close
   const remountedFold = await openRepository();
   expect(remountedFold).toHaveAttribute('aria-expanded', 'true');
 
-  expect(screen.getByText('Checked: 2 files · 420 bytes')).toBeInTheDocument();
+  expect(screen.getByText('Checked: 2 files · 420 B')).toBeInTheDocument();
   expect(screen.getByText('Reads local configuration files.')).toBeInTheDocument();
   expect(securityCalls).toBe(1);
   expect(riskCalls).toBe(1);

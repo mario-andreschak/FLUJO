@@ -66,7 +66,15 @@ describe('a view in a window', () => {
     pull(windowOf(page).querySelector('header')!, -100, 60);
     expect(at(page)).toMatchObject({ x: beforePull.x - 100, y: 60 });
     pull(corner, 40, 30);
-    expect(at(page)).toMatchObject({ width: beforePull.width + 40, height: beforePull.height + 30 });
+    const pulled = at(page);
+    expect(pulled).toMatchObject({ width: beforePull.width + 40, height: beforePull.height + 30 });
+
+    fireEvent.pointerDown(corner, { pointerId: 1, button: 0, clientX: 300, clientY: 20 });
+    expect(screen.queryByTestId('pointer-drag-shield')).not.toBeNull();
+    const backAfterARelease = { pointerId: 1, buttons: 0, clientX: 200, clientY: 20 };
+    fireEvent.pointerMove(window, backAfterARelease);
+    expect(screen.queryByTestId('pointer-drag-shield')).toBeNull();
+    expect(at(page)).toEqual(pulled);
   });
 
   it('leaves the message box free when the browser gets smaller, until somebody pulls it there', async () => {

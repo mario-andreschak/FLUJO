@@ -126,7 +126,8 @@ test('128 tools and real draft/result/App retention with explicit execution', as
     });
     await step('an app without tools says so, and another app inherits nothing', async () => {
       await configure('empty');
-      await page.getByRole('button', { name: 'More for Feature HTTP fixture', exact: true }).click();
+      const [menuOfPage] = await app.getByRole('button', { name: 'More for Feature HTTP fixture', exact: true }).all();
+      await menuOfPage.click();
       await page.getByRole('menuitem', { name: 'Restart', exact: true }).click();
       await expect(app.getByRole('button', { name: /^Try: / })).toHaveCount(0);
       await expect(app.getByText('Works', { exact: true })).toBeVisible();

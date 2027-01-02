@@ -41,6 +41,11 @@ const reload = async () => {
   playedApps.running.clear();
   await openApp(START);
 };
+/** What the eyes know an app by: its picture, or its letter and its color. */
+const faceIn = (part: Element) => {
+  const face = part.querySelector<HTMLElement>('[data-thing]');
+  return face && { picture: face.querySelector('img')?.getAttribute('src'), letter: face.textContent, turn: face.style.getPropertyValue('--turn') };
+};
 const mcp = () => (require('@/frontend/services/mcp') as typeof import('@/frontend/services/mcp')).mcpService;
 const connect = (name: string, serverUrl: string, favorite = false) => mcp().createServerConfig({
   name, transport: 'streamable', serverUrl, headers: {}, env: {}, disabled: false, enableMcpApps: true, favorite,
@@ -181,6 +186,32 @@ describe('a view that somebody opens', () => {
     fireEvent.click(within(said).getByRole('button', { name: 'Try again' }));
     await waitUntil(() => screen.queryByRole('alert') === null, { waitingFor: 'the answer' });
     await boardOf('everything');
+  });
+
+  it('has the app it belongs to with the same name and the same face as on the page Apps, wherever it stands', async () => {
+    const wall = await startBoardsApp();
+    expect(await connect('Wall/Boards', wall.url)).toMatchObject({ success: true, data: { name: 'Wall-Boards' } });
+    try {
+      await openApp('/mcp');
+      const inList = async (name: string) => {
+        const row = await found(() => document.querySelector(`[data-app-name="${name}"]`), `the app ${name}`);
+        return faceIn(row);
+      };
+      const [wallBoards, files] = [await inList('Wall-Boards'), await inList('filesystem')];
+      expect(wallBoards).toMatchObject({ letter: 'W' });
+      expect(files).toMatchObject({ picture: '/mcp-icons/filesystem.svg' });
+
+      await openApp(START);
+      const sheet = await fromTheBox();
+      await countIn(sheet);
+      const part = (name: string) => within(sheet).getByRole('region', { name });
+      expect([part('Wall/Boards'), part('Files')].map(faceIn)).toEqual([wallBoards, files]);
+      await pick(part('Wall/Boards'), /^Notes/);
+      expect(faceIn(await found(() => screen.queryByRole('tab', { name: 'Notes' }), 'the view beside the chat'))).toEqual(wallBoards);
+    } finally {
+      await mcp().deleteServerConfig('Wall-Boards');
+      await wall.close();
+    }
   });
 
   it('finds views by the words of their tools, starred apps first, and an app that does not answer says so', async () => {
