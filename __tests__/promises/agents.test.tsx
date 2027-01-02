@@ -2446,12 +2446,12 @@ const rows: PromiseRow[] = [
       const aiInput = screen.getByLabelText('AI model');
       act(() => { aiInput.focus(); });
       fireEvent.mouseDown(aiInput);
-      const modelListbox = await screen.findByRole('listbox');
-      const modelItems = within(modelListbox).getAllByRole('option').map(el => el.textContent ?? '');
+      await screen.findByRole('option', { name: /model-26/ });
+      const modelItems = within(screen.getByRole('listbox')).getAllByRole('option').map(el => el.textContent ?? '');
       expect(modelItems.findIndex(t => t.includes('model-5'))).toBeLessThan(modelItems.findIndex(t => t.includes('model-26')));
       fireEvent.change(aiInput, { target: { value: 'model-26' } });
-      expect(within(await screen.findByRole('listbox')).queryByRole('option', { name: /model-5/ })).not.toBeInTheDocument();
-      expect(within(screen.getByRole('listbox')).getByRole('option', { name: /model-26/ })).toBeInTheDocument();
+      await waitUntil(() => !screen.queryByRole('option', { name: /model-5/ }), { waitingFor: 'the search to leave out the other AIs' });
+      expect(screen.getByRole('option', { name: /model-26/ })).toBeInTheDocument();
     },
   },
   {

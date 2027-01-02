@@ -20,7 +20,7 @@ const CALLERS: Readonly<Record<string, { why: string; keeps: readonly RegExp[] }
     keeps: [/export function localLaunchFingerprint\(/],
   },
   'src/backend/services/mcp/localHost.ts': {
-    why: 'assertCurrent puts the config it is given into launch form before comparing',
+    why: 'startedWith puts the config it is given into launch form before comparing',
     keeps: [/launchForm\(given\)/],
   },
   'src/backend/services/mcp/trustedHost.ts': {
@@ -28,8 +28,8 @@ const CALLERS: Readonly<Record<string, { why: string; keeps: readonly RegExp[] }
     keeps: [/return stdioLaunchForm\(config\);/, /const current = await stdioLaunchForm\(given\);/],
   },
   'src/backend/services/mcp/isolation.ts': {
-    why: 'assertHostMcpLaunchAllowed checks the factory input; dispatch leaves the comparison to assertCurrent',
-    keeps: [/await localLaunch\.assertCurrent\(stored\)/, /await host\.assertCurrent\(current\)/],
+    why: 'assertHostMcpLaunchAllowed checks the factory input; a lease leaves the comparison to startedWith, dispatch to assertCurrent',
+    keeps: [/launch\.startedWith\(saved\)/, /await host\.assertCurrent\(current\)/],
   },
   'src/backend/services/security/trustedHostMcp.ts': {
     why: 'defines the approval digests; every caller passes the launch form',

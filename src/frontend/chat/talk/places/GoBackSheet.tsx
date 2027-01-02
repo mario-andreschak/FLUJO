@@ -110,7 +110,7 @@ interface GoBackSheetProps {
 /** Says what goes and what comes back before anything happens. An agent that still works is stopped first. */
 export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBackSheetProps) {
   const { t } = useI18n();
-  const { firstToTakeOut, previewGoBack, goBack, stopChat } = useChatActions();
+  const { previewGoBack, goBack, stopChat } = useChatActions();
   const isWorking = useChatStore(state => isAtWork(state, chatId));
   const notStopped = useChatStore(state => state.problems.get(problemId('stop', chatId)));
   const [wasStopped, setStopped] = useState(false);
@@ -119,10 +119,10 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
   const { problem: notRead, run: look } = useDoing();
   const { isBusy, problem, run, cancel } = useDoing();
 
-  const read = useCallback(() => look(async () => {
-    const first = await firstToTakeOut(chatId, message.id, isMine);
-    return first === undefined ? 'nothing-behind' as const : previewGoBack(chatId, first);
-  }, setPreview), [look, firstToTakeOut, previewGoBack, chatId, message.id, isMine]);
+  const read = useCallback(
+    () => look(async () => await previewGoBack(chatId, message.id, isMine) ?? 'nothing-behind' as const, setPreview),
+    [look, previewGoBack, chatId, message.id, isMine],
+  );
   useEffect(() => { if (!isWorking) void read(); }, [isWorking, read]);
 
   const known = isWorking || preview === 'nothing-behind' ? undefined : preview;
