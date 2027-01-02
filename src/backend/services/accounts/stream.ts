@@ -7,12 +7,17 @@ export const STREAM_RECHECK_MS = 1000;
  * Keep a live-update stream (server-sent events) bound to the person who
  * opened it (#574). Every second it asks the same question as the request
  * did; when the person signed out, was disabled, lost the workspace or the
- * mode broke, the stream ends. Other responses pass through unchanged.
+ * mode broke, the stream ends. Nobody gets one who hung up before it began.
+ * Other responses pass through unchanged.
  */
 export function bindAccountStream(response: Response, request: Request, signal: AbortSignal,
   recheck: () => Promise<boolean> = async () => (await gateAccountRequest(request)).kind === 'allowed'): Response {
   if (!response.body || response.headers.get('content-type')?.split(';')[0].trim() !== 'text/event-stream') {
     return response;
+  }
+  if (signal.aborted) {
+    void response.body.cancel().catch(() => undefined);
+    return new Response(null, { status: response.status, statusText: response.statusText, headers: response.headers });
   }
   const reader = response.body.getReader();
   let finished = false;
