@@ -144,7 +144,7 @@ test('the list follows the real CI workflow: the checks that turned main red run
   const commands = workflowCommands(workflow);
   const planned = commandsOf(plannedChecks(workflow, ['src/app/api/flows/route.ts']));
   for (const check of ['npm run check:hotspots', 'npm run check:boundaries', 'npm run check:corrections', 'npm run check:repo-hygiene',
-    'npm run lint:ratchet', 'npm run check:routes', 'npm run test:dependency-glob']) {
+    'npm run lint:ratchet', 'npm run check:routes', 'npm run check:browser-checks', 'npm run test:dependency-glob']) {
     assert.ok(planned.includes(check), `${check} must run before merging`);
   }
   assert.ok(planned.some((command) => command.startsWith('node --test ') && command.includes('scripts/workflow-contract.test.mjs')));

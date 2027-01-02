@@ -788,16 +788,19 @@ export const matterOfMissing = ({ kind, id }: Pick<MissingThing, 'kind' | 'id'>)
 
 /**
  * Something a person or FLUJO deleted although automations or agents need it, or somebody who may not run things here
- * now although automations need their rights: who set them up (`starter`), or the owner of the workspace.
+ * now although automations need their rights: who set them up (`starter`), or the owner of the workspace. Or an AI
+ * whose service does not have its model any more.
  */
 export interface MissingThing {
-  kind: 'agent' | 'agent-with-memory' | 'app' | 'starter' | 'owner';
+  kind: 'agent' | 'agent-with-memory' | 'app' | 'starter' | 'owner' | 'ai';
   id: string;
   /** The names of what cannot do its work without it. */
   automations: string[];
   agents: string[];
-  /** What can take its place. */
+  /** What can take its place. Of an AI: the models its service has. */
   others: Array<{ id: string; name: string }>;
+  /** The id of the one of them that is most like it. */
+  suggested?: string;
 }
 
 /** Whether only what waits for the person is known here: something that is missing, or a chat on a linked machine. */
@@ -874,6 +877,8 @@ export interface AnsweredMatter extends ChangeAnswer {
 export interface ChangedPlaces {
   automations: string[];
   agents: string[];
+  /** AIs that have another model now. */
+  ais?: string[];
 }
 
 /** What was changed for the answers from here on. */

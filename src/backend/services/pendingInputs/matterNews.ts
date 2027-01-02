@@ -90,7 +90,7 @@ function currentNews(): MatterNews {
 }
 
 /** Beside the agents, only a change of these can make something missing or bring it back, not the work of an agent. */
-const NAMES_OTHERS: ReadonlySet<string> = new Set([StorageKey.MCP_SERVERS, StorageKey.PLANNED_EXECUTIONS]);
+const NAMES_OTHERS: ReadonlySet<string> = new Set([StorageKey.MCP_SERVERS, StorageKey.PLANNED_EXECUTIONS, StorageKey.MODELS, StorageKey.GONE_MODELS]);
 
 /** Whether agents with memory need something else now. Each is also saved when it begins and ends its work. */
 function needsOfAgentsWithMemory(): (agent: string | undefined, saved: Persona | undefined) => boolean {

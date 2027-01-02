@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { flowService } from '@/frontend/services/flow';
-import { startVisualGeneration } from '@/frontend/services/flow/visualGeneration';
+import { AiRefusedToBuild, startVisualGeneration } from '@/frontend/services/flow/visualGeneration';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { draftOf, inputOf, newStart } from '@/frontend/components/automations/form/automationDraft';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
+import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { Flow } from '@/shared/types/flow';
 import { DEFAULT_VISUAL_GENERATION_DEPTH, type LeftToDo, type StartOfBuiltAgent, type VisualGenerationEvent } from '@/shared/types/flow/visualGeneration';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
@@ -36,6 +37,8 @@ interface Building {
   /** The names of the steps made so far. */
   steps: string[];
   failed?: string;
+  /** What the AI answered, and which one it is. */
+  refused?: { lastError: NormalizedChatError; modelId: string };
 }
 
 /** An AI builds an agent from what somebody wrote. It goes on while the sheet is closed, and is saved when it is done. */
@@ -63,7 +66,11 @@ export function useBuildAgent(onBuilt: (built: Built) => void) {
       setBuilding({ isBusy: false, steps: [] });
       done.current({ agent: flow, automation, isStartMissing: start !== undefined && !automation, leftToDo, hasProblems: validation.errorCount > 0 });
     } catch (error) {
-      setBuilding(now => ({ ...now, isBusy: false, failed: stopper.signal.aborted ? undefined : reasonOf(error) }));
+      setBuilding(now => ({
+        ...now, isBusy: false,
+        failed: stopper.signal.aborted ? undefined : reasonOf(error),
+        refused: error instanceof AiRefusedToBuild ? { lastError: error.lastError, modelId } : undefined,
+      }));
     }
   };
   return { ...building, build, stop: () => controller?.abort() };
