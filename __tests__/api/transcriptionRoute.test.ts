@@ -22,6 +22,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 jest.mock('@/backend/services/model', () => ({
   modelService: {
     getModel: (...args: unknown[]) => getModelMock(...args),
+    loadModels: async () => mockModels,
   },
 }));
 jest.mock('@/backend/services/model/encryption', () => ({
@@ -31,6 +32,8 @@ jest.mock('@/backend/services/model/openaiClient', () => ({
   createOpenAIClient: (options: unknown) => createOpenAIClientMock(options),
   getProviderDefaultHeaders: jest.fn(() => ({ 'X-Title': 'FLUJO' })),
 }));
+
+let mockModels: Model[] = [];
 
 import { POST } from '@/app/api/transcription/route';
 
@@ -65,11 +68,19 @@ const requestWith = (
 
 describe('POST /api/transcription', () => {
   beforeEach(() => {
+    mockModels = [];
     assertUnlockedMock.mockReset().mockResolvedValue(null);
     getModelMock.mockReset().mockResolvedValue(configuredModel);
     resolveApiKeyMock.mockReset().mockResolvedValue('resolved-secret');
     transcriptionCreateMock.mockReset().mockResolvedValue({ text: ' hello ' });
     createOpenAIClientMock.mockClear();
+  });
+
+  it('takes the model Settings shows for speaking, unless another is named', async () => {
+    mockModels = [{ ...configuredModel, id: 'chat', name: 'gpt-5' }, configuredModel];
+    const answer = await POST(requestWith({ file: new File(['audio'], 'recording.webm', { type: 'audio/webm' }) }));
+    await expect(answer.json()).resolves.toEqual({ text: 'hello' });
+    expect(getModelMock).toHaveBeenCalledWith(configuredModel.id);
   });
 
   it('requires a non-empty supported audio file and model ID', async () => {

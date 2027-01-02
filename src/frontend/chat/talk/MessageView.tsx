@@ -95,6 +95,7 @@ function SendingState({ own, isHeld }: { own: OwnMessage; isHeld?: boolean }) {
     if (problem) return t(problem.key as TranslationKey);
     if (isFailed) return t('chat.page.messageRefused');
     if (uploaded === undefined) return t('chat.talk.sending');
+    if (uploaded >= 1) return t('chat.attachments.reading');
     return t('chat.talk.uploading', { share: formatNumber(uploaded, { style: 'percent', maximumFractionDigits: 0 }) });
   };
   return (

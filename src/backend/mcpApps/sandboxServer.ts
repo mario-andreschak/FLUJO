@@ -39,6 +39,7 @@ import http from 'node:http';
 import { randomBytes, timingSafeEqual, createHmac } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { getExposureMode } from '@/utils/http/exposureMode';
+import { listenOnFreePort } from '@/utils/http/listenOnFreePort';
 import { isValidMcpAppDomain } from '@/shared/utils/mcpAppOrigin';
 import {
   canonicalizeLoopbackCspOrigin,
@@ -51,6 +52,7 @@ import {
   handleMcpAppRuntimeUpgrade,
   type RuntimeRequestScope,
 } from '@/backend/mcpApps/runtimeBroker';
+import { getSandboxPort, SANDBOX_RUNTIME_STATE_KEY, sandboxPorts } from '@/backend/mcpApps/sandboxPort';
 
 const log = createLogger('backend/mcpApps/sandboxServer');
 
@@ -59,8 +61,6 @@ const SANDBOX_PROXY_READY = 'ui/notifications/sandbox-proxy-ready';
 const SANDBOX_RESOURCE_READY = 'ui/notifications/sandbox-resource-ready';
 const SANDBOX_NOTIFICATION_PREFIX = 'ui/notifications/sandbox-';
 
-/** Default port for the sandbox origin. Override with FLUJO_MCP_APP_SANDBOX_PORT. */
-export const DEFAULT_SANDBOX_PORT = 4201;
 export const SANDBOX_AUTH_QUERY_PARAM = 'token';
 export const SANDBOX_PUBLIC_URL_ENV = 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL';
 export const SANDBOX_HOST_ORIGINS_ENV = 'FLUJO_MCP_APP_HOST_ORIGINS';
@@ -109,7 +109,7 @@ function shouldUseConfiguredHostOrigins(): boolean {
 interface SandboxListenerState {
   /** The HTTP server instance. */
   server?: http.Server;
-  /** Port this listener is bound to. */
+  /** Port this listener is bound to, or asks for first. */
   port: number;
   /** Status of this listener. */
   status: 'starting' | 'listening' | 'failed';
@@ -123,8 +123,6 @@ interface SandboxRuntimeState {
   secret: Buffer;
   /** Singleton listener stored under the internal empty-string key. */
   entries: Map<string, SandboxListenerState>;
-  /** Fixed listener port. */
-  basePort: number;
   /** Bind host for all listeners. */
   bindHost: string;
   /** In-flight singleton startup shared by concurrent app requests. */
@@ -142,12 +140,6 @@ interface SandboxRuntimeState {
   endpointConfigurationLogged?: boolean;
 }
 
-/**
- * Next may evaluate instrumentation and route-handler bundles separately in the
- * same process. Symbol.for keeps their runtime state shared rather than
- * accidentally minting different credentials in each bundle.
- */
-const SANDBOX_RUNTIME_STATE_KEY = Symbol.for('flujo.mcpApps.sandboxRuntimeState.v2');
 const globalRegistry = globalThis as typeof globalThis & { [key: symbol]: unknown };
 
 let sandboxRuntime: SandboxRuntimeState | undefined;
@@ -198,7 +190,6 @@ function getOrInitRuntimeState(): SandboxRuntimeState {
       architectureVersion: 4,
       secret: randomBytes(32),
       entries: new Map(),
-      basePort: getSandboxPort(),
       bindHost: getSandboxBindHost(),
       configuredHostOrigins: getConfiguredSandboxHostOrigins(),
       hostOrigins: [],
@@ -232,12 +223,6 @@ function isSandboxTokenValidForOriginKey(token: unknown, originKey: string): boo
   } catch {
     return false;
   }
-}
-
-export function getSandboxPort(): number {
-  const raw = process.env.FLUJO_MCP_APP_SANDBOX_PORT;
-  const n = raw ? Number.parseInt(raw, 10) : NaN;
-  return Number.isInteger(n) && n > 0 && n < 65536 ? n : DEFAULT_SANDBOX_PORT;
 }
 
 /** The sandbox follows the same single exposure mode as the main server. */
@@ -1037,7 +1022,7 @@ async function ensureSharedSandboxListener(
   }
 
   const listenerState: SandboxListenerState = {
-    port: state.basePort,
+    port: sandboxPorts()[0],
     status: 'starting',
   };
   state.entries.set('', listenerState);
@@ -1084,43 +1069,30 @@ export async function ensureSandboxForOriginKey(
 }
 
 /**
- * Start the singleton HTTP listener. Returns false on binding/runtime errors;
- * callers never probe another port because browser origins must stay stable.
+ * Start the singleton HTTP listener. Returns false on binding/runtime errors.
+ * Browser origins stay stable as long as no other program has the port: then
+ * the next free one is better than app views that do not open at all.
  */
 async function startSandboxListener(
   listenerState: SandboxListenerState,
   host: string,
 ): Promise<boolean> {
-  return new Promise((resolve) => {
-    const server = http.createServer((req, res) => {
-      handleSandboxRequest(req, res);
-    });
-    server.on('upgrade', handleSandboxUpgrade);
-
-    listenerState.server = server;
-    let startupSettled = false;
-    const settleStartup = (success: boolean) => {
-      if (startupSettled) return;
-      startupSettled = true;
-      resolve(success);
-    };
-
-    server.on('error', (err: NodeJS.ErrnoException) => {
-      listenerState.status = 'failed';
-      if (err.code === 'EADDRINUSE') {
-        log.warn(`MCP Apps sandbox port ${listenerState.port} is already in use`);
-      } else {
-        log.error(`Sandbox listener error on port ${listenerState.port}`, err);
-      }
-      settleStartup(false);
-    });
-
-    server.listen(listenerState.port, host, () => {
-      listenerState.status = 'listening';
-      log.debug(`MCP Apps sandbox listener on ${host}:${listenerState.port}`);
-      settleStartup(true);
-    });
+  const server = http.createServer(handleSandboxRequest);
+  server.on('upgrade', handleSandboxUpgrade);
+  listenerState.server = server;
+  try {
+    listenerState.port = await listenOnFreePort(server, host, sandboxPorts());
+  } catch (error) {
+    listenerState.status = 'failed';
+    log.error('The listener for app views could not start', error);
+    return false;
+  }
+  server.on('error', (error) => {
+    listenerState.status = 'failed';
+    log.error(`Sandbox listener error on port ${listenerState.port}`, error);
   });
+  listenerState.status = 'listening';
+  return true;
 }
 
 /**
@@ -1397,7 +1369,7 @@ function handleSandboxRequest(
     // browser swaps it for the address it reaches the sandbox at (McpAppFrame).
     publicUrlForOriginKey: originKey => deriveSandboxPublicUrl(
       'http://localhost',
-      getOrInitRuntimeState().basePort,
+      getSandboxPort(),
       originKey,
     ),
   })) {
@@ -1479,7 +1451,10 @@ export function startSandboxServer(): void {
   // Kick off the default listener in the background; don't await.
   ensureSandboxForOriginKey('')
     .then((result) => {
-      if (result) {
+      const [wanted] = sandboxPorts();
+      if (result && result.port !== wanted) {
+        log.warn(`Another program uses port ${wanted}. App views use port ${result.port} until FLUJO is started again.`);
+      } else if (result) {
         log.info(`MCP Apps sandbox listening on port ${result.port}`);
       } else {
         log.warn('MCP Apps sandbox unavailable: origin isolation prerequisites are unmet');

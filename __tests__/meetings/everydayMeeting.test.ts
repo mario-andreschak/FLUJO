@@ -2,8 +2,7 @@
  * @jest-environment ./jest.environment.jsdom.cjs
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
-import '../../jest.setup.jsdom';
-import { newBrowser, openPage, pageSays, press } from '../helpers/pageBesideServer';
+import { newBrowser, openPage, pageSays, press } from '../helpers/wholePage';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 
 import { wordsOf } from '../helpers/browserParts';
@@ -37,7 +36,6 @@ const vote = async (asked: string, choice: 'yes' | 'no') => {
   await flujo.ai.goOn(asked, 'I have voted.');
 };
 
-
 beforeEach(async () => {
   newBrowser();
   flujo = await RealChatServer.start();
@@ -51,7 +49,7 @@ afterEach(async () => {
 
 describe('the first meeting of a person', () => {
   it('begins with a sentence, hears the person, goes on for a round, and leads to another meeting about it', async () => {
-    await openChats('/');
+    openChats('/');
     await press(/^Who answers/);
     await press(/^Meeting/);
     const panel = await sheet();
@@ -94,7 +92,7 @@ describe('the first meeting of a person', () => {
   });
 
   it('is led as chosen, takes only a vote of all, talks in small groups, and is exported with what stayed private', async () => {
-    await openChats('/?meeting=');
+    openChats('/?meeting=');
     const panel = await sheet();
     await fill('What it is about', 'On which day do we open?', panel);
     await fill('Rounds at most', '1', panel);
@@ -152,7 +150,7 @@ describe('the first meeting of a person', () => {
   });
 
   it('still votes on what the person puts to the vote while the last ones speak', async () => {
-    await openChats('/?meeting=');
+    openChats('/?meeting=');
     const panel = await sheet();
     await fill('What it is about', 'Do we paint the door?', panel);
     await fill('Rounds at most', '1', panel);

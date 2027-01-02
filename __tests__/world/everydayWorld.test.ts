@@ -2,8 +2,7 @@
  * @jest-environment ./jest.environment.jsdom.cjs
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
-import '../../jest.setup.jsdom';
-import { newBrowser, openPage, pageSays, press } from '../helpers/pageBesideServer';
+import { newBrowser, openPage, pageSays, press } from '../helpers/wholePage';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { personasService } from '@/frontend/services/personas';
 import { rolesService } from '@/frontend/services/roles';
@@ -12,9 +11,9 @@ import { waitUntil } from '../helpers/waitFor';
 
 let flujo: RealChatServer;
 const openWorld = () => openPage('world/page', '/world');
-const reload = async () => {
+const reload = () => {
   cleanup();
-  await openWorld();
+  openWorld();
 };
 const message = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Talk to me or write here…' });
 const write = async (text: string) => {
@@ -41,7 +40,7 @@ describe('everyday work in the World', () => {
   it('begins without an AI, wakes up once one is connected, and keeps its chat over a reload and a restart', async () => {
     const [played] = await flujo.part<typeof import('@/backend/services/model')>('backend/services/model').modelService.loadModels();
     await ask('/api/model/played', 'DELETE');
-    await openWorld();
+    openWorld();
     await screen.findByRole('heading', { name: 'A world waiting to wake.' });
     await write('Plan my garden');
     const connect = await screen.findByRole('dialog', { name: 'Connect your AI' });
@@ -60,14 +59,14 @@ describe('everyday work in the World', () => {
 
     cleanup();
     await flujo.restart();
-    await openWorld();
+    openWorld();
     await pageSays('First we plant beans.');
     await write('And then?');
     await flujo.ai.goOn('And then?', 'Then we water them.');
     await pageSays('Then we water them.');
     expect(screen.queryByRole('alert')).toBeNull();
 
-    await reload();
+    reload();
     await pageSays('Then we water them.');
     await press('Options');
     await press('New chat');
@@ -75,7 +74,7 @@ describe('everyday work in the World', () => {
   });
 
   it('takes an instruction while it works, and stopping it is no error', async () => {
-    await openWorld();
+    openWorld();
     await screen.findByRole('heading', { name: 'What shall we do today?' });
     flujo.ai.thinks = true;
     await write('Count the trees');
@@ -97,12 +96,12 @@ describe('everyday work in the World', () => {
       name: 'Maya', mission: 'Help with the garden', roleVersionId: role.currentVersionId, interruptionPolicy: 'queue',
       appRefs: [], behaviorFlowRefs: [], idempotencyKey: 'maya', initialMemories: [],
     });
-    await openWorld();
+    openWorld();
     await press('Explore my world');
     await press(/^Agent Workshop/);
     await press(/^View all/);
     expect((await screen.findByTitle('Open in FLUJO')).getAttribute('src')).toMatch(/^\/flows/);
-    await reload();
+    reload();
     await press('Explore my world');
     await press(/^Agent Workshop/);
     await press(/^Talk · Agent/);
@@ -118,7 +117,7 @@ describe('everyday work in the World', () => {
     await flujo.ai.goOn('Friday', 'We meet on Friday.');
     await pageSays('We meet on Friday.');
 
-    await reload();
+    reload();
     await pageSays('We meet on Friday.');
     await press('Explore my world');
     await press(/^Homes/);
@@ -127,7 +126,7 @@ describe('everyday work in the World', () => {
     await write('Hello Maya');
     await flujo.ai.goOn('Hello Maya', 'The roses bloom.');
     await pageSays('The roses bloom.');
-    await reload();
+    reload();
     await pageSays('The roses bloom.');
     await press('Options');
     await press(/^Maya/);
@@ -139,7 +138,7 @@ describe('everyday work in the World', () => {
     await ask('/api/model', 'POST', { ...played, id: 'second', name: 'second', ApiKey: 'played' });
     await ask('/api/model', 'POST', { id: 'order', name: 'policy/order', displayName: 'First this, then that', ApiKey: '',
       fallbackPolicy: { modelIds: ['played', 'second'], triggers: ['timeout'] } });
-    await openWorld();
+    openWorld();
     await press('Options');
     await press(/^played/);
     const connect = await screen.findByRole('dialog', { name: 'Connect your AI' });
@@ -151,7 +150,7 @@ describe('everyday work in the World', () => {
     await press(/Orbit/);
     fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'de' } });
     await screen.findByRole('heading', { name: 'Was machen wir heute?' });
-    await reload();
+    reload();
     await screen.findByRole('heading', { name: 'Was machen wir heute?' });
     await press('Optionen');
     await screen.findByRole('button', { name: /^First this, then that/ });
@@ -159,7 +158,7 @@ describe('everyday work in the World', () => {
   });
 
   it('shows a result it made in the archive, also a long one, and opens the chat it comes from', async () => {
-    await openWorld();
+    openWorld();
     await screen.findByRole('heading', { name: 'What shall we do today?' });
     flujo.ai.thinks = true;
     await write('Write the plan');

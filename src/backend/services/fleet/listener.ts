@@ -3,6 +3,7 @@ import net from 'node:net';
 import os from 'node:os';
 import tls from 'node:tls';
 import { isNativeError } from 'node:util/types';
+import { listenOnFreePort } from '@/utils/http/listenOnFreePort';
 import { isPrivateNetworkHost } from './addressKinds';
 import type { MachineCertificate } from './machineCertificate';
 import { LONGEST_CALL_MS } from './patientFetch';
@@ -152,45 +153,10 @@ export interface ProtocolListener {
   close(): Promise<void>;
 }
 
-const PROBE_MS = 1_000;
 /** What a caller on another computer learns when this FLUJO fails; the reason goes to `onCallFailed` on this computer. */
 const DID_NOT_ANSWER = 'FLUJO on this computer did not answer.';
 const STOPPED_ANSWERING = 'FLUJO on this computer stopped answering partway.';
 const COULD_NOT_ANSWER = 'FLUJO on this computer could not answer this call.';
-
-/**
- * Whether another program already answers on 127.0.0.1:`port` (on loopback or on every address). Binding next to it
- * could take its loopback calls on some systems, so such a port is skipped. Connecting asks no firewall question.
- */
-function somethingListens(port: number): Promise<boolean> {
-  return new Promise(resolve => {
-    const socket = net.connect({ port, host: '127.0.0.1' });
-    const done = (answer: boolean) => {
-      socket.destroy();
-      resolve(answer);
-    };
-    socket.setTimeout(PROBE_MS, () => done(false));
-    socket.once('connect', () => done(true));
-    socket.once('error', () => done(false));
-  });
-}
-
-function listen(server: http.Server, port: number, host: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const onError = (error: Error) => {
-      server.off('listening', onListening);
-      reject(error);
-    };
-    const onListening = () => {
-      server.off('error', onError);
-      const address = server.address();
-      resolve(typeof address === 'object' && address ? address.port : port);
-    };
-    server.once('error', onError);
-    server.once('listening', onListening);
-    server.listen({ port, host, exclusive: true });
-  });
-}
 
 /** The first byte of every encrypted connection; no http request starts with it. */
 const TLS_HANDSHAKE = 22;
@@ -366,27 +332,10 @@ export async function startProtocolListener(options: ProtocolListenerOptions): P
   server.keepAliveTimeout = 30_000;
   const sweep = setInterval(() => pulls.sweep(), 15_000);
   sweep.unref?.();
-  let port = 0;
-  for (const candidate of options.ports) {
-    if (await somethingListens(candidate)) continue;
-    try {
-      port = await listen(server, candidate, options.host);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' && (error as NodeJS.ErrnoException).code !== 'EACCES') {
-        clearInterval(sweep);
-        throw error;
-      }
-    }
-  }
-  if (!port) {
-    try {
-      port = await listen(server, 0, options.host);
-    } catch (error) {
-      clearInterval(sweep);
-      throw error;
-    }
-  }
+  const port = await listenOnFreePort(server, options.host, options.ports).catch((error: unknown) => {
+    clearInterval(sweep);
+    throw error;
+  });
   server.on('error', error => options.onError?.(error));
   return {
     port,

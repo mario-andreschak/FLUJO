@@ -1,25 +1,20 @@
 import { webcrypto } from 'node:crypto';
-import { modelService } from '@/backend/services/model';
 import {
   AudioTranscriptionError,
-  supportsFileTranscription,
+  speechModelId,
   transcribeAudioFile,
 } from '@/backend/services/transcription/audioTranscription';
 import {
   MAX_TRANSCRIPTION_AUDIO_BYTES,
   getTranscriptionAudioExtension,
 } from '@/shared/transcription/audio';
-import { StorageKey, type Settings } from '@/shared/types/storage';
-import { loadItem } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/services/chatAttachments/audioTranscript');
 
 /**
  * Transcripts of sound files added to a chat, for models that cannot listen
- * (#1224). They use the same transcription model as the voice button
- * (Settings, "Speaking instead of typing"). When none is chosen there, a configured model whose
- * name says it transcribes (whisper-1, gpt-4o-mini-transcribe, …) is used.
+ * (#1224). They use the same model as the microphone (`speechModelId`).
  * A conversation re-sends its sound file on every turn, so transcripts are
  * kept for the most recent files; a failure is not kept, so the next message
  * tries again.
@@ -35,7 +30,6 @@ export type AudioTranscript =
 export type Transcriber = (audio: { bytes: Uint8Array; mimeType: string; name: string }) => Promise<AudioTranscript>;
 
 const TRANSCRIPTION_TIMEOUT_MS = 120_000;
-const TRANSCRIBING_MODEL = /whisper|transcri|speech[-_ ]?to[-_ ]?text|\bstt\b/i;
 const MAX_ENTRIES = 64;
 const cache = new Map<string, Promise<AudioTranscript>>();
 
@@ -43,19 +37,6 @@ const cache = new Map<string, Promise<AudioTranscript>>();
 function transcriptionMime(mimeType: string): string {
   const base = mimeType.split(';', 1)[0].trim().toLowerCase();
   return base === 'audio/opus' ? 'audio/ogg' : base;
-}
-
-async function transcriptionModelId(): Promise<string | undefined> {
-  let chosen: string | undefined;
-  try {
-    const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
-    chosen = settings?.speech?.transcriptionModelId;
-  } catch (error) {
-    log.warn('Could not read the speech settings; looking for a transcription model by name', error);
-  }
-  const models = await modelService.loadModels();
-  const usable = models.filter(model => supportsFileTranscription(model) && model.ownerCredentialBinding === undefined);
-  return usable.find(model => model.id === chosen)?.id ?? usable.find(model => TRANSCRIBING_MODEL.test(model.name))?.id;
 }
 
 async function transcribe(audio: { bytes: Uint8Array; mimeType: string; name: string }, modelId: string): Promise<AudioTranscript> {
@@ -77,7 +58,7 @@ async function transcribe(audio: { bytes: Uint8Array; mimeType: string; name: st
 export const transcribeChatAudio: Transcriber = async (audio) => {
   if (!getTranscriptionAudioExtension(transcriptionMime(audio.mimeType))) return { kind: 'unsupported-format' };
   if (audio.bytes.byteLength > MAX_TRANSCRIPTION_AUDIO_BYTES) return { kind: 'failed', reason: 'the file is larger than 25 MB' };
-  const modelId = await transcriptionModelId().catch((error: unknown) => {
+  const modelId = await speechModelId().catch((error: unknown) => {
     log.warn('Could not look up a transcription model', error);
     return undefined;
   });

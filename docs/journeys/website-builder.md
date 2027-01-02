@@ -36,7 +36,7 @@ Ask before guessing an important missing fact.
 At the end, say which files changed and how the site was checked.
 ```
 
-Choose the tested AI under **Built by** and choose **Build it**. When it is ready, choose **Show it**. On its page, check the AI and attach the file app if this AI needs one.
+Choose the tested AI under **Built by** and choose **Create**. When it is ready, choose **Show it**. On its page, check the AI and attach the file app if this AI needs one.
 
 ![The current Agents page](../../githubpages/assets/screens/agents.png)
 

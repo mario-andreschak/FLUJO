@@ -79,7 +79,7 @@ import { hydrateLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloa
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { withWorkspaceRunAdmission } from '@/backend/execution/flow/runTurn';
-import { answerFromHandoffArguments, lacksFinishAnswer, markNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
+import { answerFromHandoffArguments, lacksFinishAnswer, markNoAnswer, NO_ANSWER_TEXT, replyAtEnd } from '@/backend/execution/flow/finishAnswer';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } from './runFlowContract';
 import { publishTerminalRunOutcome } from './runFlowEvents';
 import { unattendedDriveForward, type UnattendedProgress } from './unattendedDriveForward';
@@ -920,7 +920,7 @@ async function runFlowUnlocked(input: FlowRunInput, bindConversation?: (conversa
           sharedState.finishAnswerTurn = undefined;
           if (lacksFinishAnswer(sharedState.lastResponse, undefined, sharedState.messages)) {
             log.warn(`[#1419] Model wrote no answer when asked again for conv ${effectiveConvId}; replying that it gave none.`);
-            markNoAnswer(sharedState.messages, nodeId);
+            markNoAnswer(sharedState.messages, nodeId, emit);
             sharedState.lastResponse = NO_ANSWER_TEXT;
           }
           currentAction = edgeId;
@@ -986,8 +986,8 @@ async function runFlowUnlocked(input: FlowRunInput, bindConversation?: (conversa
             if (await drainSteering(sharedState, effectiveConvId, emitNewMessages)) continue;
           }
           if (runAborted()) break;
+          sharedState.lastResponse = replyAtEnd(sharedState, emit);
           sharedState.status = 'completed';
-          log.info(`Setting conversation status to 'completed' for conv ${effectiveConvId}`);
           break;
         }
 

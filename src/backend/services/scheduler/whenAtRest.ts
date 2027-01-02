@@ -63,7 +63,7 @@ const chatAtRest = (conversationId: string) => chatOnce(conversationId, status =
 
 /** The person has answered what this chat asked, or stopped or deleted it. */
 export async function whenAnswered(conversationId: string): Promise<void> {
-  await chatOnce(conversationId, status => status !== 'awaiting_tool_approval');
+  await chatOnce(conversationId, status => status !== 'awaiting_tool_approval' && status !== 'paused_debug');
 }
 
 /** What the run of this chat came to, once it is at rest. Undefined when the chat was not saved. */

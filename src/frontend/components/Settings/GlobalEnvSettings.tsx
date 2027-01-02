@@ -25,6 +25,10 @@ interface Asked {
 
 export default function GlobalEnvSettings() {
   const { globalEnvVars, setGlobalEnvVars } = useStorage();
+  const [isTyping, setIsTyping] = useState(false);
+  const [values, setValues] = useState(globalEnvVars);
+  // While somebody types, what others change waits for the save, which asks.
+  if (!isTyping && values !== globalEnvVars) setValues(globalEnvVars);
   const { t, formatList } = useI18n();
   const [message, setMessage] = useState<{ type: 'success' | 'info' | 'error'; text: React.ReactNode } | null>(null);
   const [asked, setAsked] = useState<Asked>();
@@ -37,35 +41,35 @@ export default function GlobalEnvSettings() {
   };
 
   /** Saves the changes, and asks whenever others changed the same values meanwhile. */
-  const save = async (values: SavedValues, changes: GlobalEnvChanges): Promise<Record<string, string>> => {
+  const save = async (typed: SavedValues, changes: GlobalEnvChanges): Promise<Record<string, string>> => {
     try {
-      await setGlobalEnvVars(values, changes);
+      await setGlobalEnvVars(typed, changes);
       return changes.renames ?? {};
     } catch (error) {
       if (!(error instanceof ValuesChanged)) throw error;
       const { current } = error;
       const choice = await ask(current);
       if (choice === 'go-on-writing') throw error;
-      if (choice === 'mine') return save(values, { ...changes, seen: { ...changes.seen, ...current } });
+      if (choice === 'mine') return save(typed, { ...changes, seen: { ...changes.seen, ...current } });
       const isLeft = (name: string) => Object.hasOwn(current, name);
       const renames = changes.renames
         ? Object.fromEntries(Object.entries(changes.renames).filter(([name, from]) => !isLeft(name) && !isLeft(from)))
         : undefined;
       return save(
-        Object.fromEntries(Object.entries(values).filter(([name]) => !isLeft(name) && !(changes.renames?.[name] && isLeft(changes.renames[name])))),
+        Object.fromEntries(Object.entries(typed).filter(([name]) => !isLeft(name) && !(changes.renames?.[name] && isLeft(changes.renames[name])))),
         { ...changes, removed: changes.removed?.filter(name => !isLeft(name)), ...(renames ? { renames } : {}) },
       );
     }
   };
 
-  const handleSave = async (values: SavedValues, changes: EnvChanges) => {
+  const handleSave = async (typed: SavedValues, changes: EnvChanges) => {
     const isChanged = ([name, { value, metadata }]: [string, SavedValues[string]]) => {
-      const before = globalEnvVars[name];
+      const before = values[name];
       return name in changes.renames || value !== before?.value || metadata.isSecret !== before.metadata.isSecret;
     };
     setMessage(null);
     try {
-      const savedRenames = await save(Object.fromEntries(Object.entries(values).filter(isChanged)), changes);
+      const savedRenames = await save(Object.fromEntries(Object.entries(typed).filter(isChanged)), { ...changes, seen: values });
       const keptNames = Object.values(savedRenames);
       setMessage(keptNames.length > 0
         ? { type: 'info', text: `${t('settings.globalEnv.success')} ${t('mcp.env.renameKept', { names: formatList(keptNames) })}` }
@@ -91,8 +95,9 @@ export default function GlobalEnvSettings() {
 
       <EnvEditor 
         serverName={t('settings.globalEnv.names')}
-        initialEnv={globalEnvVars} 
+        initialEnv={values}
         canRename
+        onDraft={(rows) => setIsTyping(rows !== undefined)}
         onSave={handleSave}
       />
     </Box>

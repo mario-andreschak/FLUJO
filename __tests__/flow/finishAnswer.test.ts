@@ -52,21 +52,29 @@ describe('markNoAnswer and latestTurnHasNoAnswer', () => {
     const messages = [user, handoff, silent];
 
     expect(latestTurnHasNoAnswer(messages)).toBe(false);
-    markNoAnswer(messages, 'process');
+    const tell = jest.fn();
+    expect(markNoAnswer(messages, 'process', tell)).toBe(true);
     expect(messages[2]).toMatchObject({ id: silent.id, noAnswer: true });
     expect(messages[2]).not.toBe(silent);
+    expect(tell.mock.calls).toEqual([[{ type: 'message', message: messages[2], messageOrigin: 'internal', node: { nodeId: 'process' } }]]);
     expect(handoff.noAnswer).toBeUndefined();
     expect(latestTurnHasNoAnswer(messages)).toBe(true);
     expect(latestTurnHasNoAnswer([...messages, message({ role: 'user', content: 'Hello?' })])).toBe(false);
   });
 
-  it('never marks a reply that has text, or one from another step', () => {
-    const answered = message({ content: 'Open 8 to 18.', processNodeId: 'process' });
-    markNoAnswer([answered], 'process');
-    expect(answered.noAnswer).toBeUndefined();
-    const other = message({ content: '', processNodeId: 'other' });
-    markNoAnswer([other], 'process');
-    expect(other.noAnswer).toBeUndefined();
+  it('never marks a reply that has text, media, a length cut-off, or one from another step', () => {
+    const tell = jest.fn();
+    for (const reply of [
+      message({ content: 'Open 8 to 18.', processNodeId: 'process' }),
+      message({ content: '', cutOff: 'length', processNodeId: 'process' }),
+      message({ content: '', media: [{ type: 'image', url: 'flujo://run/image/1' }], processNodeId: 'process' }),
+      message({ content: '', processNodeId: 'other' }),
+    ]) {
+      const messages = [reply];
+      expect(markNoAnswer(messages, 'process', tell)).toBe(false);
+      expect(messages[0]).toBe(reply);
+    }
+    expect(tell).not.toHaveBeenCalled();
   });
 });
 

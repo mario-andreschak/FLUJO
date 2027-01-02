@@ -1,73 +1,98 @@
 /**
- * For a test in which a page runs beside a real FLUJO: import it before everything else. The page keeps one React when a
- * restart of FLUJO loads everything anew, and FLUJO reaches its AI although there is a window.
+ * For a test in which a page in jsdom works with a real FLUJO (`realChatServer.ts`) in the same process. Import it first:
+ * the page keeps its React when FLUJO starts again, and FLUJO gets Node's own parts.
+ * The test file itself needs the docblock with `jest.environment.jsdom.cjs` and the `node` export conditions.
  */
-import { createElement, type ComponentType, type PropsWithChildren } from 'react';
-import { configure, fireEvent, render, waitFor, within } from '@testing-library/react';
+import '../../jest.setup.jsdom';
+import { createElement as h, type ReactElement } from 'react';
+import { act, configure, fireEvent, render } from '@testing-library/react';
 import { letTheBrowserMeasure } from './browserParts';
-import { FetchXmlHttpRequest } from './uploadRequest';
-import { waitUntil, wordsOfPage } from './waitFor';
+import { waitUntil } from './waitFor';
 
-function once(name: string): unknown {
-  const kept = ((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>;
-  return kept[name] ??= jest.requireActual(name);
+type Kept = Record<'react' | 'react-dom' | 'react-dom/client' | 'react/jsx-runtime', unknown>;
+
+/** A function, so that it is there before the imports above run. */
+function mockKept(name: keyof Kept) {
+  const host = globalThis as { __testPinnedModules?: Partial<Kept> };
+  return (host.__testPinnedModules ??= {})[name] ??= jest.requireActual(name);
 }
 
 jest.mock('react', () => {
   jest.requireActual<typeof import('./nodeParts')>('./nodeParts').takeNodeParts();
-  return once('react');
+  return mockKept('react');
 });
-jest.mock('react-dom', () => once('react-dom'));
-jest.mock('react-dom/client', () => once('react-dom/client'));
-jest.mock('react/jsx-runtime', () => once('react/jsx-runtime'));
+jest.mock('react-dom', () => mockKept('react-dom'));
+jest.mock('react-dom/client', () => mockKept('react-dom/client'));
+jest.mock('react/jsx-runtime', () => mockKept('react/jsx-runtime'));
 jest.mock('undici', () => {
-  const node = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
+  const { nodeItself } = jest.requireActual<typeof import('./nodeParts')>('./nodeParts');
   return {
     ...jest.requireActual('undici'),
-    fetch: (input: RequestInfo | URL, { dispatcher: _ours, ...options }: RequestInit & { dispatcher?: unknown } = {}) => node.fetch(input, options),
+    fetch: (input: RequestInfo | URL, { dispatcher: _dispatcher, ...init }: RequestInit & { dispatcher?: unknown } = {}) => nodeItself().fetch(input, init),
   };
 });
 jest.mock('openai', () => {
-  const actual = jest.requireActual<typeof import('openai')>('openai');
-  class OpenAI extends actual.default {
-    constructor(options: ConstructorParameters<typeof actual.default>[0]) {
+  const actual = jest.requireActual('openai');
+  class OpenAIBesidePage extends actual.default {
+    constructor(options: Record<string, unknown> = {}) {
       super({ dangerouslyAllowBrowser: true, ...options });
     }
   }
-  return { __esModule: true, ...actual, default: OpenAI, OpenAI };
+  return { __esModule: true, ...actual, default: OpenAIBesidePage, OpenAI: OpenAIBesidePage };
 });
 jest.mock('next/navigation', () => jest.requireActual('../frontend/components/chatList/navigation'));
-jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: PropsWithChildren) => children }));
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-/** Opens the page at this address, by its file below `src/app/`, in the whole frame of the app. */
-export function openPage(file: string, address: string): void {
-  window.history.replaceState(null, '', address);
-  const { default: AppWrapper } = jest.requireActual<typeof import('@/frontend/components/AppWrapper')>('@/frontend/components/AppWrapper');
-  const { default: Page } = jest.requireActual<{ default: ComponentType }>(`@/app/${file}`);
-  render(createElement(AppWrapper, null, createElement(Page)));
-}
-
-export const pageSays = (words: string) =>
-  waitUntil(() => wordsOfPage().includes(words), { waitingFor: `the page to say ${words}` });
-
-/** Presses a button as soon as it can be pressed. */
-export async function press(name: string | RegExp, part: HTMLElement = document.body): Promise<void> {
-  await waitFor(() => expect(within(part).getByRole('button', { name })).toBeEnabled());
-  fireEvent.click(within(part).getByRole('button', { name }));
-}
-
-/**
- * A browser nobody has used yet. The page lives in it as it does for a person: with `act` around every press, React can
- * leave a part that loads at that moment waiting for good.
- */
-export function newBrowser(): void {
-  configure({ eventWrapper: press => press() });
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
+/** Once, before the first page is shown. */
+export function letPagesRun(): void {
+  configure({
+    defaultHidden: true,
+    getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]),
+  });
   letTheBrowserMeasure();
-  globalThis.IntersectionObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof IntersectionObserver;
-  Element.prototype.scrollTo = () => undefined;
-  Object.assign(window, { XMLHttpRequest: FetchXmlHttpRequest });
-  window.localStorage.clear();
-  window.sessionStorage.clear();
+  Object.assign(SVGElement.prototype, { getBBox: () => ({ x: 0, y: 0, width: 80, height: 20 }) });
+  global.IntersectionObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+}
+
+/** Shows this in English and in the colors of FLUJO. */
+export async function showPage(page: ReactElement, address: string): Promise<ReturnType<typeof render>> {
+  window.history.replaceState(null, '', address);
+  window.localStorage.setItem('flujo.locale', 'en');
+  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
+  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
+  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
+  let shown!: ReturnType<typeof render>;
+  await act(async () => {
+    shown = render(h(I18nProvider, null, h(ThemeProvider, { theme: createAppTheme('light') }, page)));
+  });
+  return shown;
+}
+
+export const until = (reached: () => boolean | Promise<boolean>, waitingFor: string) => waitUntil(reached, { waitingFor });
+
+export async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string): Promise<T> {
+  let found: T | null | undefined | false;
+  await until(() => Boolean(found = find()), waitingFor);
+  return found as T;
+}
+
+export async function clickEl(element: HTMLElement): Promise<void> {
+  await act(async () => {
+    fireEvent.pointerDown(element);
+    fireEvent.mouseDown(element);
+    element.focus();
+    fireEvent.click(element);
+  });
+}
+
+export async function typeValue(field: HTMLElement, value: string): Promise<void> {
+  await act(async () => {
+    field.focus();
+    fireEvent.change(field, { target: { value } });
+  });
 }

@@ -2,14 +2,11 @@
  * @jest-environment ./jest.environment.jsdom.cjs
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
-import '../../jest.setup.jsdom';
-import { newBrowser, openPage, pageSays, press } from '../helpers/pageBesideServer';
+import { newBrowser, openPage, pageSays, press } from '../helpers/wholePage';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { wordsOf } from '../helpers/browserParts';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
-
-
 
 let flujo: RealChatServer;
 let saved: Blob | undefined;

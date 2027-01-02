@@ -394,7 +394,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       source: shownSource(chat.source),
       plannedExecutionId: chat.plannedExecutionId,
       ...(automation ? { automation: runInList(id, chat, automation, asked?.waitingSince) } : {}),
-      ...(root === id ? {} : parent ? { parentConversationId: parent } : { shownAs: root }),
+      ...(root === id ? {} : parent ? { parentConversationId: parent, rootConversationId: root } : { shownAs: root }),
       ...(isVersion(id) ? { versions: versionsIn(id) } : {}),
       ...(branchOf ? { branchOf } : {}),
       ...(chat.author && me ? { author: { name: chat.author.name, ...(chat.author.id === me ? { isMe: true as const } : {}) } } : {}),

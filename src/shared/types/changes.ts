@@ -26,7 +26,7 @@ export const CHANGE_TOPICS = [
   'projects', 'saving', 'servers', 'teams', 'tickets',
   // Something was counted for the usage page.
   'usage',
-  // A shared value waits for a yes, or got its answer.
+  // The shared values, and which of them wait for a yes.
   'values',
   // A newer FLUJO is there, or renewing it goes on.
   'versions',

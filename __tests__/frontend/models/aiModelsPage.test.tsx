@@ -436,11 +436,14 @@ it('adds any other service by address and key', async () => {
   await waitFor(() => expect(addModel).toHaveBeenCalledWith(expect.objectContaining({ name: 'some-model', displayName: 'some-model', ApiKey: 'typed' })));
 });
 
-it('offers more AIs for an order whose first one was deleted', async () => {
+it('offers more AIs for an order whose first one was deleted, moves them and takes that one out', async () => {
   const order = model('Order', { name: 'policy/order', ApiKey: '', provider: undefined, fallbackPolicy: { modelIds: ['deleted', 'GPT'] } });
   const { flujo } = renderPage([model('GPT'), model('Claude'), order], { address: '/models?edit=Order' });
   expect(await screen.findByText('An AI that was deleted')).toBeInTheDocument();
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Add one more' }));
   click(await screen.findByRole('option', { name: 'Claude' }));
   await waitFor(() => expect(flujo.models[2].fallbackPolicy?.modelIds).toEqual(['deleted', 'GPT', 'Claude']));
+  click(screen.getByRole('button', { name: 'Move Claude up' }));
+  click(screen.getByRole('button', { name: 'Take An AI that was deleted out' }));
+  await waitFor(() => expect(flujo.models[2].fallbackPolicy?.modelIds).toEqual(['Claude', 'GPT']));
 });
