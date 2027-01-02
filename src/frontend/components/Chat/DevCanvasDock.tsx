@@ -36,7 +36,7 @@ import type {
   McpUiUpdateModelContextRequest,
 } from '@modelcontextprotocol/ext-apps/app-bridge';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
-import { McpAppFrame } from './lazyAppFrame';
+import { McpAppFrame } from './lazyDockedFrame';
 import { useCoversPage } from '@/frontend/hooks/useOnTop';
 import { appsKeptRunning, appsToRest, type CanvasAppEntry } from './canvasState';
 import {

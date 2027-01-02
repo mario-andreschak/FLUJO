@@ -20,13 +20,12 @@ import {
   allowLoopbackCspGrant,
   buildSandboxUrl,
   buildToolResult,
-  canUseDisplayMode,
   clampInlineSize,
   contentToText,
   deliverToolOutcome,
   extractAppResource,
+  fittingDisplayMode,
   getSafeOpenLinkUrl,
-  getVerifiedPostHandshakeDisplayMode,
   jsonUtf8ByteLength,
   MAX_MCP_APP_CONTEXT_BYTES,
   mcpAppDeliveryIdentity,
@@ -296,10 +295,16 @@ describe('MCP App host policy helpers', () => {
     expect(getSafeOpenLinkUrl(input)).toBeNull();
   });
 
-  it('requires both host and app declarations for a display transition', () => {
-    expect(canUseDisplayMode('fullscreen', ['inline', 'fullscreen'], ['inline', 'fullscreen'])).toBe(true);
-    expect(canUseDisplayMode('fullscreen', ['inline', 'fullscreen'], ['inline'])).toBe(false);
-    expect(canUseDisplayMode('pip', ['inline', 'fullscreen'], ['inline', 'pip'])).toBe(false);
+  it.each([
+    ['inline', ['inline', 'pip', 'fullscreen'], 'inline'],
+    ['pip', ['inline', 'pip', 'fullscreen'], 'pip'],
+    ['pip', ['inline', 'fullscreen'], 'fullscreen'],
+    ['pip', ['inline'], 'inline'],
+    ['fullscreen', ['inline', 'pip', 'fullscreen'], 'fullscreen'],
+    ['fullscreen', ['inline', 'pip'], 'pip'],
+    ['fullscreen', [], 'inline'],
+  ] as const)('tells an app in the place %s that knows %j the mode %s', (place, knows, told) => {
+    expect(fittingDisplayMode(place, knows)).toBe(told);
   });
 
   it('reports only the CSP origins the sandbox will actually grant', () => {
@@ -335,33 +340,6 @@ describe('MCP App host policy helpers', () => {
       microphone: {},
       geolocation: {},
     })).toBeUndefined();
-  });
-
-  it('starts fresh Views inline and promotes canvas Views only after verification', () => {
-    expect(getVerifiedPostHandshakeDisplayMode(
-      'pip',
-      true,
-      ['pip', 'fullscreen'],
-      [],
-    )).toBeNull();
-    expect(getVerifiedPostHandshakeDisplayMode(
-      'pip',
-      true,
-      ['pip', 'fullscreen'],
-      ['pip'],
-    )).toBe('pip');
-    expect(getVerifiedPostHandshakeDisplayMode(
-      'fullscreen',
-      true,
-      ['pip', 'fullscreen'],
-      ['pip', 'fullscreen'],
-    )).toBe('fullscreen');
-    expect(getVerifiedPostHandshakeDisplayMode(
-      'pip',
-      false,
-      ['inline', 'pip'],
-      ['inline', 'pip'],
-    )).toBe('inline');
   });
 
   it('allows canvas fullscreen only for one visible pip/fullscreen app', () => {

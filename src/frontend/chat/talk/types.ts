@@ -157,8 +157,7 @@ export type TalkTarget =
   /** What the AI was sent for this message. */
   | { kind: 'request'; messageId: string }
   /** Everything about the step the work is held before. */
-  | { kind: 'test' }
-  | { kind: 'app'; serverName: string; uri: string; toolName?: string; messageId: string };
+  | { kind: 'test' };
 
 export interface TalkHandle {
   /** Shows this message at the top, for a moment with a colour. Loads it first when it is far away. */

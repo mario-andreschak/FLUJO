@@ -21,7 +21,7 @@ import KeyboardArrowUpRounded from '@mui/icons-material/KeyboardArrowUpRounded';
 import DevCanvasDock, {
   type CanvasDockLayout,
 } from '@/frontend/components/Chat/DevCanvasDock';
-import { McpAppFrame } from '@/frontend/components/Chat/lazyAppFrame';
+import { McpAppFrame } from '@/frontend/components/Chat/lazyDockedFrame';
 import {
   canvasEntries,
   canvasKey,

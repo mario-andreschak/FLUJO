@@ -162,6 +162,22 @@ const cursorForDirection = (direction: ResizeDirection): React.CSSProperties['cu
   return 'nesw-resize';
 };
 
+interface PointerDragOptions {
+  /** How far the pointer moves before it pulls something. Until then it is still a click. */
+  after?: number;
+  /** The person let go. Not called when the drag was broken off. */
+  onDrop?: (event: PointerEvent) => void;
+  /** The drag is over, however it ended. */
+  onEnd?: () => void;
+}
+
+type StartPointerDrag = (
+  event: React.PointerEvent<Element>,
+  cursor: React.CSSProperties['cursor'],
+  onMove: (event: PointerEvent) => void,
+  options?: PointerDragOptions,
+) => void;
+
 /**
  * Keeps a drag in the host document even while the pointer crosses an MCP App
  * iframe. The temporary shield is the fallback for browsers that drop pointer
@@ -169,11 +185,7 @@ const cursorForDirection = (direction: ResizeDirection): React.CSSProperties['cu
  */
 export function usePointerDrag(): {
   activeCursor: React.CSSProperties['cursor'] | null;
-  startPointerDrag: (
-    event: React.PointerEvent<Element>,
-    cursor: React.CSSProperties['cursor'],
-    onMove: (event: PointerEvent) => void,
-  ) => void;
+  startPointerDrag: StartPointerDrag;
 } {
   const [activeCursor, setActiveCursor] = useState<React.CSSProperties['cursor'] | null>(null);
   const cleanupRef = useRef<((updateState?: boolean) => void) | null>(null);
@@ -188,29 +200,33 @@ export function usePointerDrag(): {
     };
   }, []);
 
-  const startPointerDrag = useCallback((
-    event: React.PointerEvent<Element>,
-    cursor: React.CSSProperties['cursor'],
-    onMove: (event: PointerEvent) => void,
-  ) => {
+  const startPointerDrag = useCallback<StartPointerDrag>((event, cursor, onMove, { after = 0, onDrop, onEnd } = {}) => {
     cleanupRef.current?.();
-    event.preventDefault();
-    event.stopPropagation();
+    if (after === 0) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
 
     const target = event.currentTarget;
-    const pointerId = event.pointerId;
+    const { pointerId, clientX, clientY } = event;
     const ownerDocument = target.ownerDocument;
     const ownerWindow = ownerDocument.defaultView ?? window;
     const previousUserSelect = ownerDocument.body.style.userSelect;
     const previousCursor = ownerDocument.body.style.cursor;
+    let isPulling = false;
 
-    try { target.setPointerCapture?.(pointerId); } catch { /* shield fallback below */ }
-    ownerDocument.body.style.userSelect = 'none';
-    ownerDocument.body.style.cursor = cursor ?? '';
-    setActiveCursor(cursor);
-
+    const pull = () => {
+      isPulling = true;
+      ownerDocument.body.style.userSelect = 'none';
+      ownerDocument.body.style.cursor = cursor ?? '';
+      setActiveCursor(cursor);
+    };
     const handleMove = (move: PointerEvent) => {
       if (move.pointerId !== pointerId) return;
+      if (!isPulling) {
+        if (Math.hypot(move.clientX - clientX, move.clientY - clientY) < after) return;
+        pull();
+      }
       move.preventDefault();
       onMove(move);
     };
@@ -221,17 +237,30 @@ export function usePointerDrag(): {
       try {
         if (target.hasPointerCapture?.(pointerId)) target.releasePointerCapture(pointerId);
       } catch { /* target may already have been removed */ }
-      ownerDocument.body.style.userSelect = previousUserSelect;
-      ownerDocument.body.style.cursor = previousCursor;
+      if (isPulling) {
+        ownerDocument.body.style.userSelect = previousUserSelect;
+        ownerDocument.body.style.cursor = previousCursor;
+      }
       if (updateState && aliveRef.current) setActiveCursor(null);
       if (cleanupRef.current === finish) cleanupRef.current = null;
+      onEnd?.();
     };
     const handleUp = (up: PointerEvent) => {
       if (up.pointerId !== pointerId) return;
+      const isDropped = isPulling && up.type === 'pointerup';
       finish();
+      if (!isDropped) return;
+      if (after > 0) {
+        const swallow = (click: MouseEvent) => click.stopPropagation();
+        ownerWindow.addEventListener('click', swallow, { capture: true, once: true });
+        ownerWindow.requestAnimationFrame(() => ownerWindow.removeEventListener('click', swallow, true));
+      }
+      onDrop?.(up);
     };
 
     cleanupRef.current = finish;
+    try { target.setPointerCapture?.(pointerId); } catch { /* shield fallback above */ }
+    if (after === 0) pull();
     ownerWindow.addEventListener('pointermove', handleMove, true);
     ownerWindow.addEventListener('pointerup', handleUp, true);
     ownerWindow.addEventListener('pointercancel', handleUp, true);

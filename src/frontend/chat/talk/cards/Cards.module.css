@@ -371,6 +371,27 @@ svg.chevron {
   font-size: var(--font-small);
 }
 
+.app {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.appLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 6px 4px 10px;
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+.appLine .appName {
+  flex: 1;
+  font: inherit;
+}
+
 .files {
   overflow: hidden;
   border: 1px solid var(--line);

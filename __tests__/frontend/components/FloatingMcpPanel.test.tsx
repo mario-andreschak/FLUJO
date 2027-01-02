@@ -18,7 +18,7 @@ afterAll(() => {
   Object.defineProperty(window, 'PointerEvent', { configurable: true, writable: true, value: originalPointerEvent });
 });
 
-jest.mock('@/frontend/components/Chat/lazyAppFrame', () => {
+jest.mock('@/frontend/components/Chat/lazyDockedFrame', () => {
   const MockMcpAppFrame = ({ onAvailableDisplayModes, ownerScopeId }: {
     onAvailableDisplayModes?: (modes: Array<'inline' | 'fullscreen' | 'pip'>) => void;
     ownerScopeId?: string;

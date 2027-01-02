@@ -12,7 +12,8 @@ export function useEscapeStops(chatId: string | undefined, page: RefObject<HTMLE
       const { target } = event;
       if (event.key !== 'Escape' || event.defaultPrevented || event.repeat || event.isComposing || !(target instanceof HTMLElement)) return;
       const isHere = target === document.body || page.current?.contains(target);
-      if (!isHere || (fieldOf(target) && target.id !== MESSAGE_FIELD)) return;
+      const isCovered = document.querySelector('[data-fullscreen="true"]') !== null;
+      if (!isHere || isCovered || (fieldOf(target) && target.id !== MESSAGE_FIELD)) return;
       const chat = getState().chats.get(chatId);
       if (!chat?.run || chat.stopping) return;
       event.preventDefault();

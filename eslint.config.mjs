@@ -403,7 +403,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx', 'src/frontend/chat/**/*.tsx'],
+    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx', 'src/frontend/chat/**/*.tsx', 'src/frontend/appViews/**/*.tsx'],
     rules: {
       'flujo/no-cut-text-without-full-text': 'error',
       'flujo/no-floating-over-content': 'error',

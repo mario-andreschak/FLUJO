@@ -3,11 +3,10 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
-import { canvasKey } from '@/frontend/components/Chat/canvasState';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
 import { useChatStore } from '../store/react';
 
-export type DetailsPart = 'progress' | 'files' | 'apps' | 'steps' | 'ai';
+export type DetailsPart = 'progress' | 'files' | 'steps' | 'ai';
 export type ProgressSection = 'goal' | 'todos' | 'team' | 'workflows' | 'helpers' | 'people';
 
 /** Something opened inside a part. `title` stands beside the way back. */
@@ -31,24 +30,10 @@ interface OnThisDevice {
   part: DetailsPart;
 }
 
-/** The view of an app, and the message somebody opened it from. */
-export interface OpenedApp {
-  serverName: string;
-  uri: string;
-  toolName?: string;
-  messageId: string;
-}
-
-/** A new result of an app belongs into the view that is open. */
-export const appKey = ({ serverName, uri }: Pick<OpenedApp, 'serverName' | 'uri'>) => canvasKey(serverName, uri);
-
 /** What a chat has open in this window. */
 interface InThisWindow {
   /** What was opened from what: the last one is shown, the way back goes through the others. */
   path: readonly DetailsItem[];
-  apps: readonly OpenedApp[];
-  /** The key of the app that is shown. */
-  shownApp?: string;
   /** A goal somebody is writing and has not saved. */
   goalText?: string;
 }
@@ -68,11 +53,11 @@ const DEVICE_KEY = 'flujo-chat-details';
 const WINDOW_KEY = 'flujo-chat-details-place';
 const closed: OnThisDevice = { isOpen: false, width: 380, part: 'progress' };
 
-const everyPart: readonly DetailsPart[] = ['progress', 'files', 'apps', 'steps', 'ai'];
+const everyPart: readonly DetailsPart[] = ['progress', 'files', 'steps', 'ai'];
 /** Those who take part in a meeting have chats of their own, with the steps and the AI of each. */
-const partsOfMeeting: ReadonlySet<DetailsPart> = new Set(['progress', 'files', 'apps']);
+const partsOfMeeting: ReadonlySet<DetailsPart> = new Set(['progress', 'files']);
 
-const nothingOpened: InThisWindow = { path: [], apps: [] };
+const nothingOpened: InThisWindow = { path: [] };
 
 function readWindow(): Record<string, InThisWindow> {
   try {
@@ -154,28 +139,13 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined, opensAtFirs
     /** Goes from what is shown to something in it. */
     openItem: (item: DetailsItem) => isThisTalk(item) ? close() : changeHere(({ path }) => ({ path: [...path, item] })),
     back: () => changeHere(({ path }) => ({ path: path.slice(0, -1) })),
-    /** Opens the view of an app large. */
-    openApp(app: OpenedApp) {
-      const key = appKey(app);
-      setCall(before => ({ count: (before?.count ?? 0) + 1 }));
-      changeDevice({ isOpen: true, part: 'apps' });
-      changeHere(({ apps }) => ({
-        path: [], shownApp: key, apps: apps.some(opened => appKey(opened) === key) ? apps : [...apps, app],
-      }));
-    },
-    showApp: (key: string) => changeHere(() => ({ shownApp: key })),
-    closeApp: (key: string) => changeHere(({ apps }) => ({ apps: apps.filter(app => appKey(app) !== key) })),
     /** Keeps what somebody writes until it is saved or given up. */
     writeGoal: (goalText: string | undefined) => changeHere(() => ({ goalText })),
     setWidth: (width: number) => changeDevice({ width }),
   }), [changeDevice, changeHere, close, isThisTalk, partOnOpen, setCall]);
 
   const isMeeting = useChatStore(({ chats }) => chats.get(chatId)?.setup?.answerer.kind === 'meeting');
-  const hasApps = here.apps.length > 0;
-  const parts = useMemo(
-    () => everyPart.filter(part => (part !== 'apps' || hasApps) && (!isMeeting || partsOfMeeting.has(part))),
-    [hasApps, isMeeting],
-  );
+  const parts = useMemo(() => everyPart.filter(part => !isMeeting || partsOfMeeting.has(part)), [isMeeting]);
   const part = parts.includes(device.part) ? device.part : 'progress';
   return useMemo(() => ({
     ...actions,
@@ -185,8 +155,6 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined, opensAtFirs
     parts,
     part,
     path: here.path,
-    apps: here.apps,
-    shownApp: here.shownApp,
     goalText: here.goalText,
     call,
   }), [actions, hydrated, device.isOpen, device.width, isMeeting, parts, part, here, call]);

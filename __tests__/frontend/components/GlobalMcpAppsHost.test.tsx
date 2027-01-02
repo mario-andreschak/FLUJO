@@ -8,7 +8,7 @@ import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
 let mockPath = '/mcp';
 jest.mock('next/navigation', () => ({ usePathname: () => mockPath }));
 
-jest.mock('@/frontend/components/Chat/lazyAppFrame', () => {
+jest.mock('@/frontend/components/Chat/lazyDockedFrame', () => {
   const MockMcpAppFrame = (props: any) => (
     <div
       data-page={props.page && (props.page.isOpen ? 'open' : 'folded')}
