@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { visuallyHidden } from '@mui/utils';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
@@ -9,6 +9,7 @@ import { CutText } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
+import { whenNear } from '@/frontend/hooks/whenNear';
 import { useServerNow } from '@/frontend/services/serverClock';
 import { heldBackInWords } from '@/frontend/utils/heldBack';
 import { appNameInWords, sayStep } from '@/frontend/utils/shippedApps';
@@ -21,6 +22,7 @@ import { turnsOf } from './turns';
 import { textOf } from './messageContent';
 import { beginsIn, groupSentence, groupSteps, idToOpen, type StepGroup } from './stepGroups';
 import type { StepGap, TalkHelper, TalkStep } from './types';
+import { useWriterWords } from './Writer';
 import styles from './ReadingColumn.module.css';
 
 const LAST_STEPS = 3;
@@ -67,10 +69,12 @@ interface StepRowProps {
 
 const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
   const { t } = useI18n();
-  const { folder, unfolded, renderStep, onUnfold } = useTalk();
+  const { folder, unfolded, shownWork, renderStep, onUnfold } = useTalk();
   const id = idToOpen('step', step);
+  const [isOpenByItself, toggleIt] = useUnlessClosed(id);
+  const showsHelpers = shownWork === 'everything' && step.helpers.length > 0;
   const canOpen = step.helpers.length > 0 || renderStep !== undefined;
-  const isOpen = canOpen && unfolded.has(id);
+  const isOpen = showsHelpers ? isOpenByItself : canOpen && unfolded.has(id);
   const refusal = step.state === 'failed' && step.result ? heldBackInWords(textOf(step.result)) : undefined;
   const sentence = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);
   const line = (
@@ -87,7 +91,8 @@ const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
   const className = step.state === 'working' ? `${styles.step} ${styles.now}` : styles.step;
   const stay = onStay && (() => onStay(step));
   const toggle = () => {
-    onUnfold(stay ? [id, idToOpen('group', step)] : id, !isOpen);
+    if (showsHelpers) toggleIt();
+    else onUnfold(stay ? [id, idToOpen('group', step)] : id, !isOpen);
     stay?.();
   };
   return (
@@ -98,11 +103,11 @@ const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
       {refusal && <p className={styles.helperName}>{refusal}</p>}
       {isOpen && (
         <div className={styles.inside}>
-          {step.helpers.map(helper => (
+          {step.helpers.map((helper, index, { length }) => (
             <HelperWork
               key={helper.chat}
               helper={helper}
-              isNamed={step.helpers.length > 1}
+              place={helper.place ?? (length > 1 ? { at: index + 1, of: length } : undefined)}
               isWorking={step.state === 'working'}
             />
           ))}
@@ -113,13 +118,16 @@ const StepRow = memo(function StepRow({ step, onStay }: StepRowProps) {
   );
 });
 
-function HelperWork({ helper: { chat, name }, isNamed, isWorking }: {
+function HelperWork({ helper: { chat, name }, place, isWorking }: {
   helper: TalkHelper;
-  isNamed: boolean;
+  place: TalkHelper['place'];
   isWorking: boolean;
 }) {
-  const { t } = useI18n();
-  const { helpers, onReadHelper } = useTalk();
+  const { t, formatNumber, formatNearTime } = useI18n();
+  const { helpers, shownWork, onReadHelper } = useTalk();
+  const writerWords = useWriterWords();
+  const isToldInFull = shownWork === 'everything';
+  const isNotHere = useRef<HTMLParagraphElement>(null);
   const messages = helpers?.get(chat);
   const isMissing = messages === undefined;
   const parts = useMemo(
@@ -129,19 +137,28 @@ function HelperWork({ helper: { chat, name }, isNamed, isWorking }: {
     [messages, chat, isWorking],
   );
   useEffect(() => {
-    if (isMissing) onReadHelper?.(chat);
+    if (isMissing) return whenNear(isNotHere.current!, isNear => { if (isNear) onReadHelper?.(chat); });
   }, [chat, isMissing, onReadHelper]);
   return (
     <>
-      {isNamed && name && <p className={styles.helperName}>{name}</p>}
+      {name && (place || isToldInFull) && (
+        <p className={styles.helperName}>
+          {place ? t('chat.talk.helperPlace', { name, place: formatNumber(place.at), count: formatNumber(place.of) }) : name}
+        </p>
+      )}
       {parts
         ? parts.map(part => {
             if (part.kind === 'steps') return <Steps key={part.id} {...part} />;
             return part.kind === 'text'
-              ? <div key={part.id} className={styles.helperWords}><RichText text={textOf(part.message)} /></div>
+              ? (
+                  <div key={part.id} className={styles.helperWords}>
+                    {isToldInFull && <p className={styles.helperName}>{writerWords(part.message, part.by === name ? undefined : part.by, formatNearTime(part.message.timestamp))}</p>}
+                    <RichText text={textOf(part.message)} />
+                  </div>
+                )
               : null;
           })
-        : <p className={styles.helperName}>{t('chat.talk.loading')}</p>}
+        : <p ref={isNotHere} className={styles.helperName}>{t('chat.talk.loading')}</p>}
     </>
   );
 }
@@ -265,6 +282,14 @@ export function useUnfold(ids: readonly string[]): [isOpen: boolean, toggle: () 
     if (open.length) onUnfold(open, false);
     else onUnfold(ids[0], true);
   }];
+}
+
+/** For whoever wants to see everything: it is open, and the talk remembers what they closed. */
+export function useUnlessClosed(id: string): [isOpen: boolean, toggle: () => void] {
+  const { unfolded, onUnfold } = useTalk();
+  const closed = `closed:${id}`;
+  const isOpen = !unfolded.has(closed);
+  return [isOpen, () => onUnfold(closed, isOpen)];
 }
 
 /** Steps of work that goes on: the last lines and what is open, with the others folded into a line above. */

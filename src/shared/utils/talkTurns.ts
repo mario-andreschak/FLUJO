@@ -1,3 +1,4 @@
+import pick from 'lodash/pick';
 import sumBy from 'lodash/sumBy';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MessagePage, TurnBegin, TurnPart } from '@/shared/types/chatPage';
@@ -115,10 +116,12 @@ export function turnWith(soFar: TurnBegin | undefined, message: FlujoChatMessage
   const turn = startsTurn(message) ? turnBeginningWith(message) : soFar;
   const steps = stepsIn(message);
   const tokens = tokensIn(message);
-  if (!turn || (!steps && !tokens && !message.changedFiles?.length)) return turn;
+  const { answeredBy } = message;
+  if (!turn || (!steps && !tokens && !answeredBy && !message.changedFiles?.length)) return turn;
   return {
     ...turn, steps: turn.steps + steps, files: withFiles(turn.files, message.changedFiles),
     ...(turn.tokens === undefined ? {} : { tokens: turn.tokens + tokens }),
+    ...(answeredBy ? { by: pick(answeredBy, 'kind', 'id', 'name', 'steps') } : {}),
   };
 }
 

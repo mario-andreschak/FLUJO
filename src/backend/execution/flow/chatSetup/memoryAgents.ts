@@ -1,6 +1,5 @@
 import { getPersona } from '@/backend/services/enduringAgents/store';
-import type { AnsweredBy } from '@/shared/types/chatPage';
-import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { MessagePage, WriterOfTurn } from '@/shared/types/chatPage';
 import type { SharedState } from '../types';
 
 type ChatWithMemory = Pick<SharedState, 'memoryAgents'>;
@@ -16,17 +15,22 @@ export function wordForMemoryAgent(chat: ChatWithMemory, id: string): string {
   return `${WORD}${chat.memoryAgents.indexOf(id) + 1}`;
 }
 
-export function memoryAgentOfRecord({ kind, id }: AnsweredBy, chat: ChatWithMemory): string | undefined {
+export function memoryAgentOfRecord({ kind, id }: WriterOfTurn, chat: ChatWithMemory): string | undefined {
   return kind === 'memory' ? chat.memoryAgents?.[Number(id.slice(WORD.length)) - 1] || undefined : undefined;
 }
 
-/** The messages with the names the agents with memory have today. */
-export async function withNamesOfMemoryAgents(messages: FlujoChatMessage[], chat: ChatWithMemory): Promise<FlujoChatMessage[]> {
-  if (!chat.memoryAgents?.some(Boolean)) return messages;
+/** The page with the names the agents with memory have today. */
+export async function withNamesOfMemoryAgents<Page extends Pick<MessagePage, 'messages' | 'begin'>>(page: Page, chat: ChatWithMemory): Promise<Page> {
+  if (!chat.memoryAgents?.some(Boolean)) return page;
   const names = new Map(await Promise.all(chat.memoryAgents.filter(id => id !== null && id !== '')
     .map(async id => [id, (await getPersona(id!))?.name ?? ''] as const)));
-  return messages.map(message => {
-    const id = message.answeredBy && memoryAgentOfRecord(message.answeredBy, chat);
-    return id ? { ...message, answeredBy: { ...message.answeredBy!, id, name: names.get(id) ?? '' } } : message;
-  });
+  const named = <Writer extends WriterOfTurn>(by: Writer): Writer => {
+    const id = memoryAgentOfRecord(by, chat);
+    return id ? { ...by, id, name: names.get(id) ?? '' } : by;
+  };
+  return {
+    ...page,
+    messages: page.messages.map(message => message.answeredBy ? { ...message, answeredBy: named(message.answeredBy) } : message),
+    ...(page.begin?.by ? { begin: { ...page.begin, by: named(page.begin.by) } } : {}),
+  };
 }

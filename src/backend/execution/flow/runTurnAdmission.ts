@@ -57,10 +57,10 @@ async function flowKeptForParent(flowId: string, parentRunId: string | undefined
  */
 function admittedMessage(message: FlowRunMessageInput): FlujoChatMessage {
   const {
-    executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, standIn: _discardedStandIn,
+    executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, stepName: _discardedName, standIn: _discardedStandIn,
     answerAgainFiles: _discardedAnswerAgainFiles, ...fields
   } = message as FlowRunMessageInput & {
-    executionOrigin?: unknown; answeredBy?: unknown; standIn?: unknown; answerAgainFiles?: unknown;
+    executionOrigin?: unknown; answeredBy?: unknown; stepName?: unknown; standIn?: unknown; answerAgainFiles?: unknown;
   };
   const own = {
     ...fields, id: message.id || crypto.randomUUID(), timestamp: message.timestamp || Date.now(), processNodeId: message.processNodeId || undefined,

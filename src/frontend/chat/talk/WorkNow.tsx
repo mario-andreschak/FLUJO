@@ -8,6 +8,7 @@ import { useDuration } from '@/frontend/hooks/useDuration';
 import { useNowSince } from '@/frontend/services/serverClock';
 import { waitsWords } from '@/frontend/utils/workWords';
 import type { ChatRun } from '@/shared/types/chatPage';
+import { nameOfStep } from './speaker';
 import { useTalk } from './talkContext';
 import styles from './ReadingColumn.module.css';
 
@@ -62,7 +63,7 @@ export function WorkNow({ run, tokens = 0, isStopping, isWriting, isAtStep }: {
     ?? (isSilent ? t(isAtStep ? 'chat.talk.waitsForAction' : 'chat.talk.nothingNew', { duration: duration(silence) }) : undefined)
     ?? (isThinking ? t('chat.talk.thinking') : undefined);
   const { at, answeredBy } = run;
-  const names = at && answeredBy?.kind === 'agent' ? compact([answeredBy.steps?.[at.step], isThinking && at.ai]) : [];
+  const names = at && answeredBy?.kind === 'agent' ? compact([nameOfStep(answeredBy, at.step), isThinking && at.ai]) : [];
   const took = now - run.startedAt;
   const facts = compact([
     took >= SECOND && duration(took),

@@ -1,7 +1,7 @@
 import isEqual from 'lodash/isEqual';
 import { waitsForItsTurn } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { AnsweredBy, ChatRun, Matter, MessagePage, StepLine, TurnBegin } from '@/shared/types/chatPage';
+import type { ChatRun, Matter, MessagePage, StepLine, TurnBegin, WriterOfTurn } from '@/shared/types/chatPage';
 import { isHandoffToolName, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { belongsToTalk, startsTurn, stepsIn, tokensIn, withFiles } from '@/shared/utils/talkTurns';
@@ -182,7 +182,7 @@ function createWork(run: ChatRun | undefined, done: number) {
   const addAnswer = (message: FlujoChatMessage, by: string | undefined) => {
     const { id, timestamp, subflowResult } = message;
     if (subflowResult) {
-      const { conversationId, laneTitle, subflowName, status } = subflowResult;
+      const { conversationId, laneTitle, subflowName, status, laneIndex, laneCount } = subflowResult;
       const name = laneTitle ?? subflowName;
       addStep({
         id: `helper:${id}`,
@@ -191,7 +191,7 @@ function createWork(run: ChatRun | undefined, done: number) {
         startedAt: timestamp,
         endedAt: timestamp,
         state: status === 'error' ? 'failed' : 'done',
-        helpers: conversationId ? [{ chat: conversationId, name }] : [],
+        helpers: conversationId ? [{ chat: conversationId, name, ...(laneCount > 1 ? { place: { at: laneIndex + 1, of: laneCount } } : {}) }] : [],
       });
     }
     if (isSummary(message)) addSlot({ kind: 'summary', id, message });
@@ -311,10 +311,11 @@ function workOf(
   const work = createWork(run, begin?.steps ?? 0);
   const addGapsAt = (index: number) =>
     gaps.filter(({ at }) => at === index).forEach(work.addGap);
-  let by: AnsweredBy | undefined;
+  let by: WriterOfTurn | undefined = begin?.by;
   let standIn: FlujoChatMessage['standIn'];
   messages.forEach((message, index) => {
-    by = message.answeredBy ?? (gaps.some(({ at }) => at === index) ? undefined : by);
+    const missing = gaps.find(({ at }) => at === index);
+    by = message.answeredBy ?? (missing ? missing.begin.by : by);
     addGapsAt(index);
     if (message.standIn && !isEqual(message.standIn, standIn)) work.addSlot({ kind: 'stand-in', id: `${message.id}:stand-in`, standIn: message.standIn });
     if (message.role === 'assistant') standIn = message.standIn;

@@ -886,6 +886,9 @@ export interface SetupChange {
   instructions?: true;
 }
 
+/** As much of the record of an answer as it takes to name who writes. */
+export type WriterOfTurn = Pick<AnsweredBy, 'kind' | 'id' | 'name' | 'steps'>;
+
 /** A turn of the talk, and what was done in it before a page that goes on in the middle of it. */
 export interface TurnBegin {
   /** The message it began with. */
@@ -896,10 +899,12 @@ export interface TurnBegin {
   files: TurnFile[];
   /** Missing when an older FLUJO saved some of it: nobody counted them then. */
   tokens?: number;
+  /** Who answered last. Missing when nobody did yet, or an older FLUJO saved it. */
+  by?: WriterOfTurn;
 }
 
 /** What messages that stand behind one another add to the turn that goes through them. */
-export interface TurnPart extends Pick<TurnBegin, 'steps' | 'files' | 'tokens'> {
+export interface TurnPart extends Pick<TurnBegin, 'steps' | 'files' | 'tokens' | 'by'> {
   /** The last turn that begins here. Without it the turn from before goes on. */
   begin?: Pick<TurnBegin, 'id' | 'at'>;
   /** The last message here of the turn from before. */

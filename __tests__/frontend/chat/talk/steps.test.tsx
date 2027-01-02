@@ -254,6 +254,35 @@ describe('who answers', () => {
     expect(namesAbove('2', '3', '5', '7', '9', '11')).toEqual(['Writer', 'Checker', undefined, 'Claude', undefined, 'Gemini']);
   });
 
+  it('is known in a chat from before FLUJO wrote it down, as far as somebody gave the step a name', async () => {
+    await openTalk([
+      asks('1'), answers('2', 'Draft', { processNodeId: 'one', stepName: 'Writer' }), answers('3', 'Fine', { processNodeId: 'two', stepName: 'Checker' }),
+      answers('4', 'Sent', { processNodeId: 'three', stepName: 'Process Node' }),
+    ]);
+    expect(namesAbove('2', '3', '4')).toEqual(['Writer', 'Checker', undefined]);
+  });
+
+  it('stands above every text with its time and its tokens for whoever wants to see everything, and the helpers are open', async () => {
+    window.localStorage.setItem('flujo-ui:chat:shown-work', JSON.stringify('everything'));
+    const used = { usage: { promptTokens: 900, completionTokens: 300, totalTokens: 1_200 } };
+    const helper = (id: string, at: number) => answers(`${at + 3}`, `Result of ${id}`, {
+      processNodeId: 'two', subflowResult: { subflowId: 'w', laneTitle: id, laneIndex: at, laneCount: 2, status: 'completed', conversationId: id },
+    });
+    await openTalk([
+      asks('1'), answers('2', 'Draft', { answeredBy: crew, processNodeId: 'one', ...used }), helper('Ann', 0), helper('Ben', 1), answers('5', 'Fine', { processNodeId: 'one' }),
+    ], on => ['Ann', 'Ben'].forEach(id => on.addChat({
+      id, title: id, source: 'subflow', parentConversationId: 'chat', rootConversationId: 'chat', messages: [asks('1'), answers('2', `Words of ${id}`, used)],
+    })));
+    await wait();
+    expect(namesAbove('2', '5')).toEqual([expect.stringMatching(/^Writer · .+ · 1,200 tokens$/), expect.stringMatching(/^Writer · [^·]+$/)]);
+    expect(screen.getByText('Ann, 1 of 2')).toBeTruthy();
+    expect(screen.getByText('Words of Ben').closest('div[class*=helperWords]')!.textContent).toMatch(/1,200 tokens/);
+    await click(/Ann/);
+    expect(screen.queryByText('Words of Ann')).toBeNull();
+    expect(screen.getByText('Words of Ben')).toBeTruthy();
+    window.localStorage.clear();
+  });
+
   it('never shows an id as a name', async () => {
     await openTalk([asks('1'), answers('2', 'Done', { processNodeId: '3f1c-node', flowId: '9a2b-flow' })]);
     expect(messageWith('2').textContent).toMatch(/^Agent, .*Done$/);

@@ -13,7 +13,7 @@ import { daysWithin } from './days';
 import { MessageView } from './MessageView';
 import { saysSomething } from './messageContent';
 import { nameOfWriter, namesAbove } from './speaker';
-import { FoldLine, LastSteps, Steps, useUnfold } from './Steps';
+import { FoldLine, LastSteps, Steps, useUnfold, useUnlessClosed } from './Steps';
 import { useTalk } from './talkContext';
 import { answersOf, canFold, idsToOpen, stepsOf } from './turns';
 import type { TalkPart, TalkSlot, TalkTurn } from './types';
@@ -27,12 +27,9 @@ function idsOfWork(turn: TalkTurn): string[] {
 
 /** Whoever wants to see everything finds the work opened, and closes what they do not want to see. */
 function useOpenedWork(turn: TalkTurn): [isOpen: boolean, toggle: () => void] {
-  const { unfolded, shownWork, onUnfold } = useTalk();
   const unfold = useUnfold(idsOfWork(turn));
-  if (shownWork !== 'everything') return unfold;
-  const closed = `closed:${turn.key}`;
-  const isOpen = !unfolded.has(closed);
-  return [isOpen, () => onUnfold(closed, isOpen)];
+  const unlessClosed = useUnlessClosed(turn.key);
+  return useTalk().shownWork === 'everything' ? unlessClosed : unfold;
 }
 
 function WorkLine({ turn, isOpen, onToggle }: { turn: TalkTurn; isOpen: boolean; onToggle: () => void }) {

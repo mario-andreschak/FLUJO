@@ -376,6 +376,19 @@ describe('turns while the chat goes on', () => {
     expect(turnsOf([cut(0, 2)], undefined, [])[0].gapAfter).toEqual({ fromAbove: { side: 'around', messageId: '8' } });
   });
 
+  it('knows who writes also where the answer that says it is not loaded', () => {
+    const by = { kind: 'agent' as const, id: 'crew', name: 'Crew', steps: { one: 'Writer', two: 'Process Node' }, ais: [], apps: [], level: 'never' as const };
+    const all = [
+      asks('1'), { ...calls('2', 'a'), answeredBy: by }, results('3', 'a'),
+      answers('4', 'Draft', { processNodeId: 'one' }), answers('5', 'Checked', { processNodeId: 'two' }), answers('6', 'Done', { processNodeId: 'one' }),
+    ];
+    const end = { messages: all.slice(3), before: '4', ...turnsCutBy(index => all[index], 6, 3, 6) };
+    const namesIn = (...pages: Parameters<typeof turnsOf>[0]) =>
+      turnsOf(pages, undefined, []).flatMap(({ parts }) => parts.flatMap(part => part.kind === 'text' ? [part.by] : []));
+    expect(namesIn(end)).toEqual(['Writer', 'Crew', 'Writer']);
+    expect(namesIn({ messages: all.slice(0, 1), after: '1' }, end)).toEqual(['Writer', 'Crew', 'Writer']);
+  });
+
   it('adds up what the AI used for a turn, also for what is not loaded, and says nothing when nobody counted it', () => {
     const used = (message: FlujoChatMessage, tokens: number, known = 0) =>
       ({ ...message, usage: { promptTokens: tokens - 10, completionTokens: 10, totalTokens: tokens, cacheReadTokens: known } }) as FlujoChatMessage;

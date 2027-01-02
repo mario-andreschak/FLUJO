@@ -14,6 +14,8 @@ import type { Answered } from './cards/answered';
 export interface TalkHelper {
   chat: string;
   name?: string;
+  /** Which one of several that were asked together, where its step stands for it alone. */
+  place?: { at: number; of: number };
 }
 
 export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helperName'> {

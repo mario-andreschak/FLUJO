@@ -64,6 +64,7 @@ export const chatMessageRows = {
   'chat.talk.today': ['Today', 'Hoy', 'Heute', 'Aujourd’hui', 'Oggi', 'Hoje', '今天'],
   'chat.talk.yesterday': ['Yesterday', 'Ayer', 'Gestern', 'Hier', 'Ieri', 'Ontem', '昨天'],
   'chat.talk.loading': ['Loading messages', 'Cargando mensajes', 'Nachrichten werden geladen', 'Chargement des messages', 'Caricamento dei messaggi', 'Carregando mensagens', '正在加载消息'],
+  'chat.talk.helperPlace': ['{name}, {place} of {count}', '{name}, {place} de {count}', '{name}, {place} von {count}', '{name}, {place} sur {count}', '{name}, {place} di {count}', '{name}, {place} de {count}', '{name}，第 {place} 个，共 {count} 个'],
   'chat.talk.newSince': ['New since your last visit', 'Nuevo desde tu última visita', 'Neu seit deinem letzten Besuch', 'Nouveau depuis votre dernière visite', 'Novità dalla tua ultima visita', 'Novo desde a sua última visita', '自你上次查看后的新内容'],
   'chat.talk.newMessages.one': ['{count} new', '{count} nuevo', '{count} neu', '{count} nouveau', '{count} nuovo', '{count} nova', '{count} 条新消息'],
   'chat.talk.newMessages.other': ['{count} new', '{count} nuevos', '{count} neu', '{count} nouveaux', '{count} nuovi', '{count} novas', '{count} 条新消息'],

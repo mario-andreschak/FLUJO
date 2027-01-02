@@ -12,6 +12,7 @@ import React from 'react';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import isEqual from 'lodash/isEqual';
 import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import { filesOf, textOf } from '@/frontend/chat/talk/messageContent';
 import type { ChatStore } from '@/frontend/chat/store';
@@ -825,6 +826,55 @@ const ROWS: Row[] = [
         await flujo.rest();
         await until(() => allGoOn().length === 0, 'the button to go');
       } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
+    what: 'the talk of a team says which step wrote each text, in all three ways to show the work, which are chosen in the menu of the chat and stay after a reload',
+    run: async () => {
+      const tag = `team-${chats}`;
+      const ask = (promptTemplate: string) => ({ boundModel: 'played', promptTemplate });
+      const setup = await saveAgent(`newsroom-${chats}`, 'Newsroom', [
+        ['subflow', 'Reporters', { name: 'Reporter', subflowId: 'agent', spawnBriefs: [`north-${tag}`, `south-${tag}`] }],
+        ['process', 'Planner', ask('Plan it.')],
+        ['process', 'Editor', ask('Put it together.')],
+      ]);
+      flujo.ai.uses = { prompt_tokens: 900, completion_tokens: 300 };
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'n', text: `news ${tag}`, when: 'now', setup });
+      for (const place of ['north', 'south']) await flujo.ai.goOn(`${place}-${tag}`, `All quiet in the ${place}.`);
+      await flujo.ai.begin('Plan it.', 'The north comes first.');
+      await flujo.ai.goOn('Plan it.', [{ name: 'handoff_to_editor', args: {} }]);
+      flujo.ai.thinks = false;
+      flujo.ai.finishAll();
+      await flujo.rest();
+      await until(async () => (await open()).row.status === 'completed', 'the team to finish');
+      const { messages } = await open();
+      const texts = messages.filter(({ role, depth, subflowResult }) => role === 'assistant' && !depth && !subflowResult);
+      const nameAbove = (id: string) => document.querySelector(`[data-message="${id}"] p[aria-hidden]`)?.textContent ?? '';
+      const namesAbove = () => texts.map(({ id }) => nameAbove(id));
+      let page = await mountPage({ chatId: chat });
+      const show = async (how: string) => {
+        await clickButton(document.querySelector<HTMLElement>('[data-chat] header [aria-haspopup="menu"]')!);
+        await clickButton(await untilFound(() => screen.queryByRole('menuitem', { name: 'View' }), 'the entry for how chats look'));
+        await clickButton(await untilFound(() => screen.queryByRole('menuitemradio', { name: how }), how));
+        await act(async () => { fireEvent.keyDown(screen.getByRole('menuitemradio', { name: how }), { key: 'Escape' }); });
+      };
+      try {
+        expect(texts).toHaveLength(2);
+        const sayWhoWrote = () => isEqual(namesAbove(), ['Planner', 'Editor']);
+        await until(sayWhoWrote, 'the name above every text of another step');
+        const work = () => screen.queryByRole('button', { name: /\d actions? · [\d,]+ tokens$/ });
+        expect(work()).not.toBeNull();
+        await show('Only the answer');
+        await until(() => work() === null && sayWhoWrote(), 'only what was said, with the names');
+        await show('Everything');
+        page = await page.reload(chat);
+        await until(() => namesAbove().every(name => /^(Planner|Editor) · .+ · 1,200 tokens$/.test(name)), 'the step, the time and the tokens above every text');
+        for (const at of [1, 2]) await until(() => screen.queryByText(new RegExp(`, ${at} of 2$`)) !== null, `helper ${at} to be open`);
+      } finally {
+        flujo.ai.uses = undefined;
         page.unmount();
       }
     },

@@ -11,6 +11,7 @@ import {
 } from './conversationFiles';
 import { flushConversationLogForRead, hasMessagesAfter, recoverConversationTranscript } from './conversationLog';
 import { withNamesOfMemoryAgents } from './chatSetup/memoryAgents';
+import { withNamesOfSteps } from './chatSetup/namesOfSteps';
 import { forgetOutdatedCopy } from './conversationStateCache';
 import { getConversationStates } from './conversationStateRegistry';
 import { isInterruptedRun } from './interruptedRun';
@@ -40,7 +41,7 @@ export async function readConversationPage(
   query?: ConversationMessagePageQuery,
 ): Promise<ConversationPage | undefined> {
   const page = await readPage(conversationId, query);
-  return page && { ...page, messages: await withNamesOfMemoryAgents(page.messages, page.state) };
+  return page && withNamesOfSteps(await withNamesOfMemoryAgents(page, page.state), page.state);
 }
 
 async function readPage(conversationId: string, query?: ConversationMessagePageQuery): Promise<ConversationPage | undefined> {
@@ -79,7 +80,7 @@ export async function* readConversationForwards(conversationId: string, after?: 
   const read = async (query: ConversationMessagePageQuery) => {
     const page = saved && !whole && await readConversationMessagePage(conversationId, saved, query);
     if (page) {
-      return { ...page, messages: await withNamesOfMemoryAgents(page.messages.map(displayedMessage), saved), memoryAgents: saved.memoryAgents };
+      return { ...await withNamesOfMemoryAgents({ ...page, messages: page.messages.map(displayedMessage) }, saved), memoryAgents: saved.memoryAgents };
     }
     whole ??= await readConversationPage(conversationId);
     return whole && { ...pageConversationMessages(whole.messages, query), memoryAgents: whole.state.memoryAgents };
