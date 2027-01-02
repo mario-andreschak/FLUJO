@@ -1228,6 +1228,11 @@ export class StandInNetwork {
       stuckHelpers: id => ask('stuckHelpers', () => server.stuckHelpers.get(id) ?? 0),
       letHelpersGoOn: (id, which) => ask('letHelpersGoOn', () => { server.wishes.push([id, { goOn: which }]); }),
       goal: id => ask('goal', () => server.goals.get(id) ?? null),
+      actOnGoal: (id, action) => ask('actOnGoal', () => {
+        const goal = server.goals.get(id);
+        if (!goal) throw new StandInApiError('This chat has no goal.', 404);
+        server.setWork(id, { goal: { ...goal, state: action === 'pause' ? 'paused' : 'active' } });
+      }),
       teams: id => ask('teams', () => server.teams.get(id) ?? []),
       actOnTeam: (teamId, { action }) => ask('actOnTeam', () => {
         for (const [chat, teams] of server.teams) {

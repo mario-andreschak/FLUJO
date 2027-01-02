@@ -829,6 +829,77 @@ const ROWS: Row[] = [
       }
     },
   },
+  {
+    what: 'the line above the box opens the to-do list, which stays open, and lets a goal and a workflow pause, go on and stop',
+    run: async () => {
+      const tag = `beside-${chats}`;
+      const { chatService } = require('@/frontend/services/chat') as typeof import('@/frontend/services/chat');
+      const { workflowService } = require('@/frontend/services/workflows') as typeof import('@/frontend/services/workflows');
+      await flujo.api().sendMessage(chat, { clientId: 'seed', text: `seed ${tag}`, when: 'now', setup: secondAi });
+      await flujo.rest();
+      flujo.part<typeof import('@/backend/execution/flow/ultracode/ultracodeTools')>(
+        'backend/execution/flow/ultracode/ultracodeTools',
+      ).registerUltracodeToolSets();
+      await workflowService.setChatUltracode(chat, 'on');
+      flujo.ai.thinks = true;
+      await flujo.api().sendMessage(chat, { clientId: 'w', text: `watch over ${tag}`, when: 'now' });
+      await flujo.ai.goOn(`watch over ${tag}`, [{
+        name: 'todo',
+        args: { items: [
+          { content: 'Read the list', status: 'done' }, { content: 'Check the prices', status: 'in_progress' }, { content: 'Write it down', status: 'pending' },
+        ] },
+      }]);
+      await flujo.ai.goOn(`watch over ${tag}`, [{
+        name: 'run_workflow',
+        args: {
+          args: { tag },
+          script: "export const meta = { name: 'Price check', phases: [{ title: 'Check' }] };\nphase('Check');\nawait agent('first-' + args.tag);\nreturn await agent('second-' + args.tag);",
+        },
+      }]);
+      await until(() => flujo.ai.isThinkingAbout(`first-${tag}`), 'the first helper of the workflow');
+      await chatService.setChatGoal(chat, `Every price fits ${tag}`);
+
+      let page = await mountPage({ chatId: chat });
+      const line = () => screen.getByRole('group', { name: 'Goes on in this chat' });
+      const part = (name: string | RegExp) => within(line()).queryByRole('group', { name });
+      const press = async (name: string | RegExp, button: string) => clickButton(await untilFound(
+        () => part(name)?.querySelector('button') && within(part(name)!).queryAllByRole('button', { name: button }).find(found => !found.hasAttribute('disabled')),
+        `"${button}" beside ${name}`,
+      ));
+      try {
+        const todos = await untilFound(() => screen.queryByRole('button', { name: '1 of 3: Check the prices' }), 'the to-do list in the line');
+        expect(screen.queryByRole('list', { name: 'Tasks' })).toBeNull();
+        await clickButton(todos);
+        expect(within(screen.getByRole('list', { name: 'Tasks' })).getAllByRole('listitem')).toHaveLength(3);
+        page = await page.reload(chat);
+        await until(() => screen.queryByRole('list', { name: 'Tasks' }) !== null, 'the open list after a reload');
+        await clickButton(screen.getByRole('button', { name: '1 of 3: Check the prices' }));
+        expect(screen.queryByRole('list', { name: 'Tasks' })).toBeNull();
+
+        await press(/^Goal: Every price fits/, 'Pause');
+        await until(async () => (await chatService.getChatGoal(chat))?.state === 'paused', 'the goal to be paused');
+        await press(/^Goal: Every price fits/, 'Go on');
+        await until(async () => (await chatService.getChatGoal(chat))?.state === 'active', 'the goal to go on');
+
+        const stateOfRun = async () => (await workflowService.listRuns(chat))[0].status;
+        await press('Price check · 0 of 1 done', 'Pause');
+        await until(async () => await stateOfRun() === 'paused', 'the workflow to be paused');
+        await press('Price check · 0 of 1 done · Paused', 'Go on');
+        await until(async () => await stateOfRun() === 'running', 'the workflow to go on');
+        await flujo.ai.goOn(`first-${tag}`, 'They fit.');
+        await press('Price check · 1 of 2 done', 'Stop');
+        await until(async () => await stateOfRun() === 'stopped' && part(/Price check/) === null, 'the workflow to stop and leave the line');
+
+        await clickButton(within(part(/^Goal:/)!).getByRole('button', { name: /^Goal:/ }));
+        await until(() => document.getElementById('chat-details-goal') !== null, 'the goal in Details');
+      } finally {
+        await chatService.clearChatGoal(chat);
+        flujo.ai.thinks = false;
+        flujo.ai.finishAll();
+        page.unmount();
+      }
+    },
+  },
 ];
 
 describe('everyday chat combinations on the page (second round)', () => {

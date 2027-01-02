@@ -1,0 +1,53 @@
+.list {
+  max-height: calc((100dvh - var(--keyboard-height, 0px)) * 0.25);
+  margin-bottom: 4px;
+  padding: 0 12px;
+  overflow-y: auto;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+/* Where there is no room for all of it, the line goes sideways instead of becoming several. */
+.alongside {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 4px;
+  padding: 2px 4px;
+  overflow-x: auto;
+  color: var(--text-2);
+  scrollbar-width: none;
+}
+
+.part {
+  display: flex;
+  min-width: 230px;
+  flex: 0 1 auto;
+  align-items: center;
+}
+
+.says.says,
+.steer.steer {
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.steer.steer {
+  flex: none;
+}
+
+.says.says:hover,
+.steer.steer:hover {
+  color: var(--text);
+}
+
+@media (pointer: coarse) {
+  .says.says,
+  .steer.steer {
+    min-height: 44px;
+  }
+}

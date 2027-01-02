@@ -8,6 +8,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { getConversationMcpSkills, recordConversationMcpSkill } from '@/frontend/services/mcp/skillSessionStore';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { ChatGoalAction } from '@/shared/types/chatGoal';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
 import type { createActions } from './actions';
 import { detailOf, isRefusal, problemOf, statusOf, type Asking, type Waiting } from './asking';
@@ -256,6 +257,10 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     async actOnSecondOpinion(chatId: string, id: string, action: OpinionAction) {
       await api.actOnSecondOpinion(id, action);
       await work.look(chatId, 'opinions');
+    },
+    async actOnGoal(chatId: string, action: ChatGoalAction) {
+      await api.actOnGoal(chatId, action);
+      await work.look(chatId, 'goal');
     },
     async actOnWorkflow(chatId: string, runId: string, action: WorkflowAction) {
       await api.actOnWorkflow(chatId, runId, action);

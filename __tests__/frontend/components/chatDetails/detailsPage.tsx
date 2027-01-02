@@ -6,6 +6,7 @@ import { useDetails, type DetailsControls } from '@/frontend/chat/details/place'
 import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider, useChatActions } from '@/frontend/chat/store/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { chatService } from '@/frontend/services/chat';
 import { settle } from '../../chat/chatWindow';
 import { StandInApiError, StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
 
@@ -67,7 +68,7 @@ export function chatWithDetails() {
   const network = new StandInNetwork(server);
 
   async function show(props: Partial<Omit<Parameters<typeof ChatWithDetails>[0], 'children'>> = {}, talk?: ReactNode) {
-    const store = createChatStore(network.api(), device.storage());
+    const store = createChatStore({ ...network.api(), actOnGoal: async (id, action) => { await chatService.updateChatGoal(id, action); } }, device.storage());
     const controls: { now?: DetailsControls } = {};
     function Opened({ chatId }: { chatId: string }) {
       const { openChat } = useChatActions();

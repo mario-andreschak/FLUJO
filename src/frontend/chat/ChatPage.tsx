@@ -14,6 +14,7 @@ import { whoIAm } from '@/frontend/access/accessWatch';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { workspacePageUrl } from '@/frontend/utils/workspaceSelection';
+import { Alongside } from './Alongside';
 import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
 import { useKeyboardHeight } from './box/useKeyboardHeight';
@@ -50,8 +51,6 @@ const partOf = (name: string | undefined): DetailsPart | undefined => parts.find
 /** What the person wrote in a chat, the last first. */
 const earlierWordsOf = ({ chats }: ChatPageState, chatId: string | undefined) =>
   (chats.get(chatId ?? '')?.pages ?? []).flatMap(({ messages }) => messages).filter(isFromPerson).map(textOf).filter(Boolean).toReversed();
-
-const sectionOf = { goal: 'goal', team: 'team', workflow: 'workflows' } as const;
 
 /** The tutorial asks its question in the message box. */
 function useTutorial(chatId: string | undefined, box: RefObject<MessageBoxHandle | null>) {
@@ -209,7 +208,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
           onMeeting={isStart ? start.openMeeting : undefined}
           onNoAnswerer={isStart ? start.onNoAnswerer : whoInChat.ask}
           earlierWords={() => earlierWordsOf(getState(), chatId)}
-          onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
+          alongside={!isStart && <Alongside chatId={chatId} />}
         />
         {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}
       </div>

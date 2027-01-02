@@ -4,7 +4,7 @@ import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
-import type { ChatGoal } from '@/shared/types/chatGoal';
+import type { ChatGoal, ChatGoalAction } from '@/shared/types/chatGoal';
 import type { OneAnswerer, ChangeAnswer, ChatFindAnswer } from '@/shared/types/chatPage';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { CreateMeetingParticipantInput, MeetingSummary } from '@/shared/types/meeting';
@@ -81,6 +81,7 @@ export interface TalkApi {
   secondOpinions(chatId: string): Promise<SecondOpinion[]>;
   actOnSecondOpinion(id: string, action: OpinionAction): Promise<void>;
   goal(chatId: string): Promise<ChatGoal | null>;
+  actOnGoal(chatId: string, action: ChatGoalAction): Promise<void>;
   workflows(chatId: string): Promise<WorkflowRunView[]>;
   actOnWorkflow(chatId: string, runId: string, action: WorkflowAction): Promise<void>;
   teams(chatId: string): Promise<UltrateamView[]>;
@@ -131,6 +132,7 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       .map(opinionOf),
     async actOnSecondOpinion(id, action) { await actionsOnOpinions[action](ask, meetingPath(id)); },
     goal: chatId => chatService.getChatGoal(chatId),
+    actOnGoal: async (chatId, action) => { await chatService.updateChatGoal(chatId, action); },
     workflows: chatId => workflowService.listRuns(chatId),
     actOnWorkflow: (chatId, runId, action) => workflowService.act(chatId, runId, action),
     teams: chatId => readChatTeams(chatId),

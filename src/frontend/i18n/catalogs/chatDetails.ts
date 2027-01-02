@@ -17,7 +17,6 @@ export const chatDetailsMessageRows = {
   'chat.details.notDone': ['That did not work. Try again.', 'No funcionó. Inténtalo de nuevo.', 'Das hat nicht geklappt. Versuche es noch einmal.', 'Cela n’a pas fonctionné. Réessayez.', 'Non ha funzionato. Riprova.', 'Não funcionou. Tente de novo.', '操作未成功。请重试。'],
   'chat.details.notThere': ['This is no longer there.', 'Esto ya no existe.', 'Das gibt es nicht mehr.', 'Cet élément n’existe plus.', 'Questo elemento non c’è più.', 'Isso não existe mais.', '此内容已不存在。'],
   'chat.details.showMore': ['Show more ({count})', 'Mostrar más ({count})', 'Mehr anzeigen ({count})', 'Afficher plus ({count})', 'Mostra altro ({count})', 'Mostrar mais ({count})', '显示更多（{count}）'],
-  'chat.details.pause': ['Pause', 'Pausar', 'Pausieren', 'Mettre en pause', 'Metti in pausa', 'Pausar', '暂停'],
   'chat.details.goOn': ['Go on', 'Continuar', 'Weiter', 'Continuer', 'Continua', 'Continuar', '继续'],
   'chat.details.stop': ['Stop', 'Detener', 'Stoppen', 'Arrêter', 'Ferma', 'Parar', '停止'],
 

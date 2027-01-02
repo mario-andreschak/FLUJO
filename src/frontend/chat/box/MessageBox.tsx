@@ -18,7 +18,6 @@ import { levelThatCounts, type ChatSetup, type MatterOptions, type SendMessage }
 import { MIN_MEETING_PARTICIPANTS } from '@/shared/types/meeting';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
-import { Alongside, type AlongsidePart } from './Alongside';
 import { BoxText } from './BoxText';
 import { Chooser } from './Chooser';
 import { Files } from './Files';
@@ -83,7 +82,8 @@ export interface MessageBoxProps {
   onMeeting?: () => void;
   /** Nobody can answer, and somebody sends a message or wants to choose who answers. */
   onNoAnswerer?: (asks: 'before sending' | 'before writing') => void;
-  onOpenDetails?: (part: AlongsidePart) => void;
+  /** What goes on beside the talk. */
+  alongside?: ReactNode;
   /** What the person wrote in this chat, the last first. */
   earlierWords?: () => readonly string[];
 }
@@ -94,7 +94,7 @@ export interface MessageBoxProps {
  */
 export function MessageBox({
   ref, chatId, setup, isFolderOutOfReach = false, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onMeeting,
-  onNoAnswerer, onOpenDetails, earlierWords = () => [],
+  onNoAnswerer, alongside, earlierWords = () => [],
 }: MessageBoxProps) {
   const { t, formatNumber } = useI18n();
   const isLookOnly = useIsLookOnly();
@@ -286,7 +286,7 @@ export function MessageBox({
           }}
         />
         {!isEmpty && folderWork?.isBusy && folderWork.isAwaited && <p role="status" className={above.quiet}>{t('chat.start.sendsSoon')}</p>}
-        {chatId !== undefined && <Alongside chatId={chatId} onOpen={onOpenDetails} />}
+        {alongside}
         {chatId !== undefined && <WhoIsNext chatId={chatId} />}
         {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onTakeBack={takeBack} onGone={comeBack} />}
       </div>
