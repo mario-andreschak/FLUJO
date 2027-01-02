@@ -3,7 +3,7 @@
  * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
  */
 import { newBrowser, openPage, pageSays, press } from '../helpers/wholePage';
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { wordsOf } from '../helpers/browserParts';
 import { RealChatServer } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -29,6 +29,7 @@ describe('an agent for somebody else', () => {
     openPage('flows/page', '/flows?flow=agent&mode=edit&tab=share');
     await press('Export or publish…');
     const share = await screen.findByRole('dialog', { name: 'Share as a package' });
+    expect(await within(share).findByRole('checkbox', { name: 'Agent' })).toBeChecked();
     await press('Next', share);
     await press('Next', share);
     await press('Save as a file', share);
