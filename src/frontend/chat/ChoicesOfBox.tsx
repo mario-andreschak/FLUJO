@@ -9,13 +9,14 @@ import { FolderChooser } from './setup/FolderChooser';
 import { LevelChooser } from './setup/LevelChooser';
 import { MeetingRow } from './setup/meeting/MeetingRow';
 import type { SetupPlace } from './setup/SetupSheet';
-import type { SetupInHand } from './setup/useSetup';
+import { useDoing } from './setup/useDoing';
+import type { FolderInHand, SetupInHand } from './setup/useSetup';
 import styles from './ChatPage.module.css';
 
 /** What opens above the buttons of the message box. It is the same as in the setup sheet, which holds the rest. */
-export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpenSetup, onMeeting }: {
+export function ChoicesOfBox({ choice, inHand: { setup, change, folderWork, prepareFolder }, onDone, onOpenSetup, onMeeting }: {
   choice: BoxChoice;
-  inHand: Pick<SetupInHand, 'setup' | 'change'>;
+  inHand: FolderInHand & Pick<SetupInHand, 'setup' | 'change'>;
   onDone: () => void;
   onOpenSetup: (place: SetupPlace) => void;
   /** Lets several answer. Missing once the chat has begun. */
@@ -31,6 +32,13 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
   const take = (next: Parameters<typeof change>[0]) => {
     void change(next);
     onDone();
+  };
+  /** Closes when the folder is there, unless the person closed it before. */
+  const closing = useDoing();
+  const prepareAndClose: typeof prepareFolder = (...work) => {
+    const prepared = prepareFolder(...work);
+    void closing.run(() => prepared, isThere => { if (isThere) onDone(); });
+    return prepared;
   };
   return (
     <>
@@ -55,6 +63,7 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
         {choice === 'folder' && (
           <FolderChooser
             folder={setup.folder}
+            inHand={{ folderWork, prepareFolder: prepareAndClose }}
             works={{ answerer: setup.answerer, apps: setup.apps, onApps: () => open('apps') }}
             onChange={folder => take({ folder })}
           />

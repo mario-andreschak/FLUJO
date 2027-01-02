@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useImperativeHandle, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useEffectEvent, useId, useImperativeHandle, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import omit from 'lodash/omit';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import ForumOutlined from '@mui/icons-material/ForumOutlined';
@@ -34,6 +34,7 @@ import { useAddedFiles } from './useAddedFiles';
 import { useBoxText } from './useBoxText';
 import { useCommands } from './useCommands';
 import { useEarlierWords } from './useEarlierWords';
+import { useFolderOfBox } from './useFolderOfBox';
 import { usePicks } from './usePicks';
 import { useRecorder } from './useRecorder';
 import { useSkills } from './useSkills';
@@ -124,48 +125,59 @@ export function MessageBox({
   const troubles = files.flatMap(({ name }, index) =>
     problems[index] ? [`${name}: ${t(problems[index] as TranslationKey)}`] : []).join(' ');
 
-  const deliver = (words: string): string | undefined => {
+  const canAnswer = chatId === undefined
+    ? !isLooking && Boolean(setup?.answerer.id) && !(isMeeting && members.length < MIN_MEETING_PARTICIPANTS)
+    : setup === undefined || Boolean(setup.answerer.id) || !onNoAnswerer;
+  /** Returns the chat that has the message now. */
+  const pass = (words: string, setupNow = setup): string => {
     const { drafts, chats } = store.getState();
     const { mentions, files: written, skills: chosen } = drafts.get(box) ?? {};
     const message = { text: words, mentions, files: written?.length ? written : undefined, skills: chosen };
-    const isNobodyThere = setup !== undefined && !setup.answerer.id;
-    if (chatId !== undefined && isNobodyThere && onNoAnswerer) {
-      onNoAnswerer('before sending');
-      return undefined;
-    }
-    if (chatId !== undefined) {
-      store.send(chatId, {
-        ...message,
-        when: chats.get(chatId)?.run ? when : 'now',
-        ...(hearer ? { to: { id: hearer.id, name: hearer.name } } : {}),
+    if (chatId === undefined) {
+      return store.startChat({
+        ...message, setup: isMeeting ? setupNow! : omit(setupNow!, 'meeting'), ...(triedAgent() === undefined ? {} : { isTrial: true }),
       });
-      setWhen('now');
-      setToWhom(undefined);
-      return chatId;
     }
-    if (isLooking || !setup?.answerer.id || (isMeeting && members.length < MIN_MEETING_PARTICIPANTS)) {
+    store.send(chatId, {
+      ...message,
+      when: chats.get(chatId)?.run ? when : 'now',
+      ...(hearer ? { to: { id: hearer.id, name: hearer.name } } : {}),
+    });
+    return chatId;
+  };
+  const deliver = (words: string): string | undefined => {
+    if (!canAnswer) {
       onNoAnswerer?.('before sending');
       return undefined;
     }
-    const started = store.startChat({
-      ...message, setup: isMeeting ? setup : omit(setup, 'meeting'), ...(triedAgent() === undefined ? {} : { isTrial: true }),
-    });
-    onStarted?.(started);
-    return started;
+    const chat = pass(words);
+    if (chatId === undefined) onStarted?.(chat);
+    setWhen('now');
+    setToWhom(undefined);
+    return chat;
   };
 
   const commands = useCommands({ box, chatId, setup, onSend: deliver, onOpenChat });
+  const { work: folderWork, due, sendAs, wait } = useFolderOfBox(box);
 
-  const send = () => {
+  const send = (): string | undefined => {
     const written = store.getState().drafts.get(box);
-    if (!written?.text.trim() && !written?.files.length) return;
+    if (!written?.text.trim() && !written?.files.length) return undefined;
     setRemark(undefined);
     commands.dismissNote();
     comeBack();
     const found = commands.find(written.text);
-    if (found) void commands.run(found.command, found.args, written);
-    else deliver(commands.asText(written.text).trim());
+    const words = commands.asText(written.text).trim();
+    const passFromAway = found ? undefined : (folder: ChatSetup['folder']) => pass(words, setup && { ...setup, folder });
+    if (canAnswer && (!found || commands.givesWork(found)) && wait(written.text, passFromAway)) return undefined;
+    if (!found) return deliver(words);
+    void commands.run(found.command, found.args, written);
+    return undefined;
   };
+  const sendDue = useEffectEvent((words: string) => sendAs(words, send));
+  useEffect(() => { if (due) sendDue(due.words); }, [due]);
+
+  const folderTrouble = remark || commands.note || folderWork?.isBusy !== false || chooser === 'folder' ? undefined : folderWork;
 
   const goTo = (next: string) => onMoved?.(next === NEW_CHAT ? undefined : next);
   const edit = (messageId: string) => {
@@ -257,16 +269,23 @@ export function MessageBox({
             isBad: remark === 'chat.box.noMicrophone' || remark === 'chat.box.microphoneNeedsSecure',
             link: remark === 'chat.box.noSpeechAi' || remark === 'chat.box.notWritten' ? { text: t('nav.settings'), href: '/settings?section=speech' }
               : remark === 'chat.box.microphoneNeedsSecure' ? { text: t('phone.menu'), href: '/phone' } : undefined,
-          } : commands.note && {
+          } : commands.note ? {
             ...commands.note,
             isBad: commands.note.tone === 'error',
+          } : folderTrouble && {
+            title: t('chat.setup.folderAndBranch'),
+            says: t(folderTrouble.failed),
+            reason: folderTrouble.reason,
+            isBad: true,
           }}
           onCloseNote={() => {
             setRemark(undefined);
             commands.dismissNote();
+            if (folderTrouble) store.folderWork.dismiss(box);
             comeBack();
           }}
         />
+        {!isEmpty && folderWork?.isBusy && folderWork.isAwaited && <p role="status" className={above.quiet}>{t('chat.start.sendsSoon')}</p>}
         {chatId !== undefined && <Alongside chatId={chatId} onOpen={onOpenDetails} />}
         {chatId !== undefined && <WhoIsNext chatId={chatId} />}
         {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onTakeBack={takeBack} onGone={comeBack} />}
@@ -331,7 +350,7 @@ export function MessageBox({
                     {...choice('folder')}
                     className={styles.isSign}
                     label={t('chat.box.folder')}
-                    value={setup.folder
+                    value={folderWork?.isBusy ? t('chat.setup.folderComes') : setup.folder
                       ? isFolderOutOfReach ? t('chat.box.folderNotReached', { folder: setup.folder.name }) : setup.folder.name
                       : t('chat.box.noFolder')}
                     icon={<FolderOpenRounded />}

@@ -15,14 +15,15 @@ import {
 import { Failed } from './Failed';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
 import { useSetupServices } from './services';
-import { useDoing } from './useDoing';
+import type { FolderInHand } from './useSetup';
 import styles from './Setup.module.css';
 
 /** On which branch a chat works: in the folder itself, or in a separate copy of it. */
-export function BranchChooser({ folder, git, project, onChange, onChanged }: {
+export function BranchChooser({ folder, git, project, inHand: { folderWork, prepareFolder }, onChange, onChanged }: {
   folder: Folder;
   git: ProjectGitInfo;
   project: ProjectInfo;
+  inHand: FolderInHand;
   onChange: (folder: Folder) => void;
   /** Something happened in the folder, and this is how it is now. */
   onChanged: (projects: ProjectInfo[]) => void;
@@ -31,31 +32,26 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
   const services = useSetupServices();
   const [newBranch, setNewBranch] = useState('');
   const newBranchField = useRef<HTMLInputElement>(null);
-  const doing = useDoing();
-  const removing = useDoing();
+  const isBusy = folderWork?.isBusy ?? false;
 
   const copies = git.worktrees.filter(({ main, managed, path }) => main || managed || isSamePath(path, folder.path));
   const here = git.worktrees.find(({ path }) => isSamePath(path, folder.path));
   const isMain = !here || here.main;
-  const act = (action: ProjectAction, change: { branch: string; createBranch?: true }, onDone?: () => void) => {
-    const acting = services.changeProjects(action, { path: folder.path, ...change });
-    void doing.run(() => acting, ({ worktree }) => {
-      onChange({ path: worktree ?? folder.path, name: project.name, branch: change.branch });
-      onDone?.();
-    });
-    acting.then(({ projects }) => onChanged(projects), () => undefined);
-  };
-  const removeCopy = () => void removing.run(
-    () => services.changeProjects('removeWorktree', { path: project.path, worktree: folder.path }),
-    ({ projects }) => {
-      onChanged(projects);
-      onChange(folderOf(projectOf(projects, project.path) ?? project));
-    },
-  );
-  const start = (action: 'addWorktree' | 'createBranch') => act(action, { branch: newBranch, createBranch: true }, () => {
+  const goTo = (action: ProjectAction, change: { branch: string; createBranch?: true }) => prepareFolder(async () => {
+    const { projects, worktree } = await services.changeProjects(action, { path: folder.path, ...change });
+    onChanged(projects);
+    return { path: worktree ?? folder.path, name: project.name, branch: change.branch };
+  }, 'chat.setup.branchFailed');
+  const removeCopy = () => prepareFolder(async () => {
+    const { projects } = await services.changeProjects('removeWorktree', { path: project.path, worktree: folder.path });
+    onChanged(projects);
+    return folderOf(projectOf(projects, project.path) ?? project);
+  }, 'chat.setup.copyNotDeleted');
+  const start = async (action: 'addWorktree' | 'createBranch') => {
+    if (!await goTo(action, { branch: newBranch, createBranch: true })) return;
     setNewBranch('');
     newBranchField.current?.focus();
-  });
+  };
 
   return (
     <section aria-label={t('chat.setup.branch')} className={styles.branch}>
@@ -83,9 +79,9 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
           size="small"
           label={t('chat.setup.branch')}
           value={git.branch ?? ''}
-          disabled={git.changes > 0 || doing.isBusy}
+          disabled={git.changes > 0 || isBusy}
           help={git.changes > 0 ? t('chat.setup.branchHasChanges') : t('chat.setup.branchShared')}
-          onChange={event => { if (!doing.isBusy) act('switchBranch', { branch: event.target.value }); }}
+          onChange={event => { if (!isBusy) void goTo('switchBranch', { branch: event.target.value }); }}
         >
           {switchableBranches(git).map(branch => <MenuItem key={branch} value={branch}>{branch}</MenuItem>)}
         </Field>
@@ -101,18 +97,17 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
       />
       {newBranch && (
         <div ref={bringIntoView} className={styles.actions}>
-          <QuietButton loading={doing.isBusy} onClick={() => start('addWorktree')}>
+          <QuietButton loading={isBusy} onClick={() => void start('addWorktree')}>
             {t('chat.setup.makeCopy')}
           </QuietButton>
-          <QuietButton loading={doing.isBusy} onClick={() => start('createBranch')}>{t('chat.setup.makeBranch')}</QuietButton>
+          <QuietButton loading={isBusy} onClick={() => void start('createBranch')}>{t('chat.setup.makeBranch')}</QuietButton>
         </div>
       )}
       {here?.managed && !here.main && (
-        <QuietButton loading={removing.isBusy} onClick={removeCopy}>{t('chat.setup.deleteCopy')}</QuietButton>
+        <QuietButton loading={isBusy} onClick={() => void removeCopy()}>{t('chat.setup.deleteCopy')}</QuietButton>
       )}
-      <Failed reason={removing.failed}>{t('chat.setup.copyNotDeleted')}</Failed>
-      {doing.isBusy && <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
-      <Failed reason={doing.failed}>{t('chat.setup.branchFailed')}</Failed>
+      {isBusy && <Typography role="status" color="textSecondary">{t('chat.setup.folderComes')}</Typography>}
+      {folderWork?.isBusy === false && <Failed reason={folderWork.reason}>{t(folderWork.failed)}</Failed>}
     </section>
   );
 }

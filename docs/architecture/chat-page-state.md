@@ -429,6 +429,12 @@ in the same lane as the messages of this chat, and counts from the next message.
 A setup without `answerer.version` is answered by the newest version of the
 agent, so "Use it" takes the version away.
 
+Git can take long to make a folder (another branch, a separate copy). That belongs to
+the chat and not to the part where it was chosen (`store/folderWork.ts`): it goes on
+when the choice is closed or another chat is opened, and a message sent meanwhile stays
+in the box and goes out in the new folder, as the person sent it. Another folder chosen
+meanwhile counts instead. When Git could not, nothing is sent and the box says why.
+
 A new chat starts with what `GET /v1/chat/new-chat` answers (`setupOfNewChat` in
 `backend/execution/flow/chatSetup/newChat.ts`): who answers, the folder and the level
 this person chose last in a chat they began here. Chats of others, chats that were

@@ -20,6 +20,7 @@ import { createMatters } from './matters';
 import { createSending } from './sending';
 import { matterOfBox, type ProblemAbout } from './state';
 import { createTalkActions } from './talkActions';
+import { createFolderWork } from './folderWork';
 import { createUndos } from './undo';
 import { createUploads } from './uploads';
 import { createChatWork } from './work';
@@ -99,6 +100,13 @@ export function createChatStore(
   });
   const drafts = createDrafts({ core, device, asking, uploads });
   const undos = createUndos(core);
+  const folderWork = createFolderWork((box, work) => {
+    const folders = new Map(state.getState().folders);
+    if (work) folders.set(box, work);
+    else folders.delete(box);
+    core.setLocal({ folders });
+    core.publish();
+  });
   const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats, undos });
   const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending, undos });
   const work = createChatWork({ api, asking, core, chats });
@@ -356,6 +364,7 @@ export function createChatStore(
     markChats: actions.markChats,
     markSeen: actions.markSeen,
     changeSetup: actions.changeSetup,
+    folderWork,
     saveAsAgent: actions.saveAsAgent,
     deleteChats: actions.deleteChats,
     restoreChats: actions.restoreChats,
