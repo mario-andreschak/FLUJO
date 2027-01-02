@@ -15,7 +15,7 @@ describe('an agent with memory on its pages', () => {
     await type('Name', 'Una');
     await type('What is it there for?', 'Waters the plants.');
     await press('Close');
-    await words(/not finished/);
+    await words(/Not finished/);
     await flujo.restart();
     await open('/flows?show=memory');
     await press(/Go on/);

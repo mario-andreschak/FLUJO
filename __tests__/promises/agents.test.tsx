@@ -600,7 +600,7 @@ const rows: PromiseRow[] = [
   },
   {
     entry: 'agents-list',
-    promise: 'Each agent row shows its name, "with memory" or AI model, and last use.',
+    promise: 'Each agent row shows its name, "With memory" or AI model, and last use.',
     async run() {
       const writer = await saveAgent({ name: 'Report writer' });
       await createMemoryAgent('Mina');
@@ -615,7 +615,7 @@ const rows: PromiseRow[] = [
 
       await waitUntil(() => screen.queryByRole('link', { name: /Mina/ }) !== null, { waitingFor: 'Mina row' });
       const minaRow = screen.getByRole('link', { name: /Mina/ });
-      expect(minaRow).toHaveTextContent('with memory');
+      expect(minaRow).toHaveTextContent('With memory');
     },
   },
   {

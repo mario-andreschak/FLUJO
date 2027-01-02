@@ -1,5 +1,7 @@
 # MCP Apps host support
 
+How people open views and where they keep them is in [Views of your apps](../views-of-apps.md). This page is about how FLUJO shows them safely.
+
 FLUJO implements the stable MCP Apps extension revision `2026-01-26` for interactive tool results in Chat. The implementation was audited against the [stable MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx). The requirement-by-requirement evidence is recorded in the [versioned compliance matrix](../../engineering/acceptance/mcp-apps-compliance-2026-01-26.md).
 
 ## Enabling Apps

@@ -16,7 +16,9 @@ Open **Apps → Add an app**. Say what you need, or paste an address, a GitHub l
 
 Connecting a server and getting a successful tool result are separate checks. Attach the connection to your agent's AI step and review the tools it makes available. **MCP** is the connection standard that lets FLUJO and compatible AI apps use these tools.
 
-[GitHub setup](../features/mcp/github-servers.md) · [Other connection methods](../features/mcp/overview.md) · [Interactive Apps](../features/mcp/apps.md)
+Some apps bring pages of their own, such as a board, a chart or a live browser. Press **Open** on the card of the app in a chat, then choose with **…** whether it stands beside the chat, in a window, or on your **Dashboard**.
+
+[GitHub setup](../features/mcp/github-servers.md) · [Other connection methods](../features/mcp/overview.md) · [Views of your apps](../features/views-of-apps.md)
 
 ## Build, talk and inspect
 

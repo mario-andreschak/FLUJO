@@ -1,7 +1,7 @@
 /** All agents with memory at one look: what stands on a card is what the page of that agent says. */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { readPersonaComposition, saveMemoryItems } from '@/backend/services/enduringAgents';
+import { createPublicRole, readPersonaComposition, saveMemoryItems } from '@/backend/services/enduringAgents';
 import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { readPersonaNotes } from '@/backend/services/enduringAgents/personaNotes';
@@ -146,4 +146,11 @@ it('opens no finished work but the last of it', fresh(async () => {
   } finally {
     reads.mockRestore();
   }
+}));
+
+it('names the template of an agent only when it is called otherwise', fresh(async () => {
+  const { currentVersionId: roleVersionId } = await createPublicRole({ name: 'Bookkeeper', prompt: 'Keep the books.' });
+  for (const name of ['Bookkeeper', 'Mia']) await createPersonaFromRole({ name, mission: 'Keep the books.', roleVersionId });
+  const { agents } = await readPersonaOverview({ show: 24 }, HERE);
+  expect(Object.fromEntries(agents.map(({ persona, role }) => [persona.name, role]))).toEqual({ Bookkeeper: undefined, Mia: 'Bookkeeper' });
 }));

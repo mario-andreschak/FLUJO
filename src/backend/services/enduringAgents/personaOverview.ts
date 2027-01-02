@@ -120,7 +120,7 @@ async function readCard(known: Known, look: Look, apps: number): Promise<Persona
   const next = nextOf(known, goals, look);
   return {
     persona: pick(persona, 'id', 'name', 'mission', 'presentation', 'favorite', 'folder', 'lifecycleState', 'provisioningState'),
-    ...(role ? { role: role.name } : {}),
+    ...(role && role.name !== persona.name ? { role: role.name } : {}),
     state: agentState(known),
     groups,
     asks,

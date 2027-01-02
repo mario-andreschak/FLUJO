@@ -1,6 +1,7 @@
 import { savedLevel } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { createPersonaFromRole, createPublicRole, saveMemoryItems } from '@/backend/services/enduringAgents';
+import { changeDashboard } from '@/backend/services/dashboard';
+import { createPersonaFromRole, createPublicRole, readPersonaComposition, saveMemoryItems, updatePersonaSettings } from '@/backend/services/enduringAgents';
 import { renameThisMachine } from '@/backend/services/fleet/identity';
 import { flowService } from '@/backend/services/flow';
 import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
@@ -25,7 +26,8 @@ import { ChatSeeder, waitsForAnswerTo } from '../lots-of-data/chats';
 import { saveFinishedWork } from '../lots-of-data/finishedWork';
 import { Dice, atMoment, idFrom, takeOverClockAndIds } from '../lots-of-data/repeatable';
 import { SIZES } from '../lots-of-data/sizes';
-import { AGENTS, AIS, AUTOMATIONS, CHATS, COMPUTER, LEARN, PLANNER, type Automation, type Line } from './cafe';
+import { AGENTS, AIS, AUTOMATIONS, CHATS, COMPUTER, LEARN, TILES, WITH_MEMORY, type Automation, type Line } from './cafe';
+import { BOARD, VIEWS } from './cafe-board.mjs';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -56,14 +58,15 @@ async function seedAis(standIns: string): Promise<Model[]> {
   return models;
 }
 
-async function seedLearnApp(standIns: string): Promise<string[]> {
+async function seedApps(standIns: string): Promise<string[]> {
   const existing = await loadServerConfigs();
   if (!Array.isArray(existing)) throw new Error(`Connected apps: ${existing.error}`);
-  const app: MCPServerConfig = {
-    name: LEARN, givenName: 'Microsoft Learn', transport: 'streamable', serverUrl: `${standIns}/apps/${LEARN}`, disabled: false, rootPath: '', env: {},
-    _buildCommand: '', _installCommand: '', source: { type: 'remote' }, favorite: true,
-  };
-  const all = new Map([...existing, app].map(config => [config.name, config]));
+  const app = (name: string, givenName: string, more: Partial<MCPServerConfig>) => ({
+    name, givenName, transport: 'streamable', serverUrl: `${standIns}/apps/${name}`, disabled: false, rootPath: '', env: {},
+    _buildCommand: '', _installCommand: '', source: { type: 'remote' }, ...more,
+  }) as MCPServerConfig;
+  const news = [app(LEARN, 'Microsoft Learn', { favorite: true }), app(BOARD, 'Café board', { enableMcpApps: true })];
+  const all = new Map([...existing, ...news].map(config => [config.name, config]));
   mustWork('Connected apps', await replaceServerConfigs(all));
   return [...all.keys()];
 }
@@ -98,19 +101,28 @@ async function seedAgents(models: Model[], apps: string[]): Promise<Map<string, 
   return agents;
 }
 
-async function seedPlanner(today: number): Promise<void> {
-  const { id, name, prompt, notes, works } = PLANNER;
+async function seedAgentWithMemory({ id, name, prompt, notes, works, favorite, isPaused }: (typeof WITH_MEMORY)[number], today: number): Promise<void> {
   const role = await createPublicRole({ name, prompt });
-  await createPersonaFromRole({ id, name, roleVersionId: role.currentVersionId });
+  await createPersonaFromRole({ id, name, mission: prompt, roleVersionId: role.currentVersionId });
   await saveMemoryItems(id, notes.map(({ text, isSure }, index) => {
     const createdAt = today - (notes.length - index) * DAY;
     return {
-      schemaVersion: 1, id: `note-${index + 1}`, personaId: id, status: isSure ? 'active' : 'candidate', kind: 'semantic', scope: 'persona',
+      schemaVersion: 1, id: `note-${id}-${index + 1}`, personaId: id, status: isSure ? 'active' : 'candidate', kind: 'semantic', scope: 'persona',
       trust: isSure ? 'explicit_user' : 'model_inference', content: text, confidence: 0.9, importance: 0.8, sourceRefs: [{ kind: 'conversation', id: 'planning' }],
       createdAt, updatedAt: createdAt,
     };
   }));
   await saveFinishedWork(getCurrentWorkspace(), id, works.map(({ asked, answer, hoursAgo }) => ({ asked, answer, at: today - hoursAgo * HOUR, isTask: true })));
+  if (favorite || isPaused) await updatePersonaSettings(id, { favorite, ...(isPaused ? { lifecycleState: 'sleeping' } : {}) });
+}
+
+async function seedStartsOf({ id, automation }: (typeof WITH_MEMORY)[number]): Promise<void> {
+  if (!automation) return;
+  const { behaviorCards: [{ effectiveFlowRef: flowId }] } = (await readPersonaComposition(id))!;
+  const { error } = await getSchedulerService().create({
+    name: automation.name, enabled: true, flowId, personaId: id, behaviorSlotKey: 'primary', prompt: automation.name, trigger: { type: 'schedule', cron: automation.cron },
+  });
+  if (error) throw new Error(`Automation "${automation.name}": ${error}`);
 }
 
 /** When it ran before today, the newest first. */
@@ -145,13 +157,18 @@ function messagesOf(lines: Line[], endsAt: number, dice: Dice, processNodeId?: s
   lines.forEach(({ from, text, used = [] }, index) => {
     const timestamp = startsAt + (index + 1) * 60_000;
     if (used.length) {
-      const calls = used.map(({ app, tool, with: given, got }) => ({ id: `call_${idFrom(dice).replaceAll('-', '')}`, app, tool, given, got }));
+      const calls = used.map(({ app, tool, with: given, got, view }) => ({ id: `call_${idFrom(dice).replaceAll('-', '')}`, app, tool, given, got, view }));
       messages.push({
         id: idFrom(dice), timestamp: timestamp - 9_000, role: 'assistant', content: null, processNodeId,
         tool_calls: calls.map(({ id, app, tool, given }) => ({ id, type: 'function', function: { name: `${app}__${tool}`, arguments: JSON.stringify(given) } })),
         mcpToolCalls: Object.fromEntries(calls.map(({ id, app, tool }) => [id, { serverName: app, toolName: tool }])),
       });
-      for (const { id, got } of calls) messages.push({ id: idFrom(dice), timestamp: timestamp - 6_000, role: 'tool', tool_call_id: id, content: got, processNodeId });
+      for (const { id, app, tool, got, view } of calls) {
+        messages.push({
+          id: idFrom(dice), timestamp: timestamp - 6_000, role: 'tool', tool_call_id: id, content: got, processNodeId,
+          ...(view ? { ui: { uri: view, serverName: app, toolName: tool } } : {}),
+        });
+      }
     }
     messages.push(from === 'person'
       ? { id: idFrom(dice), timestamp, role: 'user', content: text }
@@ -162,10 +179,13 @@ function messagesOf(lines: Line[], endsAt: number, dice: Dice, processNodeId?: s
 
 async function seedChats(request: DocumentationRequest, today: number, agents: Map<string, Flow>): Promise<Record<string, string>> {
   const chats: Record<string, string> = {};
-  for (const { key, title, agent, hoursAgo, lines, asks } of CHATS) {
+  for (const { key, title, agent, hoursAgo, lines, asks, withMemory } of CHATS) {
     const seeder = new ChatSeeder({ size: SIZES.little, seed: request.seed, today, agents: [agents.get(agent)!], projects: [], automations: [] });
     chats[key] = await seeder.chat(key, title, today - hoursAgo * HOUR, lines.length, (state, dice): Partial<SharedState> => {
-      const talk = { messages: messagesOf(lines, state.updatedAt, dice, state.currentNodeId), ...savedLevel('matters', state) };
+      const talk = {
+        messages: messagesOf(lines, state.updatedAt, dice, state.currentNodeId), ...savedLevel('matters', state),
+        ...(withMemory ? { personaAttribution: { personaId: withMemory } } : {}),
+      };
       return asks ? { ...talk, ...waitsForAnswerTo(() => asks)({ ...state, ...talk }, dice) } : talk;
     });
   }
@@ -196,6 +216,13 @@ async function seedUsage(request: DocumentationRequest, today: number, models: M
   }
 }
 
+const seedDashboard = () => changeDashboard({
+  added: TILES.map(({ view, width, height }) => {
+    const uri = `ui://${BOARD}/${view}` as keyof typeof VIEWS;
+    return { id: view, serverName: BOARD, uri, name: VIEWS[uri].name, number: 1, width, height };
+  }),
+});
+
 /** Fills one FLUJO with the café of cafe.ts, for the pictures of the guides and of the website. */
 export async function seed(request: DocumentationRequest, log: (line: string) => void) {
   if (!process.env.FLUJO_DATA_DIR) throw new Error('FLUJO_DATA_DIR names no folder to fill.');
@@ -209,10 +236,12 @@ export async function seed(request: DocumentationRequest, log: (line: string) =>
 
   await step('Settings', seedSettings);
   const models = await step('AI models', () => seedAis(request.standIns));
-  const apps = await step('Connected apps', () => seedLearnApp(request.standIns));
+  const apps = await step('Connected apps', () => seedApps(request.standIns));
   const agents = await step('Agents', () => seedAgents(models, apps));
-  await step('An agent with memory', () => seedPlanner(today));
+  for (const one of WITH_MEMORY) await step(one.name, () => seedAgentWithMemory(one, today));
+  await step('Dashboard', seedDashboard);
   await step('Automations', () => seedAutomations(today));
+  await step('What agents with memory do by themselves', async () => { for (const one of WITH_MEMORY) await seedStartsOf(one); });
   const chats = await step('Chats', () => seedChats(request, today, agents));
   await step('Usage', () => seedUsage(request, today, models, [...agents.values()]));
   await step('Automations go on', () => getSchedulerService().setPaused(false));

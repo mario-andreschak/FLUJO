@@ -5,9 +5,11 @@ tasks, and can work toward a goal by itself while FLUJO is running.
 
 ## All of them on one page
 
-Open **Help → Keep an agent with memory**, or search for "agents with memory", "team" or "colleagues" with the quick
+Open **Agents → All agents with memory**, or search for "agents with memory", "team" or "colleagues" with the quick
 search. The page shows every agent as a card, and answers four questions without a click: who needs you, who is at work
 and on what, what comes next by itself, and what got done.
+
+![Six agents with memory as cards, the one that asks something first](../../githubpages/assets/screens/agents-with-memory.png)
 
 | On a card | What you can do there |
 |---|---|

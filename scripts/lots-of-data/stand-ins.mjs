@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // One small server that plays everything a seeded FLUJO talks to: the AI models of stub-model.mjs under /v1 and any
 // number of connected apps under /apps/<name>, so 200 apps need no process of their own.
+import { BOARD, askBoard } from '../documentation-fixture/cafe-board.mjs';
 import { startStubModel, json, send } from '../first-journey/stub-model.mjs';
 
 const tools = (app) => ['find', 'read', 'write', 'list', 'send'].map((verb) => ({
@@ -10,6 +11,8 @@ const tools = (app) => ['find', 'read', 'write', 'list', 'send'].map((verb) => (
 }));
 
 function answer(app, { method, params }) {
+  const ofBoard = app === BOARD ? askBoard(method, params) : undefined;
+  if (ofBoard) return ofBoard;
   switch (method) {
     case 'initialize':
       return { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: app, version: '1.0.0' } };

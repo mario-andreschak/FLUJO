@@ -39,7 +39,11 @@ An app lets an agent work with another program. Open **Apps**, choose **Add an a
 
 ![The Apps page](githubpages/assets/screens/apps.png)
 
-[Connect apps](docs/features/mcp/overview.md) · [Try a public app that needs no key](docs/features/mcp/launch-and-connect.md#try-a-public-app-with-no-key)
+Some apps bring pages of their own, such as a board, a chart or a live browser. Keep them beside the chat, in a window, or on your **Dashboard**.
+
+![A chat with the board of an app at its right side](githubpages/assets/screens/chat-view.png)
+
+[Connect apps](docs/features/mcp/overview.md) · [Try a public app that needs no key](docs/features/mcp/launch-and-connect.md#try-a-public-app-with-no-key) · [Views of your apps](docs/features/views-of-apps.md)
 
 ### Let work start by itself
 
@@ -72,7 +76,8 @@ Questions wait under **Needs you**. Work that can safely continue goes on after 
 | **Chats** | Ask for work, watch it happen, answer questions, and inspect results. |
 | **AI models** | Sign in, enter a key, or use an AI on your computer. Test it before relying on it. |
 | **Apps** | Connect and test tools from other programs. |
-| **Agents** | Save a way of working, memory, apps, and an AI for reuse. |
+| **Dashboard** | Keep the boards, charts and other views of your apps side by side. |
+| **Agents** | Save a way of working, memory, apps, and an AI for reuse. One page shows all agents with memory: who needs you, who is at work, and what comes next. |
 | **Automations** | Start agents later or when something happens. Runs wait when they need a person. |
 | **Machines** | Link another FLUJO, send work there, and copy selected setup. |
 | **Usage** | See calls, tokens, time, and estimated cost that providers report. |
