@@ -110,8 +110,12 @@ async function openMachines(browser, instance, viewport) {
 }
 
 async function addMachine(page, way) {
-  await page.getByRole('button', { name: 'Add a machine' }).first().click();
-  await sheet(page, 'Add a machine').getByRole('button', { name: way }).click();
+  const waysOnThePage = page.getByRole('list', { name: 'Add a machine' });
+  const add = page.getByRole('button', { name: 'Add a machine' }).first();
+  await add.or(waysOnThePage).first().waitFor({ timeout: WAIT });
+  const isAlone = await waysOnThePage.isVisible();
+  if (!isAlone) await add.click();
+  await (isAlone ? waysOnThePage : sheet(page, 'Add a machine')).getByRole('button', { name: way }).click();
   return sheet(page, way);
 }
 

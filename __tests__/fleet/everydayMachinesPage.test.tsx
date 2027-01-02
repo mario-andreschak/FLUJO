@@ -182,7 +182,7 @@ function look(isSeen: boolean) {
 async function connect(machine: TestMachine, name: string): Promise<void> {
   const { inviteLink, fingerprint } = await at<FleetInvite>(machine, '/api/fleet/invites', {});
   await open('/fleet?add=paste');
-  await fill(/Invit/, inviteLink);
+  await fill('Invite link', inviteLink);
   await roleOf('button', 'They match: connect');
   for (const word of fingerprint) expect(screen.getByRole('dialog')).toHaveTextContent(word);
   await fill(/Name/, name);
@@ -193,7 +193,6 @@ async function connect(machine: TestMachine, name: string): Promise<void> {
 
 it('opens the machine that took the invitation while nobody looked at the page', async () => {
   await open();
-  await press('Add a machine');
   await press(/^Invite another computer/);
   await words('Waiting for the other computer…');
   const { value: invite } = await fieldOf('Invite link');
