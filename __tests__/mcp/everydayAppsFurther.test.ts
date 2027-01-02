@@ -1360,6 +1360,13 @@ createInterface({ input: process.stdin }).on('line', line => {
         fireEvent.click(await screen.findByRole('button', { name: 'Let an AI look at it' }));
         const findCauseBtn = await screen.findByRole('button', { name: 'Find the cause' });
 
+        // The app is tried again meanwhile -> what the person has open stays
+        const again = screen.getByRole('button', { name: 'Try again' });
+        fireEvent.click(again);
+        await waitUntil(() => again.hasAttribute('disabled'), { waitingFor: 'the app to be tried again' });
+        await waitUntil(() => !again.hasAttribute('disabled'), { waitingFor: 'the app to have failed once more' });
+        expect(findCauseBtn).toBeInTheDocument();
+
         // First attempt: AI fails once with 503 -> error is shown without crashing the page
         flujo.ai.refusesWith = '503 AI temporarily unavailable';
         fireEvent.click(findCauseBtn);
