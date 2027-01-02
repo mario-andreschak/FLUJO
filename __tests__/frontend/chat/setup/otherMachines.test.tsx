@@ -110,7 +110,7 @@ test.each([
   ['only FLUJO’s own app and one of the laptop are chosen', [{ server: 'flujo' }, { server: 'notes' }], /cannot reach this folder/, true],
 ])('the folder of a chat with an AI of another machine: %s', async (_case, apps, words, offersApps) => {
   const onApps = jest.fn();
-  await show(<FolderChooser folder={folder} works={{ answerer: brain, apps, onApps }} onChange={() => undefined} />, {
+  await show(<FolderChooser folder={folder} inHand={{ prepareFolder: async () => false }} works={{ answerer: brain, apps, onApps }} onChange={() => undefined} />, {
     apps: async () => [app('files'), app('flujo'), app('notes', laptop)],
   });
   expect(await screen.findByText(words)).toBeTruthy();

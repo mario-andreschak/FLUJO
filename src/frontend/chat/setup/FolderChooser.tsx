@@ -17,6 +17,7 @@ import { folderOf, folderTrouble, projectOf, type Folder } from './folders';
 import { useSetupServices } from './services';
 import { useFolderThere } from './useFolderThere';
 import { useDoing } from './useDoing';
+import type { FolderInHand } from './useSetup';
 import { isForbidden, Loaded, NotLoaded } from '@/frontend/components/shared/Loaded';
 import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
@@ -49,8 +50,9 @@ function AddFolder({ from, onAdded, onChosen, onCancel }: {
   );
 }
 
-export function FolderChooser({ folder, works, onChange }: {
+export function FolderChooser({ folder, inHand, works, onChange }: {
   folder: Folder | undefined;
+  inHand: FolderInHand;
   /** Who works in it, with which apps, and what lets one choose others. Missing where several do. */
   works?: Pick<ChatSetup, 'answerer' | 'apps'> & { onApps?: () => void };
   onChange: (folder: Folder | undefined) => void;
@@ -145,6 +147,7 @@ export function FolderChooser({ folder, works, onChange }: {
                   folder={folder}
                   git={project.git}
                   project={project}
+                  inHand={inHand}
                   onChange={onChange}
                   onChanged={loaded.show}
                 />

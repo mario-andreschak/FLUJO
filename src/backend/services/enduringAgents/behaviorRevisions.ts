@@ -106,14 +106,20 @@ function assertNoMutableSubflowDependencies(flow: Flow): void {
   }
 }
 
+function asInRevision(flow: Flow): Flow {
+  const { inCopy, ...now } = flow;
+  return inCopy ? { ...now, ...inCopy } : flow;
+}
+
 /**
  * Produce the complete, standalone Flow definition persisted by a Behavior
  * revision. The snapshot deliberately keeps authored MCP nodes, attachment
  * edges, boundServer/enabledTools, prompts, roots and Behavior rules. Persona
  * state is never merged into it.
  */
-export function snapshotBehaviorFlow(flow: Flow): Flow {
-  if (!flow || typeof flow !== 'object') throw new Error('Behavior Flow is required');
+export function snapshotBehaviorFlow(source: Flow): Flow {
+  if (!source || typeof source !== 'object') throw new Error('Behavior Flow is required');
+  const flow = asInRevision(source);
   if (typeof flow.id !== 'string' || flow.id.length === 0) {
     throw new Error('Behavior Flow id is required');
   }
@@ -376,7 +382,7 @@ export function hashLegacyBehaviorFlow(value: unknown): string {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Legacy Behavior Flow is required');
   }
-  const flow = value as Flow;
+  const flow = asInRevision(value as Flow);
   if (typeof flow.id !== 'string' || flow.id.length === 0) {
     throw new Error('Legacy Behavior Flow id is required');
   }
