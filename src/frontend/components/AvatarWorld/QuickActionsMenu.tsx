@@ -28,7 +28,7 @@ import {
   useMcpAppsDiscovery,
   type McpDiscoveredApp,
 } from '@/frontend/components/mcp/useMcpAppsDiscovery';
-import { openInWindow } from '@/frontend/appViews/windows';
+import { openInWindow } from '@/frontend/appViews/windowPlace';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { Reason } from '@/frontend/components/ui';

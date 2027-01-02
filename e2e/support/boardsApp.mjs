@@ -15,7 +15,8 @@ const VIEWS = {
 const topic = { type: 'string', title: 'Topic' };
 const TOOLS = [
   { name: 'show_board', title: 'Show the board', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { topic } }, view: 'ui://boards/board' },
-  { name: 'draw_chart', title: 'Draw a chart', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', required: ['topic'], properties: { topic } }, view: 'ui://boards/chart' },
+  { name: 'add_card', title: 'Add a card', inputSchema: { type: 'object', required: ['topic'], properties: { topic } }, view: 'ui://boards/board' },
+  { name: 'draw_chart', title: 'Draw a chart', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', required: ['weeks'], properties: { weeks: { type: 'integer' } } }, view: 'ui://boards/chart' },
 ].map(({ view, ...tool }) => ({ ...tool, _meta: { ui: { resourceUri: view } } }));
 
 /** A page somebody works in: it counts clicks, holds words, and says what it was told. Only a page that goes on keeps them. */
@@ -70,6 +71,7 @@ export async function startBoardsApp() {
   const calls = [];
   const lives = new Map();
   let origin;
+  let refusal;
   const serverFor = () => {
     const server = new Server({ name: 'boards', version: '1.0.0' }, {
       capabilities: { tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } },
@@ -83,7 +85,10 @@ export async function startBoardsApp() {
     }));
     server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
       calls.push(params);
-      return { content: [{ type: 'text', text: `${params.arguments?.topic ?? 'everything'}, number ${calls.length}` }] };
+      if (refusal) throw new Error(refusal);
+      const { topic: asked, weeks } = params.arguments ?? {};
+      const what = asked ?? (weeks ? `${weeks} weeks` : 'everything');
+      return { content: [{ type: 'text', text: `${what}, number ${calls.length}` }] };
     });
     return server;
   };
@@ -112,6 +117,11 @@ export async function startBoardsApp() {
     url: `${origin}/mcp`,
     calls,
     lives,
+    /** Its tools say no with these words until the returned function is called. */
+    refuse(words) {
+      refusal = words;
+      return () => { refusal = undefined; };
+    },
     async close() {
       http.closeAllConnections();
       await new Promise(resolve => { http.close(resolve); });

@@ -2,7 +2,9 @@ import { v4 as uuid } from 'uuid';
 import { createStore } from 'zustand/vanilla';
 import type { McpUiDisplayMode } from '@modelcontextprotocol/ext-apps/app-bridge';
 import type { McpAppFrameHandle } from '@/frontend/components/Chat/McpAppFrame';
+import type { McpDiscoveredApp } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import type { McpAppModelContext } from '@/shared/types/chat';
+import type { MCPToolResponse } from '@/shared/types/mcp';
 import { beginAnew, dropBox, goesOnWhenMoved, makeBox } from './boxes';
 
 /** Around the talk of a chat, below its head. */
@@ -36,6 +38,12 @@ export interface ShownCall {
   cancelledReason?: string;
 }
 
+/** What a view asked its app for. It only reads, so it may be asked again after a reload, and for something newer. */
+export interface Ask {
+  toolName: string;
+  args: Record<string, unknown>;
+}
+
 /** A result of a chat with a view. */
 export interface ShownResult {
   shown?: ShownCall;
@@ -64,6 +72,13 @@ export interface AppView extends ShownResult {
   chatId?: string;
   /** What it told the AI for the next message. */
   told?: McpAppModelContext;
+  ask?: Ask;
+  /** A tool of its app works, and its answer comes into the view. */
+  working?: { callId: string; says?: string };
+  /** Its page begins with an answer that is not there yet: an app takes only one in its life. */
+  waits?: boolean;
+  /** Why its app could not do what was asked. */
+  failure?: string;
   spot: ViewSpot;
   window?: WindowOfView;
   /** The part of a page that opened it. It goes with that part as long as it stands there. */
@@ -81,7 +96,7 @@ export interface AppView extends ShownResult {
   lookedAt: number;
 }
 
-export type NewView = Pick<AppView, 'serverName' | 'uri' | 'name' | 'beganIn' | 'chatId' | 'spot' | 'window' | 'heldBy' | 'isLarge' | 'cameByItself'> & ShownResult;
+export type NewView = Pick<AppView, 'serverName' | 'uri' | 'name' | 'beganIn' | 'chatId' | 'spot' | 'window' | 'heldBy' | 'isLarge' | 'cameByItself' | 'waits'> & ShownResult;
 
 /** How the views of one side of a chat stand. */
 export interface SideOfChat {
@@ -105,6 +120,16 @@ export interface Giving {
   says: readonly { text: string; done: (isSaid: boolean) => void }[];
 }
 
+/** Where a view that somebody chooses will stand. Without a side it is the one used last. */
+export type Goal = { spot: 'window' } | { spot: 'beside'; chatId: string; side?: Side };
+
+/** A view that an app brings. */
+export type OfferedView = Pick<McpDiscoveredApp, 'serverName' | 'uri' | 'name' | 'tools'>;
+
+/** The person says what a tool needs to know before its answer comes into a view: a new one at `goal`, or the open one `id`. */
+export type Filling = { view: Pick<OfferedView, 'serverName' | 'name'>; tool: MCPToolResponse; args?: Ask['args'] }
+  & ({ offered: OfferedView; goal: Goal } | { id: string });
+
 export interface AppViews {
   /** In the order of their tabs. */
   views: readonly AppView[];
@@ -119,6 +144,9 @@ export interface AppViews {
   /** The chat on this page. */
   chatOnPage?: string;
   giving?: Giving;
+  /** The person looks for a view to open. */
+  choosing?: Goal;
+  filling?: Filling;
   /** What a view said beside the page for a new chat. It is the first message there. */
   firstWords?: string;
 }
@@ -214,6 +242,8 @@ export async function restView(id: string): Promise<void> {
   if (appViews.getState().seen.has(id)) reloadView(id);
   else changeView(id, { isResting: true });
 }
+
+export const isWaiting = ({ waits = false, shown }: AppView): boolean => waits && !shown;
 
 export const isSameApp = (one: Pick<AppView, 'serverName' | 'uri'>, other: Pick<AppView, 'serverName' | 'uri'>): boolean =>
   one.serverName === other.serverName && one.uri === other.uri;

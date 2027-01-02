@@ -53,6 +53,6 @@ export function useNewestResult({ id, serverName, uri, result, since = 0 }: AppV
     if (!view || message && view.shown && message.id === view.result?.messageId) return;
     const newer = message && viewOfResult(chatId, message);
     if (newer) takeNewer(id, { shown: newer.shown, result: newer.result, since: newer.since }, view.shown !== undefined && isPersonIn(id));
-    else if (view.result && (value?.isGone || refused && !view.shown)) changeView(id, { result: undefined });
+    else if (view.result && (value?.isGone || refused && !view.shown)) changeView(id, { result: undefined, waits: false });
   }, [id, chatId, value, refused]);
 }

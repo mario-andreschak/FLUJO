@@ -20,9 +20,11 @@ interface Liked {
   window: { width: number; height: number };
   /** Apps whose views stay in the talk, because the person brought one back or closed it. */
   inTalk: readonly string[];
+  /** The views somebody opened, the last one first. */
+  opened: readonly string[];
 }
 
-const usual: Liked = { sizes: { left: 420, right: 480, top: 300, bottom: 300 }, side: 'right', window: { width: 560, height: 440 }, inTalk: [] };
+const usual: Liked = { sizes: { left: 420, right: 480, top: 300, bottom: 300 }, side: 'right', window: { width: 560, height: 440 }, inTalk: [], opened: [] };
 
 export const liked = createStore<Liked>(() => {
   const saved = readUiPreference<Partial<Liked>>(LIKED, {});
@@ -38,7 +40,13 @@ export const setSize = (side: Side, size: number): void => like({ sizes: { ...li
 
 export const likeWindow = (window: Liked['window']): void => like({ window });
 
-const appOf = ({ serverName, uri }: Pick<AppView, 'serverName' | 'uri'>) => `${serverName} ${uri}`;
+export const appOf = ({ serverName, uri }: Pick<AppView, 'serverName' | 'uri'>) => `${serverName} ${uri}`;
+
+/** Only the last ones stand on top where a view is chosen. */
+const REMEMBERED = 12;
+
+export const wasOpened = (view: Pick<AppView, 'serverName' | 'uri'>): void =>
+  like({ opened: [appOf(view), ...liked.getState().opened.filter(app => app !== appOf(view))].slice(0, REMEMBERED) });
 
 /** Whether the views of this app go beside the chat by themselves, when they know that place. */
 function likesBeside(view: Pick<AppView, 'serverName' | 'uri'>, likes: boolean): void {

@@ -18,6 +18,8 @@ interface Stage {
   boards: Awaited<ReturnType<typeof startBoardsApp>>;
   /** The chat of this row. */
   chat: string;
+  /** How many calls the app had before this row. */
+  before: number;
 }
 
 export const stage = {} as Stage;
@@ -47,9 +49,12 @@ export const pull = (element: Element, x: number, y: number) => {
 
 /** What the World and the setup of an agent do. */
 export const openInWindow = (app: { serverName: string; uri: string; name: string; toolName?: string }) => act(() => {
-  const windows = require('@/frontend/appViews/windows') as typeof import('@/frontend/appViews/windows');
+  const windows = require('@/frontend/appViews/windowPlace') as typeof import('@/frontend/appViews/windowPlace');
   windows.openInWindow(app);
 });
+
+/** What the app was asked to do in this row. */
+export const callsOf = (tool: string) => stage.boards.calls.slice(stage.before).filter(({ name }) => name === tool).map(({ arguments: args }) => args);
 
 /** The choice in the settings that no view opens by itself. */
 export const asksBefore = (requireAppLaunchClick: boolean) => stage.flujo.part<typeof import('@/utils/storage/backend')>('utils/storage/backend')
@@ -70,10 +75,11 @@ beforeAll(async () => {
 beforeEach(async () => {
   await asksBefore(false);
   stage.chat = `boards-${rows += 1}`;
+  stage.before = stage.boards.calls.length;
   openBrowser();
   window.sessionStorage.clear();
   const { liked } = sides();
-  liked.setState(liked.getInitialState(), true);
+  liked.setState({ ...liked.getInitialState(), inTalk: [], opened: [] }, true);
   (Element.prototype as Movable).moveBefore = function (this: Element, node, before) { this.insertBefore(node, before); };
   Object.assign(playedApps, { modes: ['inline', 'pip', 'fullscreen'], stop: async () => {} });
   stage.flujo.ai.thinks = true;
@@ -83,7 +89,7 @@ afterEach(async () => {
   cleanup();
   const { appViews, closeView } = views();
   await Promise.all(appViews.getState().views.map(({ id }) => closeView(id)));
-  appViews.setState({ sides: {}, onPhone: undefined, giving: undefined, firstWords: undefined });
+  appViews.setState({ sides: {}, onPhone: undefined, giving: undefined, choosing: undefined, filling: undefined, firstWords: undefined });
   expect(playedApps.running.size).toBe(0);
   flujo.ai.finishAll();
   await flujo.rest();

@@ -62,7 +62,10 @@ export const viewsMessageRows = {
   'views.chat': ['Chat: {chat}', 'Chat: {chat}', 'Chat: {chat}', 'Chat : {chat}', 'Chat: {chat}', 'Chat: {chat}', '聊天：{chat}'],
 
   'views.choose.title': ['Open a view', 'Abrir una vista', 'Ansicht öffnen', 'Ouvrir une vue', 'Apri una vista', 'Abrir uma visualização', '打开视图'],
-  'views.choose.find': ['Find a view', 'Buscar una vista', 'Ansicht suchen', 'Trouver une vue', 'Trova una vista', 'Procurar uma visualização', '查找视图'],
+  'views.choose.views.one': ['{count} view', '{count} vista', '{count} Ansicht', '{count} vue', '{count} vista', '{count} visualização', '{count} 个视图'],
+  'views.choose.views.other': ['{count} views', '{count} vistas', '{count} Ansichten', '{count} vues', '{count} viste', '{count} visualizações', '{count} 个视图'],
+  'views.choose.apps.one': ['{count} app', '{count} app', '{count} App', '{count} app', '{count} app', '{count} app', '{count} 个应用'],
+  'views.choose.apps.other': ['{count} apps', '{count} apps', '{count} Apps', '{count} apps', '{count} app', '{count} apps', '{count} 个应用'],
   'views.choose.last': ['Opened last', 'Abiertas recientemente', 'Zuletzt geöffnet', 'Ouvertes récemment', 'Aperte di recente', 'Abertas recentemente', '最近打开'],
   'views.choose.looking': ['Asking your apps for their views…', 'Preguntando a tus apps por sus vistas…', 'Deine Apps werden nach ihren Ansichten gefragt …', 'Vos apps sont interrogées sur leurs vues…', 'Chiedo alle tue app le loro viste…', 'Perguntando aos seus apps pelas visualizações…', '正在向你的应用询问它们的视图…'],
   'views.choose.again': ['Look again', 'Buscar de nuevo', 'Noch einmal suchen', 'Chercher à nouveau', 'Cerca di nuovo', 'Procurar de novo', '重新查找'],

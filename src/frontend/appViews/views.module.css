@@ -182,7 +182,20 @@
   right: 0;
   left: 0;
   display: grid;
+  gap: 12px;
   place-items: center;
+  padding: 0 16px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+/* A tool works for a view that goes on. Nothing in the view moves for it. */
+.working {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  left: 0;
 }
 
 .news {

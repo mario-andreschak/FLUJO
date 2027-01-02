@@ -1,7 +1,7 @@
 import { NEW_CHAT, type ChatStore } from '@/frontend/chat/store';
 import { isSide, putBeside } from './sides';
 import { appViews, changeView, isSameApp, moveView, viewOf, type AppView } from './views';
-import { newWindow } from './windows';
+import { newWindow } from './windowPlace';
 
 type Ears = Pick<ChatStore, 'setAppContext'>;
 type Chats = Ears & Pick<ChatStore, 'sendBeside'>;

@@ -3,12 +3,12 @@ import { makeBox } from './boxes';
 import { isSide } from './sides';
 import { appViews, type AppView, type AppViews } from './views';
 
-type Kept = Omit<AppView, 'shown' | 'news' | 'hasNews' | 'isLarge' | 'isResting' | 'lookedAt' | 'modes' | 'cameByItself' | 'heldBy'>;
+type Kept = Omit<AppView, 'shown' | 'working' | 'waits' | 'failure' | 'news' | 'hasNews' | 'isLarge' | 'isResting' | 'lookedAt' | 'modes' | 'cameByItself' | 'heldBy'>;
 
 const KEPT = 'flujo-open-views';
 
-const keep = ({ id, serverName, uri, name, number, title, beganIn, chatId, told, spot, window, result, since }: AppView): Kept =>
-  ({ id, serverName, uri, name, number, title, beganIn, chatId, told, spot, window, result, since });
+const keep = ({ id, serverName, uri, name, number, title, beganIn, chatId, told, ask, spot, window, result, since }: AppView): Kept =>
+  ({ id, serverName, uri, name, number, title, beganIn, chatId, told, ask, spot, window, result, since });
 
 function read(): { views: Kept[]; sides: AppViews['sides'] } | undefined {
   try {
@@ -38,7 +38,7 @@ export function keepOverReload(): () => void {
     const before = kept.views.filter(({ id }) => !open.has(id));
     for (const { id } of before) makeBox(id);
     appViews.setState(({ views, sides }) => ({
-      views: [...before.map(view => ({ ...view, isResting: true, lookedAt: 0 })), ...views],
+      views: [...before.map(view => ({ ...view, waits: (view.result ?? view.ask) !== undefined, isResting: true, lookedAt: 0 })), ...views],
       sides: { ...kept.sides, ...sides },
     }));
   }

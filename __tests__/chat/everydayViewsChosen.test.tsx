@@ -1,0 +1,144 @@
+/**
+ * @jest-environment ./jest.environment.jsdom.cjs
+ * @jest-environment-options {"customExportConditions": ["node", "node-addons"]}
+ */
+import '../helpers/pageBesideServer';
+import { playedApps } from '../helpers/playedAppPage';
+import {
+  boardOf, callsOf, choose, goesOn, letShow, openChat, pagesInSight, sideOf, stage, views, workIn,
+} from '../helpers/viewsStage';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { startBoardsApp } from '../../e2e/support/boardsApp.mjs';
+import { START } from '@/frontend/utils/chatAddresses';
+import { waitUntil } from '../helpers/waitFor';
+import { buttonOf, found, openApp, press } from '../helpers/wholeApp';
+
+const chooser = () => found(() => screen.queryByRole('dialog', { name: 'Open a view' }), 'the views that can be opened');
+const headings = (sheet: HTMLElement) => within(sheet).getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent);
+/** Opens the chooser at the message box. */
+const fromTheBox = async () => {
+  await press('Add');
+  fireEvent.click(await found(() => screen.queryByRole('menuitem', { name: 'Open a view' }), 'the entry of the box'));
+  return chooser();
+};
+const pick = async (sheet: HTMLElement, name: string | RegExp) =>
+  fireEvent.click(await found(() => within(sheet).queryAllByRole('button', { name })[0], `the view ${name}`));
+const needs = () => found(() => screen.queryByRole('dialog', { name: 'Draw a chart' }), 'what the chart needs to know');
+const fill = async (weeks: string) => {
+  const sheet = await needs();
+  fireEvent.change(within(sheet).getByRole('spinbutton', { name: /^weeks/ }), { target: { value: weeks } });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Show' }));
+};
+/** As many views as it says it has stand there, each once. */
+const countIn = (sheet: HTMLElement) => found(() => {
+  const { length } = within(sheet).queryAllByRole('listitem');
+  return within(sheet).queryByText(new RegExp(`^${length} views · \\d apps$`));
+}, 'how many there are');
+const reload = async () => {
+  cleanup();
+  await stage.flujo.restart();
+  playedApps.running.clear();
+  await openApp(START);
+};
+const mcp = () => (require('@/frontend/services/mcp') as typeof import('@/frontend/services/mcp')).mcpService;
+const connect = (name: string, serverUrl: string, favorite = false) => mcp().createServerConfig({
+  name, transport: 'streamable', serverUrl, headers: {}, env: {}, disabled: false, enableMcpApps: true, favorite,
+  rootPath: '', _buildCommand: '', _installCommand: '',
+});
+
+describe('a view that somebody opens', () => {
+  it('comes from the message box with what it usually shows, and asks the app again after a reload', async () => {
+    await openApp(START);
+    const sheet = await fromTheBox();
+    await countIn(sheet);
+    await pick(sheet, /^Board/);
+    const page = await boardOf('everything');
+    expect(sideOf(page)).toBe('right');
+    expect(callsOf('show_board')).toEqual([{}]);
+    await waitUntil(() => screen.queryByRole('dialog') === null, { waitingFor: 'the chooser to go' });
+    await reload();
+    expect(sideOf(await boardOf('everything'))).toBe('right');
+    expect(callsOf('show_board')).toEqual([{}, {}]);
+    const again = await fromTheBox();
+    await countIn(again);
+    expect(headings(again).slice(0, 2)).toEqual(['Opened last', 'Boards']);
+  });
+
+  it('says first what it needs to know, and opens without it too', async () => {
+    await openApp(START);
+    await pick(await fromTheBox(), /^Chart/);
+    expect(within(await needs()).getByRole('button', { name: 'Show' })).toBeDisabled();
+    await fill('4');
+    const page = await boardOf('4 weeks');
+    workIn(page);
+
+    await choose('Draw a chart');
+    expect(await found(() => screen.queryByDisplayValue('4'), 'what it was told the last time')).toBeInTheDocument();
+    await fill('8');
+    await boardOf('8 weeks');
+    expect(callsOf('draw_chart')).toEqual([{ weeks: 4 }, { weeks: 8 }]);
+
+    await press('Open a view');
+    await pick(await chooser(), /^Chart/);
+    await press('Open without');
+    await boardOf('nothing');
+    expect(callsOf('draw_chart')).toHaveLength(2);
+  });
+
+  it('stands on the side whose button was pressed', async () => {
+    await letShow('Alpha');
+    await openChat();
+    await press('Open');
+    const first = await boardOf('Alpha');
+    await choose('Below the talk');
+    workIn(first);
+    await press('Open a view');
+    await pick(await chooser(), /^Notes/);
+    await waitUntil(() => pagesInSight().length === 1 && pagesInSight()[0] !== first, { waitingFor: 'the new view in front' });
+    expect(sideOf(pagesInSight()[0])).toBe('bottom');
+    fireEvent.click(screen.getByRole('tab', { name: 'Boards' }));
+    goesOn(first);
+  });
+
+  it('goes on when its app cannot do what was asked, and says why', async () => {
+    await openApp(START);
+    await pick(await fromTheBox(), /^Board/);
+    const page = await boardOf('everything');
+    workIn(page);
+    const close = stage.boards.refuse('The board is locked.');
+    await choose('Show the board');
+    fireEvent.click(await found(() => screen.queryByRole('dialog', { name: 'Show the board' })?.querySelector<HTMLElement>('[type="submit"]'), 'what the board can be told'));
+    const said = await found(() => screen.queryByRole('alert'), 'why it did not work');
+    expect(said).toHaveTextContent('Boards could not do this.');
+    goesOn(page);
+    close();
+    fireEvent.click(within(said).getByRole('button', { name: 'Try again' }));
+    await waitUntil(() => screen.queryByRole('alert') === null, { waitingFor: 'the answer' });
+    await boardOf('everything');
+  });
+
+  it('finds views by the words of their tools, starred apps first, and an app that does not answer says so', async () => {
+    const charts = await startBoardsApp();
+    expect(await connect('Charts', charts.url, true)).toMatchObject({ success: true });
+    await connect('Silent', 'http://127.0.0.1:9/mcp');
+    try {
+      await openApp('/docs');
+      views().appViews.setState({ choosing: { spot: 'window' } });
+      const sheet = await chooser();
+      await countIn(sheet);
+      expect(headings(sheet)).toEqual(['ChartsStarred', 'Boards', 'Browser', 'Commands', 'Files', 'Silent']);
+      expect(within(sheet).getByRole('region', { name: 'Silent' })).toHaveTextContent('This app did not answer.');
+
+      fireEvent.change(within(sheet).getByRole('searchbox', { name: 'Search' }), { target: { value: 'draw' } });
+      await waitUntil(() => within(sheet).queryAllByRole('listitem').length === 2, { waitingFor: 'the two charts' });
+      await pick(within(sheet).getByRole('region', { name: 'Boards' }), /^Chart/);
+      await fill('4');
+      const page = await boardOf('4 weeks');
+      expect(page.closest('section')).toHaveAttribute('aria-label', 'Chart');
+      expect(await buttonOf('Move the window Chart')).toBeInTheDocument();
+    } finally {
+      await Promise.all(['Charts', 'Silent'].map(name => mcp().deleteServerConfig(name)));
+      await charts.close();
+    }
+  });
+});

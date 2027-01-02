@@ -15,7 +15,7 @@ import { useAppViews } from './useAppViews';
 import { useViewName } from './useViewName';
 import { appViews, SIDES, type AppView, type Side, type SideOfChat } from './views';
 import styles from './views.module.css';
-import { putInWindow } from './windows';
+import { putInWindow } from './windowPlace';
 
 const KEY_STEP = 24;
 const none = {};

@@ -2,7 +2,7 @@ import { globSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 
 const root = join(__dirname, '..', '..', 'src');
-const styles = globSync('**/*.css', { cwd: root })
+const styles = globSync('**/*.css', { cwd: root }).sort()
   .map(file => ({ file: file.split(sep).join('/'), text: readFileSync(join(root, file), 'utf8') }));
 
 const ruleOf = (text: string, at: number) => text.slice(text.lastIndexOf('}', at) + 1, text.indexOf('{', text.lastIndexOf('}', at))).trim();

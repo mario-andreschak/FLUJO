@@ -18,7 +18,7 @@ import { useAppViews } from './useAppViews';
 import { useViewName } from './useViewName';
 import type { AppView, WindowOfView } from './views';
 import styles from './views.module.css';
-import { inSight, LEAST, placeWindow, raise } from './windows';
+import { inSight, LEAST, placeWindow, raise } from './windowPlace';
 
 const KEY_STEP = 24;
 
@@ -84,7 +84,7 @@ function ViewWindow({ view, name, at: wished, rank, onPhone }: {
         buttons={(
           <>
             {view.chatId !== undefined && <ChatOfView chatId={view.chatId} />}
-            <Tooltip title={t(isFolded ? 'views.unfold' : 'views.fold')}>
+            <Tooltip title={t(isFolded ? 'views.unfold' : 'views.fold')} disableInteractive>
               <IconButton
                 size="small"
                 aria-expanded={!isFolded}
@@ -97,7 +97,7 @@ function ViewWindow({ view, name, at: wished, rank, onPhone }: {
           </>
         )}
         last={(
-          <Tooltip title={t('views.close')}>
+          <Tooltip title={t('views.close')} disableInteractive>
             <IconButton size="small" aria-label={t('views.closeThis', { view: name })} onClick={() => void closeByHand(id)}><CloseRounded fontSize="small" /></IconButton>
           </Tooltip>
         )}

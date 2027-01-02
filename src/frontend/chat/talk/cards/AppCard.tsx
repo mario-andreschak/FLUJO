@@ -10,7 +10,7 @@ import { StandingView } from '@/frontend/appViews/StandingView';
 import { useAppViews } from '@/frontend/appViews/useAppViews';
 import { useViewName } from '@/frontend/appViews/useViewName';
 import { changeView, closeView } from '@/frontend/appViews/views';
-import { showWindow } from '@/frontend/appViews/windows';
+import { showWindow } from '@/frontend/appViews/windowPlace';
 import { CutText, Face, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';

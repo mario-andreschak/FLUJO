@@ -14,15 +14,18 @@ import { lazyOptional } from '@/frontend/lazy';
 import { boxes, goesOnWhenMoved, openWaitingRoom } from './boxes';
 import { askWhoHears, say } from './giving';
 import { keepOverReload } from './keep';
+import { isToBeShownAgain, ShownAgain } from './ShownAgain';
 import { foldOnPhone, isSide, putBeside, putInTalk, settleByItself } from './sides';
 import { useAppViews } from './useAppViews';
 import { useNewestResult } from './useNewestResult';
 import { useViewName } from './useViewName';
-import { appViews, changeView, closeView, holdFrame, restView, viewOf, viewsKeptRunning, viewsToRest, type AppView } from './views';
+import { appViews, changeView, closeView, holdFrame, isWaiting, restView, viewOf, viewsKeptRunning, viewsToRest, type AppView } from './views';
 import styles from './views.module.css';
 import { Windows } from './Windows';
-import { putInWindow } from './windows';
+import { putInWindow } from './windowPlace';
 
+const ChooseView = lazyOptional(() => import(/* webpackChunkName: "beside" */ './ChooseView'), { name: 'ChooseView' });
+const FillFields = lazyOptional(() => import(/* webpackChunkName: "beside" */ './FillFields'), { name: 'FillFields' });
 const GiveView = lazyOptional(() => import(/* webpackChunkName: "beside" */ './GiveView'), { name: 'GiveView' });
 
 /** What fits the place of a view. The app is told the one it knows that comes closest. */
@@ -108,6 +111,8 @@ export default function LivingViews() {
   const following = useAppViews(({ views }) => views.filter(({ spot, chatId }) => isSide(spot) && chatId !== NEW_CHAT));
   const giving = useAppViews(state => state.giving);
   const given = living.find(({ id }) => id === giving?.id);
+  const choosing = useAppViews(state => state.choosing);
+  const filling = useAppViews(state => state.filling);
   const all = useStore(boxes);
   useLayoutEffect(() => openWaitingRoom(room.current!), []);
   useEffect(keepOverReload, []);
@@ -118,12 +123,15 @@ export default function LivingViews() {
       <div ref={room} className={styles.waitingRoom} aria-hidden inert />
       {living.map(view => {
         const box = all.get(view.id);
-        const isReady = !view.isResting && (view.shown !== undefined || view.result === undefined);
+        const isReady = !view.isResting && !isWaiting(view);
         return box && isReady && (box.isPlaced || goesOnWhenMoved())
           && createPortal(<LivingView key={box.life} view={view} isPhone={isPhone} />, box.element, view.id);
       })}
       <Windows />
       {giving && given && <GiveView key={giving.id} view={given} giving={giving} />}
+      {choosing && <ChooseView goal={choosing} />}
+      {filling && <FillFields filling={filling} />}
+      {living.filter(isToBeShownAgain).map(view => <ShownAgain key={view.id} view={view} />)}
       {following.map(view => <Following key={`${view.id} ${view.chatId}`} view={view} chatId={view.chatId!} />)}
     </>
   );

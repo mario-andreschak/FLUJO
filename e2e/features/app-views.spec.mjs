@@ -102,7 +102,7 @@ test('windows are pulled over each other, and the one somebody works in comes to
   await expect.poll(async () => await rank(second) > await rank(first)).toBe(true);
 
   const before = await first.boundingBox();
-  await pull(page, first.locator('header'), before.x - 100, before.y + 120);
+  await pull(page, first.getByText('Boards 1'), before.x - 260, before.y + 120);
   await page.mouse.up();
   await expect.poll(async () => (await first.boundingBox()).x).toBeLessThan(before.x - 300);
   await expect.poll(async () => await rank(first) > await rank(second)).toBe(true);

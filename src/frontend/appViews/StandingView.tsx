@@ -2,19 +2,20 @@
 
 import { useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import FullscreenExitRounded from '@mui/icons-material/FullscreenExitRounded';
-import { IconButton, Tooltip } from '@mui/material';
+import { IconButton, LinearProgress, Tooltip } from '@mui/material';
 import { useFixedOriginOffset } from './pulling';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { CutText, Face, QuietButton } from '@/frontend/components/ui';
+import { CutText, Face, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsAlone } from '@/frontend/hooks/useIsAlone';
 import { useCoversPage } from '@/frontend/hooks/useOnTop';
+import { askAgain } from './asking';
 import { PhoneBar } from './PhoneViews';
 import { foldOnPhone } from './sides';
 import { useAppName, useViewName } from './useViewName';
 import { ViewMenu } from './ViewMenu';
 import { ViewPlace } from './ViewPlace';
-import { changeView, type AppView } from './views';
+import { changeView, isWaiting, type AppView } from './views';
 import styles from './views.module.css';
 
 /** What is out of sight keeps the size it had, so that no app draws itself anew for a place without room. */
@@ -108,7 +109,15 @@ export function StandingView({
           <QuietButton size="small" onClick={() => changeView(view.id, { ...view.news, news: undefined })}>{t('views.showNewer')}</QuietButton>
         </div>
       )}
-      {isShown && view.result && !view.shown && <div className={styles.coming}><Spinner /></div>}
+      {view.failure !== undefined && (
+        <div className={styles.news} role="alert">
+          <div><Reason says={t('views.choose.failed', { app: appNameOf(view) })}>{view.failure}</Reason></div>
+          {view.ask && <QuietButton size="small" onClick={() => void askAgain(view.id)}>{t('common.tryAgain')}</QuietButton>}
+          <QuietButton size="small" onClick={() => changeView(view.id, { failure: undefined })}>{t('views.hide')}</QuietButton>
+        </div>
+      )}
+      {isShown && isWaiting(view) && <div className={styles.coming}><Spinner />{view.working?.says !== undefined && <p>{view.working.says}</p>}</div>}
+      {view.working && !isWaiting(view) && <div className={styles.working} role="status" aria-label={view.working.says ?? t('common.loading')}><LinearProgress /></div>}
       <ViewPlace view={view.id} isShown={isShown && (!isFolded || isLarge)} />
       {children}
     </section>

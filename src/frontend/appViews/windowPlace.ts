@@ -1,6 +1,6 @@
 import { v4 as uuid } from 'uuid';
 import { constrainFloatingRect } from './pulling';
-import { liked, likeWindow } from './sides';
+import { liked, likeWindow, wasOpened } from './sides';
 import { appViews, changeView, isSameApp, moveView, openView, viewOf, type NewView, type WindowOfView } from './views';
 
 /** A window folded to its title is only this high. */
@@ -59,6 +59,7 @@ export async function putInWindow(id: string, at?: { x: number; y: number }): Pr
 
 /** A view of an app above every page. One that is open there comes to the front, with the tool that was chosen for it. */
 export function openInWindow({ toolName, ...app }: Pick<NewView, 'serverName' | 'uri' | 'name'> & { toolName?: string }): void {
+  wasOpened(app);
   const shown = toolName === undefined ? undefined : { callId: uuid(), toolName };
   const open = appViews.getState().views.find(view => view.spot === 'window' && isSameApp(view, app));
   if (!open) return appViews.setState({ onPhone: openView({ ...app, spot: 'window', window: newWindow(), shown }) });

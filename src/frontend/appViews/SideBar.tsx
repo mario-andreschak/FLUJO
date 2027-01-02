@@ -1,7 +1,8 @@
 'use client';
 
-import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { IconButton, Tooltip } from '@mui/material';
+import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import ExpandLessRounded from '@mui/icons-material/ExpandLessRounded';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
@@ -12,6 +13,7 @@ import WebAssetOutlined from '@mui/icons-material/WebAssetOutlined';
 import { visuallyHidden } from '@mui/utils';
 import { CutText, Face } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { chooseView } from './opening';
 import { changeSide, closeByHand, showOnSide } from './sides';
 import { useAppName, useViewName } from './useViewName';
 import { ViewMenu } from './ViewMenu';
@@ -91,15 +93,13 @@ export function ViewTabs({ label, tabs, active, isUpright = false, before, onSho
 }
 
 /** The tabs of one side and what can be done with all of it. Folded, a side at the left or right is a narrow rail. */
-export function SideBar({ chatId, side, tabs, active, isOpen, isSplit, add, before, onPull }: {
+export function SideBar({ chatId, side, tabs, active, isOpen, isSplit, before, onPull }: {
   chatId: string;
   side: Side;
   tabs: readonly AppView[];
   active: AppView;
   isOpen: boolean;
   isSplit: boolean;
-  /** Opens another view on this side. */
-  add?: ReactNode;
   before?: string;
   onPull: (event: PointerEvent<HTMLElement>, view: AppView) => void;
 }) {
@@ -109,17 +109,21 @@ export function SideBar({ chatId, side, tabs, active, isOpen, isSplit, add, befo
   return (
     <div className={styles.bar} data-upright={isUpright || undefined}>
       <ViewTabs label={t(`views.side.${side}`)} tabs={tabs} active={active} isUpright={isUpright} before={before} onShow={showOnSide} onPull={onPull} />
-      {isOpen && add}
+      {isOpen && (
+        <Tooltip title={t('views.choose.title')} disableInteractive>
+          <IconButton size="small" aria-label={t('views.choose.title')} onClick={() => chooseView({ spot: 'beside', chatId, side })}><AddRounded fontSize="small" /></IconButton>
+        </Tooltip>
+      )}
       <span className={styles.space} />
       {isOpen && tabs.length > 1 && (
-        <Tooltip title={t(isSplit ? 'views.unsplit' : 'views.split')}>
+        <Tooltip title={t(isSplit ? 'views.unsplit' : 'views.split')} disableInteractive>
           <IconButton size="small" aria-pressed={isSplit} aria-label={t('views.split')} onClick={() => changeSide(chatId, side, { isSplit: !isSplit })}>
             {isSplit ? <WebAssetOutlined fontSize="small" /> : <ViewColumnOutlined fontSize="small" />}
           </IconButton>
         </Tooltip>
       )}
       {isOpen && !isSplit && <ViewMenu view={active} />}
-      <Tooltip title={t(isOpen ? 'views.fold' : 'views.unfold')} placement="left">
+      <Tooltip title={t(isOpen ? 'views.fold' : 'views.unfold')} disableInteractive>
         <IconButton
           size="small"
           aria-expanded={isOpen}

@@ -26,13 +26,16 @@ import { MenuHeading } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsSmallWindow } from '@/frontend/hooks/useIsSmallWindow';
 import { useOpenChat } from '@/frontend/hooks/useOpenChat';
+import { askAgain, nameOfTool } from './asking';
 import { askForChat, takeOut } from './giving';
+import { startTool } from './opening';
 import { closeByHand, foldOnPhone, isSide, neighboursOf, putBeside, putInTalk, shift } from './sides';
 import { useAppViews } from './useAppViews';
 import { useChatOfView } from './useChatOfView';
+import { useToolsOf } from './useToolsOf';
 import { useViewName } from './useViewName';
 import { appViews, changeView, reloadView, SIDES, type AppView, type Side } from './views';
-import { putInWindow } from './windows';
+import { putInWindow } from './windowPlace';
 
 interface Way {
   key: string;
@@ -60,6 +63,8 @@ export function ViewMenu({ view }: { view: AppView }) {
   const openChat = useOpenChat();
   const mayWrite = useMay('edit');
   const chat = useChatOfView(isOpen && spot === 'window' ? chatId : undefined);
+  /** In the talk it shows one answer of that chat. */
+  const tools = useToolsOf(isOpen && mayWrite && spot !== 'talk' ? view : undefined);
   const neighbours = useAppViews(({ views }) => isSide(spot) || spot === 'window' ? neighboursOf(views, view) : []);
   const at = isSide(spot) ? neighbours.findIndex(other => other.id === view.id) : -1;
   /** The person goes along to the chat of the view. */
@@ -85,6 +90,9 @@ export function ViewMenu({ view }: { view: AppView }) {
       key: 'window', label: t('views.place.window'), icon: <PictureInPictureAltOutlined />, isHere: spot === 'window', onSelect: () => void putInWindow(view.id),
     }]),
   ];
+  const shows: Way[] = (tools.value ?? []).map(tool => ({
+    key: `tool ${tool.name}`, label: nameOfTool(tool), icon: <ActionIcon.Run />, onSelect: () => startTool(view, tool),
+  }));
   const isWhole = isPhone && (isSide(spot) || spot === 'window');
   const ofChat: Way[] = !mayWrite || spot === 'page' ? [] : [
     ...(isPhone && chat !== undefined && spot === 'window'
@@ -103,7 +111,7 @@ export function ViewMenu({ view }: { view: AppView }) {
     ...(at >= 0 && at < neighbours.length - 1
       ? [{ key: 'backward', label: t('views.backward'), icon: <ArrowForwardRounded />, onSelect: () => shift(view.id, 1) }]
       : []),
-    { key: 'reload', label: t('views.reload'), icon: <ActionIcon.Restart />, onSelect: () => reloadView(view.id) },
+    { key: 'reload', label: t('views.reload'), icon: <ActionIcon.Restart />, onSelect: () => view.ask ? void askAgain(view.id) : reloadView(view.id) },
     { key: 'close', label: t('views.close'), icon: <CloseRounded />, onSelect: () => void closeByHand(view.id) },
     ...(neighbours.length > 1
       ? [{ key: 'close-all', label: t('views.closeAll'), icon: <LayersClearOutlined />, onSelect: () => neighbours.forEach(other => void closeByHand(other.id)) }]
@@ -140,6 +148,9 @@ export function ViewMenu({ view }: { view: AppView }) {
         {places.length > 0 && <MenuHeading>{t('views.where')}</MenuHeading>}
         {places.map(entry)}
         {places.length > 0 && <Divider />}
+        {shows.length > 0 && <MenuHeading>{t('views.choose.shows')}</MenuHeading>}
+        {shows.map(entry)}
+        {shows.length > 0 && <Divider />}
         {ofChat.map(entry)}
         {ofChat.length > 0 && <Divider />}
         {actions.map(entry)}

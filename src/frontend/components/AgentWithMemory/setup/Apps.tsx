@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
-import { openInWindow } from '@/frontend/appViews/windows';
+import { openInWindow } from '@/frontend/appViews/windowPlace';
 import { appNamed, isInTrouble, nameOfApp, stateOf, type AppConfig } from '@/frontend/components/mcp/page/appFacts';
 import { useApps } from '@/frontend/components/mcp/page/useApps';
 import { useWhyBroken } from '@/frontend/components/mcp/page/useWhyBroken';

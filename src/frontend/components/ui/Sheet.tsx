@@ -24,6 +24,8 @@ export interface SheetProps {
   action?: React.ReactNode;
   /** The content brings its own room to the edges, like a page in a frame. */
   isFilled?: boolean;
+  /** `md`: room for two columns. `lg`: and for a third one beside them. */
+  width?: 'sm' | 'md' | 'lg';
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -56,7 +58,9 @@ export function SheetFooter({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function Sheet({ open, title, side = 'right', action, isFilled, onClose, children }: SheetProps) {
+const WIDTHS = { sm: 480, md: 900, lg: 1200 };
+
+export default function Sheet({ open, title, side = 'right', action, isFilled, width = 'sm', onClose, children }: SheetProps) {
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const { t } = useI18n();
@@ -93,7 +97,7 @@ export default function Sheet({ open, title, side = 'right', action, isFilled, o
       }}
       sx={{
         '& .MuiDrawer-paper': {
-          width: phone ? '100%' : 'min(480px, 100%)',
+          width: phone ? '100%' : `min(${WIDTHS[width]}px, 100%)`,
           height: '100%',
         },
       }}
