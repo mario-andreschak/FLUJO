@@ -85,7 +85,10 @@ export function endedWords({ lastError, recovery, source }: Ended, { t, locale }
   const rest = sayRest(lastError?.code, t);
   if (rest) return words(rest);
   if (source === 'meeting' && lastError) return words(t('chat.card.error.meeting'), t('chat.meeting.openHelp'), t('chat.list.notDone'), false);
-  if (recovery?.classification === 'interrupted') return words(t('chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
+  if (recovery?.classification === 'interrupted') {
+    const isAgain = recovery.failure?.category === 'interrupted_again_and_again';
+    return words(t(isAgain ? 'chat.card.wasClosedAgainAndAgain' : 'chat.card.wasClosed'), undefined, t('chat.list.stoppedWithFlujo'));
+  }
   if (!lastError) return undefined;
   if (isProblemCode(lastError.code)) {
     const said = words(t(`problem.${lastError.code}`), undefined, t('chat.list.notDone'));

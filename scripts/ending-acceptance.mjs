@@ -216,13 +216,17 @@ class Flujo {
     this.log = path.join(this.sandbox, 'logs', `${this.turn}.log`);
     const { file, args } = hostLaunch({ form: values.form, appRoot: path.resolve(values.app), port: this.port });
     this.group = inOwnTerminal({ file, args, cwd: path.resolve(values.app), env: this.env, log: this.log });
-    await waitFor(async () => (await this.request('/api/init', { timeoutMs: READY_MS }).catch(() => ({}))).status === 200, { deadlineMs: READY_MS, message: `${this.name} did not start.` })
-      .catch(async (error) => { throw new Error(`${error.message}\n${await readFile(this.log, 'utf8')}`); });
-    await this.findPrograms();
+    await this.answers();
     if (this.turn === 1) {
       await this.ask('/api/model', post({ id: 'stand-in', name: 'stand-in', provider: 'openai', adapter: 'openai', ApiKey: KEY, baseUrl: this.ai.url }));
       await this.ask('/api/flow', post(AGENT));
     }
+  }
+
+  async answers() {
+    await waitFor(async () => (await this.request('/api/init', { timeoutMs: READY_MS }).catch(() => ({}))).status === 200, { deadlineMs: READY_MS, message: `${this.name} did not start.` })
+      .catch(async (error) => { throw new Error(`${error.message}\n${await readFile(this.log, 'utf8')}`); });
+    await this.findPrograms();
   }
 
   /** The server, the launcher that started it, and the keeper that started that one. */
@@ -329,9 +333,13 @@ class Flujo {
 const ifStillThere = async (press) => { try { await press(); } catch (error) { if (error.code !== 'ESRCH') throw error; } };
 const kill = (name) => async (flujo) => { process.kill(flujo.programs[name], 'SIGKILL'); };
 const CLOSE_WINDOW = (flujo) => onWindows ? inWindow(flujo.programs.server, 'close') : process.kill(-flujo.group, 'SIGHUP');
+const STAND_STILL = ({ programs: { server } }) => onWindows ? powershell(`
+$ErrorActionPreference = 'Stop'
+Add-Type -Namespace Flujo -Name Halt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);'
+if ([Flujo.Halt]::NtSuspendProcess((Get-Process -Id ${server}).Handle)) { throw 'Windows did not halt it.' }`) : process.kill(server, 'SIGSTOP');
 const CTRL_C = (flujo) => onWindows ? inWindow(flujo.programs.server, 'ctrl-c') : process.kill(-flujo.group, 'SIGINT');
 
-/** `saves`: FLUJO gets the time to save what is not saved yet. `next`: what the next start still has to end. */
+/** `saves`: FLUJO gets the time to save what is not saved yet. `isBackByItself`: what started the server stays and starts another one. */
 const ENDINGS = [
   { name: 'Ctrl+C', end: CTRL_C, withinMs: 30_000, saves: true, says: true },
   { name: 'Ctrl+C twice', end: async (flujo) => { await CTRL_C(flujo); await delay(200); await ifStillThere(() => CTRL_C(flujo)); }, withinMs: 30_000, saves: true, says: true },
@@ -341,6 +349,7 @@ const ENDINGS = [
   { name: 'launcher killed', end: kill('launcher'), withinMs: NOTHING_LEFT_AFTER_MS },
   { name: 'keeper killed', end: kill('keeper'), withinMs: NOTHING_LEFT_AFTER_MS, needs: 'keeper' },
   { name: 'all of it killed at once', end: (flujo) => { for (const name of ['keeper', 'launcher', 'server']) if (flujo.programs[name]) process.kill(flujo.programs[name], 'SIGKILL'); }, withinMs: NOTHING_LEFT_AFTER_MS },
+  { name: 'server stands still', end: STAND_STILL, withinMs: 4 * 60_000, isBackByItself: true },
 ];
 
 async function main() {
@@ -352,28 +361,33 @@ async function main() {
   try {
     for (const one of flujos) { await one.prepare(); await one.start(); }
     const endings = ENDINGS.filter(({ name, needs }) => (!values.only || values.only.split(',').includes(name)) && (!needs || flujo.programs[needs]));
-    for (const { name, end, withinMs, saves, says } of endings) {
+    for (const { name, end, withinMs, saves, says, isBackByItself } of endings) {
       try {
         for (const one of flujos) await one.work();
-        const before = { chat: flujo.chat, label: flujo.label, command: flujo.command, asked: ai.of(flujo.command).length, programs: { ...flujo.programs }, listed: flujo.listed, log: flujo.log };
+        const { server, command, second } = flujo.programs;
+        const programs = isBackByItself ? { server, command, second } : { ...flujo.programs };
+        const before = { chat: flujo.chat, label: flujo.label, command: flujo.command, asked: ai.of(flujo.command).length, programs, listed: flujo.listed, log: flujo.log };
         // What is saved by itself every few seconds is on the disk before an end that leaves no time.
         if (!saves) await delay(3_000);
         await end(flujo);
         const began = Date.now();
-        while (flujo.running().length && Date.now() - began < withinMs) await delay(100);
-        const left = await flujo.left();
+        while (flujo.running(programs).length && Date.now() - began < withinMs) await delay(100);
+        const left = await flujo.left(programs);
         const seconds = ((Date.now() - began) / 1_000).toFixed(1);
         // Counted before the next start: there the chat goes on by itself and asks its AI again.
         const asked = ai.of(before.command).length;
-        await flujo.start();
+        await (isBackByItself ? flujo.answers() : flujo.start());
         assert.deepEqual(await flujo.left(before.programs, before.listed), [], 'These go on even after the next start.');
         assert.equal(asked, before.asked, 'The AI was asked once more while FLUJO closed.');
         await flujo.remembers(before);
         await waitFor(async () => ai.of(before.command).slice(asked).some(({ results }) => results.length > 0), { deadlineMs: READY_MS, message: 'The chat does not go on after the next start.' });
         const terminal = await readFile(before.log, 'utf8');
         if (says) assert.ok(terminal.indexOf(terminalText('closing')) < terminal.indexOf(terminalText('closed')) && terminal.includes(terminalText('closing')), `The terminal says: ${terminal}`);
-        assert.deepEqual(neighbour.running(), Object.keys(neighbour.programs), 'The other FLUJO has to work on.');
-        if (saves || left.some((program) => !['command', 'second'].includes(program))) assert.deepEqual(left, [], `These went on for more than ${withinMs / 1_000} s.`);
+        if (isBackByItself) assert.ok(terminal.includes(terminalText('stoodStill')), `The terminal says: ${terminal}`);
+        // A call that takes minutes goes back to its AI, and this AI then ends the chat with its command.
+        const worksOn = ({ server, launcher, ...work }) => ({ server, launcher, ...(!isBackByItself && work) });
+        assert.deepEqual(neighbour.running(worksOn(neighbour.programs)), Object.keys(worksOn(neighbour.programs)), 'The other FLUJO has to work on.');
+        if (saves || isBackByItself || left.some((program) => !['command', 'second'].includes(program))) assert.deepEqual(left, [], `These went on for more than ${withinMs / 1_000} s.`);
         console.log(`ok - ${name}: ${left.length ? `${left.join(' and ')} ended with the next start` : `nothing left after ${seconds} s`}`);
       } catch (error) {
         failures.push(name);

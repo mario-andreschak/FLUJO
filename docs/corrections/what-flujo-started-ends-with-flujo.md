@@ -18,4 +18,4 @@ Enforced by:
 - `__tests__/process/ownPrograms.test.ts` (the next start ends what a killed FLUJO left, and leaves another FLUJO alone)
 - `__tests__/mcp/toolBrowser.test.ts` (the download of the browser ends with FLUJO)
 - `scripts/smoke-mcp-subscriptions.mjs` (the built FLUJO is closed during that download)
-- `scripts/ending-acceptance.mjs` (the built FLUJO with a chat at work: window closed, Ctrl+C, every part of it killed)
+- `scripts/ending-acceptance.mjs` (the built FLUJO with a chat at work: window closed, Ctrl+C, every part of it killed, and one that stands still)
