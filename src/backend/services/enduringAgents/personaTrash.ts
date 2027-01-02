@@ -1,6 +1,6 @@
 import { openPersonaWork } from '@/backend/execution/flow/openPersonaWork';
 import { getSchedulerService } from '@/backend/services/scheduler';
-import { putInTrash, type TrashEntry } from '@/backend/services/trash';
+import { moveToTrash, type TrashEntry } from '@/backend/services/trash';
 import { EnduringAgentIdSchema, type Persona } from '@/shared/types/enduringAgent';
 import { agentsWithMemoryOf } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
@@ -44,15 +44,16 @@ export async function movePersonaToTrash(personaId: string): Promise<TrashEntry>
     await quiescePersonaForDeletionWithinRuntimeLock(personaId, lock);
     const keptOff = persona.lifecycleState === 'disabled' || persona.lifecycleState === 'sleeping';
     const automations = (await scheduler.listConfigs()).filter((execution) => execution.enabled && agentsWithMemoryOf(execution).includes(personaId)).length;
-    const entry = await putInTrash<Persona>({
+    return moveToTrash<Persona, TrashEntry>({
       kind: 'persona',
       itemId: personaId,
       label: persona.name,
       counts: { automations, ...(stoppedChats ? { stoppedChats } : {}) },
       payload: keptOff ? persona : { ...persona, lifecycleState: 'idle' },
+    }, async (entry) => {
+      await deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, personaId);
+      return entry;
     });
-    await deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, personaId);
-    return entry;
   });
   await scheduler.reconcile().catch(error => log.warn(`The automations of the deleted agent ${personaId} could not be told at once that they rest:`, error));
   return moved;

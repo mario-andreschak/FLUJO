@@ -25,7 +25,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
 import { isTransientFileError } from '@/utils/transientFileRetry';
-import { discardTrashItem, putInTrash, type PlaceFor } from '@/backend/services/trash';
+import { discardTrashItem, moveToTrash, type PlaceFor } from '@/backend/services/trash';
 import { forgetMachineChanges, itemChangedBy, noteItemSave } from '@/backend/services/fleet/machineChanges';
 import {
   generatedFlowName,
@@ -610,16 +610,17 @@ export class FlowService { // Add export keyword here
       await beforeChange?.();
       const flow = await this.getFlow(flowId);
       if (!flow) return null;
-      const trash = await putInTrash({ kind: 'flow', itemId: flowId, label: flow.name || flowId, payload: flow, parentId });
-      let deleted: FlowServiceResponse | undefined;
-      try {
-        deleted = await this.deleteFlowWithinMutation(flowId, { keepVersions: true });
-      } finally {
-        if (!deleted?.success) await discardTrashItem(trash.id);
-      }
-      if (!deleted.success) throw RefusedError.of(deleted, 'Failed to delete flow.');
-      await setVersionsAside(trash).catch(error => log.warn(`The earlier versions of agent ${flowId} stay under its id`, error));
-      return { trashId: trash.id, flow };
+      return moveToTrash({ kind: 'flow', itemId: flowId, label: flow.name || flowId, payload: flow, parentId }, async (trash) => {
+        let deleted: FlowServiceResponse | undefined;
+        try {
+          deleted = await this.deleteFlowWithinMutation(flowId, { keepVersions: true });
+        } finally {
+          if (!deleted?.success) await discardTrashItem(trash.id);
+        }
+        if (!deleted.success) throw RefusedError.of(deleted, 'Failed to delete flow.');
+        await setVersionsAside(trash).catch(error => log.warn(`The earlier versions of agent ${flowId} stay under its id`, error));
+        return { trashId: trash.id, flow };
+      });
     }));
   }
 

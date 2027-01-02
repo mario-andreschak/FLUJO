@@ -16,7 +16,7 @@ import {
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import type { PutBack, Replaced } from '@/backend/services/missing/replaced';
-import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import { discardTrashItem, moveToTrash, putInTrash } from '@/backend/services/trash';
 import { deletedSummary, firstNames } from '@/backend/services/trash/deletedSummary';
 import type { Flow } from '@/shared/types/flow';
 import type { DeletedSummary } from '@/shared/types/trash';
@@ -321,28 +321,28 @@ async function moveServerToTrash(
   const serverName = config.name;
   const deleted = deletedSummary((flow) => boundSteps(flow, serverName) > 0, usage ? needingAnotherApp(usage) : []);
   const without = usage ? goingOnWithout(usage) : [];
-  let trash = await putInTrash({
-    kind: 'mcp-server', itemId: serverName, label: await shownNameOf(serverName, config), payload: config, parentId: trashParentId,
+  const entryOf = async (app: MCPServerConfig) => ({
+    kind: 'mcp-server', itemId: app.name, label: await shownNameOf(app.name, app), payload: app, parentId: trashParentId,
   });
-  const before = editor ? await loadSharedItem('mcp-server', serverName) : null;
-  const result = await removeServerConfig(serverName, askedAt, beforeChange);
-  if (!result.success) {
-    await discardTrashItem(trash.id);
-    if (result.code === 'app-gone') return { status: 'not-found' };
-    return { status: 'refused', ...refusalOf(result, 'Failed to delete the app.') };
-  }
-  const removed = result.data && typeof result.data === 'object' && 'name' in result.data
-    ? (result.data as MCPServerConfig)
-    : config;
-  if (JSON.stringify(removed) !== JSON.stringify(config)) {
-    const updatedTrash = await putInTrash({
-      kind: 'mcp-server', itemId: removed.name, label: await shownNameOf(removed.name, removed), payload: removed, parentId: trashParentId,
-    });
-    await discardTrashItem(trash.id);
-    trash = updatedTrash;
-  }
-  await recordChange(editor, { kind: 'mcp-server', itemId: removed.name, action: 'deleted', before, after: null });
-  return { status: 'deleted', deleted: { ...deleted, trashId: trash.id, ...(without.length ? { goOnWithout: firstNames(without) } : {}) } };
+  return moveToTrash(await entryOf(config), async ({ id }): Promise<McpServerDeleteOutcome> => {
+    const before = editor ? await loadSharedItem('mcp-server', serverName) : null;
+    const result = await removeServerConfig(serverName, askedAt, beforeChange);
+    if (!result.success) {
+      await discardTrashItem(id);
+      if (result.code === 'app-gone') return { status: 'not-found' };
+      return { status: 'refused', ...refusalOf(result, 'Failed to delete the app.') };
+    }
+    const removed = result.data && typeof result.data === 'object' && 'name' in result.data
+      ? (result.data as MCPServerConfig)
+      : config;
+    let trashId = id;
+    if (JSON.stringify(removed) !== JSON.stringify(config)) {
+      trashId = (await putInTrash(await entryOf(removed))).id;
+      await discardTrashItem(id);
+    }
+    await recordChange(editor, { kind: 'mcp-server', itemId: removed.name, action: 'deleted', before, after: null });
+    return { status: 'deleted', deleted: { ...deleted, trashId, ...(without.length ? { goOnWithout: firstNames(without) } : {}) } };
+  });
 }
 
 /**

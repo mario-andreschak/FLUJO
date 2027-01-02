@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { flowService } from '@/backend/services/flow';
 import { resolveCompletionAdapterRoute } from '@/backend/services/model/adapters/completionRoute';
-import { putInTrash } from '@/backend/services/trash';
+import { moveToTrash } from '@/backend/services/trash';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 import {
   HarnessInputSchema, normalizeHarnessTask, type HarnessExampleEvidence, type HarnessProbe, type HarnessRun, type HarnessRunView,
@@ -146,9 +146,14 @@ export async function deleteHarnessRun(id: string) {
 export async function putHarnessRunInTrash(id: string): Promise<TrashEntry | undefined> {
   await stopHarnessDriver(id);
   const run = await loadHarnessRun(id).catch(() => undefined);
-  const entry = run ? await putInTrash({ kind: 'harness-run', itemId: id, label: run.input.name, ownerId: run.profileId, payload: run }) : undefined;
-  await deleteHarnessRun(id);
-  return entry;
+  if (!run) {
+    await deleteHarnessRun(id);
+    return undefined;
+  }
+  return moveToTrash({ kind: 'harness-run', itemId: id, label: run.input.name, ownerId: run.profileId, payload: run }, async (entry) => {
+    await deleteHarnessRun(id);
+    return entry;
+  });
 }
 
 /** A test that was at work goes on. */

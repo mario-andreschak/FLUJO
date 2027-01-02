@@ -41,7 +41,7 @@ const PLACES: Readonly<Record<string, readonly string[]>> = {
     'services/newVersions/fetchBeside.ts', 'services/spotlight/index.ts', 'services/trash/index.ts',
   ],
 };
-const SAVES = /\b(save[A-Z]\w*Item\w*|save(Item|Config|File|Record)|writeFile\w*|inItemTurn|appendFile\w*|writeFleetFile|putInTrash)\b/;
+const SAVES = /\b(save[A-Z]\w*Item\w*|save(Item|Config|File|Record)|writeFile\w*|inItemTurn|appendFile\w*|writeFleetFile|putInTrash|moveToTrash)\b/;
 const SPEAKS_OF_APPS = /serverName|[mM]cpServer|boundServer|appRefs|\bservers\b|'mcp-server'|\bapp: string|appNames|renameApp|ItemKind|HistoryKind/;
 
 it('has every place that saves something about an app in the list above', () => {
