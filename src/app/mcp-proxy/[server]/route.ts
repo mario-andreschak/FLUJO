@@ -14,8 +14,8 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
  * the v1 server below. Forwarding lives in `proxyForward.ts` so it stays
  * transport-agnostic and testable.
  *
- * Posture (single-user/localhost): a localhost guard blocks the DNS-rebinding
- * vector; no bearer token in v1 (see the design plan / future security pass).
+ * A localhost guard blocks the DNS-rebinding vector. Where people sign in, a
+ * program shows the API token of a person and works with the rights of that person.
  */
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
@@ -26,6 +26,7 @@ import {
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import {
+  isFlujoItself,
   isServerExposed,
   isLocalRequest,
   proxyListTools,
@@ -53,6 +54,7 @@ import { MCP_APPS_EXTENSION_ID } from '@/backend/services/mcp/appsProtocol';
 import { untilAnswered } from '@/backend/services/mcp/answerEnd';
 import { holdServers } from '@/backend/services/mcp/mcpLeasePool';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { mayChangeFlujo, TOKEN_ONLY_USES } from '@/backend/services/accounts/tokenRights';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { handleKeptAppCallRequest } from '@/backend/services/fleet/keptAppCalls';
 
@@ -153,6 +155,7 @@ async function handle(request: Request, serverName: string): Promise<Response> {
   if (!(await isServerExposed(serverName, principal ? { linkedMachine: principal.scopes } : {}))) {
     return jsonError(404, `MCP server '${serverName}' is not found or not exposed.`);
   }
+  if (!mayChangeFlujo() && await isFlujoItself(serverName)) return Response.json(TOKEN_ONLY_USES, { status: 403 });
 
   // A connected client's request keeps the server from closing for being idle.
   return untilAnswered(() => forward(request, serverName), holdServers([serverName], 'mcp-proxy'));

@@ -4,12 +4,13 @@ import { useCallback } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { summarizeTokenMeter } from '@/shared/utils/tokenUsage';
+import type { Conversation } from '@/shared/types/conversation';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 import type { ChatWord } from '../../store';
 import { useChatStore } from '../../store/react';
-import { useCostWords } from '../Cost';
+import { useCostWords, useMoneyWords } from '../Cost';
 import { ownStepName } from '@/utils/shared/stepNames';
-import { Card, Fold, LongList, Quiet, Section, Waiting, type MarkState } from '../pieces';
+import { Card, LongList, Quiet, Section, Waiting, type MarkState } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
 import { useChangesOf, useLiveCopy } from '../useServerCopy';
@@ -48,6 +49,43 @@ function Answerer({ chatId }: { chatId: string }) {
   );
 }
 
+function UsedBySteps({ byNode, requests }: { byNode: NonNullable<NonNullable<Conversation['usage']>['byNode']>; requests: readonly ModelTurnIndexEntry[] }) {
+  const { t, formatNumber } = useI18n();
+  const money = useMoneyWords();
+  const nameOf = new Map(requests.map(({ node }) => [node.nodeId, ownStepName(node.nodeName)]));
+  const steps = Object.entries(byNode);
+  const hasCost = steps.some(([, { costUsd }]) => costUsd);
+  return (
+    <div className={styles.steps}>
+      <table aria-label={t('chat.details.ai.usedByStep')}>
+        <thead>
+          <tr>
+            <th scope="col">{t('chat.details.ai.step')}</th>
+            <th scope="col">{t('chat.details.ai.in')}</th>
+            <th scope="col">{t('chat.details.ai.out')}</th>
+            <th scope="col">{t('chat.details.ai.fromMemory')}</th>
+            {hasCost && <th scope="col">{t('chat.details.ai.money')}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {steps.map(([nodeId, used]) => {
+            const { freshPromptTokens, completionTokens, cacheReadTokens } = summarizeTokenMeter(used);
+            return (
+              <tr key={nodeId}>
+                <th scope="row">{nameOf.get(nodeId) ?? t('chat.details.steps.work')}</th>
+                <td>{formatNumber(freshPromptTokens)}</td>
+                <td>{formatNumber(completionTokens)}</td>
+                <td>{formatNumber(cacheReadTokens)}</td>
+                {hasCost && <td>{used.costUsd ? money(used.costUsd) : null}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Usage({ chatId, requests }: { chatId: string; requests: readonly ModelTurnIndexEntry[] }) {
   const { t, formatNumber } = useI18n();
   const costWords = useCostWords();
@@ -68,8 +106,6 @@ function Usage({ chatId, requests }: { chatId: string; requests: readonly ModelT
         })
       : t('chat.details.ai.contextOnly', { used: formatNumber(inContext) })),
   ].filter(fact => typeof fact === 'string');
-  const nameOf = new Map(requests.map(({ node }) => [node.nodeId, ownStepName(node.nodeName)]));
-  const steps = Object.entries(usage?.byNode ?? {});
   return (
     <Section title={t('chat.details.ai.used')}>
       <Waiting copy={copy} />
@@ -80,18 +116,7 @@ function Usage({ chatId, requests }: { chatId: string; requests: readonly ModelT
           <div style={{ width: `${Math.min(100, 100 * inContext / room)}%` }} />
         </div>
       )}
-      {steps.length > 1 && (
-        <Fold title={t('chat.details.ai.usedByStep')}>
-          <LongList
-            items={steps}
-            render={([nodeId, used]) => (
-              <li key={nodeId} className={styles.fact}>
-                {[nameOf.get(nodeId) ?? t('chat.details.steps.work'), costWords(used)].filter(Boolean).join(': ')}
-              </li>
-            )}
-          />
-        </Fold>
-      )}
+      {usage?.byNode && Object.keys(usage.byNode).length > 1 && <UsedBySteps byNode={usage.byNode} requests={requests} />}
     </Section>
   );
 }

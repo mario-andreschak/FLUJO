@@ -1,4 +1,4 @@
-import { appCalled, type MCPServerConfig } from '@/shared/types/mcp';
+import { appCalled, type MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { machineOfAppRelayUrl } from '@/shared/fleetModels';
 import { HOST_ACCESS_REQUIRED } from '@/shared/types/accountRules';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';

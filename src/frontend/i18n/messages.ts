@@ -20,6 +20,7 @@ import { flujoToolMessageRows } from './catalogs/flujoTools';
 import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatCardMessageRows } from './catalogs/chatCards';
 import { chatDetailsMessageRows } from './catalogs/chatDetails';
+import { viewsMessageRows } from './catalogs/views';
 import { filesMessageRows } from './catalogs/files';
 import { chatListMessageRows } from './catalogs/chatList';
 import { chatMeetingMessageRows } from './catalogs/chatMeeting';
@@ -48,6 +49,7 @@ import { agentStepMessageRows } from './catalogs/agentStep';
 import { setupMessageRows } from './catalogs/setup';
 import { agentEditMessageRows } from './catalogs/agentEdit';
 import { agentsMessageRows } from './catalogs/agents';
+import { allAgentsMessageRows } from './catalogs/allAgents';
 import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
@@ -104,19 +106,6 @@ export const messageRows = {
   'shell.workspaceNotFound.unnamed': ['The workspace in this link was not found.', 'No se encontró el espacio de trabajo de este enlace.', 'Der Arbeitsbereich aus diesem Link wurde nicht gefunden.', 'L’espace de travail de ce lien est introuvable.', 'Lo spazio di lavoro di questo link non è stato trovato.', 'O espaço de trabalho deste link não foi encontrado.', '未找到此链接中的工作区。'],
   'shell.workspaceNotFound.open': ['Open “{name}”', 'Abrir «{name}»', '„{name}“ öffnen', 'Ouvrir « {name} »', 'Apri “{name}”', 'Abrir “{name}”', '打开“{name}”'],
   'nav.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
-  'nav.quickActions': ['Quick actions', 'Acciones rápidas', 'Schnellaktionen', 'Actions rapides', 'Azioni rapide', 'Ações rápidas', '快捷操作'],
-  'nav.quickActions.newChat': ['New chat', 'Nuevo chat', 'Neuer Chat', 'Nouveau chat', 'Nuova chat', 'Novo chat', '新聊天'],
-  'nav.quickActions.mcpApp': ['App', 'App', 'App', 'App', 'App', 'App', '应用'],
-  'nav.quickActions.mcpAppSummary': ['Views of your starred apps', 'Vistas de tus apps favoritas', 'Ansichten deiner Lieblings-Apps', 'Vues de vos apps favorites', 'Viste delle tue app preferite', 'Visualizações dos seus apps favoritos', '已加星标应用的视图'],
-  'nav.quickActions.backAria': ['Back to quick actions', 'Volver a las acciones rápidas', 'Zurück zu den Schnellaktionen', 'Retour aux actions rapides', 'Torna alle azioni rapide', 'Voltar às ações rápidas', '返回快捷操作'],
-  'nav.quickActions.loading': ['Looking for your apps…', 'Buscando tus apps…', 'Deine Apps werden gesucht…', 'Recherche de vos apps…', 'Ricerca delle tue app…', 'Procurando seus apps…', '正在查找你的应用…'],
-  'nav.quickActions.refresh': ['Refresh apps', 'Actualizar apps', 'Apps aktualisieren', 'Actualiser les apps', 'Aggiorna app', 'Atualizar apps', '刷新应用'],
-  'nav.quickActions.empty': ['No starred apps yet', 'Todavía no hay apps favoritas', 'Noch keine Lieblings-Apps', 'Pas encore d’app favorite', 'Ancora nessuna app preferita', 'Ainda não há apps favoritos', '还没有加星标的应用'],
-  'nav.quickActions.emptyHelp': ['Star an app that has views of its own. Then you open it from here.', 'Marca como favorita una app que tenga vistas propias. Luego la abres desde aquí.', 'Markiere eine App mit eigenen Ansichten als Favorit. Dann öffnest du sie von hier aus.', 'Mettez en favori une app qui a ses propres vues. Vous l’ouvrirez ensuite d’ici.', 'Segna come preferita un’app che ha viste proprie. Poi la apri da qui.', 'Marque como favorito um app que tenha visualizações próprias. Depois você o abre daqui.', '为带有自己视图的应用加星标，之后就可以从这里打开。'],
-  'nav.quickActions.serverUnavailable': ['{server} is unavailable', '{server} no está disponible', '{server} ist nicht verfügbar', '{server} est indisponible', '{server} non è disponibile', '{server} está indisponível', '{server} 不可用'],
-  'nav.quickActions.openApp': ['Open {app}', 'Abrir {app}', '{app} öffnen', 'Ouvrir {app}', 'Apri {app}', 'Abrir {app}', '打开 {app}'],
-  'nav.quickActions.linkedTools': ['Tools of {app}', 'Herramientas de {app}', 'Werkzeuge von {app}', 'Outils de {app}', 'Strumenti di {app}', 'Ferramentas de {app}', '{app} 的工具'],
-  'nav.quickActions.openTool': ['Open the app for {tool}', 'Abrir la app para {tool}', 'App für {tool} öffnen', 'Ouvrir l’app pour {tool}', 'Apri l’app per {tool}', 'Abrir o app para {tool}', '打开 {tool} 的应用'],
   'language.title': ['Language', 'Idioma', 'Sprache', 'Langue', 'Lingua', 'Idioma', '语言'],
   'language.coming': ['FLUJO switches as soon as the words of this language have arrived.', 'FLUJO cambia en cuanto lleguen las palabras de este idioma.', 'FLUJO wechselt, sobald die Wörter dieser Sprache da sind.', 'FLUJO change dès que les mots de cette langue sont arrivés.', 'FLUJO cambia appena arrivano le parole di questa lingua.', 'O FLUJO muda assim que as palavras deste idioma chegarem.', '这种语言的文字一到，FLUJO 就会切换。'],
   'settings.title': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
@@ -161,6 +150,7 @@ export const messageRows = {
   ...chatBoxMessageRows,
   ...chatCardMessageRows,
   ...chatDetailsMessageRows,
+  ...viewsMessageRows,
   ...filesMessageRows,
   ...chatListMessageRows,
   ...chatMeetingMessageRows,
@@ -191,6 +181,7 @@ export const messageRows = {
   ...agentEditMessageRows,
   ...agentsMessageRows,
   ...agentPageMessageRows,
+  ...allAgentsMessageRows,
   ...agentMemoryMessageRows,
   ...agentSetupMessageRows,
   ...personasMessageRows,

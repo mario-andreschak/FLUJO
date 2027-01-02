@@ -4,7 +4,7 @@ import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
-import type { ChatGoal } from '@/shared/types/chatGoal';
+import type { ChatGoal, ChatGoalAction } from '@/shared/types/chatGoal';
 import type { OneAnswerer, ChangeAnswer, ChatFindAnswer } from '@/shared/types/chatPage';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { CreateMeetingParticipantInput, MeetingSummary } from '@/shared/types/meeting';
@@ -52,6 +52,8 @@ function opinionOf({ id, participantNames, status, activeParticipantCount, updat
   return { id, participantNames, state, at: updatedAt };
 }
 
+export type BranchHalf = 'head' | 'tail';
+
 /** What the talk asks the server for besides its messages. */
 export interface TalkApi {
   /** Without words: the messages of the person. */
@@ -66,8 +68,8 @@ export interface TalkApi {
   undoGoBack(chatId: string, operationId: string): Promise<readonly string[]>;
   /** Tries only `files` again after one of the two. */
   putFilesBack(chatId: string, operationId: string, files: readonly string[]): Promise<readonly string[]>;
-  /** A new chat with everything up to this message, and the message. Asked again with the same id it is one chat. */
-  branchChat(chatId: string, messageId: string, branchId: string): Promise<string>;
+  /** A new chat with this message, and what stands before it (`head`) or after it (`tail`). Asked again with the same id it is one chat. */
+  branchChat(chatId: string, messageId: string, branchId: string, half?: BranchHalf): Promise<string>;
   /** Another version of this chat with everything before this message: what the person sends there stands in its place. `again`: it is the same message. */
   correctMessage(chatId: string, messageId: string, versionId: string, again?: boolean): Promise<string>;
   /** Deletes one version of a chat. The others stay. */
@@ -81,10 +83,15 @@ export interface TalkApi {
   secondOpinions(chatId: string): Promise<SecondOpinion[]>;
   actOnSecondOpinion(id: string, action: OpinionAction): Promise<void>;
   goal(chatId: string): Promise<ChatGoal | null>;
+  actOnGoal(chatId: string, action: ChatGoalAction): Promise<void>;
   workflows(chatId: string): Promise<WorkflowRunView[]>;
   actOnWorkflow(chatId: string, runId: string, action: WorkflowAction): Promise<void>;
   teams(chatId: string): Promise<UltrateamView[]>;
   actOnTeam(teamId: string, action: UltrateamAction): Promise<void>;
+  /** How many helpers did not finish and can go on together. */
+  stuckHelpers(chatId: string): Promise<number>;
+  /** The helper this chat belongs to goes on, or `all` that did not finish. It answers when they are done, and is an error when one did not start. */
+  letHelpersGoOn(chatId: string, which: 'this' | 'all'): Promise<void>;
   /** How an agent with memory is. Nothing: it is not there any more. */
   stateOfAgent(agentId: string): Promise<AgentState | undefined>;
   /** Turns an agent on that was off, paused or got stuck. */
@@ -103,8 +110,8 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       (await chatService.revertToMessage(chatId, messageId, previewId, mode, operationId)).filesLeft,
     undoGoBack: async (chatId, operationId) => (await chatService.undoRevert(chatId, operationId)).filesLeft,
     putFilesBack: async (chatId, operationId, files) => (await chatService.putFilesBackAgain(chatId, operationId, files)).filesLeft,
-    branchChat: async (chatId, messageId, id) => (await ask<{ conversationId: string }>(
-      `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', id },
+    branchChat: async (chatId, messageId, id, half = 'head') => (await ask<{ conversationId: string }>(
+      `${chat(chatId)}/fork`, 'POST', { messageId, half, id },
     )).conversationId,
     correctMessage: async (chatId, messageId, id, again) => (await ask<{ conversationId: string }>(
       `${chat(chatId)}/fork`, 'POST', { messageId, corrects: true, id, again },
@@ -127,10 +134,16 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       .map(opinionOf),
     async actOnSecondOpinion(id, action) { await actionsOnOpinions[action](ask, meetingPath(id)); },
     goal: chatId => chatService.getChatGoal(chatId),
+    actOnGoal: async (chatId, action) => { await chatService.updateChatGoal(chatId, action); },
     workflows: chatId => workflowService.listRuns(chatId),
     actOnWorkflow: (chatId, runId, action) => workflowService.act(chatId, runId, action),
     teams: chatId => readChatTeams(chatId),
     actOnTeam: async (teamId, action) => { await actOnTeam(teamId, action); },
+    stuckHelpers: chatId => chatService.countStuckHelpers(chatId),
+    async letHelpersGoOn(chatId, which) {
+      const { failed } = await chatService.retrySubflowRecovery(chatId, which === 'all' ? 'deepest' : 'branch');
+      if (failed.length) throw new Error(failed.map(({ error }) => error).join('\n'));
+    },
     stateOfAgent: async agentId => (await personasService.list()).find(({ id }) => id === agentId)?.lifecycleState,
     async wakeAgent(agentId, state) {
       if (state === 'error') await personasService.recoverRuntime(agentId);

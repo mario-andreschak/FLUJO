@@ -1,6 +1,6 @@
-import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import McpAppFrame from '@/frontend/components/Chat/McpAppFrame';
+import React, { createRef } from 'react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import McpAppFrame, { type McpAppFrameHandle } from '@/frontend/components/Chat/McpAppFrame';
 import { TextDecoder, TextEncoder } from 'util';
 
 Object.assign(globalThis, { TextDecoder, TextEncoder });
@@ -11,8 +11,11 @@ interface BridgeFixture {
   close: jest.Mock;
   sendToolResult: jest.Mock;
   teardownResource: jest.Mock;
+  sendHostContextChange: jest.Mock;
+  hostContext: { locale?: string };
 }
 const mockBridges: BridgeFixture[] = [];
+const mockChosen = { locale: 'de' };
 const mockCallToolFromApp = jest.fn(async () => ({ success: true, data: { content: [] } }));
 const mockReadResourceFromApp = jest.fn(async (_server: string, uri: string) => ({
   success: true, data: { contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: '<p>Browser</p>' }] },
@@ -20,7 +23,7 @@ const mockReadResourceFromApp = jest.fn(async (_server: string, uri: string) => 
 
 jest.mock('@/frontend/contexts/I18nContext', () => {
   const t = (key: string) => key;
-  return { useI18n: () => ({ t }) };
+  return { useI18n: () => ({ t, locale: mockChosen.locale }) };
 });
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => ({ settings: {}, settingsHydrated: true }) }));
 jest.mock('@/frontend/services/mcp', () => ({
@@ -44,7 +47,11 @@ jest.mock('@modelcontextprotocol/ext-apps/app-bridge', () => ({
     connect = jest.fn(async () => undefined);
     getAppVersion = () => ({ name: 'browser', version: '1' });
     getAppCapabilities = () => ({ availableDisplayModes: ['inline', 'pip'] });
-    constructor() { mockBridges.push(this); }
+    hostContext: BridgeFixture['hostContext'];
+    constructor(_client: null, _host: unknown, _can: unknown, { hostContext }: Pick<BridgeFixture, 'hostContext'>) {
+      this.hostContext = hostContext;
+      mockBridges.push(this);
+    }
   },
   PostMessageTransport: class {},
   buildAllowAttribute: () => '',
@@ -67,54 +74,7 @@ beforeEach(() => {
 });
 afterEach(() => { global.fetch = originalFetch; });
 
-it('offers the full screen only where the App can use it', () => {
-  render(<McpAppFrame conversationId="accessible-frame" serverName="browser"
-    uri="ui://browser/owner-handshake" defaultExpanded toolOwnerScope="run:accessible" />);
-  expect(screen.getByRole('button', { name: 'chat.app.hide' })).toBeEnabled();
-  expect(screen.queryByRole('button', { name: 'chat.app.fullscreen' })).not.toBeInTheDocument();
-});
-
-describe('on a phone', () => {
-  const { matchMedia } = window;
-  beforeEach(() => {
-    window.matchMedia = (query) => ({ matches: query.includes('max-width'), media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
-  });
-  afterEach(() => { window.matchMedia = matchMedia; });
-
-  it('opens as a page with its name and one way out, also when the App never said that it can', () => {
-    const { container } = render(<McpAppFrame serverName="127-0-0-1" name="Shopping list" uri="ui://shopping/list" defaultExpanded />);
-    fireEvent.click(screen.getByRole('button', { name: 'chat.app.fullscreen' }));
-    expect(container.firstChild).toHaveStyle({ position: 'fixed', width: '100vw' });
-    expect(screen.getAllByRole('button').map(({ ariaLabel }) => ariaLabel)).toEqual(['chat.app.reload', 'common.close']);
-    expect(screen.getByRole('heading', { name: 'Shopping list' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
-    expect(container.firstChild).not.toHaveStyle({ position: 'fixed' });
-  });
-
-  it('keeps the keyboard and the screen reader while it covers the page, and gives them back', async () => {
-    const page = (isOpen: boolean) => (
-      <><button>Open it</button><div><McpAppFrame serverName="shop" name="Shopping list" uri="ui://shopping/list" defaultExpanded page={{ isOpen, onFold() {} }} /></div></>
-    );
-    const { rerender } = render(page(false));
-    const behind = screen.getByRole('button', { name: 'Open it' });
-    behind.focus();
-    rerender(page(true));
-    const view = screen.getByRole('dialog', { name: 'Shopping list' });
-    expect(view).toHaveFocus();
-    expect(behind).toHaveAttribute('inert');
-    expect(view.closest('[inert]')).toBeNull();
-    rerender(page(false));
-    await waitFor(() => expect(behind).toHaveFocus());
-    expect(document.querySelector('[inert]')).toBeNull();
-  });
-
-  it('goes with Escape', () => {
-    const { container } = render(<McpAppFrame serverName="browser" uri="ui://browser/owner-handshake" defaultExpanded />);
-    fireEvent.click(screen.getByRole('button', { name: 'chat.app.fullscreen' }));
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(container.firstChild).not.toHaveStyle({ position: 'fixed' });
-  });
-});
+const standing = { displayMode: 'pip', onAppMessage: () => true, onUpdateModelContext: () => true } as const;
 
 async function readyLatestProxy(container: HTMLElement, expectedBridgeCount: number) {
   await waitFor(() => expect(container.querySelector('iframe')?.src).toContain(sandboxOrigin));
@@ -128,9 +88,10 @@ async function readyLatestProxy(container: HTMLElement, expectedBridgeCount: num
   await waitFor(() => expect(mockBridges).toHaveLength(expectedBridgeCount));
 }
 
-it.each([false, true])('reloads the current resource after teardown without re-running its tool (docked=%s)', async (docked) => {
-  const { container, unmount } = render(<McpAppFrame docked={docked} defaultExpanded
-    serverName="browser" conversationId={`reload-${docked}`} uri={`ui://browser/reload-${docked}`}
+it('reloads the current resource after teardown without re-running its tool', async () => {
+  const frame = createRef<McpAppFrameHandle>();
+  const { container, unmount } = render(<McpAppFrame ref={frame} {...standing}
+    serverName="browser" conversationId="reload" uri="ui://browser/reload"
     toolName="browser_open" toolOwnerScope="run:reload" toolResultContent="original result" />);
   await readyLatestProxy(container, 1);
   const previous = mockBridges[0];
@@ -139,14 +100,13 @@ it.each([false, true])('reloads the current resource after teardown without re-r
   previous.teardownResource.mockImplementation(() => new Promise<void>(resolve => { finishTeardown = resolve; }));
   const readCount = mockReadResourceFromApp.mock.calls.length;
   const discoveryCount = (global.fetch as jest.Mock).mock.calls.length;
-  fireEvent.click(screen.getByRole('button', { name: 'chat.app.reload' }));
-  expect(screen.getByRole('button', { name: 'chat.app.reload' })).toBeDisabled();
+  act(() => frame.current!.reload());
   await waitFor(() => expect(previous.teardownResource).toHaveBeenCalledTimes(1));
   expect(mockReadResourceFromApp).toHaveBeenCalledTimes(readCount);
   await act(async () => { finishTeardown(); });
   await readyLatestProxy(container, 2);
   await act(async () => { previous.oninitialized?.(); mockBridges[1].oninitialized?.(); });
-  await waitFor(() => expect(screen.getByRole('button', { name: 'chat.app.reload' })).toBeEnabled());
+  await waitFor(() => expect(mockBridges[1].sendToolResult).toHaveBeenCalledTimes(1));
   expect(previous.close).toHaveBeenCalledTimes(1);
   expect(mockReadResourceFromApp).toHaveBeenCalledTimes(readCount + 1);
   expect(global.fetch).toHaveBeenCalledTimes(discoveryCount + 1);
@@ -156,15 +116,30 @@ it.each([false, true])('reloads the current resource after teardown without re-r
   unmount();
 });
 
+it('tells the View the language chosen in FLUJO, whatever the web browser speaks, and hears of another one', async () => {
+  const place = { ...standing, serverName: 'browser', conversationId: 'language', uri: 'ui://browser/language' };
+  const { container, rerender, unmount } = render(<McpAppFrame {...place} />);
+  await readyLatestProxy(container, 1);
+  const [view] = mockBridges;
+  expect(view.hostContext.locale).toBe('de');
+  await act(async () => view.oninitialized?.());
+  mockChosen.locale = 'fr';
+  rerender(<McpAppFrame {...place} onAppMessage={() => true} />);
+  await waitFor(() => expect(view.sendHostContextChange).toHaveBeenLastCalledWith(expect.objectContaining({ locale: 'fr' })));
+  expect(mockBridges).toHaveLength(1);
+  unmount();
+});
+
 it('does not recreate the View when it unmounts during reload teardown', async () => {
-  const { container, unmount } = render(<McpAppFrame docked serverName="browser"
+  const frame = createRef<McpAppFrameHandle>();
+  const { container, unmount } = render(<McpAppFrame ref={frame} {...standing} serverName="browser"
     conversationId="reload-unmount" uri="ui://browser/reload-unmount" />);
   await readyLatestProxy(container, 1);
   const previous = mockBridges[0];
   await act(async () => previous.oninitialized?.());
   let finishTeardown!: () => void;
   previous.teardownResource.mockImplementation(() => new Promise<void>(resolve => { finishTeardown = resolve; }));
-  fireEvent.click(screen.getByRole('button', { name: 'chat.app.reload' }));
+  act(() => frame.current!.reload());
   await waitFor(() => expect(previous.teardownResource).toHaveBeenCalledTimes(1));
   const reads = mockReadResourceFromApp.mock.calls.length;
   unmount();
@@ -175,7 +150,7 @@ it('does not recreate the View when it unmounts during reload teardown', async (
 
 it('rebinds same-tool owner changes during initialization and overlapping teardown to the latest run', async () => {
   const props = {
-    docked: true, conversationId: 'owner-handshake-conversation', serverName: 'browser',
+    ...standing, conversationId: 'owner-handshake-conversation', serverName: 'browser',
     uri: 'ui://browser/owner-handshake', toolName: 'browser_open',
     toolResultContent: 'bounded result preview',
   };
@@ -209,7 +184,7 @@ it('leads to the address in Settings when the address is the problem, and asks a
   jest.mocked(global.fetch).mockResolvedValueOnce({
     ok: false, status: 503, json: async () => ({ error: 'App views cannot be shown.', code: 'app-view-address' }),
   } as Response);
-  const frame = <McpAppFrame docked serverName="browser" conversationId="address" uri="ui://browser/address" />;
+  const frame = <McpAppFrame {...standing} serverName="browser" conversationId="address" uri="ui://browser/address" />;
   const first = render(frame);
   expect(await screen.findByRole('link', { name: 'chat.app.addressSettings' })).toHaveAttribute('href', '/settings?section=network');
   expect(screen.getByText('chat.app.addressHelp')).toBeInTheDocument();
@@ -221,7 +196,7 @@ it('leads to the address in Settings when the address is the problem, and asks a
 it('asks for the address again after the frame stayed silent', async () => {
   jest.useFakeTimers();
   try {
-    const frame = <McpAppFrame docked serverName="browser" conversationId="silent" uri="ui://browser/silent" />;
+    const frame = <McpAppFrame {...standing} serverName="browser" conversationId="silent" uri="ui://browser/silent" />;
     const first = render(frame);
     await waitFor(() => expect(first.container.querySelector('iframe')?.src).toContain(sandboxOrigin));
     await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });

@@ -36,6 +36,8 @@ export class PlayedAi {
   thinks = false;
   /** Set, the AI refuses the next question with this text. */
   refusesWith: string | undefined;
+  /** Set, every answer says that it used this many tokens. */
+  uses: { prompt_tokens: number; completion_tokens: number } | undefined;
   /** The questions it has got, with everything it was told. It names chats without being told here. */
   readonly told: string[] = [];
   private open: Asked[] = [];
@@ -75,7 +77,7 @@ export class PlayedAi {
     }
     this.told.push(text);
     const answer = (said: Said) => {
-      if (typeof said === 'string' || Array.isArray(said) || 'images' in said) speak(response, body.stream === true, said, this.told.length);
+      if (typeof said === 'string' || Array.isArray(said) || 'images' in said) speak(response, body.stream === true, said, this.told.length, this.uses);
       else response.writeHead(said.status ?? 400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: said.refusal } }));
     };
     if (this.refusesWith !== undefined) {
@@ -97,7 +99,7 @@ function write(response: ServerResponse, delta: unknown, finish: string | null =
   response.write(`data: ${JSON.stringify({ ...PLAYED, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
 }
 
-function speak(response: ServerResponse, streamed: boolean, said: string | Tools | PictureReply, turn: number): void {
+function speak(response: ServerResponse, streamed: boolean, said: string | Tools | PictureReply, turn: number, uses?: PlayedAi['uses']): void {
   const calls = Array.isArray(said) ? said.map(({ name, args }, index) => ({
     id: `call_${turn}_${index}`, index, type: 'function', function: { name, arguments: JSON.stringify(args) },
   })) : undefined;
@@ -111,14 +113,16 @@ function speak(response: ServerResponse, streamed: boolean, said: string | Tools
     ...(calls ? { tool_calls: calls } : {}),
     ...(images ? { images } : {}),
   };
+  const usage = uses && { ...uses, total_tokens: uses.prompt_tokens + uses.completion_tokens };
   const reason = calls ? 'tool_calls' : 'stop';
   if (!streamed) {
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify({ ...PLAYED, object: 'chat.completion', choices: [{ index: 0, finish_reason: reason, message }] }));
+    response.end(JSON.stringify({ ...PLAYED, object: 'chat.completion', choices: [{ index: 0, finish_reason: reason, message }], usage }));
     return;
   }
   write(response, message);
   write(response, {}, reason);
+  if (usage) response.write(`data: ${JSON.stringify({ ...PLAYED, object: 'chat.completion.chunk', choices: [], usage })}\n\n`);
   response.end('data: [DONE]\n\n');
 }
 
@@ -167,6 +171,11 @@ async function answerRequest(incoming: IncomingMessage, outgoing: ServerResponse
     signal: gone.signal,
     ...(hasBody ? { body: Readable.toWeb(incoming) as ReadableStream, duplex: 'half' as const } : {}),
   }), { params: Promise.resolve(route.params) });
+  const pageHasLeft = outgoing.destroyed || outgoing.closed;
+  if (pageHasLeft) {
+    await answer.body?.cancel();
+    return;
+  }
   outgoing.writeHead(answer.status, { ...Object.fromEntries(answer.headers), Connection: 'close' });
   outgoing.flushHeaders();
   if (answer.body) await pipeline(Readable.fromWeb(answer.body as never), outgoing);

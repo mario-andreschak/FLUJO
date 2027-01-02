@@ -1,10 +1,8 @@
 import { assertUnlocked } from '@/utils/encryption/lockGate';
-import { exposeExecutionConversationInList, isExecutionProtectedState } from '@/backend/execution/extensions';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server'; // Import NextRequest
 import { promises as fs } from 'fs';
 import path from 'path';
-import { readPlainFile } from '@/utils/readPlainFile';
 import { createLogger } from '@/utils/logger';
 import { SharedState } from '@/backend/execution/flow/types';
 import { Flow } from '@/shared/types/flow';
@@ -13,36 +11,23 @@ import {
   conversationStateFile,
   conversationStateFiles,
   loadConversationFile,
-  loadConversationFileMetadata,
   saveConversationFile,
 } from '@/backend/execution/flow/conversationFiles';
-import { workspaceCacheKey } from '@/utils/workspace';
-import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
-import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { makeRoomFor } from '@/backend/execution/flow/conversationTrash';
+import { openWholeConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { conversationNow, openChats } from '@/backend/execution/flow/conversationList';
 import { chatsWithText, personaNamesOf } from '@/backend/execution/flow/conversationSearch';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
+import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { getQuickChatModelId, isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { collectPinnedConversationIds } from '@/utils/shared/conversationPins';
-import { hasRunHere } from '@/backend/execution/flow/runsHere';
-import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
-import { pausedUntil, shownStatus } from '@/backend/execution/flow/pendingInputs';
-import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import {
-  conversationSidebarTitle,
-  persistConversationSummary,
-  persistConversationSummaryStrict,
-  withSummaryMessages,
-} from '@/backend/execution/flow/conversationSummaryStore';
+import { persistConversationSummary, persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import { flowService } from '@/backend/services/flow';
 import {
   getPersona,
@@ -59,23 +44,6 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 import { refusal, refusalOf } from '@/shared/refusal';
 
 const log = createLogger('app/v1/chat/conversations/route');
-
-// Parsed-summary cache for the list GET, keyed by workspace + file name. The sidebar now
-// polls this endpoint every few seconds, and conversation files carry the FULL
-// message history — re-reading and JSON.parsing every file on every poll is
-// O(total bytes on disk). The summary only needs six small fields, so cache it
-// per file and invalidate on the admitted file identity and exact nanosecond
-// timestamps, including equal-size/equal-mtime replacements. Conversation ids/file
-// names are only unique within a workspace; a process-wide filename-only cache
-// can otherwise return one workspace's title/status/flow metadata in another.
-type CachedOverview = ConversationOverview & { personaOwned?: true };
-const listSummaryCache = new Map<string, {
-  snapshotIdentity: string;
-  item: CachedOverview;
-}>();
-
-const listSummaryCachePrefix = () => workspaceCacheKey('conversation-list-summary');
-const listSummaryCacheKey = (file: string) => workspaceCacheKey('conversation-list-summary', file);
 
 const ORIGIN_SEARCH_TERMS: Record<string, string> = {
   chat: 'chat user interactive',
@@ -227,256 +195,51 @@ async function GET_handler(request: NextRequest) {
     pageLimit = parsed;
   }
 
-  const conversationsDir = conversationStateFiles();
-  log.debug('Conversations directory path', { requestId, path: conversationsDir });
-
   try {
     if (presenceOnly) {
       return NextResponse.json({ count: [...(await openChats(personaControlAllowed)).ids()].length });
     }
 
-    if (paged || contentSearch) {
-      const chats = await openChats(personaControlAllowed);
-      const query = contentSearch ? '' : rawSearch.toLocaleLowerCase();
-      const flowNames = query
-        ? new Map((await flowService.loadFlows()).map((flow) => [flow.id, flow.name]))
-        : new Map<string, string>();
-      let visible = [...chats.ids()].map((id): ConversationOverview => {
-        const { personaOwned: _personaOwned, ...item } = conversationNow(chats.get(id)!);
-        return item;
-      });
-      const personaNames = await personaNamesOf(query && personaControlAllowed ? visible : []);
-      visible = visible.filter((summary) => sidebarMetadataMatches(summary, query, flowNames, personaNames));
-      if (requestedSessionKey) {
-        visible = visible.filter((summary) => summary.sessionKey === requestedSessionKey);
-      }
-      if (requestedOrigin) {
-        visible = visible.filter((summary) => conversationOrigin(summary) === requestedOrigin);
-      }
-      if (descendantsOf) {
-        const ids = descendantIds(visible, descendantsOf);
-        visible = visible.filter((summary) => ids.has(summary.id));
-      }
-      if (contentSearch) {
-        const found = await chatsWithText(visible.map((summary) => summary.id), rawSearch, request.signal);
-        visible = visible.filter((summary) => found.has(summary.id));
-      }
-      if (!paged) return NextResponse.json(visible.sort(newestFirst));
-      try {
-        const pinned = pinnedIds.length > 0 ? collectPinnedConversationIds(visible, pinnedIds) : undefined;
-        return NextResponse.json({
-          ...paginateConversationSummaries(visible, pageLimit, cursor),
-          ...(pinned ? { pinnedItems: visible.filter((item) => pinned.has(item.id)) } : {}),
-        });
-      } catch (error) {
-        if (error instanceof ConversationCursorError) {
-          return NextResponse.json(refusalOf(error), { status: 400 });
-        }
-        throw error;
-      }
-    }
-
-    const files = await fs.readdir(conversationsDir);
-    const jsonFiles: string[] = [];
-    for (const file of files.filter(file => file.endsWith('.json'))) {
-      if (await exposeExecutionConversationInList(file.slice(0, -5))) jsonFiles.push(file);
-    }
-    log.debug(`Found ${jsonFiles.length} JSON files`, { requestId });
-
-    const readConversation = async (file: string): Promise<ConversationOverview | null> => {
-      const filePath = path.join(conversationsDir, file);
-      const conversationIdFromFile = file.replace('.json', ''); // Extract ID from filename
-
-      try {
-        // Bind both a cache entry and a body read to this inspected file identity.
-        const stats = await fs.lstat(filePath, { bigint: true });
-        const snapshotIdentity = [
-          stats.dev, stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs,
-          stats.mode, stats.uid, stats.gid, stats.nlink,
-        ].join(':');
-        const summaryCacheKey = listSummaryCacheKey(file);
-        const cached = listSummaryCache.get(summaryCacheKey);
-        let base: CachedOverview;
-        const cacheHit = !!cached && cached.snapshotIdentity === snapshotIdentity;
-        if (cacheHit) {
-          base = cached!.item;
-        } else {
-          const fileContent = (await readPlainFile(filePath, {
-            expected: stats,
-            signal: request.signal,
-          })).toString('utf-8');
-          let state = await withSummaryMessages(conversationIdFromFile, JSON.parse(fileContent) as SharedState);
-          if (isExecutionProtectedState(state)) return null;
-          if (!personaControlAllowed && isPersonaOwnedConversationState(state)) return null;
-          if (!isAnsweredByPersona(state) && isInterruptedRun(state)) {
-            state = await loadConversationState(conversationIdFromFile, { throwOnReadError: true }) ?? state;
-          }
-
-          // Ensure ID consistency if possible
-          if (state.conversationId && state.conversationId !== conversationIdFromFile) {
-            log.warn(`Mismatch between filename ID (${conversationIdFromFile}) and state ID (${state.conversationId})`, { requestId, filePath });
-            // Decide which ID to trust - let's trust the state's ID if present
-          }
-
-          base = {
-            id: state.conversationId || conversationIdFromFile, // Prefer state ID, fallback to filename
-            title: conversationSidebarTitle(state),
-            flowId: state.flowId || null,
-            createdAt: state.createdAt || 0,
-            updatedAt: state.updatedAt || 0,
-            lastUserMessageAt: state.lastUserMessageAt ?? null,
-            status: shownStatus(state),
-            resumesAt: pausedUntil(state),
-            recovery: state.recovery,
-            // Invocation origin is persisted by runFlow. UI-created, not-yet-run
-            // conversations are seeded as `chat` by POST below.
-            source: state.source ?? null,
-            // Wave grouping (issue #181): expose the already-persisted planned-
-            // execution id so the sidebar can bucket conversations by wave.
-            // null for ad-hoc chat/API runs. Read-only pass-through; no schema
-            // change. Included in the cached summary shape below.
-            plannedExecutionId: state.plannedExecutionId ?? null,
-            // Chains/hierarchy (issue #182): expose the persisted conversation-
-            // level parent link + eagerly-computed chain root so the sidebar
-            // can render Flow->Subflow->... trees when grouping "by chain".
-            // Absent on legacy conversations => they render as roots.
-            parentConversationId: state.parentConversationId ?? null,
-            rootConversationId: state.rootConversationId ?? null,
-            ...(state.subflowLane?.sessionKey ? { sessionKey: state.subflowLane.sessionKey } : {}),
-            ...(state.subflowLane?.sessionIdentity ? { sessionIdentity: state.subflowLane.sessionIdentity } : {}),
-            ...(isPersonaOwnedConversationState(state)
-              ? { personaOwned: true as const }
-              : {}),
-            ...(state.personaArchived ? { personaArchived: true as const } : {}),
-            ...((state.personaAttribution?.personaId ?? state.personaTargetId)
-              ? { personaId: state.personaAttribution?.personaId ?? state.personaTargetId }
-              : {}),
-            ...((state.personaAttribution?.personaId ?? state.personaTargetId) && state.personaBehaviorSlotKey
-              ? { personaBehaviorSlotKey: state.personaBehaviorSlotKey }
-              : {}),
-            ...(state.personaAttribution?.activityId
-              ? { activityId: state.personaAttribution.activityId }
-              : {}),
-            ...(state.personaAttribution?.behaviorRevisionId
-              ? { behaviorRevisionId: state.personaAttribution.behaviorRevisionId }
-              : {}),
-          };
-          listSummaryCache.set(summaryCacheKey, { snapshotIdentity, item: base });
-        }
-
-        // Live override: while a run is in flight the in-memory state is ahead
-        // of the snapshot on disk (which is only written at run boundaries) —
-        // without this, the sidebar of a resumed run reads the PREVIOUS
-        // terminal status until the next persist. Memory is never staler than
-        // disk here: every disk write comes from this same object.
-        const live = FlowExecutor.conversationStates.get(base.id);
-        if (!personaControlAllowed && (
-          base.personaOwned
-          || isPersonaOwnedConversationState(live)
-        )) {
-          return null;
-        }
-        let status = live ? shownStatus(live) : base.status;
-        const resumesAt = live ? pausedUntil(live) : base.resumesAt;
-        const title = live ? conversationSidebarTitle(live, base.title) : base.title;
-        const updatedAt = live?.updatedAt ?? base.updatedAt;
-        const lastUserMessageAt = live?.lastUserMessageAt ?? base.lastUserMessageAt ?? null;
-        const source = live?.source ?? base.source ?? null;
-        const sessionKey = live?.subflowLane?.sessionKey ?? base.sessionKey;
-        const sessionIdentity = live?.subflowLane?.sessionIdentity ?? base.sessionIdentity;
-        // Prefer the live in-memory wave id for a running scheduler run (#181).
-        const plannedExecutionId = live?.plannedExecutionId ?? base.plannedExecutionId ?? null;
-
-        // A run of this process that ended without saying so never goes on. One
-        // that another FLUJO left behind goes on by itself soon.
-        if (status === 'running' && resumesAt === undefined && executionEventBus.currentSeq(base.id) === 0 && !hasRunHere(base.id)
-          && !isInterruptedRun({ status, recovery: live?.recovery ?? base.recovery })) {
-          log.warn(`Conversation ${base.id} is 'running' with no live run; reporting as interrupted ('error').`, { requestId });
-          status = 'error';
-        }
-
-        const { personaOwned: _personaOwned, ...safeBase } = base;
-        return {
-          ...safeBase,
-          title,
-          updatedAt,
-          lastUserMessageAt,
-          status,
-          resumesAt,
-          recovery: live?.recovery ?? base.recovery,
-          source,
-          plannedExecutionId,
-          sessionKey,
-          sessionIdentity,
-          ...(live?.personaArchived || base.personaArchived
-            ? { personaArchived: true as const }
-            : {}),
-        };
-      } catch (parseError) {
-        if (request.signal.aborted || (parseError as { name?: string })?.name === 'AbortError') {
-          return null;
-        }
-        log.error(`Error reading or parsing conversation file: ${file}`, { requestId, filePath, error: parseError });
-        // Try getting file system time as a fallback for sorting?
-        try {
-           const stats = await fs.stat(filePath);
-           return {
-              id: conversationIdFromFile,
-              title: `Error Loading (${conversationIdFromFile})`,
-              flowId: null,
-              createdAt: stats.birthtimeMs,
-              updatedAt: stats.mtimeMs,
-              status: 'error',
-              plannedExecutionId: null,
-              source: null,
-           }
-        } catch (statError) {
-           log.error(`Could not get stats for errored file: ${file}`, { requestId, statError });
-           return null; // Skip this file entirely if stats fail too
-        }
-      }
-    };
-
-    const results: Array<ConversationOverview | null> = Array(jsonFiles.length).fill(null);
-    let nextFile = 0;
-    await Promise.all(Array.from({ length: Math.min(CONVERSATION_LOG_READ_CONCURRENCY, jsonFiles.length) }, async () => {
-      while (nextFile < jsonFiles.length && !request.signal.aborted) {
-        const index = nextFile++;
-        results[index] = await readConversation(jsonFiles[index]);
-      }
-    }));
-    // Drop cache entries for files that no longer exist (deleted conversations).
-    const workspacePrefix = `${listSummaryCachePrefix()}\0`;
-    const workspaceCacheEntries = Array.from(listSummaryCache.keys())
-      .filter(key => key.startsWith(workspacePrefix));
-    const present = new Set(jsonFiles.map(listSummaryCacheKey));
-    for (const key of workspaceCacheEntries) {
-      if (!present.has(key)) listSummaryCache.delete(key);
-    }
-    let validConversations = results.filter((conv): conv is ConversationOverview => conv !== null);
+    if (!paged) await openWholeConversationIndex();
+    const chats = await openChats(personaControlAllowed);
+    const query = contentSearch ? '' : rawSearch.toLocaleLowerCase();
+    const flowNames = query
+      ? new Map((await flowService.loadFlows()).map((flow) => [flow.id, flow.name]))
+      : new Map<string, string>();
+    let visible = [...chats.ids()].map((id): ConversationOverview => {
+      const { personaOwned: _personaOwned, ...item } = conversationNow(chats.get(id)!);
+      return item;
+    });
+    const personaNames = await personaNamesOf(query && personaControlAllowed ? visible : []);
+    visible = visible.filter((summary) => sidebarMetadataMatches(summary, query, flowNames, personaNames));
     if (requestedSessionKey) {
-      validConversations = validConversations.filter(
-        (conversation) => conversation.sessionKey === requestedSessionKey,
-      );
+      visible = visible.filter((summary) => summary.sessionKey === requestedSessionKey);
     }
-    log.debug(`Successfully processed ${validConversations.length} conversation files`, { requestId });
-
-    // Sort by lastUserMessageAt descending (falls back to updatedAt for legacy conversations)
-    validConversations.sort(newestFirst);
-
-    const duration = Date.now() - startTime;
-    log.info(`Successfully retrieved conversation list`, { requestId, count: validConversations.length, duration: `${duration}ms` });
-
-    return NextResponse.json(validConversations);
-
+    if (requestedOrigin) {
+      visible = visible.filter((summary) => conversationOrigin(summary) === requestedOrigin);
+    }
+    if (descendantsOf) {
+      const ids = descendantIds(visible, descendantsOf);
+      visible = visible.filter((summary) => ids.has(summary.id));
+    }
+    if (contentSearch) {
+      const found = await chatsWithText(visible.map((summary) => summary.id), rawSearch, request.signal);
+      visible = visible.filter((summary) => found.has(summary.id));
+    }
+    if (!paged) return NextResponse.json(visible.sort(newestFirst));
+    try {
+      const pinned = pinnedIds.length > 0 ? collectPinnedConversationIds(visible, pinnedIds) : undefined;
+      return NextResponse.json({
+        ...paginateConversationSummaries(visible, pageLimit, cursor),
+        ...(pinned ? { pinnedItems: visible.filter((item) => pinned.has(item.id)) } : {}),
+      });
+    } catch (error) {
+      if (error instanceof ConversationCursorError) {
+        return NextResponse.json(refusalOf(error), { status: 400 });
+      }
+      throw error;
+    }
   } catch (error: unknown) {
-    // A fresh workspace has no conversations folder until the first chat is saved.
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-      log.debug('No conversations folder yet; returning an empty list.', { requestId, path: conversationsDir });
-      if (presenceOnly) return NextResponse.json({ count: 0 });
-      return NextResponse.json([]); // Legacy unpaged contract
-    }
-
     log.error('Error listing conversations', {
       requestId,
       error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack, code: (error as NodeJS.ErrnoException).code } : error,

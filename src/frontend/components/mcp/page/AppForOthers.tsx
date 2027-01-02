@@ -1,10 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import { Stack, Switch } from '@mui/material';
-import { copyText } from '@/frontend/utils/copyText';
+import { Box, Stack, Switch, Typography } from '@mui/material';
+import { useNeedsToken } from '@/frontend/access/rights';
 import { useHasControl } from '@/frontend/components/shared/setup/controls';
-import { QuietButton, SettingRow } from '@/frontend/components/ui';
+import { CopyButton, QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { buildSingleServerJson } from '@/utils/mcp/mcpFormats';
@@ -15,12 +14,10 @@ import PlainText from './PlainText';
 /** Programs outside FLUJO may use the app at an address of FLUJO. */
 export default function AppForOthers({ app, onChange }: { app: AppConfig; onChange: (changes: AppChanges) => void }) {
   const { t } = useI18n();
-  const [copied, setCopied] = useState<'address' | 'json'>();
   useHasControl('exposeAsMcpServer');
+  const needsToken = useNeedsToken();
   const { origin } = window.location;
   const address = withWorkspaceUrl(`${origin}/mcp-proxy/${encodeURIComponent(app.name)}`);
-  const copy = (what: 'address' | 'json', text: string) => void copyText(text).then(isCopied => setCopied(isCopied ? what : undefined));
-  const label = (what: 'address' | 'json', text: string) => copied === what ? t('apps.copied') : text;
   return (
     <>
       <SettingRow label={t('apps.others.allow')} description={t('apps.others.about')}>
@@ -35,12 +32,19 @@ export default function AppForOthers({ app, onChange }: { app: AppConfig; onChan
       {app.exposeAsMcpServer && (
         <>
           <PlainText label={t('apps.address')}>{address}</PlainText>
-          <Stack direction="row" useFlexGap spacing={1} aria-live="polite" sx={{ flexWrap: 'wrap' }}>
-            <QuietButton onClick={() => copy('address', address)}>{label('address', t('apps.others.copyAddress'))}</QuietButton>
-            <QuietButton onClick={() => copy('json', buildSingleServerJson(app.name, app, origin, 'claude', getSelectedWorkspace()))}>
-              {label('json', t('apps.others.copyJson'))}
-            </QuietButton>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+            <CopyButton text={address} label={t('apps.others.copyAddress')} />
+            <CopyButton
+              text={buildSingleServerJson(app.name, app, origin, 'claude', { workspace: getSelectedWorkspace(), needsToken })}
+              label={t('apps.others.copyJson')}
+            />
           </Stack>
+          {needsToken && (
+            <Box>
+              <Typography variant="body2" color="text.secondary">{t('apps.others.token')}</Typography>
+              <QuietButton size="small" href={withWorkspaceUrl('/settings?section=users&open=tokens')} sx={{ ml: -1 }}>{t('settings.users.tokens.title')}</QuietButton>
+            </Box>
+          )}
         </>
       )}
     </>

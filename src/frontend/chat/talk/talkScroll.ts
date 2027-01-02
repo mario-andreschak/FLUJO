@@ -162,7 +162,16 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     requestAnimationFrame(() => requestAnimationFrame(() => { ends = ends.slice(1); }));
   };
 
+  let knownWidth: number | undefined;
+  /** Tables and code may use what stands free beside the text. */
+  const tellWidth = () => {
+    if (scroller.clientWidth === knownWidth) return;
+    knownWidth = scroller.clientWidth;
+    content.style.setProperty('--view-width', `${knownWidth}px`);
+  };
+
   const settle = () => {
+    tellWidth();
     const isCut = position > end();
     const moved = isCut ? 0 : where() - position;
     if (moved !== 0) wish = undefined;

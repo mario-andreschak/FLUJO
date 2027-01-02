@@ -1,6 +1,7 @@
 import { workspaceCacheKey } from '@/utils/workspace';
 
-export const PERSONA_RECORD_CACHE_MAX_PERSONAS = 100;
+/** One for each collection of each Persona. What they hold is bounded below; a page that shows all Personas needs all of them. */
+const MAX_BUCKETS = 2_000;
 // Keep a complete 50k recall working set warm, while bounding the whole process
 // to fewer records than the former 100 buckets × 10k independent allowance.
 export const PERSONA_RECORD_CACHE_MAX_RECORDS_PER_PERSONA = 50_000;
@@ -35,7 +36,7 @@ function key(collection: string, personaId: string): string {
 
 function enforceBounds(target: Map<string, CacheBucket>): void {
   let retainedRecords = [...target.values()].reduce((count, bucket) => count + bucket.records.size, 0);
-  while (target.size > PERSONA_RECORD_CACHE_MAX_PERSONAS
+  while (target.size > MAX_BUCKETS
     || retainedRecords > PERSONA_RECORD_CACHE_MAX_RECORDS) {
     let oldestKey: string | undefined;
     let oldest = Number.POSITIVE_INFINITY;

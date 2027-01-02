@@ -1,0 +1,23 @@
+.ring {
+  gap: 6px;
+  border-radius: 8px;
+}
+
+.ring svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2.5;
+  transform: rotate(-90deg);
+}
+
+.ring circle + circle {
+  stroke: var(--text-2);
+}
+
+.ring span {
+  color: var(--text-2);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}

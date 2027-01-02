@@ -68,6 +68,7 @@ export function clearPersonaGoalPending(goal: PersonaGoalState): PersonaGoalStat
     pendingAttemptKey: undefined,
     pendingPrompt: undefined,
     pendingPriority: undefined,
+    pendingTitle: undefined,
     pendingDispatchId: undefined,
     pendingRoundCause: undefined,
     pendingRoundControlId: undefined,
@@ -481,6 +482,7 @@ async function reserveRound(personaId: string): Promise<PersonaWorkItem | null> 
             { round, maxRounds: goal.maxRounds, today: goal.roundsInWindow + 1, perDay: goal.maxRoundsPerDay },
             await personaGuidanceIsLight(personaId)),
           pendingPriority: task.priority,
+          pendingTitle: root.title,
           pendingRoundCause: roundCause,
           ...(goal.pendingRoundControlId
             ? { pendingRoundControlId: goal.pendingRoundControlId }
@@ -540,7 +542,7 @@ async function advanceReservedGoal(root: PersonaWorkItem): Promise<void> {
       relationKey: `persona-task:${intent.pendingTaskId}`,
       summary: `Ongoing goal ${root.id}`,
       flowInput: { messages: [{ role: 'user', content: intent.pendingPrompt! }], mode: 'conversation',
-        title: `Ongoing goal ${root.id}`, source: 'internal', userTurn: true,
+        title: intent.pendingTitle ?? `Ongoing goal ${root.id}`, source: 'internal', userTurn: true,
         requireApproval: false },
     }, {
       waitForCompletion: false,

@@ -15,6 +15,7 @@ import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
 import { namedInWords } from '@/frontend/utils/shippedApps';
+import { knownApps } from './knownApps';
 import { isNoAnswer } from '@/frontend/chat/store/asking';
 
 export type McpServerDeleteResult =
@@ -89,7 +90,9 @@ class MCPService {
       }
 
       // GET /api/mcp/servers returns the configs array directly.
-      return data.map(namedInWords);
+      const apps: MCPServerConfig[] = data.map(namedInWords);
+      knownApps.setState({ apps });
+      return apps;
     } catch (error) {
       log.warn('Failed to load server configs:', error);
       return { error: reasonOf(error), failure: error };
@@ -515,7 +518,8 @@ class MCPService {
 
       if (response.ok) {
         log.info(`Successfully updated server config for ${serverName}`);
-        if (updates.enableMcpSkills !== undefined) this.skillsCache.delete(serverName);
+        this.clearToolsCache(serverName);
+        this.clearCapabilitiesCache(serverName);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', {
             detail: { serverName, config: { ...data, ...updates, name: data.name } },

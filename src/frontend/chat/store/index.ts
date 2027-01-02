@@ -295,8 +295,9 @@ export function createChatStore(
     },
 
     showList: list.showList,
-    showAll: list.showAll,
+    closeSections: list.closeSections,
     everyChat: list.everyChat,
+    everySection: list.everySection,
     showMore: list.showMore,
     helpersOf: list.helpersOf,
     /** Asks for the helpers of a chat once, for a part that says by itself when they do not come. */
@@ -391,8 +392,10 @@ export function createChatStore(
     stateOfAgent: talk.stateOfAgent,
     wakeAgent: talk.wakeAgent,
     actOnSecondOpinion: talk.actOnSecondOpinion,
+    actOnGoal: talk.actOnGoal,
     actOnWorkflow: talk.actOnWorkflow,
     actOnTeam: talk.actOnTeam,
+    letHelpersGoOn: talk.letHelpersGoOn,
     goOnWithMeeting: talk.goOnWithMeeting,
     askMeeting: talk.askMeeting,
     notesOfMeeting: api.notesOfMeeting,
@@ -402,6 +405,7 @@ export function createChatStore(
 
     setAppContext: sending.setAppContext,
     startChat: sending.start,
+    startBeside: sending.startBeside,
     send: sending.send,
     sendBeside: sending.sendBeside,
     areKept: sending.areKept,
@@ -431,6 +435,8 @@ export function createChatStore(
 
     /** What a chat is set to, without opening it. */
     setupOf: async (chatId: string) => (await api.openChat(chatId, { limit: 1 })).setup,
+    /** What the list knows about a chat, without opening it. */
+    rowOf: async (chatId: string) => (await api.openChat(chatId, { limit: 1 })).row,
 
     dismissProblem: (about: ProblemAbout, id?: string) => core.setProblem(about, id, undefined),
   };

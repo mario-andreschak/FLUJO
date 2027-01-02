@@ -19,12 +19,14 @@ import {
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isLocalRequest } from '@/utils/http/localRequest';
 import { isOwnerPolicyConfigured, resolveOwnerRequest, type OwnerRequestAuthorization } from '@/backend/services/security/ownerAccess';
+import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { executionExtensionAdapter, hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import { flowToolsListTools, flowToolsCallTool, ownerScopeOf, runFlowTool } from './flowTools';
 import { runWithPassOf } from './runPass';
-import { authoringCallTool, authoringToolDefinitions, isAuthoringTool } from './flowAuthoringTools';
+import { isAuthoringTool } from './flowAuthoringTools';
+import { authoringToolsForCaller, callAuthoringToolForCaller } from './authoringForCaller';
 import { serverTaskStore, ServerTaskError, ServerTaskHandoff, setServerTaskContinuations } from './serverTasks';
 import { flowToolContinuations } from './flowToolContinuations';
 import { answerModernRequest, callsModernTool } from './modernAnswer';
@@ -50,9 +52,10 @@ async function admitted(auth: OwnerRequestAuthorization | undefined, workspace: 
  * With owner sign-in configured, every modern request needs the owner bearer.
  * Without it the route already admitted this local request exactly as it admits
  * a legacy one, so ordinary tools are served and Tasks, which belong to an
- * owner, are not offered.
+ * owner, are not offered. Where people sign in, the route admitted the person and the owner file does not count.
  */
 async function resolveModernOwner(request: Request): Promise<{ auth?: OwnerRequestAuthorization; denied?: Response }> {
+  if (currentAccountPrincipal()) return {};
   const resolved = await resolveOwnerRequest(request, OWNER_SCOPES, { requireBearer: true });
   if (resolved.ok) return { auth: resolved.authorization };
   return isOwnerPolicyConfigured() ? { denied: resolved.response } : {};
@@ -112,7 +115,7 @@ export async function handleModernFlowsMcpRequest(request: Request): Promise<Res
     });
     server.setRequestHandler('tools/list', async () => {
       await assertAuthorized();
-      const authoring = authoringToolDefinitions();
+      const authoring = authoringToolsForCaller();
       const listed = await flowToolsListTools();
       await assertAuthorized();
       const result = await specTypeSchemas.ListToolsResult['~standard'].validate({
@@ -134,7 +137,7 @@ export async function handleModernFlowsMcpRequest(request: Request): Promise<Res
       const { name, arguments: args = {} } = parsed.value;
       await assertAuthorized();
       if (isAuthoringTool(name)) {
-        const result = await authoringCallTool(name, args);
+        const result = await callAuthoringToolForCaller(name, args);
         await assertAuthorized();
         return CallToolResultV2Schema.parse({ ...result, resultType: 'complete' });
       }

@@ -122,7 +122,6 @@ export const automationFormMessageRows = {
 
   'automations.start.address': ['Address', 'Dirección', 'Adresse', 'Adresse', 'Indirizzo', 'Endereço', '地址'],
   'automations.start.secret': ['Secret word', 'Palabra secreta', 'Geheimes Wort', 'Mot secret', 'Parola segreta', 'Palavra secreta', '密语'],
-  'automations.start.copy': ['Copy', 'Copiar', 'Kopieren', 'Copier', 'Copia', 'Copiar', '复制'],
   'automations.start.newSecret': ['Make a new one', 'Crear otra', 'Neues machen', 'En créer un autre', 'Creane una nuova', 'Criar outra', '重新生成'],
   'automations.start.addressPending': ['The address works as soon as you save.', 'La dirección funciona en cuanto guardes.', 'Die Adresse gilt, sobald du speicherst.', 'L’adresse fonctionne dès l’enregistrement.', 'L’indirizzo funziona appena salvi.', 'O endereço funciona assim que você salvar.', '保存后地址即可使用。'],
   'automations.start.secretSaved': ['A new secret word counts as soon as you save.', 'Una nueva palabra secreta vale en cuanto guardes.', 'Ein neues geheimes Wort gilt, sobald du speicherst.', 'Un nouveau mot secret vaut dès l’enregistrement.', 'Una nuova parola segreta vale appena salvi.', 'Uma nova palavra secreta vale assim que você salvar.', '新的密语在保存后生效。'],

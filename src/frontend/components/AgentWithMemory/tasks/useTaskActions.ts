@@ -4,17 +4,17 @@ import { useMemo } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService, type PersonaWorkItemControlAction } from '@/frontend/services/personas';
-import type { PersonaTaskSummary, PersonaWorkItem, UpdatePersonaWorkItemInput } from '@/shared/types/enduringAgent';
-import { useAgentPage } from '../AgentContext';
+import type { PersonaGoalState, PersonaTaskSummary, UpdatePersonaWorkItemInput } from '@/shared/types/enduringAgent';
+import { useThisAgent } from '../AgentContext';
 
 type Named = Pick<PersonaTaskSummary, 'id' | 'title'>;
 /** A goal comes with how it stands. */
-type Controlled = Named & Pick<PersonaWorkItem, 'goal'>;
+type Controlled = Named & { goal?: Pick<PersonaGoalState, 'state'> };
 
 /** What a person does with a task or a goal. Everything happens at once; what ends something offers Undo. */
 export function useTaskActions() {
   const { t } = useI18n();
-  const { id: agentId, act, change, offerUndo, bringBack, hrefTo } = useAgentPage();
+  const { id: agentId, act, change, offerUndo, bringBack, hrefTo } = useThisAgent();
   return useMemo(() => {
     const control = (task: Controlled, action: PersonaWorkItemControlAction) => act(
       () => personasService.controlWorkItem(agentId, task.id, action),

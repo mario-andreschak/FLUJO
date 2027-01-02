@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
 import {
@@ -11,6 +12,8 @@ import { createWeekOneFlujo, type WeekOneFlujo } from '../support/weekOneFlujo';
 test.use({ trace: 'off' });
 
 const MINUTE = 60_000;
+/** FLUJO gets more controls, so the whole walk has no limit: it ends when it stands still for this long. */
+const STANDS_STILL = 3 * MINUTE;
 const SETTINGS_SECTIONS = ['general', 'notifications', 'access', 'storage', 'people', 'running'] as const;
 
 const isWide = (page: Page) => (page.viewportSize()?.width ?? 1280) >= 1000;
@@ -76,7 +79,7 @@ async function ensureSurfaceReady(page: Page, address: string): Promise<void> {
     ).toBeVisible({ timeout: 20_000 });
     return;
   }
-  if (address.startsWith('/personas/')) {
+  if (address.startsWith('/personas')) {
     await expect(
       page.locator('main button:not(:disabled):visible, main input:not(:disabled):visible, [role="dialog"] button:visible').first(),
     ).toBeVisible({ timeout: 20_000 });
@@ -104,6 +107,21 @@ async function openColumnIfNarrow(page: Page): Promise<void> {
   await expect(page.locator('[data-chat]:visible').first()).toBeVisible({ timeout: 15_000 });
 }
 
+/** Another place begins without what was pressed on the last one: which groups of the chats are closed, what they are filtered by. */
+async function forgetOnDevice(page: Page, parts: readonly string[]): Promise<void> {
+  await page
+    .evaluate(names => {
+      for (const key of Object.keys(localStorage)) if (names.some(name => key.includes(name))) localStorage.removeItem(key);
+    }, parts)
+    .catch(() => undefined);
+}
+
+async function openChats(page: Page, baseURL: string): Promise<void> {
+  await forgetOnDevice(page, ['chat-list']);
+  await page.goto(`${baseURL}/chat`, { waitUntil: 'domcontentloaded' });
+  await openColumnIfNarrow(page);
+}
+
 function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWalkOptions>> {
   const goTo = (address: string): ((page: Page) => Promise<void>) => async (page: Page) => {
     if (address === '/' && page.url().startsWith(flujo.baseURL)) {
@@ -111,16 +129,19 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
         .evaluate(() => {
           localStorage.removeItem('flujo-ui:workspace');
           sessionStorage.removeItem('flujo-ui:tab-workspace');
-          for (const key of Object.keys(localStorage)) {
-            if (key.includes('narrow') || key.includes('column') || key.includes('rail')) {
-              localStorage.removeItem(key);
-            }
-          }
         })
         .catch(() => undefined);
+      await forgetOnDevice(page, ['narrow', 'column', 'rail', 'chat-list']);
     }
     await page.goto(flujo.baseURL + address, { waitUntil: 'domcontentloaded' });
     await ensureSurfaceReady(page, address);
+  };
+  /** Takes off what the walk put there before, so the page stays as quick as it was. */
+  const goToDashboard = (...views: Record<string, unknown>[]) => async (page: Page) => {
+    const { tiles } = await flujo.request('/api/dashboard') as { tiles: { id: string }[] };
+    const added = views.map(view => ({ ...view, id: randomUUID(), number: 1, width: 6, height: 2 }));
+    await flujo.request('/api/dashboard', { removed: tiles.map(({ id }) => id), added }, undefined, 'PATCH');
+    await goTo('/dashboard')(page);
   };
 
   return {
@@ -225,8 +246,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       },
       '/chat (recently deleted)': {
         open: async page => {
-          await page.goto(`${flujo.baseURL}/chat`, { waitUntil: 'domcontentloaded' });
-          await openColumnIfNarrow(page);
+          await openChats(page, flujo.baseURL);
           await page.getByRole('button', { name: 'More for the chat list' }).click();
           await page.getByRole('menuitem', { name: 'Deleted chats' }).click();
           await expect(page.getByRole('menu')).toBeHidden();
@@ -238,8 +258,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       },
       '/chat (folders filter)': {
         open: async page => {
-          await page.goto(`${flujo.baseURL}/chat`, { waitUntil: 'domcontentloaded' });
-          await openColumnIfNarrow(page);
+          await openChats(page, flujo.baseURL);
           await page.getByRole('button', { name: 'More for the chat list' }).click();
           await page.getByRole('menuitem', { name: 'Filter and group…' }).click();
           await expect(page.getByRole('menu')).toBeHidden();
@@ -264,6 +283,7 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
         within: '[role="dialog"], main',
         unfoldSelector: '[role="dialog"], main',
       },
+      '/personas': { open: goTo('/personas') },
       [`/personas/${flujo.personaId}`]: { open: goTo(`/personas/${flujo.personaId}`) },
       '/roles': {
         open: async page => {
@@ -336,6 +356,8 @@ function buildParts(flujo: WeekOneFlujo): Record<string, Record<string, PlaceWal
       },
       '/statistics/all': { open: goTo('/statistics/all') },
       '/statistics': { open: goTo('/statistics') },
+      '/dashboard': { open: goToDashboard() },
+      '/dashboard (with a view)': { open: goToDashboard({ serverName: 'filesystem', uri: 'ui://filesystem/browser' }), dedupeScope: '/dashboard' },
       '/automation/triggers?automation=news': {
         open: goTo('/automation/triggers?automation=news'),
       },
@@ -423,9 +445,53 @@ const SHARDED_HEAVY_PLACES = new Set([
   '/fleet',
 ]);
 
+/** A view in a window stands above every page, so each page begins without those the walk opened on the last one. */
+function openNoViewsAgain(): void {
+  if (window.top !== window) return;
+  for (const key of Object.keys(sessionStorage)) if (key.includes('flujo-open-views')) sessionStorage.removeItem(key);
+}
+
+const PLAYED_PAGE = `<main style="position: relative">
+  <h1>Played</h1>
+  <button onmouseenter="document.body.insertAdjacentHTML('beforeend', '<div role=tooltip>A hint</div>')">Says only a hint</button>
+  <button onclick="document.querySelector('[aria-current]').removeAttribute('aria-current'); this.setAttribute('aria-current', 'step')">Other part</button>
+  <button aria-current="step">This part</button>
+  <button onclick="this.nextElementSibling.scrollTop = 200">Down in the list</button>
+  <div style="height: 80px; overflow: auto"><div style="height: 600px"></div></div>
+  <button style="position: absolute; top: 3000px">Lies far below</button>
+  <a href="#row" aria-current="true">The row that is open</a>
+  <button aria-haspopup="menu" onclick="this.nextElementSibling.hidden = false">More</button>
+  <div role="menu" aria-label="More" hidden>
+    <button role="menuitem" onclick="this.parentElement.hidden = true; setTimeout(() => { document.querySelector('[role=dialog]').hidden = false }, 200)">Rename</button>
+  </div>
+  <form>
+    <div role="combobox" tabindex="0" aria-label="Service" onclick="this.nextElementSibling.hidden = false">One</div>
+    <div role="listbox" hidden>
+      <div role="option" onclick="this.parentElement.hidden = true; document.querySelector('[role=combobox]').textContent = 'Two'; document.querySelector('[type=submit]').hidden = false; fetch('/played', { method: 'POST' })">Two</div>
+    </div>
+    <button type="submit" hidden>Save</button>
+  </form>
+</main>
+<div role="dialog" aria-label="Rename" hidden style="position: fixed; inset: 0; background: white"><button onclick="this.textContent = 'Done'">Only in the window</button></div>`;
+
+test('a press counts by what it changes, not by what the mouse and scrolling bring along', async ({ page, context }) => {
+  const address = 'http://127.0.0.1:9/played';
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.route(address, route => route.fulfill({ contentType: 'text/html', body: PLAYED_PAGE }));
+  const summary: WalkSummary = { pressedByPage: {}, leftOut: [], faults: [] };
+  await walkPlaceControls(page, context, '/played', { open: async one => { await one.goto(address); } }, summary, new Set());
+  expect(summary.faults.map(({ control, problem }) => `${control} ${problem}`)).toEqual([
+    'Says only a hint did nothing within 5 seconds',
+    'Lies far below did nothing within 5 seconds',
+  ]);
+  expect(summary.pressedByPage).toEqual({ '/played': 8 });
+});
+
 for (const part of PART_NAMES) {
   test(`every control of ${part} works for real`, async ({ browser, playwright }, testInfo) => {
     test.setTimeout(5 * MINUTE);
+    const startedAt = performance.now();
+    const onPress = () => testInfo.setTimeout(performance.now() - startedAt + STANDS_STILL);
     const viewport = testInfo.project.use.viewport ?? { width: 1280, height: 720 };
     const laneCount = LANES_BY_PART[part];
 
@@ -438,6 +504,7 @@ for (const part of PART_NAMES) {
           reducedMotion: 'reduce',
           permissions: ['clipboard-read', 'clipboard-write'],
         });
+        await context.addInitScript(openNoViewsAgain);
         await cutOffOutsideAddresses(context);
         const page = await context.newPage();
         page.setDefaultTimeout(15_000);
@@ -470,7 +537,7 @@ for (const part of PART_NAMES) {
                 lane.page,
                 lane.context,
                 canonicalAddress,
-                { ...options, shard: { index: laneIdx, count: laneCount } },
+                { ...options, onPress, shard: { index: laneIdx, count: laneCount } },
                 summary,
                 seen,
               );
@@ -492,7 +559,7 @@ for (const part of PART_NAMES) {
             const options = laneEntries[idx]?.[1];
             if (!options) continue;
             try {
-              await walkPlaceControls(lane.page, lane.context, canonicalAddress, options, summary, seen);
+              await walkPlaceControls(lane.page, lane.context, canonicalAddress, { ...options, onPress }, summary, seen);
             } catch (err) {
               const msg = err instanceof Error ? err.message.split('\n').slice(0, 6).join(' ') : String(err);
               summary.faults.push({

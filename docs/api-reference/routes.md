@@ -49,6 +49,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/credential-transfer` | POST | [source](../../src/app/api/credential-transfer/route.ts) | |
 | `/api/credential-transfer/restore` | POST | [source](../../src/app/api/credential-transfer/restore/route.ts) | |
 | `/api/cwd` | GET | [source](../../src/app/api/cwd/route.ts) | |
+| `/api/dashboard` | GET, PATCH | [source](../../src/app/api/dashboard/route.ts) | |
 | `/api/data-folder` | GET, POST | [source](../../src/app/api/data-folder/route.ts) | |
 | `/api/deletions` | GET, POST | [source](../../src/app/api/deletions/route.ts) | |
 | `/api/deletions/{id}/undo` | POST | [source](../../src/app/api/deletions/[id]/undo/route.ts) | |
@@ -384,6 +385,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/persona-drafts/{draftId}` | DELETE, GET, PATCH | [source](../../src/app/v1/persona-drafts/[draftId]/route.ts) | |
 | `/v1/personas` | GET, POST | [source](../../src/app/v1/personas/route.ts) | |
 | `/v1/personas/memory-settings` | GET, PATCH | [source](../../src/app/v1/personas/memory-settings/route.ts) | |
+| `/v1/personas/overview` | GET | [source](../../src/app/v1/personas/overview/route.ts) | |
 | `/v1/personas/readiness` | POST | [source](../../src/app/v1/personas/readiness/route.ts) | |
 | `/v1/personas/settings-options` | GET | [source](../../src/app/v1/personas/settings-options/route.ts) | |
 | `/v1/personas/summary` | GET | [source](../../src/app/v1/personas/summary/route.ts) | |

@@ -403,7 +403,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx', 'src/frontend/chat/**/*.tsx'],
+    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx', 'src/frontend/chat/**/*.tsx', 'src/frontend/appViews/**/*.tsx'],
     rules: {
       'flujo/no-cut-text-without-full-text': 'error',
       'flujo/no-floating-over-content': 'error',
@@ -411,6 +411,13 @@ export default defineConfig([
       'flujo/no-blur-or-slow-motion': 'error',
       'flujo/no-raw-colour-in-ui': 'error',
       'flujo/dialog-through-shell': 'error',
+    },
+  },
+  {
+    files: ['src/{app,frontend}/**/*.{ts,tsx}'],
+    ignores: ['src/frontend/appViews/{LivingViews.tsx,boxes.ts}', 'src/frontend/components/Chat/lazyAppFrame.tsx'],
+    rules: {
+      'flujo/views-stay-in-their-box': 'error',
     },
   },
   {

@@ -838,6 +838,7 @@ export interface PersonaGoalState extends PersonaGoalConfig {
   pendingAttemptKey?: string;
   pendingPrompt?: string;
   pendingPriority?: PersonaPriority;
+  pendingTitle?: string;
   pendingDispatchId?: string;
   /** Provenance for an owner retry that schedules the next durable round. */
   pendingRoundCause?: 'autonomous' | 'manual_retry';

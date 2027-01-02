@@ -1,0 +1,176 @@
+/* The place decides how large a tile is, not the window: the same chooser stands in a sheet and on a page. */
+.chooser {
+  container-type: inline-size;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.tools > .search {
+  flex: 1 1 240px;
+  max-width: 420px;
+}
+
+.count {
+  flex: 1;
+  color: var(--text-2);
+  font-size: 13.5px;
+}
+
+@container (max-width: 480px) {
+  .tools > .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+
+.groups {
+  --between: 12px;
+  --tile: calc((100cqi - (var(--columns) - 1) * var(--between)) / var(--columns) - 0.5px);
+  --columns: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px var(--between);
+  margin-top: 22px;
+}
+
+@container (min-width: 654px) { .groups { --columns: 3; } }
+@container (min-width: 876px) { .groups { --columns: 4; } }
+@container (min-width: 1098px) { .groups { --columns: 5; } }
+@container (min-width: 1320px) { .groups { --columns: 6; } }
+@container (min-width: 1542px) { .groups { --columns: 7; } }
+@container (min-width: 1764px) { .groups { --columns: 8; } }
+
+/* As wide as its tiles: apps with few views stand side by side. Without a number it has the whole row. */
+.group {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, calc(var(--count, 99) * (var(--tile) + var(--between)) - var(--between)));
+  min-width: 0;
+}
+
+.group > h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.offers {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--tile) - 1px), 1fr));
+  gap: var(--between);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+}
+
+.offer:hover {
+  border-color: var(--strong);
+}
+
+.open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 0 0 12px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.open:focus-visible {
+  border-radius: 12px;
+  outline-offset: -2px;
+}
+
+.open > .picture {
+  display: grid;
+  place-items: center;
+  height: 96px;
+  margin-bottom: 9px;
+  background: var(--side);
+}
+
+.open:hover > .picture {
+  background: var(--hover);
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 12px;
+}
+
+.words > .name {
+  font-weight: 570;
+}
+
+.words > .about {
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 19px;
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  padding: 2px 6px 6px;
+  border-top: 1px solid var(--line);
+}
+
+/* On a phone each is a row that a thumb reaches, and more of them are in sight. */
+@container (max-width: 520px) {
+  .group {
+    width: 100%;
+  }
+
+  .offers {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .open {
+    flex-direction: row;
+    align-items: center;
+    min-height: 60px;
+    padding: 8px 10px;
+  }
+
+  .open > .picture {
+    flex: none;
+    height: auto;
+    margin: 0;
+    background: none;
+  }
+
+  .open:hover > .picture {
+    background: none;
+  }
+
+  .words {
+    flex: 1;
+    padding: 0 0 0 4px;
+  }
+}

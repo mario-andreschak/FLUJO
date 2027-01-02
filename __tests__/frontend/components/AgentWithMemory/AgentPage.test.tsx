@@ -69,6 +69,7 @@ it('gives an agent with memory the same ordered actions as every other agent', a
   await openAgent();
   fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    'Pause',
     'Start a meeting',
     'Improve',
     'Star',

@@ -16,9 +16,6 @@ import { changedFile, changesOf } from '../../../helpers/changedFile';
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/Chat/ModelTurnJsonPreview', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
-  __esModule: true, default: ({ toolResultContent }: { toolResultContent: string }) => <p>{`App shows ${toolResultContent}`}</p>,
-}));
 jest.mock('@/frontend/components/Chat/ExecutedFlowPanel', () => ({
   __esModule: true,
   default: ({ flowId, executedNodeIds, workingNodeId }: { flowId: string; executedNodeIds: string[]; workingNodeId?: string }) => (
@@ -61,24 +58,6 @@ function slowly<Answer>(answer: () => Answer) {
 }
 
 const fails = () => { throw new StandInApiError('It broke', 500); };
-
-describe('Apps', () => {
-  it('an open app goes back too when the chat goes back, and says when nothing of it is left', async () => {
-    const drawn = (id: string, content: string) =>
-      ({ id, role: 'tool' as const, content, timestamp: Number(id.slice(1)), ui: { serverName: 'maps', uri: 'ui://map' } });
-    const chat = await openedAt('apps', ({ server }) => {
-      server.addMessage('a', drawn('m1', 'Rome'));
-      server.addMessage('a', drawn('m2', 'Milan'));
-    });
-    await doing(() => chat.page.details().openApp({ serverName: 'maps', uri: 'ui://map', messageId: 'm2' }));
-    expect(await screen.findByText('App shows Milan')).toBeVisible();
-    await doing(() => chat.server.goBack('a', 1));
-    expect(await screen.findByText('App shows Rome')).toBeVisible();
-    await doing(() => chat.server.goBack('a', 1));
-    expect(await screen.findByText('This is no longer there.')).toBeVisible();
-    expect(screen.queryByText(/App shows/)).toBeNull();
-  });
-});
 
 describe('Progress', () => {
   it('leads from a chat with an agent with memory to the goals of the agent', async () => {
@@ -676,15 +655,17 @@ describe('AI', () => {
     const chat = await openedAt('ai', ({ reads }) => {
       reads.give('', { id: 'a', messages: [], usage: {
         promptTokens: 900, completionTokens: 100, totalTokens: 1_000,
-        byNode: { work: { promptTokens: 700, completionTokens: 50, totalTokens: 750 }, plan: { promptTokens: 200, completionTokens: 50, totalTokens: 250 } },
+        byNode: { work: { promptTokens: 700, completionTokens: 50, totalTokens: 750, cacheReadTokens: 100 }, plan: { promptTokens: 200, completionTokens: 50, totalTokens: 250 } },
       }, contextInfo: { totalTokens: 50_000, contextWindow: 200_000 } });
       reads.give('model-turns', () => ({ conversationId: 'a', turns }));
     });
     expect(await screen.findByText('This AI is chosen for the chat.')).toBeVisible();
     expect(await screen.findByText('The AI has 50,000 of 200,000 tokens in view (25%)')).toBeVisible();
     const requests = await waitFor(() => section('Requests · 2'));
-    await click(screen.getByText('By step'));
-    expect(screen.getByText('Work: 750 tokens')).toBeVisible();
+    const steps = within(screen.getByRole('table', { name: 'By step' })).getAllByRole('row');
+    expect(steps.map(row => [...row.children].map(cell => cell.textContent))).toEqual([
+      ['Step', 'In', 'Out', 'From memory'], ['Work', '600', '50', '100'], ['Work', '200', '50', '0'],
+    ]);
     expect(requests.getAllByRole('listitem')[0].textContent).toMatch(/AI two.*attempt 2/);
     await says(chat, { type: 'model:dispatch', node: { nodeId: 'work' }, turn: request('three', { outcome: 'running', timestamp: 3_000 }) });
     expect(section('Requests · 3').getAllByRole('listitem')[0].textContent).toMatch(/Working.*AI three/);

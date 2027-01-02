@@ -38,10 +38,10 @@ export function bashListResources(): { resources: MCPResource[] } {
     resources: [
       {
         uri: BASH_TERMINAL_APP_URI,
-        name: 'Interactive Terminal',
-        title: 'Interactive Terminal',
+        name: 'terminal',
+        title: 'Terminal',
         mimeType: APP_MIME_TYPE,
-        description: 'A real PTY/ConPTY terminal with ANSI rendering, keyboard input, copy/paste, and resize support.',
+        description: 'Type commands for this computer and see what they answer.',
         _meta: { ui: { csp: {}, permissions: { clipboardWrite: {} }, prefersBorder: true } },
       } as MCPResource,
     ],

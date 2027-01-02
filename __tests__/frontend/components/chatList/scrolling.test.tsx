@@ -167,7 +167,7 @@ it('a long group that is open can be closed from everywhere in it, and then its 
   fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
   await pass();
   expect(scroller().scrollTop).toBe(0);
-  expect(document.querySelector('.stays')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Show fewer' })).toBeNull();
 });
 
 it('the chat that is opened comes into view once, and what changes afterwards moves nothing', async () => {

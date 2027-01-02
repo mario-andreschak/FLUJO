@@ -91,7 +91,8 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
   const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a') ?? region.current?.querySelector<HTMLElement>('a[data-found]');
   const { list } = shown;
   const isLooking = useChatStore(state => state.list.isReading || (state.list.query.q !== undefined && (!state.said || state.said.isReading)));
-  const isNothingFound = !shown.entries.length && list.loaded && !isLooking;
+  const isEmpty = shown.entries.every(({ id }) => id === shown.beside);
+  const isNothingFound = isEmpty && list.loaded && !isLooking;
 
   return (
     <>
@@ -131,7 +132,7 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
             {isOverPage && hasOpened && shown.isWhole && !isOpenedWanted && (
               <QuietButton className={styles.toOpened} onClick={() => setOpenedWanted(true)}>{t('chat.list.showOpened')}</QuietButton>
             )}
-            {!shown.entries.length && (isNothingFound
+            {isEmpty && (isNothingFound
               ? <p className={styles.note}>{t(whyEmpty(view))}</p>
               : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
             <ChatRows
@@ -159,7 +160,6 @@ export function ChatColumn({ view, people, ...place }: ChatColumnProps) {
               }}
               onPutAway={actions.putAway}
               onChooseAll={() => void choosing.chooseAll(actions.everyChat)}
-              loadAll={view.by !== 'day'}
               needsYouIsNamed={hasNews}
               hasFocus={focus.isHere}
             />

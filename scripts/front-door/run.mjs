@@ -92,7 +92,7 @@ async function waitForView(page) {
     const frame = await readyView(page);
     if (frame) return frame;
     // A view that waits for one click (Settings → Privacy and access) is opened the way a person would.
-    for (const name of ['Open app', 'Allow once']) {
+    for (const name of ['Open', 'Allow once']) {
       const button = page.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
       if (await button.count()) await button.click().catch(() => undefined);
     }

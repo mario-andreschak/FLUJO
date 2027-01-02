@@ -20,6 +20,30 @@ export function appNameInWords(name: string, t: Translator): string {
   return SHIPPED_APPS.has(app) ? [t(`apps.shipped.${app as ShippedApp}`), ...machine].join(' · ') : name;
 }
 
+/** The picture of an app that comes with FLUJO, also of one on another machine. */
+export function pictureOfShippedApp(name: string): string | undefined {
+  const [app] = name.split(' · ');
+  return SHIPPED_APPS.has(app) ? `/mcp-icons/${app}.svg` : undefined;
+}
+
+/** The views of the apps that come with FLUJO, by their address. */
+const SHIPPED_VIEWS: Readonly<Record<string, Exclude<ShippedApp, 'flujo'>>> = {
+  'ui://filesystem/browser': 'filesystem', 'ui://browser/view': 'browser', 'ui://bash/terminal': 'bash',
+};
+interface ViewOfApp { serverName: string; uri: string }
+
+/** Which app that comes with FLUJO brings this view, also from another machine. */
+export function shippedViewOf({ serverName, uri }: ViewOfApp): Exclude<ShippedApp, 'flujo'> | undefined {
+  const app = SHIPPED_VIEWS[uri];
+  return app === serverName.split(' · ')[0] ? app : undefined;
+}
+
+/** A view that comes with FLUJO says in the language of the person what it is and what it is for. */
+export function viewInWords<View extends ViewOfApp>(view: View, t: Translator): View {
+  const app = shippedViewOf(view);
+  return app ? { ...view, name: t(`apps.shipped.${app}.view`), description: t(`apps.shipped.${app}.view.about`) } : view;
+}
+
 /** A step in the language of the person, or in the words of the program that works. `isNow`: it goes on. */
 export function sayStep(step: StepSentence | string, t: Translator, isNow: boolean): string {
   if (typeof step === 'string') return step;

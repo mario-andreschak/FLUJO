@@ -34,7 +34,7 @@ const focusNow = (page: Page) => page.evaluate(() => {
     return outlineStyle !== 'none' && parseFloat(outlineWidth) >= 2;
   };
   const line = getComputedStyle(focused, '::after');
-  const hasLine = line.content !== 'none' && parseFloat(line.borderLeftWidth) >= 2;
+  const hasLine = line.content !== 'none' && [line.borderLeftWidth, line.borderTopWidth].some(width => parseFloat(width) >= 2);
   const isPlaceToReadFrom = focused.matches('body, [role="dialog"]');
   const around: Element[] = [];
   for (let element: Element | null = focused; element && around.length < 5; element = element.parentElement) around.push(element);
@@ -82,11 +82,11 @@ test('shows in high contrast what is open and what is chosen', async ({ page }) 
 test('a chat is a few stops from its title to the message box, however long it is', async ({ page }) => {
   await openChat(page);
   await page.locator('main h1 button').focus();
-  let steps = 0;
+  const stops: string[] = [];
   while (!await box(page).evaluate(field => field === document.activeElement)) {
     await page.keyboard.press('Tab');
-    steps += 1;
-    expect(steps).toBeLessThan(12);
+    stops.push((await focusNow(page)).name);
+    expect(stops.length, stops.join(' › ')).toBeLessThan(12);
   }
   const message = page.locator('[data-message]:focus');
   for (let step = 0; step < 12 && !await message.count(); step += 1) await page.keyboard.press('Shift+Tab');

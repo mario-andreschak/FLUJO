@@ -102,7 +102,7 @@ test('forty take part: who works is named, the others wait their turn, and the p
 
 test('the old address of the meetings opens the list with them, and a meeting in it opens', async ({ page }) => {
   await open(page, '/meetings');
-  await expect(page.getByText('Meetings · 1 chat')).toBeInViewport();
+  await expect(page.getByText(/^Meetings · 1 of \d+ chats?$/)).toBeInViewport();
   await page.getByRole('link', { name: 'Tea shop' }).or(page.getByRole('button', { name: /^Tea shop/ })).first().click();
   await expect(page).toHaveURL(/conversation=names/);
   await expect(page.getByText('Third Pot. Reason number 60')).toBeVisible();

@@ -1,8 +1,11 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import {
   TRASH_RETENTION_MS,
   clearExpiredTrash,
   deleteTrashItemForGood,
   listTrash,
+  moveToTrash,
   putInTrash,
   readTrashItems,
   restoreTrashItem,
@@ -45,6 +48,45 @@ it('hands an item and what was deleted with it back, once', async () => {
   expect(restore.mock.calls.map(([payload]: unknown[]) => payload)).toEqual([{ secret: 'child' }, { secret: 'parent' }]);
   expect((await listTrash()).map(entry => entry.itemId)).toEqual(['other']);
   expect(await restoreTrashItem(parent.id, restore)).toBeNull();
+});
+
+it('brings a thing back only once it is out of its place', async () => {
+  const seen: string[] = [];
+  let bringingBack: Promise<unknown> | undefined;
+  const entry = await moveToTrash({ kind: 'flow', itemId: 'digest', label: 'Digest', payload: {} }, async (trashed) => {
+    bringingBack = restoreTrashItem(trashed.id, async () => { seen.push('back'); });
+    await listTrash();
+    seen.push('out of its place');
+    return trashed;
+  });
+  await bringingBack;
+  expect(entry).toMatchObject({ kind: 'flow', itemId: 'digest', label: 'Digest' });
+  expect(seen).toEqual(['out of its place', 'back']);
+  expect(await listTrash()).toEqual([]);
+});
+
+it('lets go of a thing that could not be taken away', async () => {
+  let id = '';
+  await expect(moveToTrash({ kind: 'flow', itemId: 'digest', label: 'Digest', payload: {} }, async (trashed) => {
+    id = trashed.id;
+    throw new Error('disk');
+  })).rejects.toThrow('disk');
+  const restore = jest.fn(async () => undefined);
+  await restoreTrashItem(id, restore);
+  expect(restore).toHaveBeenCalledTimes(1);
+});
+
+/** Each of these does both steps under a lock of its own, and brings the thing back under the same lock. */
+const WITH_A_LOCK_OF_THEIR_OWN = [
+  'a2a/peers.ts', 'enduringAgents/personaDrafts.ts', 'enduringAgents/roleAdmin.ts', 'enduringAgents/workItems.ts', 'mcp/serverDeletion.ts',
+  'model/index.ts', 'packages/installPackage.ts', 'scheduler/index.ts', 'ticket/index.ts', 'trash/index.ts',
+];
+
+it('deletes with moveToTrash wherever no lock of its own holds off whoever brings the thing back', () => {
+  const services = path.resolve(__dirname, '../../src/backend/services');
+  const files = readdirSync(services, { recursive: true, encoding: 'utf8' })
+    .filter(file => file.endsWith('.ts') && /\bputInTrash\b/.test(readFileSync(path.join(services, file), 'utf8')));
+  expect(files.map(file => file.replaceAll(path.sep, '/')).toSorted()).toEqual(WITH_A_LOCK_OF_THEIR_OWN);
 });
 
 it('does not clear an expired item while it is being brought back', async () => {

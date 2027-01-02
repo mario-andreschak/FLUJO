@@ -196,6 +196,18 @@ describe('a place in the talk', () => {
     expect(server.talk('chat').messages).toHaveLength(4);
   });
 
+  it('is where another chat begins that has only what comes from here on', async () => {
+    const { server, onOpenChat } = await openTalk([asks('1'), answers('2'), asks('3'), answers('4')]);
+    await click('Branch from here', await actionsOf('3'));
+    expect(screen.getByText(/^A new chat begins with everything up to this message\./)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Only what comes from here on'));
+    expect(screen.getByText(/^A new chat begins with this message and everything after it\./)).toBeTruthy();
+    await click('Start the new chat');
+    const [branch] = onOpenChat.mock.calls.at(-1)!;
+    expect(server.openChat(branch, {}).messages.map(({ id }) => id)).toEqual(['3', '4']);
+    expect(server.talk('chat').messages).toHaveLength(4);
+  });
+
   it('is changed as often as the person wants, and arrows at it lead to every version', async () => {
     const { server, onOpenChat, showChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
     let message = '3';

@@ -3,9 +3,13 @@
  * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
+import omit from 'lodash/omit';
+import pick from 'lodash/pick';
+import { localDay, startOfDay } from '@/backend/services/statistics/timeZones';
+import { chatGroupIn, readSections, SECTION_SETTINGS, sectionsAskedFor } from '@/shared/chat/chatSections';
 import { isFromPerson, seenPartOf } from '@/shared/utils/talkTurns';
 import type {
-  AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
+  AgentState, AskedForOpinion, BranchHalf, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
   RevertPreview, SecondOpinion,
 } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, LeftDrafts, SavedList, SavedOpened, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
@@ -25,6 +29,7 @@ import {
   matterOfEnd,
   type ChatFilterChoices,
   type ChatHelper,
+  type ChatListAnswer,
   type ChatListQuery,
   type ChatPageWord,
   type ChatsOfOthers,
@@ -142,6 +147,8 @@ export class StandInServer {
   askedForOpinion: Array<[messageId: string, asked: AskedForOpinion]> = [];
   workflows = new Map<string, WorkflowRunView[]>();
   goals = new Map<string, ChatGoal>();
+  /** How many helpers of a chat did not finish. */
+  readonly stuckHelpers = new Map<string, number>();
   /** Agents with memory, and how they are. */
   agents = new Map<string, AgentState>();
   readonly stoppedSteps: Array<[chat: string, step: string]> = [];
@@ -149,7 +156,7 @@ export class StandInServer {
   /** Chats that are meetings. */
   meetings = new Map<string, MeetingRecord>();
   notes = new Map<string, MeetingNote[]>();
-  readonly wishes: Array<[chat: string, wish: MeetingWish | { rounds?: number } | { team: string }]> = [];
+  readonly wishes: Array<[chat: string, wish: MeetingWish | { rounds?: number } | { team: string } | { goOn: 'this' | 'all' }]> = [];
   private readonly corrections = new Map<string, Omit<NonNullable<ChatVersion['corrected']>, 'message'>>();
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
@@ -352,13 +359,13 @@ export class StandInServer {
     return [];
   }
 
-  branchChat(chatId: string, messageId: string, id: string): string {
+  branchChat(chatId: string, messageId: string, id: string, half: BranchHalf = 'head'): string {
     if (this.chats.has(id)) return id;
     const { messages, setup } = this.chat(chatId);
     const { title } = this.row(chatId);
     this.addChat({
       id, title: `${title} 2`, setup, source: 'chat', branchOf: { chat: chatId, title },
-      messages: copy(messages.slice(0, placeOf(messages, messageId) + 1)),
+      messages: copy(half === 'tail' ? messages.slice(placeOf(messages, messageId)) : messages.slice(0, placeOf(messages, messageId) + 1)),
     });
     return id;
   }
@@ -564,24 +571,32 @@ export class StandInServer {
 
   // The routes.
 
-  list({ cursor, limit = 60, ...query }: Parameters<ChatPageApi['list']>[0]) {
+  list({ cursor, limit = 60, ...settings }: Parameters<ChatPageApi['list']>[0]): ChatListAnswer {
+    const query = omit(settings, SECTION_SETTINGS);
     if (query.q === '') throw new StandInApiError('The filter "q" is not known or its value does not fit.', 400);
-    const all = [...this.rows.values()].filter(row => isInChatList(row, query)).sort(compareChats);
+    const calendarIn = (zone: unknown) => ({
+      dayOf: (time: number) => localDay(time, String(zone)), startOf: (day: string) => startOfDay(day, String(zone)),
+    });
+    const { grouping, ...page } = sectionsAskedFor(pick(settings, SECTION_SETTINGS), calendarIn, key => { throw new StandInApiError(`"${key}" does not fit.`, 400); });
+    const groupOf = (row: ConversationListItem) => chatGroupIn(grouping?.by ?? 'day', row);
+    const all = [...this.rows.values()].filter(row => isInChatList(row, query)).sort((left, right) => compareChats(left, right, groupOf));
     const last = cursor === undefined ? undefined : JSON.parse(cursor) as ConversationListItem;
-    const needsYou = last ? [] : all.filter(row => chatGroupOf(row) === 'needs-you');
-    const working = last ? [] : all.filter(row => chatGroupOf(row) === 'working');
-    const automations = last ? [] : all.filter(row => chatGroupOf(row) === 'automations');
+    const needsYou = last ? [] : all.filter(row => groupOf(row) === 'needs-you');
+    const working = last ? [] : all.filter(row => groupOf(row) === 'working');
+    const automations = last ? [] : all.filter(row => groupOf(row) === 'automations');
     const others = all
-      .filter(row => ['pinned', 'others'].includes(chatGroupOf(row)))
+      .filter(row => ['pinned', 'others'].includes(groupOf(row)))
       .filter(row => !last || compareChats(row, last) > 0);
+    const bySections = grouping && readSections(others, grouping, { limit, ...page });
     const rows = others.slice(0, limit);
+    const isFiltered = Object.keys(omit(query, 'view', 'runs')).length > 0;
     const archivedThatWait = [...this.rows.values()].filter(row => chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' }));
     return {
       groups: { needsYou, working, automations },
       archivedThatWait,
-      rows,
-      ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
+      ...(bySections ?? { rows, ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}) }),
       total: all.length,
+      ...(bySections && isFiltered ? { outOf: this.wholeList(pick(query, 'view', 'runs')).length } : {}),
       ...(query.newsFrom === undefined ? {} : { news: countNews(all), newsOf: newsMarksOf(all) }),
       ...(this.isReading ? { isReading: true as const } : {}),
       version: this.listVersion,
@@ -1179,7 +1194,7 @@ export class StandInNetwork {
         server.takeBack(id, messageId, previewId, mode, operationId)),
       undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
       putFilesBack: (_id, _operationId, files) => ask('putFilesBack', () => server.putFilesBack(files)),
-      branchChat: (id, messageId, branch) => ask('branchChat', () => server.branchChat(id, messageId, branch)),
+      branchChat: (id, messageId, branch, half) => ask('branchChat', () => server.branchChat(id, messageId, branch, half)),
       correctMessage: (id, messageId, version, again) => ask('correctMessage', () => server.correctMessage(id, messageId, version, again)),
       dropVersion: id => ask('dropVersion', () => server.dropVersion(id)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
@@ -1223,7 +1238,14 @@ export class StandInNetwork {
       }),
       teamsOfMeeting: id => ask('teamsOfMeeting', () => server.teams.get(id) ?? []),
       startTeamInMeeting: (id, team) => ask('startTeamInMeeting', () => { server.wishes.push([id, { team }]); }),
+      stuckHelpers: id => ask('stuckHelpers', () => server.stuckHelpers.get(id) ?? 0),
+      letHelpersGoOn: (id, which) => ask('letHelpersGoOn', () => { server.wishes.push([id, { goOn: which }]); }),
       goal: id => ask('goal', () => server.goals.get(id) ?? null),
+      actOnGoal: (id, action) => ask('actOnGoal', () => {
+        const goal = server.goals.get(id);
+        if (!goal) throw new StandInApiError('This chat has no goal.', 404);
+        server.setWork(id, { goal: { ...goal, state: action === 'pause' ? 'paused' : 'active' } });
+      }),
       teams: id => ask('teams', () => server.teams.get(id) ?? []),
       actOnTeam: (teamId, { action }) => ask('actOnTeam', () => {
         for (const [chat, teams] of server.teams) {

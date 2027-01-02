@@ -6,9 +6,11 @@ import { Fold, MoreMenu, QuietButton, StatusLabel } from '@/frontend/components/
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ownWords } from '@/frontend/i18n/ownWords';
 import { useReachedAt } from '@/frontend/hooks/timing';
+import { useServerNow } from '@/frontend/services/serverClock';
 import type { PersonaGoalState, PersonaTaskSummary, PersonaWorkItem } from '@/shared/types/enduringAgent';
+import { interruptedWork, roundsOfDay } from '@/shared/utils/agentWork';
 import { useAgentPage } from '../AgentContext';
-import { GOAL_STATUS, interruptedWork } from '../agentStatus';
+import { GOAL_STATUS } from '../agentStatus';
 import EarlierVersions from '../EarlierVersions';
 import RecordLinks from '../RecordLinks';
 import SavedChoice from '../SavedChoice';
@@ -16,6 +18,8 @@ import SavedField from '../SavedField';
 import { dailyLimitProblem, pauseFromInput, pauseInputValue, pauseProblem, sessionLimitProblem } from './goalLimits';
 import InterruptedActions from './InterruptedActions';
 import { useTaskActions } from './useTaskActions';
+
+const EVERY_MINUTE_MS = 60_000;
 
 function GoalLimits({ item, goal }: { item: PersonaWorkItem; goal: PersonaGoalState }) {
   const { t } = useI18n();
@@ -78,6 +82,7 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
   const { detail } = useAgentPage();
   const { control, remove } = useTaskActions();
   const goal = item.goal!;
+  const now = useServerNow(EVERY_MINUTE_MS);
   const sessionDue = useReachedAt(goal.pendingTaskId ? goal.nextRunAt : undefined);
   const summary = task ?? detail.presentation.tasks.find(({ id }) => id === item.id);
   const status = GOAL_STATUS[goal.state];
@@ -94,7 +99,7 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
   const reason = ownWords(goal.interventionReason, t);
   const facts = [
     tp('agentPage.goal.sessions', goal.rounds),
-    t('agentPage.goal.today', { count: goal.roundsInWindow, limit: goal.maxRoundsPerDay }),
+    t('agentPage.goal.today', { count: roundsOfDay(goal, now), limit: goal.maxRoundsPerDay }),
     ...(goal.recoveryCount ? [tp('agentPage.goal.otherWays', goal.recoveryCount)] : []),
     ...(goal.lastProgressAt === undefined ? [] : [t('agentPage.goal.lastProgress', { date: at(goal.lastProgressAt) })]),
   ];

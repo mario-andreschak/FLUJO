@@ -14,7 +14,11 @@ fit in its field. A name that `CutText` shortens passes, because the whole name
 comes with the pointer.
 
 A new page belongs into the list of addresses in the check. When a text does not
-fit, give it room to wrap or say it with fewer words.
+fit, give it room to wrap or say it with fewer words. Only a name a person chose
+may be shortened: the names FLUJO gives a step have room also two ways deep on a
+small laptop, and a state such as "Not saved yet" keeps its place beside the name
+of the page, so nothing moves when it comes.
 
 Verified by:
 - `e2e/features/every-text-fits.spec.ts`, which the full check runs on every screen
+- `e2e/features/agents.spec.mjs` for the names of steps

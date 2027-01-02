@@ -1368,6 +1368,10 @@ jobs:
       matrix:
         screen: [desktop, 360px]
         part: [texts, controls, pages]
+        # What only another kind of browser can show, such as a view of an app that is moved while it runs.
+        include:
+          - { screen: firefox, part: pages, browser: firefox }
+          - { screen: webkit, part: pages, browser: webkit }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -1382,7 +1386,7 @@ jobs:
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - run: npm ci --include=dev
       - name: Install the browser
-        run: timeout 300 npx playwright install --with-deps chromium || npx playwright install --with-deps chromium
+        run: timeout 300 npx playwright install --with-deps ${{ matrix.browser || 'chromium' }} || npx playwright install --with-deps ${{ matrix.browser || 'chromium' }}
       - name: Unpack the production build of this run
         id: build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

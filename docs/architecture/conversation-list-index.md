@@ -14,11 +14,11 @@ The shapes that the page and the server share are in `src/shared/types/chatPage.
 - Files can also change without FLUJO. When the folder of the chats changed, opening the list starts another comparison.
 - What a chat does right now is only in memory. What it waits for is asked from the places that hold the open questions, forms and approvals, so an answered one cannot stay behind.
 
-`conversationList.ts` makes rows out of the lines. One function, `conversationNow`, says how a chat stands: a saved "running" that nobody works on is shown as interrupted, a stopped chat is neither running nor failed. The list for other programs (`GET /v1/chat/conversations?paged=1`), the one of the chat page and the stream use it. Chats of Personas are only for the owner at this machine; the list, the helpers, the stream, deleting and bringing back use the same rule.
+`conversationList.ts` makes rows out of the lines. One function, `conversationNow`, says how a chat stands: a saved "running" that nobody works on is shown as interrupted, a stopped chat is neither running nor failed. The list for other programs (`GET /v1/chat/conversations`, with `paged=1` page by page), the one of the chat page and the stream use it. Without `paged` the list waits until every chat is known. Chats of Personas are only for the owner at this machine; the list, the helpers, the stream, deleting and bringing back use the same rule.
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/chat/conversations/list` | A page of a list with its filter. The first page holds everything that needs the person or works. The cursor names the last row, so the next page goes on there whatever moved. |
+| `GET /v1/chat/conversations/list` | A page of a list with its filter. The first page holds everything that needs the person or works. The cursor names the last row, so the next page goes on there whatever moved. With `by` (day, folder, agent, source, automation), `today` and `zone` the answer is cut by headings: `sections` names each with its number, `read` says how many of the rows belong to which and behind which chat a section goes on, `section` and `after` go on in one, `again` reads several as far as they were shown, `closed` names those whose rows nobody wants, and `limit=0` gives only the numbers. |
 | `GET /v1/chat/conversations/ids` | The ids of all chats of a list, for "Choose all" and "Delete all". |
 | `POST /v1/chat/conversations/people` | How many of these chats, or of the chats of a list, other people began, and their names: said before many are deleted. |
 | `GET /v1/chat/conversations/{id}/helpers` | The helpers of a chat as a tree. |

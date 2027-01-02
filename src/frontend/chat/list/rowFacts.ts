@@ -2,11 +2,13 @@ import type { useI18n } from '@/frontend/contexts/I18nContext';
 import { whoIAm } from '@/frontend/access/accessWatch';
 import type { TranslationKey } from '@/frontend/i18n';
 import { serverNow } from '@/frontend/services/serverClock';
+import type { GroupBy } from '@/shared/chat/chatSections';
 import { endedWords, sayEnded, waitingWords, type Asked } from '@/frontend/utils/waitingWords';
 import {
   chatStateOf,
   chatTimeOf,
   isUnread,
+  sourceOf,
   type ChatActivity,
   type ChatListQuery,
   type ChatState,
@@ -35,12 +37,28 @@ type RowFact =
   | { kind: 'from' | 'by'; name: string }
   | { kind: 'deleted'; at: number; by?: string }
   | { kind: 'kept'; until: number }
-  | { kind: 'folder'; name: string };
+  | { kind: 'who' | 'folder'; name: string }
+  | { kind: 'automation' | 'other-program' }
+  | { kind: 'on'; machine: string };
 
 /** What several chats of this list have differently, so that it is worth saying. */
 export interface WorthSaying {
   folder: boolean;
   archived: boolean;
+  /** The person wants to see who answered. What the heading says already is not said again. */
+  who?: GroupBy;
+}
+
+/** The agent or the AI, and where a chat comes from that the person did not begin here. */
+function whoFacts(row: ConversationListItem, heading: GroupBy): RowFact[] {
+  const name = heading === 'agent' ? row.ai : row.agentName ?? row.ai;
+  const source = heading === 'source' ? undefined : sourceOf(row);
+  return [
+    ...(name ? [{ kind: 'who', name } as const] : []),
+    ...(source === 'schedule' && heading !== 'automation' ? [{ kind: 'automation' } as const] : []),
+    ...(source === 'api' ? [{ kind: 'other-program' } as const] : []),
+    ...(row.machine ? [{ kind: 'on', machine: row.machine } as const] : []),
+  ];
 }
 
 function stateFact(row: ConversationListItem, state: ChatState): RowFact | undefined {
@@ -67,7 +85,9 @@ function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[]
     ];
   }
   const state = stateFact(row, chatStateOf(row));
+  const isQuiet = !row.elsewhere && !row.team?.total && (!state || state.kind === 'answer');
   return [
+    ...(worthSaying.who && isQuiet ? whoFacts(row, worthSaying.who) : []),
     ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
     ...(state ? [state] : []),
     ...(row.team?.total ? [{ kind: 'team', team: row.team } as const] : []),
@@ -121,7 +141,11 @@ function sayFact(fact: RowFact, today: number, i18n: I18n, whole: boolean): stri
     case 'deleted': return fact.by ? t('chat.list.deletedBy', { name: fact.by }) : whole ? t('chat.list.deletedAt', { time: timeWords(fact.at, today, i18n) }) : '';
     case 'kept': return t('trash.keptUntil', { date: formatDay(fact.until) });
     case 'from': return t('chat.meeting.from', { name: fact.name });
-    case 'folder': return fact.name;
+    case 'folder':
+    case 'who': return fact.name;
+    case 'automation': return t('chat.list.filter.automation');
+    case 'other-program': return t('chat.list.otherProgram');
+    case 'on': return t('chat.details.onMachine', { machine: fact.machine });
   }
 }
 

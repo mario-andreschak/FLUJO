@@ -25,6 +25,7 @@ const movedBy: { [Topic in WorkTopic]: ReadonlySet<ExecutionEvent['type']> } = {
   goal: new Set(['goal:update', 'run:start', 'run:done']),
   workflows: new Set(['workflow:update', 'run:start', 'run:done']),
   teams: new Set(['team:update', 'run:start', 'run:done']),
+  stuckHelpers: new Set(['run:start', 'run:done', 'subflow:done']),
   opinions: new Set(['opinion:update']),
   meeting: new Set(['meeting:update']),
 };
@@ -41,6 +42,7 @@ export function createChatWork({ api, asking, core, chats }: Options) {
     goal: async chatId => ({ goal: await api.goal(chatId) }),
     workflows: async chatId => ({ workflows: await api.workflows(chatId) }),
     teams: async chatId => ({ teams: await api.teams(chatId) }),
+    stuckHelpers: async chatId => ({ stuckHelpers: await api.stuckHelpers(chatId) }),
     opinions: async chatId => ({ opinions: await api.secondOpinions(chatId) }),
     meeting: async chatId => ({ meeting: await api.meeting(chatId) }),
   };

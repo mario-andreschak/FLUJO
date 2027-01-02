@@ -7,6 +7,7 @@ import Link from 'next/link';
 import LivingWorldGate from './AmbientWorld/LivingWorldGate';
 import ChatFrame from '@/frontend/chat/ChatFrame';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
+import { useAppViews } from '@/frontend/appViews/useAppViews';
 import { HealAfterChunkFailure, isChunkLoadError, lazyOptional } from '@/frontend/lazy';
 import { createLogger } from '@/utils/logger';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
@@ -50,7 +51,8 @@ const CopyByHand = lazyOptional(() => import(/* webpackChunkName: "beside" */ '.
 const UsageSignal = lazyOptional(() => import(/* webpackChunkName: "beside" */ './UsageSignal'), { name: 'UsageSignal' });
 const ChatNotifier = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
 const PhoneUpkeep = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/phone/PhoneUpkeep'), { name: 'PhoneUpkeep' });
-const GlobalMcpAppsHost = lazyOptional(() => import(/* webpackChunkName: "beside" */ './mcp/GlobalMcpAppsHost'), { name: 'GlobalMcpAppsHost' });
+const LivingViews = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/appViews/LivingViews'), { name: 'LivingViews' });
+const WindowsRow = lazyOptional(() => import(/* webpackChunkName: "beside" */ '@/frontend/appViews/Windows'), { name: 'WindowsRow' });
 
 interface ErrorBoundaryState {
   failure: { error: unknown } | null;
@@ -155,6 +157,7 @@ function LocalizedAppShell({ children, isHeldBack, hasStartNews }: { children: R
   const pathname = usePathname();
   const isWorld = pathname === WORLD;
   const knowsChats = !isAlone || isChatPage(pathname);
+  const hasViews = useAppViews(({ views }) => views.length > 0);
   useTimeout(forgetEarlyAnswers, 0);
   const page = <MainPart knowsChats={knowsChats}>{children}</MainPart>;
   if (isAlone) {
@@ -164,8 +167,11 @@ function LocalizedAppShell({ children, isHeldBack, hasStartNews }: { children: R
         <AvatarPanelBridge />
         <NotReachedNotice />
         <LookOnly>
-          <PageRoom below={<GlobalMcpAppsHost />}>
-            {knowsChats ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
+          <PageRoom below={<WindowsRow />}>
+            <ChatStoreProvider isNeeded={knowsChats || hasViews}>
+              {page}
+              <LivingViews />
+            </ChatStoreProvider>
           </PageRoom>
         </LookOnly>
         <AccessEnded />
@@ -209,10 +215,11 @@ function LocalizedAppShell({ children, isHeldBack, hasStartNews }: { children: R
               <WorkspaceElsewhereNotice />
             </>
           )}
-          below={<GlobalMcpAppsHost />}
+          below={<WindowsRow />}
         >
           {!isWorld && <LivingWorldGate />}
           {page}
+          <LivingViews />
           <UsageSignal />
           <ChatNotifier />
           <PhoneUpkeep />

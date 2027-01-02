@@ -1,11 +1,9 @@
 'use client';
 
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react';
-import compact from 'lodash/compact';
 import partition from 'lodash/partition';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
-import { waitsWords } from '@/frontend/utils/workWords';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun } from '@/shared/types/chatPage';
 import { countOfFiles, isFromPerson } from '@/shared/utils/talkTurns';
@@ -15,10 +13,11 @@ import { daysWithin } from './days';
 import { MessageView } from './MessageView';
 import { saysSomething } from './messageContent';
 import { nameOfWriter, namesAbove } from './speaker';
-import { FoldLine, LastSteps, Steps, useUnfold } from './Steps';
+import { FoldLine, LastSteps, Steps, useUnfold, useUnlessClosed } from './Steps';
 import { useTalk } from './talkContext';
 import { answersOf, canFold, idsToOpen, stepsOf } from './turns';
 import type { TalkPart, TalkSlot, TalkTurn } from './types';
+import { WorkNow } from './WorkNow';
 import styles from './ReadingColumn.module.css';
 
 /** The turn was opened, or a block of it while the agent worked. */
@@ -28,18 +27,15 @@ function idsOfWork(turn: TalkTurn): string[] {
 
 /** Whoever wants to see everything finds the work opened, and closes what they do not want to see. */
 function useOpenedWork(turn: TalkTurn): [isOpen: boolean, toggle: () => void] {
-  const { unfolded, shownWork, onUnfold } = useTalk();
   const unfold = useUnfold(idsOfWork(turn));
-  if (shownWork !== 'everything') return unfold;
-  const closed = `closed:${turn.key}`;
-  const isOpen = !unfolded.has(closed);
-  return [isOpen, () => onUnfold(closed, isOpen)];
+  const unlessClosed = useUnlessClosed(turn.key);
+  return useTalk().shownWork === 'everything' ? unlessClosed : unfold;
 }
 
 function WorkLine({ turn, isOpen, onToggle }: { turn: TalkTurn; isOpen: boolean; onToggle: () => void }) {
   const { t, tp, formatNumber } = useI18n();
   const duration = useDuration();
-  const { stepCount, files, isCounted } = turn;
+  const { stepCount, files, isCounted, tokens } = turn;
   const took = turn.endedAt - turn.startedAt;
   const changedFiles = countOfFiles(files);
   return (
@@ -48,31 +44,13 @@ function WorkLine({ turn, isOpen, onToggle }: { turn: TalkTurn; isOpen: boolean;
         ...(isCounted && took >= 1000 ? [t('chat.talk.worked', { duration: duration(took) })] : []),
         isCounted ? tp('chat.talk.stepCount', stepCount) : t('chat.talk.stepsAtLeast', { count: formatNumber(stepCount) }),
         ...(changedFiles ? [tp('chat.talk.filesChanged', changedFiles)] : []),
+        ...(isCounted && tokens ? [t('chat.details.cost.tokens', { count: formatNumber(tokens) })] : []),
       ].join(' · ')}
     </FoldLine>
   );
 }
 
 const isWaiting = ({ retryAt, waitsFor }: ChatRun) => retryAt !== undefined || waitsFor !== undefined;
-
-/** In the work of an agent: its step, when it has several, and the AI that step asks. */
-function whoWorks({ at, answeredBy }: ChatRun): string[] {
-  return at && answeredBy?.kind === 'agent' ? compact([answeredBy.steps?.[at.step], at.ai]) : [];
-}
-
-/** What the AI does when no step and no text says it. */
-function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: boolean; isAfterText: boolean }) {
-  const i18n = useI18n();
-  return (
-    <div
-      role="listitem"
-      className={`${styles.step} ${styles.now} ${isAfterText && !isStopping && !isWaiting(run) ? styles.late : ''}`}
-    >
-      <span className={styles.mark} aria-hidden="true"><span className={styles.ring} /></span>
-      {isStopping ? i18n.t('chat.talk.stopping') : waitsWords(run, i18n) ?? [...whoWorks(run), i18n.t('chat.talk.thinking')].join(' · ')}
-    </div>
-  );
-}
 
 interface TurnViewProps {
   turn: TalkTurn;
@@ -122,19 +100,19 @@ export const TurnView = memo(function TurnView({
   const answer = turn.live ? undefined : turn.parts.findLast(part => part.kind === 'text' && answers.has(part.id))?.id;
   const parts: readonly TalkPart[] = isWriting ? withText(turn.parts, open, nameOfWriter(run?.answeredBy, open)) : turn.parts;
   const lastSteps = parts.findLast(part => part.kind === 'steps');
-  const isBusy = isWriting || needsPerson || steps.some(step => step.state === 'working');
-  const saysNow = run !== undefined && (isStopping || (run.waitsFor !== 'test' && (isWaiting(run) || !isBusy)));
+  const isAtStep = steps.some(step => step.state === 'working');
+  const isWorking = run !== undefined && (isStopping || (run.waitsFor !== 'test' && (isWaiting(run) || !needsPerson)));
   const isInWork = (part: TalkPart) => canFold(part) && !answers.has(part.id);
   const endsWithText = run !== undefined && parts.at(-1)?.kind === 'text';
   const shownParts = parts.filter(part => !isFolded || turn.stepCount === 0 || isOpen || !isInWork(part));
   const names = namesAbove(shownParts, spokeBefore);
   const days = daysWithin(shownParts, turn.startedAt);
-  const workNow = saysNow && <WorkNow run={run} isStopping={isStopping} isAfterText={endsWithText} />;
+  const workNow = isWorking && <WorkNow run={run} tokens={turn.tokens} isStopping={isStopping} isWriting={isWriting} isAtStep={isAtStep} />;
 
   const show = (part: TalkPart): ReactNode => {
     if (part.kind === 'slot') return renderSlot?.(part.slot);
     if (part.kind === 'steps' && isOnlyAnswer && !isFolded) {
-      return !saysNow && part === lastSteps && <Steps steps={part.steps.slice(-1)} />;
+      return (isAtStep || needsPerson) && part === lastSteps && <Steps steps={part.steps.slice(-1)} />;
     }
     if (part.kind === 'steps') {
       return isFolded || (shownWork === 'everything' && isOpen)
@@ -143,7 +121,6 @@ export const TurnView = memo(function TurnView({
             {...part}
             idsToOpen={idsToOpen(turn, part)}
             isLast={part === lastSteps}
-            isThinking={saysNow && part === parts.findLast(({ kind }) => kind !== 'slot')}
           />;
     }
     const isAnswer = part.kind === 'text' && (isFolded ? !isInWork(part) : !turn.live && answers.has(part.id));

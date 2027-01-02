@@ -20,13 +20,12 @@ import {
   allowLoopbackCspGrant,
   buildSandboxUrl,
   buildToolResult,
-  canUseDisplayMode,
   clampInlineSize,
   contentToText,
   deliverToolOutcome,
   extractAppResource,
+  fittingDisplayMode,
   getSafeOpenLinkUrl,
-  getVerifiedPostHandshakeDisplayMode,
   jsonUtf8ByteLength,
   MAX_MCP_APP_CONTEXT_BYTES,
   mcpAppDeliveryIdentity,
@@ -37,12 +36,8 @@ import {
   validateModelContext,
   withBrowserAppOrigin,
 } from '@/frontend/components/Chat/McpAppFrame';
-import { canFullscreenCanvas } from '@/frontend/components/Chat/DevCanvasDock';
-import {
-  emptyCanvasState,
-  openCanvasApp,
-  updateCanvasApp,
-} from '@/frontend/components/Chat/canvasState';
+import { viewOfResult } from '@/frontend/appViews/results';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { TextDecoder, TextEncoder } from 'util';
 
 Object.assign(globalThis, { TextDecoder, TextEncoder });
@@ -296,10 +291,16 @@ describe('MCP App host policy helpers', () => {
     expect(getSafeOpenLinkUrl(input)).toBeNull();
   });
 
-  it('requires both host and app declarations for a display transition', () => {
-    expect(canUseDisplayMode('fullscreen', ['inline', 'fullscreen'], ['inline', 'fullscreen'])).toBe(true);
-    expect(canUseDisplayMode('fullscreen', ['inline', 'fullscreen'], ['inline'])).toBe(false);
-    expect(canUseDisplayMode('pip', ['inline', 'fullscreen'], ['inline', 'pip'])).toBe(false);
+  it.each([
+    ['inline', ['inline', 'pip', 'fullscreen'], 'inline'],
+    ['pip', ['inline', 'pip', 'fullscreen'], 'pip'],
+    ['pip', ['inline', 'fullscreen'], 'fullscreen'],
+    ['pip', ['inline'], 'inline'],
+    ['fullscreen', ['inline', 'pip', 'fullscreen'], 'fullscreen'],
+    ['fullscreen', ['inline', 'pip'], 'pip'],
+    ['fullscreen', [], 'inline'],
+  ] as const)('tells an app in the place %s that knows %j the mode %s', (place, knows, told) => {
+    expect(fittingDisplayMode(place, knows)).toBe(told);
   });
 
   it('reports only the CSP origins the sandbox will actually grant', () => {
@@ -335,43 +336,6 @@ describe('MCP App host policy helpers', () => {
       microphone: {},
       geolocation: {},
     })).toBeUndefined();
-  });
-
-  it('starts fresh Views inline and promotes canvas Views only after verification', () => {
-    expect(getVerifiedPostHandshakeDisplayMode(
-      'pip',
-      true,
-      ['pip', 'fullscreen'],
-      [],
-    )).toBeNull();
-    expect(getVerifiedPostHandshakeDisplayMode(
-      'pip',
-      true,
-      ['pip', 'fullscreen'],
-      ['pip'],
-    )).toBe('pip');
-    expect(getVerifiedPostHandshakeDisplayMode(
-      'fullscreen',
-      true,
-      ['pip', 'fullscreen'],
-      ['pip', 'fullscreen'],
-    )).toBe('fullscreen');
-    expect(getVerifiedPostHandshakeDisplayMode(
-      'pip',
-      false,
-      ['inline', 'pip'],
-      ['inline', 'pip'],
-    )).toBe('inline');
-  });
-
-  it('allows canvas fullscreen only for one visible pip/fullscreen app', () => {
-    const modes: Record<string, Array<'inline' | 'fullscreen' | 'pip'>> = {
-      a: ['pip', 'fullscreen'],
-      b: ['pip', 'fullscreen'],
-    };
-    expect(canFullscreenCanvas(['a'], modes)).toBe(true);
-    expect(canFullscreenCanvas(['a', 'b'], modes)).toBe(false);
-    expect(canFullscreenCanvas([], modes)).toBe(false);
   });
 
   it('accepts server-derived isolated origins and scoped LAN fallback URLs', () => {
@@ -478,31 +442,13 @@ describe('persistent MCP App tool delivery state', () => {
     expect(bridge.sendToolCancelled).toHaveBeenLastCalledWith({ reason: 'user stopped' });
   });
 
-  it('tracks identical deliveries by update id and clears cancellation on success', () => {
-    let state = openCanvasApp(emptyCanvasState, {
-      serverName: 'filesystem',
-      uri: URI,
-      toolArgs: '{"path":"a"}',
-      cancelledReason: 'user cancelled',
-      updateId: 'call-1',
-    }, 1);
-
-    expect(state.entries[`filesystem::${URI}`].latestToolCancelledReason).toBe('user cancelled');
-    expect(state.entries[`filesystem::${URI}`].latestResultContent).toBeUndefined();
-
-    state = updateCanvasApp(state, {
-      serverName: 'filesystem',
-      uri: URI,
-      toolArgs: '{"path":"a"}',
-      resultContent: 'same bytes',
-      isError: false,
-      updateId: 'call-2',
-    }, 2);
-
-    const entry = state.entries[`filesystem::${URI}`];
-    expect(entry.latestToolUpdateId).toBe('call-2');
-    expect(entry.latestToolCancelledReason).toBeUndefined();
-    expect(entry.latestResultContent).toBe('same bytes');
-    expect(entry.latestToolIsError).toBe(false);
+  it('tells two results apart that say the same, and forgets that the one before was stopped', () => {
+    const shownOf = (id: string, rest: object) => viewOfResult('chat', {
+      id, role: 'tool', timestamp: 1, content: 'same bytes', ui: { serverName: 'filesystem', uri: URI, toolArgs: '{"path":"a"}', ...rest },
+    } as FlujoChatMessage)!.shown!;
+    expect(shownOf('call-1', { cancelledReason: 'user cancelled' })).toMatchObject({ callId: 'call-1', cancelledReason: 'user cancelled' });
+    const next = shownOf('call-2', { isError: false });
+    expect(next).toMatchObject({ callId: 'call-2', content: 'same bytes', isError: false });
+    expect(next.cancelledReason).toBeUndefined();
   });
 });

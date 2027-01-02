@@ -1,6 +1,19 @@
-/* The page of the chats: Start, or one chat. */
+/* The page of the chats: Start, or one chat. `--room-beside`: how much more of a large window tables, code and the like may use than the text. */
 .page {
+  --talk-width: 808px;
+  --room-beside: 392px;
+
   height: calc(var(--page-height) - var(--keyboard-height, 0px));
+}
+
+.page[data-width='wide'] {
+  --talk-width: 1200px;
+  --room-beside: 0px;
+}
+
+.page[data-width='full'] {
+  --talk-width: 100%;
+  --room-beside: 0px;
 }
 
 .page[data-new] {
@@ -16,10 +29,29 @@
   flex-direction: column;
 }
 
-.page[data-new] .chat[data-new] {
+.page[data-new] .chat {
   height: auto;
   min-height: calc(var(--page-height) - var(--keyboard-height, 0px));
   overflow-y: visible;
+}
+
+/* The talk and the box, between the views of apps that stand around them. */
+.middle {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* With a view beside it, Start is as high as the window, and only its middle scrolls. */
+.page[data-new]:has([data-beside]),
+.page[data-new]:has([data-beside]) .chat {
+  height: calc(var(--page-height) - var(--keyboard-height, 0px));
+  min-height: 0;
+}
+
+.page[data-new] [data-beside] > .middle {
+  overflow-y: auto;
 }
 
 /* The way to the whole setup stays where it is while the choices scroll. */
@@ -36,7 +68,8 @@
 }
 
 /* On Start the box keeps its place from the moment somebody writes in it. What comes and goes stands below it. */
-.chat[data-new]::before {
+.chat[data-new]::before,
+.middle[data-new]::before {
   flex: 0 0 20dvh;
   content: '';
 }
@@ -47,7 +80,8 @@
 }
 
 .chat[data-new] > *,
-.chat[data-new] > .belowTalk > * {
+.middle[data-new] > *,
+.middle[data-new] > .belowTalk > * {
   flex-shrink: 0;
 }
 
@@ -116,7 +150,7 @@
   flex-wrap: wrap;
   gap: 0 4px;
   width: 100%;
-  max-width: 768px;
+  max-width: calc(var(--talk-width) - 40px);
   margin: 0 auto;
   padding: 0 16px;
 }
@@ -148,7 +182,7 @@
   width: min(420px, calc(100% - 16px));
 }
 
-.chat[data-new] > .belowTalk > .messages {
+.middle[data-new] > .belowTalk > .messages {
   position: sticky;
   bottom: 8px;
   order: 1;
@@ -169,7 +203,7 @@
 .cards > div {
   display: grid;
   gap: 16px;
-  max-width: 808px;
+  max-width: var(--talk-width);
   margin: 0 auto;
   padding: 8px 24px 16px;
 }
@@ -181,7 +215,7 @@
   gap: 8px;
   align-items: center;
   width: 100%;
-  max-width: 808px;
+  max-width: var(--talk-width);
   margin: 0 auto;
   padding: 12px 24px;
   color: var(--text-2);
@@ -190,7 +224,7 @@
 /* Who should answer, in a chat that has nobody. */
 .question:not(:empty) {
   width: 100%;
-  max-width: 768px;
+  max-width: calc(var(--talk-width) - 40px);
   max-height: 75%;
   flex: none;
   margin: 0 auto;
@@ -200,7 +234,7 @@
 
 .notice:not(:empty) {
   width: 100%;
-  max-width: 808px;
+  max-width: var(--talk-width);
   flex: none;
   margin: 0 auto;
   padding: 8px 24px;
@@ -231,7 +265,7 @@
   align-items: center;
   gap: 4px 12px;
   width: 100%;
-  max-width: 760px;
+  max-width: calc(var(--talk-width) - 48px);
   margin: 0 auto;
   padding: 12px 0 16px;
   border-top: 1px solid var(--line);
@@ -273,7 +307,7 @@
 
 /* On a small window whoever answers a question needs the room of the message box. */
 @media (max-width: 599.95px), (max-height: 599.95px) {
-  .chat:has([data-asks]:focus-within :is(input, textarea, [role="combobox"])) > .talk ~ .belowTalk {
+  .middle:has([data-asks]:focus-within :is(input, textarea, [role="combobox"])) > .talk ~ .belowTalk {
     display: none;
   }
 }

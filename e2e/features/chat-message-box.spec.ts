@@ -276,7 +276,7 @@ test('after everything one does at the box the cursor is in the text again', asy
   await button('Take back the message “After this”').click();
   await expect(page.getByRole('list', { name: 'Waiting messages' })).toHaveCount(0);
   await expect(field(page)).toBeFocused();
-  await button('Stop').click();
+  await page.locator('[data-tour="chat-input"]').getByRole('button', { name: 'Stop' }).click();
   await expect(button('Send')).toBeVisible();
   await expect(field(page)).toBeFocused();
 });
@@ -380,4 +380,40 @@ test('a message stays at its place from Enter until the agent has it', async ({ 
   await expect.poll(() => said()).toEqual(['Hello']);
   await expect(page.getByRole('button', { name: 'Take back' })).toHaveCount(0);
   expect((await message.boundingBox())!.x).toBe(before!.x);
+});
+
+test('the upper edge makes the box higher without covering the last words, also with the keys and after a reload', async ({ page }) => {
+  const words = Array.from({ length: 60 }, (_, at) => `Line ${at} of the answer.`).join('\n\n');
+  chats.server.addChat({ id: 'a', title: 'A chat', messages: [
+    { id: 'q', timestamp: 1, role: 'user', content: 'Tell me' }, { id: 'w', timestamp: 2, role: 'assistant', content: words },
+  ] });
+  await open(page, '?conversation=a');
+  const last = page.getByText('Line 59 of the answer.');
+  await expect(last).toBeInViewport();
+  const edge = page.getByRole('separator', { name: 'Height of the message box' });
+  const heightOf = async () => (await field(page).boundingBox())!.height;
+  const usual = await heightOf();
+  const lastIsSeen = async () => {
+    const [text, around] = [(await last.boundingBox())!, (await edge.boundingBox())!];
+    return text.y > 0 && text.y + text.height <= around.y + around.height;
+  };
+
+  const { x, y } = (await edge.boundingBox())!;
+  await page.mouse.move(x + 50, y + 5);
+  await page.mouse.down();
+  await page.mouse.move(x + 50, y - 145, { steps: 5 });
+  await expect.poll(heightOf).toBeGreaterThan(usual + 130);
+  await expect.poll(lastIsSeen).toBe(true);
+  await page.mouse.up();
+  const dragged = await heightOf();
+  expect(dragged).toBeGreaterThan(usual + 130);
+
+  await page.reload();
+  await expect.poll(heightOf).toBe(dragged);
+  await expect.poll(lastIsSeen).toBe(true);
+  await edge.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(heightOf).toBe(dragged - 26);
+  await edge.dblclick();
+  await expect.poll(heightOf).toBe(usual);
 });

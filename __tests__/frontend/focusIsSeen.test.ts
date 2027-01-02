@@ -7,7 +7,7 @@ import { createAppTheme } from '@/frontend/utils/muiTheme';
 const src = path.resolve(__dirname, '../../src');
 
 /** Only the page puts the focus here, to read on from. Nobody presses or types anything there. */
-const PLACES_TO_READ_FROM = /^(?:\.app-main:focus|\.panel:focus|\.whoTitle\.whoTitle|\.scroller|\.rows|\.list)$/;
+const PLACES_TO_READ_FROM = /^(?:\.app-main:focus|\.panel:focus|\.whoTitle\.whoTitle|\.scroller|\.rows|\.list|\.standing\[data-fullscreen\])$/;
 
 it('shows a ring around every field whose own ring is taken away', () => {
   const without = globSync('**/*.css', { cwd: src }).flatMap(file => {

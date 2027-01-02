@@ -145,6 +145,9 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   /** On the first message of an answer: who and what gave it. Only the server writes it; the AI is never given it. */
   answeredBy?: import('./chatPage').AnsweredBy;
 
+  /** What its step is called today, where no record says what it was called then. Only for the page; it is never saved. */
+  stepName?: string;
+
   /** The person who wrote this, where several people sign in. Only the server writes it; the AI is never given it. */
   writtenBy?: import('./accounts').Person;
 

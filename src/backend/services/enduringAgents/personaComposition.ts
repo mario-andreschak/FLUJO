@@ -5,6 +5,7 @@ import { agentIsGone } from '@/backend/services/flow/agentIsGone';
 import { AgentNotReadableError } from '@/backend/services/flow/agentNotReadable';
 import type { Flow } from '@/shared/types/flow';
 import { isConfirmedNote } from '@/shared/utils/confirmedNote';
+import { isAbility } from '@/shared/utils/agentWork';
 import { isSame, mergeChanges } from '@/shared/utils/mergeChanges';
 import { generatedFlowName } from '@/utils/shared/flowNamePolicy';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
@@ -209,6 +210,14 @@ function memoryProjection(
     if (!item) missing('MemoryItem', ref);
     return { ref: item.id, kind: item.kind, content: item.content };
   });
+}
+
+/** How many abilities the page of a Persona shows. */
+export function countAbilities({ composition }: Pick<Persona, 'composition'>, bindings: readonly BehaviorBinding[]): number {
+  const hasOwnSteps = Boolean(composition?.coreBinding ?? composition?.coreFlowRef);
+  const slots = composition?.behaviors?.map(({ ref, slotKey }) => slotKey ?? bindings.find(({ id }) => id === ref)?.slotKey)
+    ?? bindings.map(({ slotKey }) => slotKey);
+  return slots.filter((slotKey) => isAbility(slotKey, hasOwnSteps)).length;
 }
 
 async function legacyBehaviorProjection(

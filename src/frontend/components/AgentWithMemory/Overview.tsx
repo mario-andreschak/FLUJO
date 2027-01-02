@@ -6,8 +6,9 @@ import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import { CutText, ItemRow, LongList, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
+import { isGoalOpen, tasksThatNeedYou, tasksToCome, workOfNow } from '@/shared/utils/agentWork';
 import { useAgentPage } from './AgentContext';
-import { isGoalOpen, nextStepOf, OUTCOME_STATUS, taskStatus, tasksThatNeedYou } from './agentStatus';
+import { nextStepOf, OUTCOME_STATUS, taskStatus } from './agentStatus';
 import CanDo from './CanDo';
 import RecordLinks from './RecordLinks';
 import StuckNote from './StuckNote';
@@ -81,11 +82,11 @@ function Now() {
   const { detail } = useAgentPage();
   const { control, openHref } = useTaskActions();
   const titleOf = useWorkTitle();
-  const { current, tasks, queuedInputCount } = detail.presentation;
+  const { current, queuedInputCount } = detail.presentation;
   const goals = new Set(detail.workItems.filter((item) => item.goal).map((item) => item.id));
-  const working = current?.summaryKind ? undefined : tasks.find((task) => task.state === 'in_progress');
+  const { task: working } = workOfNow(detail.presentation);
   const status = OUTCOME_STATUS[current?.outcome ?? 'working'];
-  const next = tasks.filter((task) => task.state === 'waiting');
+  const next = tasksToCome(detail);
   const started = current ? t('agentPage.since', { time: formatDayAndTime(current.occurredAt) }) : undefined;
   return (
     <Section title={t('agentPage.now')}>
@@ -117,7 +118,14 @@ function Now() {
         <>
           <Typography component="h3" variant="h3" sx={{ mt: 1.5 }}>{t('agentPage.next')}</Typography>
           <LongList items={next} itemKey={(task) => task.id} first={LATEST}>
-            {(task) => <ItemRow href={openHref(task.id)} primary={task.title} />}
+            {(task) => (
+              <ItemRow
+                href={openHref(task.id)}
+                primary={task.title}
+                secondary={task.paused ? <StatusLabel state="paused" label={t('agentPage.state.paused')} /> : undefined}
+                trailing={task.paused ? <QuietButton changes size="small" onClick={() => void control(task, 'retry')}>{t('agentPage.goOn')}</QuietButton> : undefined}
+              />
+            )}
           </LongList>
         </>
       ) : null}

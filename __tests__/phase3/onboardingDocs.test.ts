@@ -77,7 +77,7 @@ describe('API reference docs (#5)', () => {
     expect(apiGuide).toContain('stream: true');
     expect(apiGuide).toContain('300 seconds');
     expect(apiGuide).toContain('FLUJO keeps trying');
-    expect(apiGuide).toContain('A key made on the page works with the `/v1` addresses');
+    expect(apiGuide).toContain('Each person then makes tokens for their own programs');
   });
 
   it('names Claude Code\'s context window setting', () => {

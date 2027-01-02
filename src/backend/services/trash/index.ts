@@ -108,6 +108,16 @@ export async function putInTrash<T>(input: PutInTrashInput<T>, options?: TrashOp
   return metadata(stored);
 }
 
+/**
+ * Deletes a thing so that it can come back: it is in the trash first, and then `takeAway` takes it out of its place.
+ * Whoever brings it back meanwhile waits for that. Otherwise it would be found in its place and leave the trash, and
+ * then it would be taken away for good.
+ */
+export function moveToTrash<T, Result>(input: PutInTrashInput<T>, takeAway: (entry: TrashEntry) => Promise<Result>): Promise<Result> {
+  const id = input.id ?? uuidv4();
+  return inTrashTurn(id, async () => takeAway(await putInTrash({ ...input, id })));
+}
+
 /** What a person can bring back, newest first. Members of an entry come back with it, so only the entry is listed. */
 export async function listTrash({ kind, ownerId, ...options }: TrashOptions & { kind?: string; ownerId?: string } = {}): Promise<TrashEntry[]> {
   await clearExpiredTrash(options);

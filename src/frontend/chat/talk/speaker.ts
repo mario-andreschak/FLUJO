@@ -1,6 +1,7 @@
 import type { I18nContextValue } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { AnsweredBy } from '@/shared/types/chatPage';
+import type { WriterOfTurn } from '@/shared/types/chatPage';
+import { ownStepName } from '@/utils/shared/stepNames';
 import type { TalkPart, TalkTurn } from './types';
 
 /** Who speaks when it is neither the person nor the AI that answers here. */
@@ -24,9 +25,11 @@ export function speakerOf(
   return flujoNotice && t('chat.messages.flujoNotice');
 }
 
+export const nameOfStep = (by: WriterOfTurn | undefined, step: string): string => ownStepName(by?.steps?.[step]);
+
 /** Who writes this message, as it was called then: the step of the agent, else the agent or the AI. */
-export function nameOfWriter(by: AnsweredBy | undefined, { processNodeId }: FlujoChatMessage): string | undefined {
-  return by?.steps?.[processNodeId ?? ''] || by?.name || undefined;
+export function nameOfWriter(by: WriterOfTurn | undefined, { processNodeId = '', stepName }: FlujoChatMessage): string | undefined {
+  return nameOfStep(by, processNodeId) || by?.name || ownStepName(stepName) || undefined;
 }
 
 const namesIn = (parts: readonly TalkPart[]) => parts.flatMap(part => part.kind === 'text' && part.by ? [{ id: part.id, name: part.by }] : []);

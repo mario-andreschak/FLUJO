@@ -6,7 +6,7 @@ All agents stand in one list, also those with memory and those somebody has not 
 
 ## Sub-features
 
-- `agents-list`: heading "Agents", the main button "New agent" and one row for each agent: its name, "with memory" or its AI model, when it was used last and, when something is going on, "working now" or "needs you". An empty list says in one sentence what an agent is and offers "New agent". An agent opened by its address is in view beside its details, however long the list is; the same goes for apps, AI models, automations and machines.
+- `agents-list`: heading "Agents", the main button "New agent", "All agents with memory" (`personas-all`) as soon as there is one, and one row for each agent: its name, "with memory" or its AI model, when it was used last and, when something is going on, "working now" or "needs you". An empty list says in one sentence what an agent is and offers "New agent". An agent opened by its address is in view beside its details, however long the list is; the same goes for apps, AI models, automations and machines.
 - `agents-search-sort`: "Search" and below it "Filter" (state, kind, AI), buttons for "Something is missing", "needs you" and "working now" when there are such agents, and "Sort and group" with "My order", "Name", "Last used", "Newest" and "Most steps", each also "The other way round" (not your own order), and groups by AI or kind. The choice stays. Starred agents stand first, agents in a folder under the name of the folder. The list works like the others (`ai-setup-search`).
 - `agents-details`: the chosen agent with "Chat" and "Edit", "Used by" (automations, agents that ask it for help, agents with memory, AI teams at work in a chat with it, programs outside FLUJO; each leads there), "Last chats" and "Versions, tests and sharing". An agent with a step without an AI says so.
 - `agents-actions`: "More for <name>" has "Star", "Folder", "Duplicate", "Share or copy", "Copy link" and "Delete".
@@ -41,7 +41,7 @@ All agents stand in one list, also those with memory and those somebody has not 
 
 - Choose "Agents" in the left column (`data-tour="nav-flows"`).
 - Open `http://127.0.0.1:<port>/flows`. `?flow=<id>` opens the details of one agent, `?flow=<id>&mode=edit` its page, with `&tab=improve`, `versions` or `share`, `&view=map` and `&step=<id>` for a place on it. `?new=agent`, `template`, `package` or `memory` opens "New agent"; `?show=memory` lists only agents with memory.
-- Old addresses lead there too: `/flows?create=assistant`, `/roles`, `/packages`, `/personas`.
+- Old addresses lead there too: `/flows?create=assistant`, `/roles`, `/packages`. `/personas` is the page of all [agents with memory](personas.md).
 - "Edit this agent" in a chat, and "Used by" elsewhere, lead to the agent.
 
 ## Driving it with flujo-drive

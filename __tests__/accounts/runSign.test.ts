@@ -18,13 +18,14 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { proxy } from '@/proxy';
 import { currentActor, runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { attachRunSigns, RUN_SIGN_HEADER } from '@/backend/services/accounts/runSign';
+import { issueAccountToken } from '@/backend/services/accounts/tokens';
 import { accountsFilePath, mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import type { AccountPrincipal, AccountsFile } from '@/shared/types/accounts';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { askerHeaders, RUN_SIGN_HEADER as SERVER_RUN_SIGN_HEADER, withAsker } from '../../mcp-servers/flujo/src/client';
-import { accountsFixture, ids, session } from './fixtures';
+import { accountsFixture, ids, session, token } from './fixtures';
 import { useTemporaryDataDir } from './helpers';
 
 const HOST = '127.0.0.1:4200';
@@ -115,6 +116,15 @@ describe('the app FLUJO, when people sign in', () => {
     const ben = session(ids.ben, 1);
     expect(await as(ben, () => use(client, 'sales-ws'))).toMatchObject({ status: 200 });
     expect(await as(ben, () => use(client, 'sales-ws', '/api/mcp/flujo/flows', { method: 'POST' }))).toMatchObject({ status: 403, code: 'TEAM_VIEW_ONLY' });
+  });
+
+  it('works for a program that talks to an agent with the API token of that person, also one that may only use agents', async () => {
+    const client = await connect();
+    const { record } = issueAccountToken({ userId: ids.anna, scopes: ['openai:execute', 'mcp:access'] });
+    await change(({ apiTokens }) => ({ apiTokens: [...apiTokens, record] }));
+    const program = token(ids.anna, record.id, record.scopes);
+    expect(await as(program, () => use(client, 'anna-ws', '/api/mcp/flujo/flows', { method: 'POST' }))).toMatchObject({ status: 200 });
+    expect(await as(program, () => use(client, 'anna-ws', '/api/fleet/directory'))).toMatchObject({ status: 403, code: 'ADMIN_REQUIRED' });
   });
 
   it('stops when that person loses their rights while the chat goes on', async () => {

@@ -63,6 +63,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/credential-transfer': 'workspace',
   '/api/credential-transfer/restore': 'workspace',
   '/api/cwd': 'host', // shows server folders
+  '/api/dashboard': 'workspace',
   '/api/data-folder': 'admin', // the folder all workspaces lie in
   '/api/deletions': 'workspace',
   '/api/deletions/[id]/undo': 'workspace',
@@ -442,6 +443,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/work-items/[workItemId]/source': 'workspace',
   '/v1/personas/[personaId]/work-items/promote-todo': 'workspace',
   '/v1/personas/memory-settings': 'workspace',
+  '/v1/personas/overview': 'workspace',
   '/v1/personas/readiness': 'workspace',
   '/v1/personas/settings-options': 'workspace',
   '/v1/personas/summary': 'workspace',
@@ -484,9 +486,10 @@ export const WORKSPACE_ADMIN_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePa
 
 /**
  * Workspace routes that keep only something of the person who asks, such as
- * what they have read. Whoever may look at the workspace may use every method.
+ * what they have read or keep on the dashboard. Whoever may look at the workspace may use every method.
  */
 export const OWN_THINGS_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePattern>([
+  '/api/dashboard',
   '/v1/chat/conversations/marks',
 ]);
 

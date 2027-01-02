@@ -239,6 +239,7 @@ export const ELSEWHERE = [
   { id: 'apps', title: 'settings.elsewhere.apps', href: '/mcp' },
   { id: 'phone', title: 'phone.title', href: '/phone' },
   { id: 'agents', title: 'frame.agents', href: '/flows' },
+  { id: 'allAgents', title: 'allAgents.title', href: '/personas' },
   { id: 'automations', title: 'frame.automations', href: '/automation/triggers' },
   { id: 'usage', title: 'settings.elsewhere.usage', href: '/statistics' },
 ] as const satisfies readonly { id: string; title: TranslationKey; href: string }[];

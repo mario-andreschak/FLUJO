@@ -368,7 +368,7 @@ export async function collectControls(
         if (!isShown(el) || isOff(el)) return false;
         if (el.getAttribute('role') === 'tab' && el.getAttribute('aria-selected') === 'true') return false;
         if (el.getAttribute('role') === 'option' && el.getAttribute('aria-selected') === 'true') return false;
-        if (el.tagName === 'BUTTON' && el.getAttribute('aria-current') === 'true') return false;
+        if (el.matches('button[aria-current]:not([aria-current="false"]), a[aria-current="true"]')) return false;
         if (el instanceof HTMLInputElement && el.type === 'radio' && el.checked) return false;
         if (el.getAttribute('role') === 'radio' && el.getAttribute('aria-checked') === 'true') return false;
         const kind = classify(el);
@@ -423,6 +423,8 @@ export async function collectControls(
           (row.tagName === 'LI' && totalDataListItems >= 2 && row.querySelector('[data-row-text]') !== null);
         const siblings = [...rowParent.children].filter(sib => sib.tagName === row.tagName);
         if (!isEntityAttr && siblings.length < minSiblings) return false;
+        const areButtonsSideBySide = row === el && siblings.length <= 8;
+        if (areButtonsSideBySide) return false;
 
         let sig = rowSignatureCache.get(row);
         if (!sig) {
@@ -625,7 +627,7 @@ export async function inspectPage(page: Page): Promise<PageInspection> {
       `pages:${document.querySelectorAll('[role="dialog"] [data-page]').length}:${dataPages.map(p => p.querySelector('h1,h2,h3')?.textContent?.trim() || p.innerText.slice(0, 30)).join(',')}`,
     ].join('||');
 
-    const stateAttrs = [...document.querySelectorAll<HTMLElement>('button, input, textarea, select, details, [role]')]
+    const stateAttrs = [...document.querySelectorAll<HTMLElement>('button, input, textarea, select, details, [role]:not([role="tooltip"]), [aria-current]')]
       .filter(isShown)
       .map(el => {
         const val =
@@ -640,16 +642,22 @@ export async function inspectPage(page: Page): Promise<PageInspection> {
           el.getAttribute('aria-selected'),
           el.getAttribute('aria-checked'),
           el.getAttribute('aria-pressed'),
+          el.getAttribute('aria-current'),
           el instanceof HTMLDetailsElement ? String(el.open) : '',
           val,
         ].join(':');
       })
       .join('|');
 
-    const bodyText = (document.body?.innerText || '').trim();
-    const scrollSig = `${Math.round(window.scrollY)}:${[...document.querySelectorAll<HTMLElement>('[data-testid="talk-scroller"], main, [role="dialog"]')]
-      .map(el => Math.round(el.scrollTop))
-      .join(',')}`;
+    const hints = [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].map(hint => hint.innerText).filter(Boolean);
+    const bodyText = hints
+      .reduce((text, hint) => {
+        const at = text.lastIndexOf(hint);
+        return at < 0 ? text : text.slice(0, at) + text.slice(at + hint.length);
+      }, document.body?.innerText ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const scrollSig = [...document.querySelectorAll('*')].map(el => Math.round(el.scrollTop)).filter(Boolean).join(',');
     const domSig = `${bodyText.slice(0, 2500)}::${bodyText.length}::${stateAttrs}::${scrollSig}`;
 
     const active = document.activeElement as HTMLElement | null;
@@ -727,6 +735,17 @@ export interface StepRef {
   occurrence: number;
 }
 
+/** A press that opened something above the page, and what stood there then. */
+interface WayStep extends StepRef {
+  opens: string;
+}
+
+const kindsOfLayers = (layers: string): string => layers.split('||').map(layer => layer.split(':')[0]).join();
+
+/** A menu closes before the window chosen in it stands there, so a change alone does not say that the window is open. */
+const isOpened = ({ opens }: WayStep, before: string, now: string): boolean =>
+  now === opens || (now !== before && kindsOfLayers(now) === kindsOfLayers(opens));
+
 export async function findMarkedControl(
   page: Page,
   within: string,
@@ -770,17 +789,31 @@ async function findControlWhenReady(
   return found;
 }
 
+const pressedPartOf = (page: Page, meta: CollectedControl) => page.locator(`[data-walk-click-id="${meta.selectorId}"]`).first();
+
+/** Scrolls to the control and puts the mouse on it. What that changes on the page is not what the press does. */
+async function goToControl(page: Page, { locator, meta }: { locator: Locator; meta: CollectedControl }): Promise<void> {
+  if (meta.offscreenHash) return;
+  if (meta.needsHover) {
+    const row = locator.locator('xpath=ancestor::*[@data-chat or @data-message or self::li][1]');
+    await row.first().hover({ timeout: 1_500 }).catch(() => undefined);
+  }
+  await pressedPartOf(page, meta).hover({ timeout: 2_000 }).catch(() => undefined);
+  await page.evaluate(() => new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+}
+
+/** What is changed in a form is saved with the button of the form, not before. */
+const waitsForItsForm = (control: Locator): Promise<boolean> =>
+  control.evaluateAll(found => found.some(el => el.closest('form')?.querySelector('button[type="submit"]:not(:disabled)')));
+
 async function clickToggleOrControl(page: Page, locator: Locator, meta: CollectedControl): Promise<void> {
   if (meta.offscreenHash) {
     await locator.focus();
     await locator.press('Enter');
     return;
   }
-  if (meta.needsHover) {
-    const row = locator.locator('xpath=ancestor::*[@data-chat or @data-message or self::li][1]');
-    await row.first().hover({ timeout: 1_500 }).catch(() => undefined);
-  }
-  await page.locator(`[data-walk-click-id="${meta.selectorId}"]`).first().click({ timeout: 5_000 });
+  await goToControl(page, { locator, meta });
+  await pressedPartOf(page, meta).click({ timeout: 5_000 });
 }
 
 export interface PlaceWalkOptions {
@@ -793,6 +826,8 @@ export interface PlaceWalkOptions {
   extraKeys?: readonly string[];
   /** Optional deterministic top-level control shard for parallel isolated lanes. */
   shard?: { index: number; count: number };
+  /** Hears of every control, so whoever limits the time knows that the walk moves. */
+  onPress?: () => void;
 }
 
 function stableShardOf(key: string, count: number): number {
@@ -857,7 +892,9 @@ export async function walkPlaceControls(
   summary.pressedByPage[address] ??= 0;
   let clipboardDirty = true;
 
-  const openFresh = async (way: readonly StepRef[]): Promise<boolean> => {
+  const layersNow = async (): Promise<string> => inspectPage(page).then(({ layerSig }) => layerSig, () => '');
+
+  const openFresh = async (way: readonly WayStep[]): Promise<boolean> => {
     try {
       await options.open(page);
     } catch (err) {
@@ -888,52 +925,16 @@ export async function walkPlaceControls(
         await settlePage(page, false);
       }
     }
-    const readActiveLayerSig = () =>
-      page
-        .evaluate(() => {
-          const isActiveLayer = (el: Element): boolean => {
-            if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
-            const html = el as HTMLElement;
-            if (typeof html.checkVisibility === 'function' && !html.checkVisibility({ visibilityProperty: true })) {
-              return false;
-            }
-            const style = window.getComputedStyle(html);
-            if (parseFloat(style.opacity || '1') < 0.05) return false;
-            const r = html.getBoundingClientRect();
-            if (r.width <= 0.5 || r.height <= 0.5) return false;
-            if (html.closest('.MuiModal-root')) {
-              if (r.right <= 1 || r.left >= window.innerWidth - 1 || r.bottom <= 1 || r.top >= window.innerHeight - 1) {
-                return false;
-              }
-            }
-            return true;
-          };
-          return [
-            ...document.querySelectorAll(
-              '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .MuiModal-root .MuiDrawer-paper, [data-page]:not([hidden])',
-            ),
-          ]
-            .filter(isActiveLayer)
-            .map(
-              el =>
-                `${el.getAttribute('role') || 'layer'}:${
-                  el.getAttribute('aria-label') || el.querySelector('h1,h2,h3')?.textContent?.trim() || ''
-                }`,
-            )
-            .join('|');
-        })
-        .catch(() => '');
-
     for (const [depth, step] of way.entries()) {
       const stepUnfold = !options.skipUnfold ? (depth > 0 ? '[role="dialog"]' : unfoldSel) : undefined;
       const found = await findControlWhenReady(page, within, depth, step, stepUnfold);
       if (!found) return false;
-      const beforeLayers = await readActiveLayerSig();
+      const beforeLayers = await layersNow();
       const clicked = await clickToggleOrControl(page, found.locator, found.meta).then(() => true, () => false);
       if (!clicked) return false;
       await expect
-        .poll(readActiveLayerSig, { timeout: 2_000, intervals: [25, 50, 100, 200] })
-        .not.toBe(beforeLayers)
+        .poll(async () => isOpened(step, beforeLayers, await layersNow()), { timeout: 2_000, intervals: [25, 50, 100, 200] })
+        .toBe(true)
         .catch(() => undefined);
       await settlePage(page, true);
       if (!options.skipUnfold) {
@@ -962,7 +963,7 @@ export async function walkPlaceControls(
     });
   };
 
-  const walkWay = async (way: readonly StepRef[]): Promise<void> => {
+  const walkWay = async (way: readonly WayStep[]): Promise<void> => {
     const depth = way.length;
     if (!(await openFresh(way))) return;
     let pageIsFresh = true;
@@ -1043,6 +1044,7 @@ export async function walkPlaceControls(
         await page.evaluate(() => navigator.clipboard?.writeText('').catch(() => undefined)).catch(() => undefined);
         clipboardDirty = false;
       }
+      if (target) await goToControl(page, target);
       const before = await inspectPage(page);
 
       const pageErrors: string[] = [];
@@ -1092,8 +1094,10 @@ export async function walkPlaceControls(
       context.on('page', onPopup);
 
       let openedDeeperLayer = false;
+      let opens = '';
       try {
         summary.pressedByPage[address] += 1;
+        options.onPress?.();
         let typedValue: string | undefined;
         const originalValue = target?.meta.value ?? '';
         const originalChecked = target?.meta.checked;
@@ -1216,6 +1220,13 @@ export async function walkPlaceControls(
           recordFault(where, ctrl, 'waiting sign still visible after 20 seconds');
         }
 
+        if (ctrl.kind === 'press' && before.layerSig.includes('menu:') && lastInspected && lastInspected.layerCount < before.layerCount) {
+          await expect
+            .poll(async () => (lastInspected = await inspectPage(page)).layerCount, { timeout: 400, intervals: [50, 100, 100, 150] })
+            .toBe(before.layerCount)
+            .catch(() => undefined);
+        }
+
         const isClosingControl = /^(Close|Cancel|Back|Done|Dismiss)\b/i.test(ctrl.name);
         if (
           isClosingControl ||
@@ -1273,8 +1284,10 @@ export async function walkPlaceControls(
               after.layerSig !== before.layerSig &&
               after.layerSig.includes('dialog:')));
 
+        opens = after.layerSig;
+
         // Requirement 5a: switch at top level keeps its new value after reload
-        if (depth === 0 && ctrl.kind === 'switch' && originalChecked !== undefined && pendingWrites.length > 0) {
+        if (depth === 0 && ctrl.kind === 'switch' && originalChecked !== undefined && pendingWrites.length > 0 && target && !(await waitsForItsForm(target.locator))) {
           await Promise.all(pendingWrites);
           await settlePage(page);
           const expectedChecked = !originalChecked;
@@ -1306,7 +1319,8 @@ export async function walkPlaceControls(
             await option.click({ timeout: 3_000 }).catch(() => undefined);
             await Promise.all(pendingWrites.slice(writesBeforePick));
             await settlePage(page);
-            if (chosenText && (pendingWrites.length > writesBeforePick || page.url() !== before.url)) {
+            const isKept = !(await waitsForItsForm(target.locator));
+            if (chosenText && isKept && (pendingWrites.length > writesBeforePick || page.url() !== before.url)) {
               await page.reload({ waitUntil: 'domcontentloaded' });
               await settlePage(page, true);
               if (!options.skipUnfold) await unfoldIn(page, unfoldSel);
@@ -1334,7 +1348,7 @@ export async function walkPlaceControls(
           ctrl.role === 'searchbox' ||
           ctrl.inputType === 'search' ||
           /^(Search\b|Find\b|Message$)/i.test(ctrl.name);
-        if (depth === 0 && ctrl.kind === 'field' && typedValue !== undefined && pendingWrites.length > 0 && !isEphemeralInput) {
+        if (depth === 0 && ctrl.kind === 'field' && typedValue !== undefined && pendingWrites.length > 0 && !isEphemeralInput && target && !(await waitsForItsForm(target.locator))) {
           await Promise.all(pendingWrites);
           await settlePage(page);
           const badWrite = badResponses.length > 0;
@@ -1373,9 +1387,13 @@ export async function walkPlaceControls(
         }
 
         // Requirement 5d: what was deleted (or archived out of the active view) comes back with "Undo"
-        const deleteRequestWentOut = requestsOut.some(
+        const hasAskedToDelete = () => requestsOut.some(
           r => r.method === 'DELETE' || /\/delete(\?|$)/i.test(r.url),
         );
+        if (target?.meta.isDelete && !openedDeeperLayer) {
+          await expect.poll(hasAskedToDelete, { timeout: 5_000 }).toBe(true).catch(() => undefined);
+        }
+        const deleteRequestWentOut = hasAskedToDelete();
         const archiveAction = /^Archive\b/i.test(ctrl.name) && pendingWrites.length > 0;
         if (target?.meta.isDelete && deleteRequestWentOut && !openedDeeperLayer) {
           const undoBtn = page.getByRole('button', { name: /^(Undo\b|Bring it back$)/i }).first();
@@ -1439,7 +1457,7 @@ export async function walkPlaceControls(
       }
 
       if (openedDeeperLayer && depth + 1 < 3) {
-        await walkWay([...way, { kind: ctrl.kind, name: ctrl.name, occurrence: ctrl.occurrence }]);
+        await walkWay([...way, { kind: ctrl.kind, name: ctrl.name, occurrence: ctrl.occurrence, opens }]);
       }
     }
   };

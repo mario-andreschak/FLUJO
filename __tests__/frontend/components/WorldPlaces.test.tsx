@@ -1,6 +1,8 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import type { ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { appViews } from '@/frontend/appViews/views';
+import { panelRoute } from '@/frontend/components/AvatarWorld/AvatarPanelBridge';
 import FarLights from '@/frontend/components/AvatarWorld/FarLights';
 import PlaceSheet from '@/frontend/components/AvatarWorld/PlaceSheet';
 import { installChangeStream } from '../../helpers/changeStream';
@@ -62,6 +64,20 @@ it('says that it is still reading, and nothing about a place that holds no thing
   cleanup();
   expect((await openPlace('models', [])).before).toBeUndefined();
   expect(screen.queryByText('This place starts with you.')).toBeNull();
+});
+
+it('opens a view where the apps are, and begins a new chat where the chats are', async () => {
+  const harbor = await openPlace('apps', []);
+  fireEvent.click(screen.getByRole('button', { name: 'Open a view' }));
+  expect(appViews.getState().choosing).toEqual({ spot: 'window' });
+  expect(harbor.onAction).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: /New chat/ })).toBeNull();
+  cleanup();
+  const archive = await openPlace('archive', []);
+  fireEvent.click(screen.getByRole('button', { name: /^New chat/ }));
+  expect(panelRoute(archive.onNavigate.mock.lastCall[0], window.location.origin, 'mine')).toBe('/?workspace=mine&avatarEmbed=1');
+  expect(archive.onAction).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: 'Open a view' })).toBeNull();
 });
 
 it('draws the far things as one still picture, and nothing when there are none', () => {

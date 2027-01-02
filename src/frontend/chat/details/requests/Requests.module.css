@@ -21,6 +21,36 @@
   background: var(--accent);
 }
 
+.steps {
+  margin-top: 10px;
+  overflow-x: auto;
+}
+
+.steps table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.steps :is(th, td) {
+  padding: 5px 0 5px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-weight: 400;
+  text-align: end;
+}
+
+.steps th:first-child {
+  padding-left: 0;
+  text-align: start;
+}
+
+.steps tbody th {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 .when,
 .role {
   flex: none;

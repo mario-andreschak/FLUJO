@@ -1,6 +1,9 @@
+import pick from 'lodash/pick';
+import sumBy from 'lodash/sumBy';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MessagePage, TurnBegin, TurnPart } from '@/shared/types/chatPage';
 import type { ChangedFileInTalk, TurnFile } from '@/shared/types/earlierFiles';
+import { summarizeTokenMeter } from './tokenUsage';
 
 export function isFromPerson({ role, agentMessage, triggerEvent, goalTurn, flujoNotice, meetingEvent }: FlujoChatMessage): boolean {
   return role === 'user' && !agentMessage && !triggerEvent && !goalTurn && !flujoNotice && !meetingEvent;
@@ -21,6 +24,10 @@ export function stepsIn(message: FlujoChatMessage): number {
   if (message.role !== 'assistant') return 0;
   return (message.tool_calls?.length ?? 0) + (message.subflowResult ? 1 : 0);
 }
+
+/** What the AI used for these messages, also for tries that came to nothing. What it knew from before is left out, as in the details. */
+export const tokensIn = (...messages: readonly FlujoChatMessage[]): number =>
+  sumBy(messages, ({ usage, discardedUsage }) => sumBy([usage, discardedUsage], used => used ? summarizeTokenMeter(used).meterTotalTokens : 0));
 
 /** How much of a talk these messages are, as a person sees it: work of any length ends in one answer. */
 export interface SeenPart { own: number; others: number; answers: number; steps: number }
@@ -100,7 +107,7 @@ export function withFiles(files: TurnFile[], changed: readonly (ChangedFileInTal
 }
 
 export function turnBeginningWith({ id, timestamp }: FlujoChatMessage): TurnBegin {
-  return { id, at: timestamp, steps: 0, files: [] };
+  return { id, at: timestamp, steps: 0, files: [], tokens: 0 };
 }
 
 /** The turn with this message in it: a new one when it starts one, else the one `soFar`. */
@@ -108,17 +115,23 @@ export function turnWith(soFar: TurnBegin | undefined, message: FlujoChatMessage
   if (!belongsToTalk(message)) return soFar;
   const turn = startsTurn(message) ? turnBeginningWith(message) : soFar;
   const steps = stepsIn(message);
-  if (!turn || (!steps && !message.changedFiles?.length)) return turn;
-  return { ...turn, steps: turn.steps + steps, files: withFiles(turn.files, message.changedFiles) };
+  const tokens = tokensIn(message);
+  const { answeredBy } = message;
+  if (!turn || (!steps && !tokens && !answeredBy && !message.changedFiles?.length)) return turn;
+  return {
+    ...turn, steps: turn.steps + steps, files: withFiles(turn.files, message.changedFiles),
+    ...(turn.tokens === undefined ? {} : { tokens: turn.tokens + tokens }),
+    ...(answeredBy ? { by: pick(answeredBy, 'kind', 'id', 'name', 'steps') } : {}),
+  };
 }
 
 export function turnPartOf(messages: readonly FlujoChatMessage[]): TurnPart {
   const talk = messages.filter(belongsToTalk);
   const firstStart = talk.findIndex(startsTurn);
   const last = (firstStart < 0 ? talk : talk.slice(0, firstStart)).at(-1)?.id;
-  const { id, at, steps, files } = talk.slice(Math.max(0, talk.findLastIndex(startsTurn)))
-    .reduce<TurnBegin>((turn, message) => turnWith(turn, message)!, { id: '', at: 0, steps: 0, files: [] });
-  return { steps, files, ...(firstStart < 0 ? {} : { begin: { id, at } }), ...(last === undefined ? {} : { last }) };
+  const { id, at, ...work } = talk.slice(Math.max(0, talk.findLastIndex(startsTurn)))
+    .reduce<TurnBegin>((turn, message) => turnWith(turn, message)!, { id: '', at: 0, steps: 0, files: [], tokens: 0 });
+  return { ...work, ...(firstStart < 0 ? {} : { begin: { id, at } }), ...(last === undefined ? {} : { last }) };
 }
 
 /**

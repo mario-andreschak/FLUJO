@@ -23,7 +23,7 @@ describe('the column beside the page', () => {
     const places = [...screen.getAllByRole('navigation')].map(nav =>
       within(nav).getAllByRole('link').map(link => link.textContent || link.getAttribute('aria-label')));
     expect(places).toEqual([
-      ['Agents', 'Automations', 'Apps', 'AI models', 'Machines'],
+      ['Agents', 'Automations', 'Apps', 'Dashboard', 'AI models', 'Machines'],
       ['Usage', 'Settings', 'Help'],
     ]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('the column beside the page', () => {
     await openPage(server());
     expect(shownNames()).toEqual([]);
     expect(screen.getAllByRole('link').map(link => link.getAttribute('aria-label'))).toEqual([
-      'FLUJO: start', 'New chat', 'Agents', 'Automations', 'Apps', 'AI models', 'Machines', 'Usage', 'Settings', 'Help',
+      'FLUJO: start', 'New chat', 'Agents', 'Automations', 'Apps', 'Dashboard', 'AI models', 'Machines', 'Usage', 'Settings', 'Help',
     ]);
     expect(screen.getByRole('button', { name: 'Needs you, 1' })).toHaveTextContent('1');
     expect(screen.getByRole('button', { name: 'Make the column wide' })).not.toHaveAccessibleName(/needs you/i);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import {
   DEFAULT_WORKSPACE,
   getSelectedWorkspace,
@@ -100,6 +100,27 @@ export function useUiPreference<T>(
     [key],
   );
 
+  return [value, set];
+}
+
+const CHANGED = 'flujo:ui-preference';
+
+function followPreferences(onChange: () => void): () => void {
+  window.addEventListener(CHANGED, onChange);
+  window.addEventListener('storage', onChange);
+  return () => {
+    window.removeEventListener(CHANGED, onChange);
+    window.removeEventListener('storage', onChange);
+  };
+}
+
+/** A word or a number that is the same everywhere on the page and in the other windows of this browser, wherever it is changed. */
+export function useSharedUiPreference<T extends string | number>(key: string, initial: T): [T, (value: T) => void] {
+  const value = useSyncExternalStore(followPreferences, () => readUiPreference(key, initial), () => initial);
+  const set = useCallback((next: T) => {
+    writeUiPreference(key, next);
+    window.dispatchEvent(new Event(CHANGED));
+  }, [key]);
   return [value, set];
 }
 

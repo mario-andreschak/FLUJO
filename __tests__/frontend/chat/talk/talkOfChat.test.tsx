@@ -279,6 +279,29 @@ describe('the talk of a chat', () => {
     expect(screen.getByRole('button', { name: '1 new' })).toBeTruthy();
   });
 
+  it.each([
+    ['the right button', (button: HTMLElement) => { fireEvent.contextMenu(button); }],
+    ['a long press', async (button: HTMLElement) => {
+      fireEvent.pointerDown(button);
+      await act(() => settle(600));
+      fireEvent.pointerUp(button);
+    }],
+  ])('offers the last own message and the beginning at the button to the end with %s', async (_, press) => {
+    await openTalk(Array.from({ length: 30 }, (_, at) => at % 2 ? answers(`${at}`, `Answer ${at}`) : asks(`${at}`)));
+    const scroller = screen.getByTestId('talk-scroller');
+    act(() => {
+      getSelection()!.selectAllChildren(screen.getByText('Answer 27'));
+      scroller.scrollTop = 100;
+      fireEvent.scroll(scroller);
+    });
+    await act(async () => press(screen.getByRole('button', { name: 'Go to the end' })));
+    expect(screen.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual(['Go to my last message', 'Go to the beginning']);
+    expect(scroller.scrollTop).toBe(100);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Go to the beginning' }));
+    await act(() => settle());
+    expect(scroller.scrollTop).toBe(0);
+  });
+
   it('goes to the message the person sends, also when they have marked some text', async () => {
     const talk = Array.from({ length: 30 }, (_, at) => at % 2 ? answers(`${at}`, `Answer ${at}`) : asks(`${at}`));
     const { page } = await openTalk(talk);

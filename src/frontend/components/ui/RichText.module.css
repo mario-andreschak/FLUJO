@@ -1,7 +1,17 @@
+/* In a chat `--room` says how much wider than the text a table and code may be. All of it lies in one wide box, because a section hides what goes over its edge. */
 .text {
   --gap: 12px;
 
+  margin-inline-end: calc(-1 * var(--room, 0px));
   overflow-wrap: anywhere;
+}
+
+.words {
+  margin-inline-end: var(--room, 0px);
+}
+
+.words > * {
+  --room: 0px;
 }
 
 .block + .block,
@@ -119,6 +129,9 @@
 }
 
 .code {
+  width: fit-content;
+  min-width: calc(100% - var(--room, 0px));
+  max-width: 100%;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--code);
@@ -138,6 +151,11 @@
 
 .section:has(> .code[data-goes-on]) {
   margin-top: 0;
+}
+
+.code[data-goes-on],
+.section:has(+ .section > .code[data-goes-on]) > .code:last-child {
+  width: 100%;
 }
 
 .code[data-goes-on] {

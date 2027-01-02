@@ -1,10 +1,11 @@
 'use client';
 
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
-import { canGoOn, isTeamLive, memberState, tasksDoneText, teamStatusText } from '@/frontend/components/Ultrateam/teamText';
+import { memberState, tasksDoneText, teamStatusText } from '@/frontend/components/Ultrateam/teamText';
 import { Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatActions, useChatWork } from '../../store/react';
+import { steerTeam } from '../../store/steering';
 import type { TalkTarget } from '../types';
 import { LineCard, Mark, Working } from './Card';
 import { WorkButtons, type WorkAction } from './WorkButtons';
@@ -18,14 +19,11 @@ export function TeamCard({ id, chatId, teamId, onShow }: {
   onShow: (target: TalkTarget) => void;
 }) {
   const { t } = useI18n();
-  const { actOnTeam } = useChatActions();
+  const store = useChatActions();
   const team = useChatWork(chatId, 'teams')?.find(other => other.teamId === teamId);
   if (!team) return null;
-  const act = (action: 'pause' | 'resume' | 'stop') => () => actOnTeam(chatId, teamId, { action });
   const actions: WorkAction[] = [
-    ...(team.status === 'working' ? [{ name: 'chat.card.pause' as const, run: act('pause') }] : []),
-    ...(canGoOn(team) ? [{ name: 'chat.card.goOn' as const, run: act('resume') }] : []),
-    ...(isTeamLive(team) ? [{ name: 'chat.card.stop' as const, run: act('stop') }] : []),
+    ...steerTeam(store, chatId, team),
     { name: 'chat.card.showAll', run: () => onShow({ kind: 'team', teamId }) },
   ];
   return (

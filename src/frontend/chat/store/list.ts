@@ -1,4 +1,5 @@
-import type { ChatPageApi } from '@/frontend/chat/api';
+import isEqual from 'lodash/isEqual';
+import type { ChatPageApi, ListPageQuery } from '@/frontend/chat/api';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
   addNewsMark,
@@ -14,20 +15,34 @@ import {
   type ConversationListItem,
 } from '@/shared/types/chatPage';
 import { detailOf, isRefusal, statusOf, type Asking } from './asking';
-import type { Core, LoadedList } from './core';
+import { ownTimeZone } from '@/utils/shared/timeZone';
+import { stands, type Core, type LoadedList } from './core';
 import type { DeviceStorage } from './deviceStorage';
+import { NAMED_AT_MOST } from './firstList';
+import { listGrouping, type ListGrouping } from './listGrouping';
 import { createNumberedCopy } from './numberedCopy';
 import { PAGE_SIZE } from './pageSize';
 import { createSaid } from './said';
+import { startOfToday } from './timeWords';
 
 /** The server is asked for a search when the person stops typing for a moment. */
 const TYPING_PAUSE_MS = 150;
+/** Several changes that come together cost one reading of the numbers. */
+const COUNT_PAUSE_MS = 300;
 
 type ListWord = Extract<ChatPageWord, { type: 'list' }>['data'];
 
+/** A list as somebody looks at it. */
+interface ListOf {
+  query: ChatListQuery;
+  grouping: ListGrouping;
+}
+
 interface AnswerFor {
-  of: ChatListQuery;
+  of: ListOf;
   answer: ChatListAnswer;
+  /** The section it goes on in. */
+  section?: string;
 }
 
 interface Options {
@@ -47,12 +62,29 @@ function rowsOf(answer: ChatListAnswer): ConversationListItem[] {
   return [...answer.groups.needsYou, ...answer.groups.working, ...answer.groups.automations, ...answer.rows];
 }
 
+/** Of a section that is read to its end the chats are counted here. */
+const hasNumbersOfServer = (list: LoadedList | undefined): boolean => list !== undefined && list.loaded
+  && (list.outOf !== undefined || [...list.sections.keys()].some(key => !list.read.has(key) || list.read.get(key)!.end));
+
 const everything: ChatListQuery = {};
 /** The person has to sign in or unlock FLUJO first. */
 const mayNotLook = new Set([401, 403, 423]);
 
-function keyOf(query: ChatListQuery): string {
-  return JSON.stringify(Object.entries(query).filter(([, value]) => value !== undefined && value !== '').sort());
+function keyOf({ query, grouping: { by, today } }: ListOf): string {
+  return JSON.stringify([by, today, ...Object.entries(query).filter(([, value]) => value !== undefined && value !== '').sort()]);
+}
+
+const asked = ({ query, grouping: { by, today } }: ListOf): ListPageQuery => ({ ...query, by, today, zone: ownTimeZone() });
+
+function readOf(before: LoadedList | undefined, { answer, section: goesOnIn }: AnswerFor): LoadedList['read'] {
+  const read = new Map(before?.read);
+  for (const { key } of answer.sections ?? []) if (before?.loaded && !before.sections.has(key) && !read.has(key)) read.set(key, { rows: 0 });
+  for (const { key, rows, end } of answer.read ?? []) {
+    const known = read.get(key);
+    const now = { rows: rows + (key === goesOnIn ? known?.rows ?? 0 : 0), ...(end ? { end } : {}) };
+    if (!known || key === goesOnIn || (known.end && now.rows > known.rows)) read.set(key, now);
+  }
+  return read;
 }
 
 /**
@@ -63,28 +95,43 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
   const { server } = core;
   const lists = new Map<string, LoadedList>();
   const pages = new Map<string, Promise<void>>();
-  let query = everything;
+  let shown: ListOf = { query: everything, grouping: listGrouping('day', startOfToday()) };
+  let closed: readonly string[] = [];
+  let whole: number | undefined;
   let removed = new Set<string>();
   let readAt = 0;
   let isReading: true | undefined;
   let typing: ReturnType<typeof setTimeout> | undefined;
+  let counting: ReturnType<typeof setTimeout> | undefined;
+  /** The lists whose numbers may be another now. */
+  const oldNumbers = new Set<string>();
   const oldRows = new Set<string>();
   const newsCopies = new Set<ReturnType<typeof createNumberedCopy<ListWord, ChatListAnswer>>>();
 
-  const show = () => server.setList({ ...lists.get(keyOf(query)) ?? { query, total: 0, loaded: false }, isReading });
+  const show = () => {
+    const { query, grouping } = shown;
+    const known = lists.get(keyOf(shown)) ?? { sections: new Map(), read: new Map(), total: 0, loaded: false };
+    server.setList({ ...known, query, grouping, whole, closed, isReading });
+  };
 
-  const asManyAsRead = (of: ChatListQuery) => Math.max(PAGE_SIZE, lists.get(keyOf(of))?.read ?? 0);
+  const wholeList = (): ListOf => ({ query: everything, grouping: shown.grouping });
 
-  const readAgain = async (of: ChatListQuery): Promise<AnswerFor[]> =>
-    [{ of, answer: await api.list({ ...of, limit: asManyAsRead(of) }) }];
+  /** The beginning of a list: as many chats as the first picture needs, and none of a section that is closed. */
+  const beginning = (): ListPageQuery => ({ limit: PAGE_SIZE, ...(closed.length ? { closed: closed.slice(-NAMED_AT_MOST).join(',') } : {}) });
+
+  const readAgain = async (of: ListOf): Promise<AnswerFor[]> => {
+    const read = [...lists.get(keyOf(of))?.read ?? []].filter(([, { rows }]) => rows).slice(0, NAMED_AT_MOST);
+    const again = read.map(([key, { rows }]) => `${key}:${Math.max(PAGE_SIZE, rows)}`).join(',');
+    return [{ of, answer: await api.list({ ...asked(of), ...beginning(), ...(again ? { again } : {}) }) }];
+  };
 
   /** The whole list, and the shown one when that is another. A no to the shown one does not hold up the whole one. */
   const readListsAgain = async () => {
-    const shown = keyOf(query) === keyOf(everything) ? [] : readAgain(query).catch((error: unknown) => {
+    const other = keyOf(shown) === keyOf(wholeList()) ? [] : readAgain(shown).catch((error: unknown) => {
       if (isRefusal(error)) return [];
       throw error;
     });
-    return (await Promise.all([readAgain(everything), shown])).flat();
+    return (await Promise.all([readAgain(wholeList()), other])).flat();
   };
 
   /** What the last visit showed first stands there until the server has answered. */
@@ -92,7 +139,11 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     const last = device.readList();
     if (!last) return;
     for (const row of last.rows) server.setRow(row.id, row);
-    lists.set(keyOf(everything), { query: everything, total: last.total, loaded: false });
+    const { by = 'day', today = shown.grouping.today, sections = [] } = last.grouped ?? {};
+    const grouping = { ...shown.grouping, by, today };
+    lists.set(keyOf({ query: everything, grouping }), {
+      query: everything, grouping: shown.grouping, sections: new Map(sections.map(section => [section.key, section])), read: new Map(), total: last.total, loaded: false,
+    });
     show();
     core.publish();
   };
@@ -114,38 +165,66 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     );
   };
 
-  const keep = ({ of, answer }: AnswerFor) => {
+  const keep = (given: AnswerFor) => {
+    const { of, answer } = given;
     const before = lists.get(keyOf(of));
+    if (isEqual(of.query, everything)) whole = answer.total;
     lists.set(keyOf(of), {
-      query: before?.query ?? of,
-      read: (before?.read ?? 0) + rowsOf(answer).length,
+      query: before?.query ?? of.query,
+      grouping: of.grouping,
+      sections: new Map(answer.sections?.map(section => [section.key, section])),
+      read: readOf(before, given),
       total: answer.total,
+      ...(answer.outOf === undefined ? {} : { outOf: answer.outOf }),
       loaded: true,
-      ...(answer.nextCursor === undefined ? {} : { cursor: answer.nextCursor, end: rowsOf(answer).at(-1) }),
     });
   };
 
-  const readPage = (limit = PAGE_SIZE): Promise<void> => {
-    const of = query;
+  /** The numbers of the headings, which the words of the server do not say: a chat may have left a part of the list that is not loaded. */
+  const countAgain = () => {
+    const areOld = () => oldNumbers.has(keyOf(shown)) && hasNumbersOfServer(lists.get(keyOf(shown)));
+    if (counting !== undefined || !areOld()) return;
+    counting = setTimeout(() => {
+      counting = undefined;
+      if (!areOld()) return;
+      const of = shown;
+      const key = keyOf(of);
+      oldNumbers.delete(key);
+      const before = copy.reads();
+      asking.until(() => api.list({ ...asked(of), limit: 0 }), { isFinal: error => isRefusal(error) || keyOf(shown) !== key }).then(answer => {
+        if (before !== copy.reads()) return;
+        if (answer.version < (copy.position() ?? 0)) oldNumbers.add(key);
+        else {
+          keep({ of, answer });
+          show();
+        }
+        countAgain();
+      }, () => undefined);
+    }, COUNT_PAUSE_MS);
+  };
+
+  const readPage = (section?: string, limit = PAGE_SIZE): Promise<void> => {
+    const of = shown;
     const key = keyOf(of);
     const underWay = pages.get(key);
     if (underWay) return underWay;
     const page = (async () => {
       for (;;) {
         const before = copy.reads();
+        const end = section === undefined ? undefined : lists.get(key)?.read.get(section)?.end;
         const answer = await asking.until(
-          () => api.list({ ...of, limit, cursor: lists.get(key)?.cursor }),
-          { isFinal: () => keyOf(query) !== key, onTrouble: trouble },
+          () => api.list({ ...asked(of), ...beginning(), limit, section, after: end && `${end.time} ${end.id}` }),
+          { isFinal: () => keyOf(shown) !== key, onTrouble: trouble },
         );
         if (before !== copy.reads()) {
-          if (keyOf(query) === key) continue;
+          if (keyOf(shown) === key) continue;
           return;
         }
         const isNewer = answer.version >= (copy.position() ?? 0);
         for (const row of rowsOf(answer)) {
           if (!removed.has(row.id) && (isNewer || !server.row(row.id))) server.setRow(row.id, row);
         }
-        keep({ of, answer });
+        keep({ of, answer, section });
         show();
         return;
       }
@@ -171,18 +250,23 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     return helpers;
   };
 
-  const readOn = async (isEnough: () => boolean) => {
-    const key = keyOf(query);
-    const isRead = () => lists.get(key)?.loaded && lists.get(key)?.cursor === undefined;
-    while (keyOf(query) === key && !isRead() && !isEnough()) {
-      await readPage(asManyAsRead(query));
+  /** The first open section in their order that is not read to its end. */
+  const unreadSection = () =>
+    [...core.state.getState().list.sections.values()].find(({ key, isRead }) => !isRead && !closed.includes(key))?.key;
+
+  const readOn = async (section: string, isEnough: () => boolean) => {
+    const key = keyOf(shown);
+    const isRead = () => core.state.getState().list.sections.get(section)?.isRead !== false;
+    while (keyOf(shown) === key && !isRead() && !isEnough()) {
+      await readPage(section, Math.max(PAGE_SIZE, lists.get(key)?.read.get(section)?.rows ?? 0));
       core.publish();
     }
   };
 
   const readShown = () => {
     if (copy.position() === undefined) return;
-    if (!lists.get(keyOf(query))?.loaded) void readPage();
+    if (lists.get(keyOf(shown))?.loaded) countAgain();
+    else void readPage();
     void said.read();
   };
 
@@ -204,6 +288,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       const rows = new Map(oldestFirst.flatMap(({ answer }) => [...answer.archivedThatWait ?? [], ...rowsOf(answer)]).map(row => [row.id, row]));
       removed = new Set();
       lists.clear();
+      oldNumbers.clear();
       readAt = oldestFirst[0].answer.version;
       isReading = oldestFirst.at(-1)!.answer.isReading;
       oldRows.clear();
@@ -216,12 +301,20 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       answers.forEach(keep);
       show();
       clearTimeout(typing);
-      if (!lists.has(keyOf(query))) void readPage();
+      if (!lists.has(keyOf(shown))) void readPage();
       void said.read();
       onReadAgain(new Set([...rows.values()].flatMap(row => [row.id, ...(row.versions?.map(version => version.chat) ?? [])])));
       return readAt;
     },
     apply(word) {
+      const { query, grouping } = shown;
+      const placeOf = (row: ConversationListItem) => isInChatList(row, query) ? grouping.groupOf(row).key : undefined;
+      const isNumbered = (row: ConversationListItem) => {
+        const before = oldRows.has(row.id) ? undefined : server.row(row.id);
+        return row.parentConversationId ? true : before !== undefined && placeOf(before) === placeOf(row);
+      };
+      const areNumbersOld = word.removed.length > 0 || !word.rows.every(isNumbered);
+      for (const key of lists.keys()) if (areNumbersOld || key !== keyOf(shown)) oldNumbers.add(key);
       for (const row of word.rows) {
         removed.delete(row.id);
         oldRows.delete(row.id);
@@ -233,10 +326,11 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
         server.setRow(id, row && { ...row, deletedAt: row.deletedAt ?? Date.now() });
         if (row) core.setProblem('chat', id, { key: 'chat.page.chatNotHere' });
       }
-      const whole = lists.get(keyOf(everything));
-      if (whole) lists.set(keyOf(everything), { ...whole, total: word.total });
+      whole = word.total;
+      for (const [key, list] of lists) if (isEqual(list.query, everything)) lists.set(key, { ...list, total: word.total });
       isReading = word.isReading;
       show();
+      if (areNumbersOld) countAgain();
       onChanged(word.rows.map(row => row.id));
     },
     onMoved,
@@ -349,36 +443,53 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       };
     },
     keepForNextVisit() {
-      const whole = lists.get(keyOf(everything));
-      if (!whole?.loaded) return;
-      const rows = [...core.state.getState().rows.values()].filter(row => !hasNoChatHere(row.id) && isInChatList(row, everything));
-      device.putList({ rows: rows.sort(compareChats).slice(0, PAGE_SIZE), total: whole.total });
+      const list = lists.get(keyOf(wholeList()));
+      if (!list?.loaded) return;
+      const rows = [...core.state.getState().rows.values()].filter(row => !hasNoChatHere(row.id) && stands(row, list));
+      const { by, today } = list.grouping;
+      device.putList({
+        rows: rows.sort((left, right) => compareChats(left, right)).slice(0, PAGE_SIZE), total: list.total, grouped: { by, today, sections: [...list.sections.values()] },
+      });
     },
     /** Shows the chats that fit. What the page knows shows at once, the rest when the server has answered. */
-    showList(next: ChatListQuery) {
-      query = next;
-      said.lookFor(next);
+    showList(next: ChatListQuery, grouping = shown.grouping) {
+      if (next !== shown.query) said.lookFor(next);
+      shown = { query: next, grouping };
       show();
       clearTimeout(typing);
       if (next.q) typing = setTimeout(readShown, TYPING_PAUSE_MS);
       else readShown();
     },
-    showMore() {
-      const { list } = core.state.getState();
-      if (!list.more) return said.readOn();
-      return readOn(() => core.state.getState().list.order.length > list.order.length);
+    /** These sections are closed: nobody waits for their chats. */
+    closeSections(keys: readonly string[]) {
+      closed = keys;
+      show();
     },
-    /** Shows the whole list, however long it is. */
-    async showAll() {
-      await readOn(() => false);
-      await said.readAll();
-      core.publish();
+    /** Reads on in a section, or else in the first one that is not read to its end, and behind all of them what a search found. */
+    showMore(section = unreadSection()) {
+      const { list } = core.state.getState();
+      if (section === undefined) return said.readOn();
+      return readOn(section, () => core.state.getState().list.order.length > list.order.length);
+    },
+    /** Every section of the shown list, as soon as the server has named them. None when another list is shown by then. */
+    everySection(): Promise<readonly string[]> {
+      const of = shown;
+      return new Promise(resolve => {
+        const look = () => {
+          const list = lists.get(keyOf(of));
+          if (shown === of && !list?.loaded) return;
+          stop();
+          resolve(shown === of && list ? [...list.sections.keys()] : []);
+        };
+        const stop = core.state.subscribe(look);
+        look();
+      });
     },
     /** Every chat of the shown list, also those that are not loaded yet. Nothing when the server said no or another list is shown. */
     async everyChat(): Promise<readonly string[]> {
-      const of = query;
-      const ids = await asking.until(() => api.chatIds(of), { isFinal: isRefusal, onTrouble: trouble }).catch(() => []);
-      return query === of ? ids : [];
+      const { query } = shown;
+      const ids = await asking.until(() => api.chatIds(query), { isFinal: isRefusal, onTrouble: trouble }).catch(() => []);
+      return query === shown.query ? ids : [];
     },
     readHelpers,
     /** Asks for the helpers of a chat until they come. Nothing when the server said no. */

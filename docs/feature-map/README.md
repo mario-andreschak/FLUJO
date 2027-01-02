@@ -26,8 +26,8 @@ Only the sign-in page has none.
 - From the top: "FLUJO" (leads to `/`), the workspace menu, "Make the column
   narrow", "New chat", "Search chats", "More for the chat list" (filter, group,
   "All meetings", "Connected chats", "Deleted chats"), the places Agents,
-  Automations, Apps, AI models and Machines, the chats, and at the bottom Usage,
-  Settings and Help.
+  Automations, Apps, Dashboard (its "+" opens a view of an app on every page), AI
+  models and Machines, the chats, and at the bottom Usage, Settings and Help.
 - The workspace menu carries the name of the workspace. It changes to another
   one, creates one, and "Name and folders: <name>" changes its name and the
   folders its agents may use; both are saved by themselves. "Delete: <name>"
@@ -270,6 +270,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Start](home.md): "What should we do?", the message box, what waits for you and what works, and the first steps of a new FLUJO.
 - [AI models](ai-setup.md): connect and manage the AI models every agent uses.
 - [Apps](connected-apps.md): add apps (MCP tool servers) that give agents extra abilities.
+- [Views of apps and the dashboard](app-views.md): the pages apps bring, beside a chat, in windows and as tiles of the dashboard.
 - [Agents](agents.md): the list of all agents, making a new one, and the page of one agent.
 - [Chats](talk.md): chat with an AI or a saved agent: the list, the talk, the message box, the setup and the details.
 - [Machines](fleet.md): every computer FLUJO works with, what it does and what it has; add computers, rent machines, watch the AI teams.

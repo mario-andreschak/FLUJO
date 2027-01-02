@@ -9,16 +9,24 @@ import { wordSearch } from '@/utils/shared/wordSearch';
 
 import { getMemoryIndex } from './indexing';
 import { currentVersion } from './memoryKernel';
-import { contradictions, earlierTexts, noteGroups, type NoteFacts } from './noteGroups';
+import { contradictions, countKept, earlierTexts, noteGroups, type NoteFacts } from './noteGroups';
 import { getPersona, listMemoryItems } from './store';
 
-/** How many notes wait for a look, without those that cannot be read, and the ones learned last. */
+/** How many notes wait for a look, without those that cannot be read. */
+const countToLookAt = async (personaId: string) => (await listMemoryItems(personaId, { statuses: ['candidate'] })).length;
+
+/** How many notes wait for a look, and the ones learned last. */
 export async function readLatestNotes(personaId: string, count: number): Promise<{ toLookAt: number; latest: MemoryItem[] }> {
   const [toLookAt, latest] = await Promise.all([
-    listMemoryItems(personaId, { statuses: ['candidate'] }),
-    listMemoryItems(personaId, { statuses: ['active', 'candidate'], limit: count }),
+    countToLookAt(personaId), listMemoryItems(personaId, { statuses: ['active', 'candidate'], limit: count }),
   ]);
-  return { toLookAt: toLookAt.length, latest };
+  return { toLookAt, latest };
+}
+
+/** How many notes a Persona has in mind, and how many of them wait for a look. */
+export async function countNotes(personaId: string): Promise<{ notes: number; notesToLookAt: number }> {
+  const [{ entries }, notesToLookAt] = await Promise.all([getMemoryIndex(personaId), countToLookAt(personaId)]);
+  return { notes: countKept(entries), notesToLookAt };
 }
 
 /** The notes of one Persona that were needed so far, each read once. */

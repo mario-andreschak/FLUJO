@@ -59,6 +59,7 @@ import uiTextFromCatalogs from './rules/ui-text-from-catalogs.mjs';
 import visuallyHiddenFromMui from './rules/visually-hidden-from-mui.mjs';
 import websitesThroughDoor from './rules/websites-through-door.mjs';
 import wheelStopThroughListener from './rules/wheel-stop-through-listener.mjs';
+import viewsStayInTheirBox from './rules/views-stay-in-their-box.mjs';
 
 const flujoPlugin = {
   meta: { name: 'eslint-plugin-flujo' },
@@ -122,6 +123,7 @@ const flujoPlugin = {
     'visually-hidden-from-mui': visuallyHiddenFromMui,
     'websites-through-door': websitesThroughDoor,
     'wheel-stop-through-listener': wheelStopThroughListener,
+    'views-stay-in-their-box': viewsStayInTheirBox,
   },
 };
 

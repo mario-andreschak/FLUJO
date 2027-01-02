@@ -14,6 +14,7 @@ const TOPIC_OF_COLLECTION = new Map<string, ChangeTopic>([
   ['meetings', 'meetings'],
   ['machine-changes', 'fleet'],
   ['ultrateams', 'teams'],
+  [StorageKey.DASHBOARDS, 'dashboard'],
   [StorageKey.FLOWS, 'agents'],
   [StorageKey.MCP_SERVERS, 'servers'],
   [StorageKey.MODELS, 'models'],

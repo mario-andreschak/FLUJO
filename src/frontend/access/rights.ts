@@ -12,6 +12,9 @@ const useThisOne = () => thisOne(useSyncExternalStore(knownWorkspaces.watch, kno
 /** What the person may do in the workspace this page shows; undefined where nobody signs in with an own account. */
 export const useMyRights = (): readonly WorkspaceRight[] | undefined => useThisOne()?.may;
 
+/** Whether another program has to show the API token of a person when it asks this FLUJO. */
+export const useNeedsToken = (): boolean => useMyRights() !== undefined;
+
 /** The names of those who can give a right, as in "Ravi or Sara". */
 export function useWhoGivesRights(): string {
   const { formatList } = useI18n();

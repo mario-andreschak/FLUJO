@@ -2,7 +2,6 @@ import {
   WORKSPACE_NAME_PATTERN, type AccountPrincipal, type AccountsFile, type AccountUser, type BackgroundActor, type PeopleListProblem,
 } from '@/shared/types/accounts';
 import { createLogger } from '@/utils/logger';
-import { requiredOwnerScopes } from '@/backend/services/security/ownerAccess';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getInstallMode } from '@/utils/paths';
@@ -11,6 +10,7 @@ import { routeCapabilityFor } from './routeCapabilities';
 import { RUN_SIGN_HEADER, runSignOpens, signedRequest } from './runSign';
 import { AccountsDamagedError, accountsFilePath, loadAccountsForWork, loadAccountsState } from './store';
 import { resolveSessionPrincipal } from './sessions';
+import { scopesOfTokenFor, TOKEN_ONLY_USES } from './tokenRights';
 import { hasBearerToken, resolveTokenPrincipal } from './tokens';
 import { refusal } from '@/shared/refusal';
 
@@ -26,7 +26,8 @@ const log = createLogger('backend/services/accounts/requestAccess');
  * from the session cookie or an `Authorization: Bearer` API token; the
  * workspace named by the browser (query or `x-flujo-workspace` header) only
  * selects, and the access rules in `access.ts` decide. FLUJO's own tool server
- * shows the sign of the request it answers instead (`runSign.ts`). Another person's
+ * shows the sign of the request it answers instead (`runSign.ts`): what an agent does for a program
+ * counts as its person's, whatever the program's token opens. Another person's
  * workspace answers exactly like a workspace that does not exist.
  */
 
@@ -71,7 +72,7 @@ const DENIAL_MESSAGES: Readonly<Record<Exclude<AccessDenial, 'not-found'>, { err
     code: 'HOST_ACCESS_REQUIRED',
   },
   'admin-required': { error: 'Only an admin can change this.', code: 'ADMIN_REQUIRED' },
-  'token-scope-missing': { error: 'This API token is not allowed to do this.', code: 'TOKEN_SCOPE_MISSING' },
+  'token-scope-missing': TOKEN_ONLY_USES,
   'owner-inactive': { error: 'The owner of this workspace is not active.', code: 'OWNER_INACTIVE' },
   'starter-lost-access': { error: 'The person who set this up no longer has access.', code: 'STARTER_LOST_ACCESS' },
 };
@@ -197,7 +198,7 @@ export async function gateAccountRequest(request: Request, now = Date.now()): Pr
       : null,
     workspaceAction: route?.workspaceAction ?? 'admin',
     signedOutAllowed: route?.signedOutAllowed ?? false,
-    requiredScopes: principal?.kind === 'api-token' ? requiredOwnerScopes(request) : [],
+    requiredScopes: !signed && principal?.kind === 'api-token' ? scopesOfTokenFor(request) : [],
   }, now);
   if (!decision.allowed) return { kind: 'denied', response: denialResponse(decision.denial, workspace) };
   return { kind: 'allowed', principal: activeUser(accounts, principal, now) ? principal : null, meant };

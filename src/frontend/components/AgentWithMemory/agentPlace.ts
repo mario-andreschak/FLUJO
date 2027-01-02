@@ -7,6 +7,8 @@ export interface AgentPlace {
   tab: AgentTab;
   /** A part of the page, reached by its id. */
   section?: string;
+  /** The person came from the page with all of them, and the way back leads there. */
+  from?: 'all';
 }
 
 /** Addresses of the page with ten tabs, and of the one before it. */
@@ -30,6 +32,10 @@ const OLD_SECTIONS: Record<string, AgentPlace> = {
 const isTab = (value: string): value is AgentTab => (AGENT_TABS as readonly string[]).includes(value);
 
 export function agentPlace(params: Pick<URLSearchParams, 'get'>): AgentPlace {
+  return { ...placeOf(params), ...(params.get('from') === 'all' ? { from: 'all' } : {}) };
+}
+
+function placeOf(params: Pick<URLSearchParams, 'get'>): AgentPlace {
   const area = params.get('area') ?? 'overview';
   const section = params.get('section') ?? undefined;
   if (section && Object.hasOwn(OLD_SECTIONS, section)) return OLD_SECTIONS[section];
@@ -37,10 +43,12 @@ export function agentPlace(params: Pick<URLSearchParams, 'get'>): AgentPlace {
   return Object.hasOwn(OLD_AREAS, area) ? OLD_AREAS[area] : { tab: 'overview' };
 }
 
-export function agentHref(agentId: string, { tab, section }: AgentPlace): string {
-  const query = new URLSearchParams({ area: tab, ...(section ? { section } : {}) });
+export function agentHref(agentId: string, { tab, section, from }: AgentPlace): string {
+  const query = new URLSearchParams({ area: tab, ...(section ? { section } : {}), ...(from ? { from } : {}) });
   return withWorkspaceUrl(`/personas/${encodeURIComponent(agentId)}?${query.toString()}`);
 }
 
 /** The list the page belongs to. */
 export const listHref = (): string => withWorkspaceUrl('/flows');
+
+export const ALL_AGENTS = '/personas';

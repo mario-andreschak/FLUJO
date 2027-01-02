@@ -4,6 +4,7 @@ import type {
   PersonaFlowBinding,
   UpdatePersonaBehaviorComposition,
 } from '@/shared/types/enduringAgent';
+import { isAbility } from '@/shared/utils/agentWork';
 
 function bindingOf({ binding, sourceFlowRef, overrideFlowRef }: PersonaBehaviorComposition): PersonaFlowBinding | null {
   if (binding) return binding;
@@ -43,5 +44,5 @@ export function putAbilityBack(abilities: readonly PersonaBehaviorComposition[],
 
 /** The memory upkeep and everything the agent can call; its own steps stand apart. */
 export const shownAbilities = ({ core, behaviorCards }: PersonaComposition) => (
-  behaviorCards.filter(({ slotKey }) => slotKey !== 'primary' || !core)
+  behaviorCards.filter(({ slotKey }) => isAbility(slotKey, Boolean(core)))
 );

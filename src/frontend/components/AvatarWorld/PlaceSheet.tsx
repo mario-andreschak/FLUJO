@@ -1,12 +1,13 @@
 'use client';
+import { chooseView } from '@/frontend/appViews/opening';
 import { LongList } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import type { TranslationKey } from '@/frontend/i18n';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import type { AvatarWorldObject } from '@/shared/types/avatar';
 import type { ChangeTopic } from '@/shared/types/changes';
-import QuickActionsMenu from './QuickActionsMenu';
 import { LANDMARK_POSITIONS, PLACE_KINDS, PLACE_ROUTES, usePlaceLabels, type WorldPlace } from './Watershed';
 import styles from './world.module.css';
 
@@ -76,7 +77,8 @@ export default function PlaceSheet({ place, isBusy, onClose, onNavigate, onResou
         }}
       </LongList>
       <button className={styles.primary} onClick={() => onNavigate(PLACE_ROUTES[place])}>{t('world.viewAll')} ↗</button>
-      {place === 'apps' && <QuickActionsMenu onNavigate={onNavigate} onAction={onAction} />}
+      {place === 'apps' && <button className={styles.primary} onClick={() => { onAction(); chooseView(); }}>{t('views.choose.title')}</button>}
+      {place === 'archive' && <button className={styles.primary} onClick={() => { onAction(); onNavigate(chatAddress()); }}>{t('world.newChat')} ↗</button>}
     </aside>
   );
 }
