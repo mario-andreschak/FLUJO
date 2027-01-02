@@ -53,7 +53,7 @@ function ViewWindow({ view, name, at: wished, rank, onPhone }: {
   const onPullHead = (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || (event.target as Element).closest('button:not([data-grip])')) return;
     const { clientX, clientY } = event;
-    startPointerDrag(event, 'grabbing', move => placeWindow(id, { x: x + move.clientX - clientX, y: y + move.clientY - clientY }), { after: 3 });
+    startPointerDrag(event, 'grabbing', move => placeWindow(id, { x: x + move.clientX - clientX, y: y + move.clientY - clientY, height }), { after: 3 });
   };
   const onKeys = (change: (step: { x: number; y: number }) => Partial<WindowOfView>) => (event: KeyboardEvent) => {
     const step = stepOf(event);
@@ -77,7 +77,7 @@ function ViewWindow({ view, name, at: wished, rank, onPhone }: {
         onUse={() => raise(id)}
         onPullHead={onPullHead}
         grip={(
-          <IconButton size="small" data-grip aria-label={t('views.window.move', { view: name })} onKeyDown={onKeys(step => ({ x: x + step.x, y: y + step.y }))}>
+          <IconButton size="small" data-grip aria-label={t('views.window.move', { view: name })} onKeyDown={onKeys(step => ({ x: x + step.x, y: y + step.y, height }))}>
             <DragIndicatorRounded fontSize="small" />
           </IconButton>
         )}

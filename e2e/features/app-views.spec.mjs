@@ -23,7 +23,11 @@ const openChat = async (page, id) => {
   await page.goto(`${flujo.baseURL}/chat?conversation=${id}`);
   await expect(messageBox(page)).toBeVisible();
 };
-const openCard = (page, number) => page.getByRole('button', { name: 'Open', exact: true }).nth(number).click();
+/** Opens the view of a card, and waits until it shows something: until then the card still grows. */
+const openCard = async (page, number) => {
+  await page.getByRole('button', { name: 'Open', exact: true }).nth(number).click();
+  await expect(appIn(talk(page)).getByText('Shows: ')).toBeVisible();
+};
 /** Chooses in the menu of the view that can be seen. */
 const choose = async (page, entry) => {
   await page.locator('[data-side], section', { has: page.locator('[data-view]') })
@@ -68,7 +72,7 @@ test('a view goes on with its clicks and its words wherever the person puts it',
   await expect(app.getByText('Shows: Alpha')).toBeVisible();
   await workIn(page);
   await shot(page, 'talk');
-  for (const [entry, name] of [['On the right', 'right'], ['Above the talk', 'top'], ['On the left', 'left'], ['Below the talk', 'bottom']]) {
+  for (const [entry, name] of [['On the right', 'right'], ['Above the chat', 'top'], ['On the left', 'left'], ['Below the chat', 'bottom']]) {
     await choose(page, entry);
     await expect(side(page, name)).toBeVisible();
     await wasMoved(page);
@@ -95,7 +99,6 @@ test('windows are pulled over each other, and the one somebody works in comes to
   await openChat(page, 'first');
   for (const number of [1, 2]) {
     await openCard(page, 0);
-    await expect(appIn(talk(page)).getByText('Shows: ')).toBeVisible();
     await choose(page, 'In a window');
     await expect(page.getByText('Shown in a window')).toHaveCount(number);
   }
@@ -125,19 +128,47 @@ test('windows are pulled over each other, and the one somebody works in comes to
   await shot(page, 'window-folded');
 });
 
+/** Whatever somebody points at inside the message box belongs to the box itself. */
+const isBoxFree = page => page.locator('[data-tour="chat-input"]').evaluate(box => {
+  const { top, left, right, bottom, width, height } = box.getBoundingClientRect();
+  const points = [0.03, 0.25, 0.5, 0.75, 0.97].flatMap(x => [0.15, 0.5, 0.85].map(y => document.elementFromPoint(left + width * x, top + height * y)));
+  return top >= 0 && left >= 0 && Math.floor(right) <= innerWidth && Math.floor(bottom) <= innerHeight
+    && width > 250 && points.every(element => box.contains(element));
+});
+const SIZES = [[1920, 1080], [1280, 720], [1024, 768], [900, 600], [768, 1024], [640, 700]];
+
+test('no window covers the message box, however small the browser gets, unless somebody pulls it there', async ({ page }) => {
+  test.skip(isPhone(page), 'A phone has no windows.');
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await openChat(page, 'first');
+  for (const number of [1, 2]) {
+    await openCard(page, 0);
+    await choose(page, 'In a window');
+    await expect(page.getByText('Shown in a window')).toHaveCount(number);
+  }
+  const grow = page.getByRole('button', { name: 'Size of the window Boards 1' });
+  const { x, y } = await grow.boundingBox();
+  await pull(page, grow, x, 1080 - 190);
+  await page.mouse.up();
+  await expect.poll(async () => (await grow.boundingBox()).y).toBeGreaterThan(y + 100);
+  await page.mouse.move(1, 1);
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => isBoxFree(page), { message: `windows, ${width} x ${height}` }).toBe(true);
+    await shot(page, `box-windows-${width}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await pull(page, page.getByRole('region', { name: 'Boards 2' }).getByText('Boards 2'), 700, 600);
+  await page.mouse.up();
+  await expect.poll(() => isBoxFree(page)).toBe(false);
+});
+
 test('no view beside the chat covers the message box, however large the window is', async ({ page }) => {
   const phone = isPhone(page);
   await openChat(page, 'first');
   await openCard(page, 0);
-  /** Whatever somebody points at inside the box belongs to the box itself. */
-  const isFree = () => page.locator('[data-tour="chat-input"]').evaluate(box => {
-    const { top, left, right, bottom, width, height } = box.getBoundingClientRect();
-    const points = [0.03, 0.25, 0.5, 0.75, 0.97].flatMap(x => [0.15, 0.5, 0.85].map(y => document.elementFromPoint(left + width * x, top + height * y)));
-    return top >= 0 && left >= 0 && Math.floor(right) <= innerWidth && Math.floor(bottom) <= innerHeight
-      && width > 250 && points.every(element => box.contains(element));
-  });
-  const sizes = phone ? [[390, 844], [360, 640], [320, 568]] : [[1920, 1080], [1280, 720], [1024, 768], [900, 600], [768, 1024], [640, 700]];
-  for (const place of phone ? ['Beside the chat'] : ['On the right', 'Below the talk', 'On the left', 'Above the talk']) {
+  const sizes = phone ? [[390, 844], [360, 640], [320, 568]] : SIZES;
+  for (const place of phone ? ['Beside the chat'] : ['On the right', 'Below the chat', 'On the left', 'Above the chat']) {
     await choose(page, place);
     if (phone) await page.getByRole('button', { name: 'Back', exact: true }).click();
     for (const isFolded of phone ? [false] : [false, true]) {
@@ -145,8 +176,8 @@ test('no view beside the chat covers the message box, however large the window i
       await page.mouse.move(1, 1);
       for (const [width, height] of sizes) {
         await page.setViewportSize({ width, height });
-        await expect.poll(isFree, { message: `${place}, ${isFolded ? 'folded' : 'open'}, ${width} x ${height}` }).toBe(true);
-        if (isFolded || phone) await shot(page, `box-${place.split(' ').pop()}-${width}`);
+        await expect.poll(() => isBoxFree(page), { message: `${place}, ${isFolded ? 'folded' : 'open'}, ${width} x ${height}` }).toBe(true);
+        if (isFolded || phone) await shot(page, `box-${place.toLowerCase().replaceAll(' ', '-')}-${width}`);
       }
       await page.setViewportSize({ width: sizes[phone ? 0 : 1][0], height: sizes[phone ? 0 : 1][1] });
       if (isFolded) await page.getByRole('button', { name: 'Open again' }).click();
@@ -171,7 +202,7 @@ test('tabs are pulled to another side and edges are pulled, across the page of a
 
   const box = await side(page, 'right').boundingBox();
   await pull(page, page.getByRole('tab').first(), box.x + 200, box.y + box.height - 60);
-  await expect(page.getByText('Below the talk', { exact: true })).toBeVisible();
+  await expect(page.getByText('Below the chat', { exact: true })).toBeVisible();
   await shot(page, 'pulling');
   await page.mouse.up();
   await expect(side(page, 'bottom')).toBeVisible();

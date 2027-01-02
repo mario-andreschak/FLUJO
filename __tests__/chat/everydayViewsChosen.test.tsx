@@ -156,7 +156,7 @@ describe('a view that somebody opens', () => {
     await openChat();
     await press('Open');
     const first = await boardOf('Alpha');
-    await choose('Below the talk');
+    await choose('Below the chat');
     workIn(first);
     await press('Open a view');
     await pick(await chooser(), /^Notes/);

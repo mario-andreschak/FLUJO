@@ -7,20 +7,23 @@ import { appViews, changeView, isSameApp, moveView, openView, viewOf, type NewVi
 export const TITLE = 40;
 export const LEAST = { width: 300, height: 200 };
 
+/** The message box stands at the bottom. Only somebody who pulls a window there covers it. */
+const ROOM_FOR_MESSAGE = 170;
+
 const room = () => ({ width: window.innerWidth, height: window.innerHeight });
 
 /** The whole window stays in sight, so that every edge of it can be reached. */
-export const inSight = (at: WindowOfView, within = room()): WindowOfView => ({
-  ...at,
-  ...(at.isFolded
-    ? { ...constrainFloatingRect({ ...at, height: TITLE }, within, { ...LEAST, height: TITLE }), height: at.height }
-    : constrainFloatingRect(at, within, LEAST)),
-});
+export function inSight(at: WindowOfView, { width, height } = room()): WindowOfView {
+  const within = { width, height: at.isAboveBox ? height - ROOM_FOR_MESSAGE : height };
+  return {
+    ...at,
+    ...(at.isFolded
+      ? { ...constrainFloatingRect({ ...at, height: TITLE }, within, { ...LEAST, height: TITLE }), height: at.height }
+      : constrainFloatingRect(at, within, LEAST)),
+  };
+}
 
 const highest = () => appViews.getState().views.reduce((level, view) => Math.max(level, view.window?.level ?? 0), 0);
-
-/** The message box stands at the bottom, and no window opens over it. */
-const ROOM_FOR_MESSAGE = 170;
 
 /** Another one opens a little further down, so that no window hides the title of the one before. */
 export function newWindow(at?: { x: number; y: number }): WindowOfView {
@@ -28,14 +31,16 @@ export function newWindow(at?: { x: number; y: number }): WindowOfView {
   const step = (appViews.getState().views.filter(({ spot }) => spot === 'window').length % 8) * 32;
   const corner = at ? { x: at.x - width / 2, y: at.y - TITLE / 2 } : { x: window.innerWidth - width - 32 - step, y: 72 + step };
   const height = at ? wished : Math.min(wished, window.innerHeight - corner.y - ROOM_FOR_MESSAGE);
-  return inSight({ ...corner, width, height, level: highest() + 1 });
+  return inSight({ ...corner, width, height, level: highest() + 1, isAboveBox: true });
 }
 
 export function placeWindow(id: string, change: Partial<WindowOfView>): void {
   const at = viewOf(id)?.window;
   if (!at) return;
-  const placed = inSight({ ...at, ...change });
-  changeView(id, { window: placed });
+  const isPut = change.x !== undefined || change.width !== undefined;
+  const placed = inSight({ ...at, ...change, ...(isPut ? { isAboveBox: false } : {}) });
+  const bottom = placed.y + (placed.isFolded ? TITLE : placed.height);
+  changeView(id, { window: isPut ? { ...placed, isAboveBox: bottom <= window.innerHeight - ROOM_FOR_MESSAGE } : placed });
   if (change.width !== undefined) likeWindow({ width: placed.width, height: placed.height });
 }
 

@@ -14,13 +14,13 @@ export const viewsMessageRows = {
   'views.small': ['Exit full screen', 'Salir de pantalla completa', 'Vollbild beenden', 'Quitter le plein écran', 'Esci da schermo intero', 'Sair da tela cheia', '退出全屏'],
 
   'views.where': ['Where it stands', 'Dónde está', 'Wo sie steht', 'Son emplacement', 'Dove sta', 'Onde fica', '显示位置'],
-  'views.place.talk': ['In the talk', 'En la conversación', 'Im Gespräch', 'Dans la conversation', 'Nella conversazione', 'Na conversa', '在对话中'],
+  'views.place.talk': ['In the chat', 'En el chat', 'Im Chat', 'Dans le chat', 'Nella chat', 'No chat', '在聊天中'],
   'views.place.beside': ['Beside the chat', 'Junto al chat', 'Neben dem Chat', 'À côté du chat', 'Accanto alla chat', 'Ao lado do chat', '在聊天旁边'],
   'views.place.besideOne': ['Beside a chat…', 'Junto a un chat…', 'Neben einem Chat …', 'À côté d’un chat…', 'Accanto a una chat…', 'Ao lado de um chat…', '在某个聊天旁边…'],
   'views.place.left': ['On the left', 'A la izquierda', 'Links', 'À gauche', 'A sinistra', 'À esquerda', '在左侧'],
   'views.place.right': ['On the right', 'A la derecha', 'Rechts', 'À droite', 'A destra', 'À direita', '在右侧'],
-  'views.place.top': ['Above the talk', 'Encima de la conversación', 'Über dem Gespräch', 'Au-dessus de la conversation', 'Sopra la conversazione', 'Acima da conversa', '在对话上方'],
-  'views.place.bottom': ['Below the talk', 'Debajo de la conversación', 'Unter dem Gespräch', 'Sous la conversation', 'Sotto la conversazione', 'Abaixo da conversa', '在对话下方'],
+  'views.place.top': ['Above the chat', 'Encima del chat', 'Über dem Chat', 'Au-dessus du chat', 'Sopra la chat', 'Acima do chat', '在聊天上方'],
+  'views.place.bottom': ['Below the chat', 'Debajo del chat', 'Unter dem Chat', 'Sous le chat', 'Sotto la chat', 'Abaixo do chat', '在聊天下方'],
   'views.place.window': ['In a window', 'En una ventana', 'In einem Fenster', 'Dans une fenêtre', 'In una finestra', 'Em uma janela', '在窗口中'],
   'views.place.dashboard': ['On the dashboard', 'En el panel', 'Auf dem Dashboard', 'Sur le tableau de bord', 'Sulla dashboard', 'No painel', '在仪表板上'],
 
@@ -31,8 +31,8 @@ export const viewsMessageRows = {
 
   'views.side.left': ['Views on the left', 'Vistas de la izquierda', 'Ansichten links', 'Vues à gauche', 'Viste a sinistra', 'Visualizações à esquerda', '左侧的视图'],
   'views.side.right': ['Views on the right', 'Vistas de la derecha', 'Ansichten rechts', 'Vues à droite', 'Viste a destra', 'Visualizações à direita', '右侧的视图'],
-  'views.side.top': ['Views above the talk', 'Vistas encima de la conversación', 'Ansichten über dem Gespräch', 'Vues au-dessus de la conversation', 'Viste sopra la conversazione', 'Visualizações acima da conversa', '对话上方的视图'],
-  'views.side.bottom': ['Views below the talk', 'Vistas debajo de la conversación', 'Ansichten unter dem Gespräch', 'Vues sous la conversation', 'Viste sotto la conversazione', 'Visualizações abaixo da conversa', '对话下方的视图'],
+  'views.side.top': ['Views above the chat', 'Vistas encima del chat', 'Ansichten über dem Chat', 'Vues au-dessus du chat', 'Viste sopra la chat', 'Visualizações acima do chat', '聊天上方的视图'],
+  'views.side.bottom': ['Views below the chat', 'Vistas debajo del chat', 'Ansichten unter dem Chat', 'Vues sous le chat', 'Viste sotto la chat', 'Visualizações abaixo do chat', '聊天下方的视图'],
   'views.side.all': ['Open views', 'Vistas abiertas', 'Offene Ansichten', 'Vues ouvertes', 'Viste aperte', 'Visualizações abertas', '打开的视图'],
   'views.size': ['Size: {views}', 'Tamaño: {views}', 'Größe: {views}', 'Taille : {views}', 'Dimensione: {views}', 'Tamanho: {views}', '大小：{views}'],
   'views.fold': ['Fold away', 'Plegar', 'Einklappen', 'Replier', 'Comprimi', 'Recolher', '收起'],

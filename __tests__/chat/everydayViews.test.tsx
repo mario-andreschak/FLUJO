@@ -20,14 +20,14 @@ describe('a view around the chat', () => {
     const page = await boardOf('Alpha');
     workIn(page);
     expect(page).toHaveTextContent('Stands inline');
-    for (const [entry, side] of [['On the right', 'right'], ['Below the talk', 'bottom'], ['On the left', 'left'], ['Above the talk', 'top']]) {
+    for (const [entry, side] of [['On the right', 'right'], ['Below the chat', 'bottom'], ['On the left', 'left'], ['Above the chat', 'top']]) {
       await choose(entry);
       await waitUntil(() => sideOf(page) === side, { waitingFor: `the view to stand ${entry}` });
       goesOn(page);
       expect(page).toHaveTextContent('Stands pip');
     }
     expect(screen.getByText('Shown beside the chat')).toBeInTheDocument();
-    await choose('In the talk');
+    await choose('In the chat');
     await waitUntil(() => sideOf(page) === undefined, { waitingFor: 'the view to be back in the talk' });
     goesOn(page);
     expect(screen.queryByText('Shown beside the chat')).toBeNull();
@@ -57,7 +57,7 @@ describe('a view around the chat', () => {
     await letShow('Beta');
     const page = await boardOf('Beta');
     await waitUntil(() => sideOf(page) === 'right', { waitingFor: 'the view to stand beside the chat' });
-    await choose('In the talk');
+    await choose('In the chat');
     await waitUntil(() => sideOf(page) === undefined, { waitingFor: 'the view to be back in the talk' });
     await letShow('Gamma');
     expect(sideOf(await boardOf('Gamma'))).toBeUndefined();
@@ -134,7 +134,7 @@ describe('several views on one side', () => {
     await openChat();
     await press('Open');
     await choose('On the right');
-    await choose('In the talk');
+    await choose('In the chat');
     await letShow('Beta');
     await boardOf('Beta');
     for (const { id } of viewsNow()) await sides().putBeside(id, { side: 'right' });
@@ -201,8 +201,8 @@ describe('what stays and what goes', () => {
     await letShow('Alpha');
     await openChat();
     await press('Open');
-    await choose('Below the talk');
-    const edge = await found(() => screen.queryByRole('separator', { name: 'Size: Views below the talk' }), 'the edge of the side');
+    await choose('Below the chat');
+    const edge = await found(() => screen.queryByRole('separator', { name: 'Size: Views below the chat' }), 'the edge of the side');
     const before = Number(edge.getAttribute('aria-valuenow'));
     fireEvent.keyDown(edge, { key: 'ArrowUp' });
     await waitUntil(() => Number(edge.getAttribute('aria-valuenow')) === before + 24, { waitingFor: 'the side to grow' });
@@ -211,7 +211,7 @@ describe('what stays and what goes', () => {
     playedApps.running.clear();
     await openChat();
     expect(sideOf(await boardOf('Alpha'))).toBe('bottom');
-    const now = await found(() => screen.queryByRole('separator', { name: 'Size: Views below the talk' }), 'the edge of the side');
+    const now = await found(() => screen.queryByRole('separator', { name: 'Size: Views below the chat' }), 'the edge of the side');
     expect(Number(now.getAttribute('aria-valuenow'))).toBe(before + 24);
   });
 
