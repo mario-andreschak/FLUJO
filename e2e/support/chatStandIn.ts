@@ -75,7 +75,9 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
     on('PATCH', chat, async ({ ids: [id], body }) => api.renameChat(id, (await body<{ title: string }>()).title)),
     on('GET', `${chat}/open`, ({ ids: [id], query }) => api.openChat(id, { around: query.around })),
     on('GET', `${chat}/helpers`, async ({ ids: [id] }) => ({ id, children: await api.helpers(id) })),
-    on('GET', `${chat}/messages`, ({ ids: [id], query }) => api.messages(id, { ...query, limit: Number(query.limit) })),
+    on('GET', `${chat}/messages`, ({ ids: [id], query }) => api.messages(id, {
+      ...query, limit: Number(query.limit), from: query.from === undefined ? undefined : Number(query.from),
+    })),
     on('POST', `${chat}/messages`, async ({ ids: [id], body }) => api.sendMessage(id, await body<SendMessage>())),
     on('PATCH', message, async ({ ids: [id, sent], body }) => api.patchMessage(id, sent, await body())),
     on('DELETE', message, ({ ids: [id, sent] }) => api.deleteMessage(id, sent)),

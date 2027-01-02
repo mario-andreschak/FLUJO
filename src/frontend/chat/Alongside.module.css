@@ -7,7 +7,7 @@
   line-height: 20px;
 }
 
-/* Where there is no room for all of it, the line goes sideways instead of becoming several. */
+/* Where there is little room the words of the goal get shorter first, and on a phone the line goes sideways instead of becoming several. */
 .alongside {
   display: flex;
   gap: 16px;
@@ -21,9 +21,18 @@
 
 .part {
   display: flex;
-  min-width: 230px;
-  flex: 0 1 auto;
+  max-width: max(240px, 30%);
+  flex: none;
   align-items: center;
+}
+
+.part:has(.steer) {
+  max-width: max(320px, 40%);
+}
+
+.part[data-section="goal"] {
+  min-width: 180px;
+  flex: 0 1 auto;
 }
 
 .says.says,
@@ -33,6 +42,7 @@
   padding: 0 8px;
   color: var(--text-2);
   font-size: 13px;
+  font-weight: 400;
   line-height: 20px;
 }
 

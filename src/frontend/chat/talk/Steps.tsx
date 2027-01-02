@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import compact from 'lodash/compact';
 import { visuallyHidden } from '@mui/utils';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
@@ -139,20 +140,20 @@ function HelperWork({ helper: { chat, name }, place, isWorking }: {
   useEffect(() => {
     if (isMissing) return whenNear(isNotHere.current!, isNear => { if (isNear) onReadHelper?.(chat); });
   }, [chat, isMissing, onReadHelper]);
+  const title = name && place ? t('chat.talk.helperPlace', { name, place: formatNumber(place.at), count: formatNumber(place.of) })
+    : isToldInFull ? name : undefined;
+  const isSaidWithText = isToldInFull && parts?.[0]?.kind === 'text';
+  const writerOf = (by: string | undefined, isFirst: boolean) => compact([isFirst && title, by !== name && by]).join(' · ');
   return (
     <>
-      {name && (place || isToldInFull) && (
-        <p className={styles.helperName}>
-          {place ? t('chat.talk.helperPlace', { name, place: formatNumber(place.at), count: formatNumber(place.of) }) : name}
-        </p>
-      )}
+      {title && !isSaidWithText && <p className={styles.helperName}>{title}</p>}
       {parts
-        ? parts.map(part => {
+        ? parts.map((part, at) => {
             if (part.kind === 'steps') return <Steps key={part.id} {...part} />;
             return part.kind === 'text'
               ? (
                   <div key={part.id} className={styles.helperWords}>
-                    {isToldInFull && <p className={styles.helperName}>{writerWords(part.message, part.by === name ? undefined : part.by, formatNearTime(part.message.timestamp))}</p>}
+                    {isToldInFull && <p className={styles.helperName}>{writerWords(part.message, writerOf(part.by, at === 0), formatNearTime(part.message.timestamp))}</p>}
                     <RichText text={textOf(part.message)} />
                   </div>
                 )

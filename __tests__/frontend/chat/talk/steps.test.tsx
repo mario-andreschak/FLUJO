@@ -4,6 +4,7 @@ import { shortenedResultNote } from '@/shared/fleetModels';
 import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { AgentState } from '@/frontend/chat/api';
 import { reach } from '@/frontend/services/reach';
+import { wordsOfStoredResult } from '@/shared/utils/storedResult';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { standInSetup, type StandInServer } from '../standInServer';
 import { click, messageWith, openTalk, wait } from './openTalk';
@@ -71,6 +72,24 @@ describe('a step of the talk', () => {
     server.finishTool('chat', 'c');
     await wait(100);
     expect(lines.isConnected).toBe(false);
+  });
+
+  it('says how large the whole result is that the AI did not get, and copies its address', async () => {
+    const writeText = jest.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const address = 'flujo://run/chat/res-1';
+    await openTalk([
+      asks('1'), calls('2', 'c', 'bash__run', { command: 'ls -R' }),
+      results('3', 'c', `first\n[${wordsOfStoredResult(300_000, 20, address)} call read_resource]\nlast`), answers('4'),
+    ]);
+    await click(/1 action/);
+    await click(/^Ran ls/);
+    expect(screen.queryByText(/The whole result is stored/)).toBeNull();
+    await click('Show details');
+    expect(screen.getByText(/^The whole result is stored: 293 KB\./)).toBeTruthy();
+    await click('Copy address');
+    expect(writeText).toHaveBeenCalledWith(address);
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
   });
 
   it.each([-10, 10])('counts by the clock of the server when the one of the device is %i minutes off', async minutes => {
@@ -303,7 +322,7 @@ describe('who answers', () => {
     })));
     await wait();
     expect(namesAbove('2', '5')).toEqual([expect.stringMatching(/^Writer · .+ · 1,200 tokens$/), expect.stringMatching(/^Writer · [^·]+$/)]);
-    expect(screen.getByText('Ann, 1 of 2')).toBeTruthy();
+    expect(screen.getByText(/^Ann, 1 of 2 · /)).toBeTruthy();
     expect(screen.getByText('Words of Ben').closest('div[class*=helperWords]')!.textContent).toMatch(/1,200 tokens/);
     await click(/Ann/);
     expect(screen.queryByText('Words of Ann')).toBeNull();

@@ -354,8 +354,9 @@ button.step:hover {
 
 .step {
   display: flex;
-  width: calc(100% + var(--room, 0px));
-  min-width: 0;
+  width: fit-content;
+  min-width: 100%;
+  max-width: calc(100% + var(--room, 0px));
   min-height: 28px;
   align-items: center;
   gap: 10px;

@@ -211,6 +211,27 @@ describe('speaking instead of typing', () => {
     expect(asked).toContainEqual({ path: '/api/transcription', body: { file: expect.any(File), language: navigator.language } });
   });
 
+  it('a recording that did not become text is tried again, and its sound goes along only when the person wants it', async () => {
+    answerRequests([], { '/api/transcription': { status: 502, error: 'The service is away' } });
+    await openNewChat();
+    await user.click(await speak());
+    expect(await screen.findByText(/^This recording could not be turned into text/)).toBeInTheDocument();
+    const sounds = () => screen.queryAllByRole('button', { name: /^Remove / });
+    expect(sounds()).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(sounds()).toHaveLength(1);
+
+    answerRequests([], { '/api/transcription': { text: 'Water the beans' } });
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(messageField()).toHaveValue('Water the beans'));
+    expect(sounds()).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Send the sound too' }));
+    expect(sounds()).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Send the sound too' })).toBeNull();
+  });
+
   it('a recording that is not finished when the first message makes the chat comes into the box of this chat', async () => {
     answerRequests([], { '/api/transcription': { status: 400, code: 'missing-model', error: 'A transcription model is required' } });
     const { store, send } = await openNewChat();

@@ -10,15 +10,17 @@ import { magicLinkPath, type MagicLinkKind } from '@/frontend/utils/magicLink';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { fitTo } from '@/shared/utils/searchWords';
+import type { Flow } from '@/shared/types/flow';
 import type { AppPart, AppParts, ReferenceFileMatches } from '@/shared/types/referenceSearch';
 import { agentsToChoose } from '@/shared/utils/agentsToChoose';
+import { stepsOfAgent } from '@/utils/shared/stepsOfAgent';
 import { wordsForAddress } from '../store';
 import { useChatActions } from '../store/react';
 import { isFound } from '@/frontend/components/ui/options';
 import type { Search } from './writing';
 
 export interface Mentionable {
-  kind: 'agent' | 'app' | AppPart['kind'] | 'variable' | 'file' | 'chat';
+  kind: 'agent' | 'step' | 'app' | AppPart['kind'] | 'variable' | 'file' | 'chat';
   id: string;
   name: string;
   note?: string;
@@ -62,7 +64,16 @@ function fileOfResource(uri: string): string | undefined {
   }
 }
 
-const knownIn = (chatId: string | undefined, folder: string | undefined): Look => async (_query, onFound, signal) => {
+/** One names a step where there are several. */
+function stepsToName(agent: Flow | undefined): Mentionable[] {
+  const steps = stepsOfAgent(agent);
+  return agent && steps.length > 1 ? steps.filter(({ name }) => name).map(({ id, name }) => ({
+    kind: 'step', id: `${agent.id}:${id}`, name,
+    words: wordsForAddress(name, withWorkspaceUrl(magicLinkPath({ kind: 'flow-editor', id: agent.id, extra: { step: id } }))),
+  })) : [];
+}
+
+const knownIn = (chatId: string | undefined, folder: string | undefined, agent: string | undefined): Look => async (_query, onFound, signal) => {
   const [flows, personas, servers] = await Promise.all([
     flowService.loadFlows().catch(() => []),
     personasService.list().catch(() => []),
@@ -70,6 +81,7 @@ const knownIn = (chatId: string | undefined, folder: string | undefined): Look =
   ]);
   const apps = Array.isArray(servers) ? servers : [];
   const items = [
+    ...stepsToName(flows.find(({ id }) => id === agent)),
     ...agentsToChoose(flows).map(({ id, name, description }): Mentionable => ({
       kind: 'agent', id: `agent:${id}`, name, note: description, words: linkTo('flow', name, id),
     })),
@@ -164,10 +176,10 @@ function firstOfEachKind(items: readonly Mentionable[]): Mentionable[] {
 const nothing: { items: Mentionable[]; isSearching: boolean } = { items: [], isSearching: false };
 
 /**
- * Files, chats, agents, apps with their tools and resources, and saved variables with this name. Where nothing has it,
- * the "@" is no name: writing on behind it does not search again.
+ * Files, chats, agents, the steps of the one that answers, apps with their tools and resources, and saved variables
+ * with this name. Where nothing has it, the "@" is no name: writing on behind it does not search again.
  */
-export function useMentions(search: Search | undefined, { chatId, folder }: { chatId?: string; folder?: string }) {
+export function useMentions(search: Search | undefined, { chatId, folder, agent }: { chatId?: string; folder?: string; agent?: string }) {
   const { findChats } = useChatActions();
   const [noName, setNoName] = useState<Search & { folder?: string }>();
   const { globalEnvVars } = useStorage();
@@ -177,7 +189,7 @@ export function useMentions(search: Search | undefined, { chatId, folder }: { ch
   const isOpen = query !== undefined;
   const asked = useDebouncedValue(query?.trim(), 120);
 
-  const lookForKnown = useMemo(() => knownIn(chatId, folder), [chatId, folder]);
+  const lookForKnown = useMemo(() => knownIn(chatId, folder, agent), [chatId, folder, agent]);
   const lookForFiles = useMemo(() => filesIn(folder), [folder]);
   const lookForChats = useCallback<Look>(async (title, onFound) => {
     const rows = await findChats(title);
@@ -193,7 +205,7 @@ export function useMentions(search: Search | undefined, { chatId, folder }: { ch
   const named = known?.items;
   const items = useMemo(() => {
     if (typed === undefined) return [];
-    if (!typed) return firstOfEachKind(closest(typed, [...(named ?? []).filter(({ kind }) => kind === 'agent' || kind === 'app'), ...chats ?? []]));
+    if (!typed) return firstOfEachKind(closest(typed, [...(named ?? []).filter(({ kind }) => kind !== 'tool' && kind !== 'resource'), ...chats ?? []]));
     const variables = Object.keys(globalEnvVars).map((name): Mentionable => ({
       kind: 'variable', id: name, name, words: `\`\${global:${name}}\``,
     }));

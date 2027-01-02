@@ -52,6 +52,8 @@ function opinionOf({ id, participantNames, status, activeParticipantCount, updat
   return { id, participantNames, state, at: updatedAt };
 }
 
+export type BranchHalf = 'head' | 'tail';
+
 /** What the talk asks the server for besides its messages. */
 export interface TalkApi {
   /** Without words: the messages of the person. */
@@ -66,8 +68,8 @@ export interface TalkApi {
   undoGoBack(chatId: string, operationId: string): Promise<readonly string[]>;
   /** Tries only `files` again after one of the two. */
   putFilesBack(chatId: string, operationId: string, files: readonly string[]): Promise<readonly string[]>;
-  /** A new chat with everything up to this message, and the message. Asked again with the same id it is one chat. */
-  branchChat(chatId: string, messageId: string, branchId: string): Promise<string>;
+  /** A new chat with this message, and what stands before it (`head`) or after it (`tail`). Asked again with the same id it is one chat. */
+  branchChat(chatId: string, messageId: string, branchId: string, half?: BranchHalf): Promise<string>;
   /** Another version of this chat with everything before this message: what the person sends there stands in its place. `again`: it is the same message. */
   correctMessage(chatId: string, messageId: string, versionId: string, again?: boolean): Promise<string>;
   /** Deletes one version of a chat. The others stay. */
@@ -108,8 +110,8 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       (await chatService.revertToMessage(chatId, messageId, previewId, mode, operationId)).filesLeft,
     undoGoBack: async (chatId, operationId) => (await chatService.undoRevert(chatId, operationId)).filesLeft,
     putFilesBack: async (chatId, operationId, files) => (await chatService.putFilesBackAgain(chatId, operationId, files)).filesLeft,
-    branchChat: async (chatId, messageId, id) => (await ask<{ conversationId: string }>(
-      `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', id },
+    branchChat: async (chatId, messageId, id, half = 'head') => (await ask<{ conversationId: string }>(
+      `${chat(chatId)}/fork`, 'POST', { messageId, half, id },
     )).conversationId,
     correctMessage: async (chatId, messageId, id, again) => (await ask<{ conversationId: string }>(
       `${chat(chatId)}/fork`, 'POST', { messageId, corrects: true, id, again },

@@ -11,6 +11,7 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import { isHeldBeforeItBegan } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, Matter, MessagePage } from '@/shared/types/chatPage';
+import { isFromPerson } from '@/shared/utils/talkTurns';
 import type { OwnMessage, ReadingPlace } from '../store';
 import { Announcer } from './Announcer';
 import { DayMark } from './DayMark';
@@ -22,6 +23,7 @@ import { daysBetween, firstNewMessage, newMessagesAfter, orderOf, shownMessages 
 import { openWithout } from './stepGroups';
 import { createTalkScroll, messageElement, type TalkScroll } from './talkScroll';
 import { answersOf, idsAround, turnsOf } from './turns';
+import { ToEnd } from './ToEnd';
 import { TurnView } from './TurnView';
 import { useTalkKeys } from './useTalkKeys';
 import type { ReadingColumnProps, TalkTurn } from './types';
@@ -70,6 +72,10 @@ function placeIn(turns: readonly TalkTurn[], { messageId, offset, isAnswer }: Re
   const { parts = [] } = (isAnswer && turns.find(({ request }) => request?.id === messageId)) || {};
   return { messageId: [...answersOf(parts)].at(-1) ?? messageId, offset };
 }
+
+/** The last message the person wrote. The beginning of a long turn need not be loaded. */
+const lastAskedIn = (turns: readonly TalkTurn[]): string | undefined =>
+  turns.findLast(({ request, hasBegin }) => request ? isFromPerson(request) : !hasBegin)?.key;
 
 /** The talk of one chat. The page gives every chat a column of its own with `key`. */
 export function ReadingColumn(props: ReadingColumnProps) {
@@ -174,6 +180,24 @@ export function ReadingColumn(props: ReadingColumnProps) {
     if (!latest.current.hasEnd) latest.current.props.onReadNewest();
     scroll.current?.goToEnd();
   }, [latest]);
+  const lastAsked = useMemo(() => lastAskedIn(turns), [turns]);
+  const looksForLast = useRef(false);
+  const goToLastAsked = () => {
+    if (hasEnd) goTo(lastAsked!, ROOM_ABOVE, true);
+    else {
+      looksForLast.current = true;
+      goToEnd();
+    }
+  };
+  useLayoutEffect(() => {
+    if (!hasEnd || !looksForLast.current) return;
+    looksForLast.current = false;
+    if (lastAsked) goTo(lastAsked, ROOM_ABOVE, true);
+  }, [hasEnd, lastAsked, goTo]);
+  const places = [
+    ...(lastAsked || !hasEnd ? [{ name: 'chat.talk.toMyLast' as const, go: goToLastAsked }] : []),
+    { name: 'chat.talk.toBeginning' as const, go: goToBeginning },
+  ];
   const edge = useTalkKeys(content, { Home: goToBeginning, End: goToEnd });
   useImperativeHandle(ref, () => ({ goTo: messageId => goTo(messageId, ROOM_ABOVE, true), goToBeginning, goToEnd }), [goTo, goToBeginning, goToEnd]);
 
@@ -268,9 +292,8 @@ export function ReadingColumn(props: ReadingColumnProps) {
         </div>
         {turns.length > 0 && <span {...edge.after} />}
         {(!isFollowing || !hasEnd) && (
-          <button
-            type="button"
-            className={styles.toEnd}
+          <ToEnd
+            places={places}
             aria-label={news || isWaiting ? undefined : t('chat.talk.toEnd')}
             aria-busy={isFollowing}
             onClick={() => {
@@ -280,7 +303,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
           >
             {isFollowing ? <span className={styles.ring} /> : <ArrowDownwardRounded />}
             {isWaiting ? t('chat.talk.state.waiting') : news ? tp('chat.talk.newMessages', news) : null}
-          </button>
+          </ToEnd>
         )}
         <CutTextHint row={`.${styles.step}`} text={`.${styles.sentence}`} placement="bottom-start" />
         <Announcer

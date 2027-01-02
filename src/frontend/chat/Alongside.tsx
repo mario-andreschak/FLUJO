@@ -2,6 +2,7 @@
 
 import { useId } from 'react';
 import sumBy from 'lodash/sumBy';
+import uniq from 'lodash/uniq';
 import { chatGoalStateText, shortGoalText } from '@/frontend/components/Chat/chatGoalText';
 import { isTeamLive } from '@/frontend/components/Ultrateam/teamText';
 import { CutText, QuietButton } from '@/frontend/components/ui';
@@ -65,7 +66,7 @@ export function Alongside({ chatId }: { chatId: string }) {
     });
     parts.push({
       section: 'workflows',
-      text: withPause(`${workflows.map(({ name }) => name).join(', ')} · ${progress}`, workflows.every(({ status }) => status === 'paused')),
+      text: withPause(`${uniq(workflows.map(({ name }) => name)).join(', ')} · ${progress}`, workflows.every(({ status }) => status === 'paused')),
       steers: workflows.length === 1 ? steerWorkflow(store, chatId, workflows[0]) : [],
     });
   }
@@ -87,7 +88,7 @@ export function Alongside({ chatId }: { chatId: string }) {
           </div>
         )}
         {parts.map(({ section, text, steers }) => (
-          <div key={section} className={styles.part} role="group" aria-label={text}>
+          <div key={section} className={styles.part} data-section={section} role="group" aria-label={text}>
             <QuietButton className={styles.says} onClick={() => openDetails({ part: 'progress', section })}>
               <CutText variant="inherit">{text}</CutText>
             </QuietButton>

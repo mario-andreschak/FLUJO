@@ -842,6 +842,46 @@ const ROWS: Row[] = [
     },
   },
   {
+    what: '"@" names a step of the agent that answers, and a new chat from here can have only what comes from here on',
+    run: async () => {
+      const tag = `steps-${chats}`;
+      const ask = (promptTemplate: string) => ({ boundModel: 'played', promptTemplate });
+      const setup = await saveAgent(`press-${chats}`, 'Press', [['process', 'Draft', ask('Write.')], ['process', 'Proofread', ask('Check.')]]);
+      await flujo.api().sendMessage(chat, { clientId: 'one', text: `first matter ${tag}`, when: 'now', setup });
+      await flujo.rest();
+      const page = await mountPage({ chatId: chat });
+      try {
+        const field = await untilFound(() => document.querySelector<HTMLTextAreaElement>('textarea:not([aria-hidden])'), 'the message box');
+        await typeInField(field, `Second matter ${tag}: ask @Proof`);
+        await clickButton(await untilFound(() => screen.queryByRole('option', { name: /^Proofread/ }), 'the step in the list'));
+        await until(() => field.value === `Second matter ${tag}: ask @Proofread `, 'the name of the step in the box');
+        await clickButton(screen.getByRole('button', { name: 'Send' }));
+        await until(() => lastAiHeard(`Second matter ${tag}`) !== '', 'the AI to hear the second message');
+        await flujo.rest();
+        expect(lastAiHeard(`Second matter ${tag}`)).toMatch(new RegExp(`\\[@Proofread\\]\\(/flows\\?flow=press-${chats}&mode=edit&step=s2`));
+
+        const second = await untilFound(
+          () => [...document.querySelectorAll<HTMLElement>('[data-talk] [data-message]')].find(one => one.textContent?.includes('Second matter')), 'the second message',
+        );
+        await act(async () => { second.focus(); });
+        await clickButton(await untilFound(() => within(second).queryByRole('button', { name: 'Branch from here' }), 'the button for a new chat'));
+        fireEvent.click(await untilFound(() => screen.queryByLabelText('Only what comes from here on'), 'the two halves'));
+        await clickButton(screen.getByRole('button', { name: 'Start the new chat' }));
+        await until(() => openedChatInUrl() !== chat, 'the new chat');
+        const copied = openedChatInUrl()!;
+        expect((await flujo.api().openChat(copied, {})).messages.map(textOf).join()).not.toContain('first matter');
+        flujo.ai.told.length = 0;
+        await flujo.api().sendMessage(copied, { clientId: 'third', text: `Third matter ${tag}`, when: 'now' });
+        await flujo.rest();
+        const heard = lastAiHeard(`Third matter ${tag}`);
+        expect(heard).toContain(`Second matter ${tag}`);
+        expect(heard).not.toContain(`first matter ${tag}`);
+      } finally {
+        page.unmount();
+      }
+    },
+  },
+  {
     what: 'the line counts the helpers, opens their list, and lets all go on that did not finish, there and above the list',
     run: async () => {
       const tag = `helpers-${chats}`;

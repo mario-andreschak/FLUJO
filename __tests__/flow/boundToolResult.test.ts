@@ -6,6 +6,7 @@ jest.mock('@/backend/services/runResources', () => ({
 
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { DEFAULT_RUN_RESOURCE_SETTINGS } from '@/shared/types/runResources';
+import { storedResultIn } from '@/shared/utils/storedResult';
 
 const baseInput = (content: string) => ({
   conversationId: 'conv-1',
@@ -39,7 +40,7 @@ describe('boundToolResult FLUJO boundary', () => {
 
     expect(outcome.spilled).toBe(true);
     expect(outcome.uri).toBe('flujo://run/conv-1/res-1');
-    expect(outcome.content).toContain('flujo://run/conv-1/res-1');
+    expect(storedResultIn(outcome.content)).toEqual({ bytes: 300_000, address: 'flujo://run/conv-1/res-1' });
     expect(writeRunResourceMock).toHaveBeenCalledTimes(1);
   });
 

@@ -5,7 +5,7 @@
  */
 import { isFromPerson, seenPartOf } from '@/shared/utils/talkTurns';
 import type {
-  AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
+  AgentState, AskedForOpinion, BranchHalf, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
   RevertPreview, SecondOpinion,
 } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, LeftDrafts, SavedList, SavedOpened, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
@@ -354,13 +354,13 @@ export class StandInServer {
     return [];
   }
 
-  branchChat(chatId: string, messageId: string, id: string): string {
+  branchChat(chatId: string, messageId: string, id: string, half: BranchHalf = 'head'): string {
     if (this.chats.has(id)) return id;
     const { messages, setup } = this.chat(chatId);
     const { title } = this.row(chatId);
     this.addChat({
       id, title: `${title} 2`, setup, source: 'chat', branchOf: { chat: chatId, title },
-      messages: copy(messages.slice(0, placeOf(messages, messageId) + 1)),
+      messages: copy(half === 'tail' ? messages.slice(placeOf(messages, messageId)) : messages.slice(0, placeOf(messages, messageId) + 1)),
     });
     return id;
   }
@@ -1181,7 +1181,7 @@ export class StandInNetwork {
         server.takeBack(id, messageId, previewId, mode, operationId)),
       undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
       putFilesBack: (_id, _operationId, files) => ask('putFilesBack', () => server.putFilesBack(files)),
-      branchChat: (id, messageId, branch) => ask('branchChat', () => server.branchChat(id, messageId, branch)),
+      branchChat: (id, messageId, branch, half) => ask('branchChat', () => server.branchChat(id, messageId, branch, half)),
       correctMessage: (id, messageId, version, again) => ask('correctMessage', () => server.correctMessage(id, messageId, version, again)),
       dropVersion: id => ask('dropVersion', () => server.dropVersion(id)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),

@@ -22,7 +22,7 @@ import { BoxEdge, styleOfHeight, useBoxHeight } from './BoxEdge';
 import { BoxText } from './BoxText';
 import { Chooser } from './Chooser';
 import { Files } from './Files';
-import { Notes } from './Notes';
+import { Notes, type Note } from './Notes';
 import { optionId } from '@/frontend/components/ui/OptionList';
 import { useOptionKeys } from '@/frontend/components/ui/useOptionKeys';
 import { PlusMenu } from './PlusMenu';
@@ -197,13 +197,27 @@ export function MessageBox({
   const { addFiles, paste, putIntoText, isDropping, announcement, nameOfPastedText } = useAddedFiles({
     box, boxText, onRemark: setRemark,
   });
-  const recorder = useRecorder({ onText: insert, onSound: file => addFiles([file]), onRemark: setRemark });
+  const recorder = useRecorder({
+    onText: insert,
+    onSound: file => addFiles([file]),
+    onSoundWritten: file => {
+      const added = files.find(({ name, size }) => name === file.name && size === file.size);
+      if (added) store.removeDraftFile(box, added.id);
+      setRemark('chat.box.writtenDown');
+    },
+    onRemark: setRemark,
+  });
+  const actOnRemark: Partial<Record<TranslationKey, NonNullable<Note['act']>>> = {
+    'chat.box.notWritten': { text: t('chat.talk.tryAgain'), onPress: recorder.tryAgain },
+    'chat.box.writtenDown': { text: t('chat.box.sendSound'), onPress: recorder.addSound },
+  };
   const picks = usePicks({ boxText, setup, onRun: command => void commands.run(command, ''), onChooseSetup: onChange });
   const search = cursor === undefined ? undefined : searchAt(text, cursor, draft?.mentions);
   const suggestions = useSuggestions({
     search,
     chatId,
     folder: setup?.folder?.path,
+    agent: setup?.answerer.kind === 'agent' ? setup.answerer.id : undefined,
     commands,
     skills,
     onCommand: picks.pickCommand,
@@ -269,6 +283,7 @@ export function MessageBox({
           box={box}
           note={remark ? {
             title: t(remark),
+            act: recorder.state === 'idle' ? actOnRemark[remark] : undefined,
             isBad: remark === 'chat.box.noMicrophone' || remark === 'chat.box.microphoneNeedsSecure',
             link: remark === 'chat.box.noSpeechAi' || remark === 'chat.box.notWritten' ? { text: t('nav.settings'), href: '/settings?section=speech' }
               : remark === 'chat.box.microphoneNeedsSecure' ? { text: t('phone.menu'), href: '/phone' } : undefined,

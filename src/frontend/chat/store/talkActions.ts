@@ -2,7 +2,7 @@ import memoize from 'lodash/memoize';
 import once from 'lodash/once';
 import { v4 as uuid } from 'uuid';
 import type {
-  AgentState, AskedForOpinion, ChatPageApi, MeetingWish, OpinionAction, RestoreMode, RevertPreview, WorkflowAction,
+  AgentState, AskedForOpinion, BranchHalf, ChatPageApi, MeetingWish, OpinionAction, RestoreMode, RevertPreview, WorkflowAction,
 } from '@/frontend/chat/api';
 import { mcpService } from '@/frontend/services/mcp';
 import { getConversationMcpSkills, recordConversationMcpSkill } from '@/frontend/services/mcp/skillSessionStore';
@@ -189,12 +189,12 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     async branchChat(
       chatId: string,
       messageId: string,
-      { answerer, ...waiting }: Waiting & { answerer?: ChatSetup['answerer'] } = {},
+      { answerer, half, ...waiting }: Waiting & { answerer?: ChatSetup['answerer']; half?: BranchHalf } = {},
     ) {
       await workBefore(chatId);
       const setup = core.server.content(chatId)?.setup;
       const id = uuid();
-      const branch = await asking.until(() => api.branchChat(chatId, messageId, id), { isFinal: isRefusal, ...waiting });
+      const branch = await asking.until(() => api.branchChat(chatId, messageId, id, half), { isFinal: isRefusal, ...waiting });
       if (waiting.signal?.aborted) void actions.deleteChats([branch]);
       waiting.signal?.throwIfAborted();
       if (setup && answerer) void actions.changeSetup(branch, { ...setup, answerer }, OTHER_NOT_TAKEN);

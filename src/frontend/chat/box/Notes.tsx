@@ -18,9 +18,10 @@ export interface Note {
   says?: string;
   isBad?: boolean;
   link?: { text: string; href: string };
+  act?: { text: string; onPress: () => void };
 }
 
-function NoteView({ note: { title, lines = [], reason, says, isBad, link }, onClose }: { note: Note; onClose: () => void }) {
+function NoteView({ note: { title, lines = [], reason, says, isBad, link, act }, onClose }: { note: Note; onClose: () => void }) {
   const { t } = useI18n();
   return (
     <div className={styles.note} role="status" data-bad={isBad || undefined}>
@@ -29,6 +30,7 @@ function NoteView({ note: { title, lines = [], reason, says, isBad, link }, onCl
         {lines.map((line, index) => <p key={index}>{line}</p>)}
         {reason && <div><Reason says={says ?? t('chat.slash.failed')} fold={t('chat.page.errorDetails')}>{reason}</Reason></div>}
       </div>
+      {act && <QuietButton className={styles.act} onClick={act.onPress}>{act.text}</QuietButton>}
       {link && <QuietButton className={styles.act} href={link.href}>{link.text}</QuietButton>}
       <IconButton className={styles.icon} aria-label={t('ui.close')} title={t('ui.close')} onClick={onClose}>
         <CloseRounded />

@@ -155,14 +155,16 @@ test.describe('in German', () => {
       const { width, height } = page.viewportSize()!;
       for (const demo of ['needs-you', 'cards'] as const) {
         await open(page, demo);
+        await page.evaluate(() => CSS.registerProperty({ name: '--room', syntax: '<length>', inherits: true, initialValue: '0px' }));
         for (const button of await talk(page).locator('button[aria-expanded=false]').elementHandles()) await button.click();
         for (const size of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
           await page.setViewportSize(size);
           await expect.poll(() => page.evaluate(() => {
             const sees = (node: Element) => node.checkVisibility() && node.clientWidth > 1;
+            const roomBeside = (node: Element) => parseFloat(getComputedStyle(node).getPropertyValue('--room'));
             return [document.documentElement, ...document.querySelectorAll('[data-testid="talk-scroller"], [data-testid="talk-scroller"] *')]
               .filter(node => sees(node) && !node.matches('pre, textarea') && getComputedStyle(node).display !== 'inline'
-                && (node.scrollWidth - node.clientWidth > 1 || getComputedStyle(node).overflowY === 'hidden' && node.scrollHeight - node.clientHeight > 2))
+                && (node.scrollWidth - node.clientWidth > 1 + roomBeside(node) || getComputedStyle(node).overflowY === 'hidden' && node.scrollHeight - node.clientHeight > 2))
               .map(node => `${node.tagName} ${node.className} ${node.textContent.slice(0, 60)}`);
           })).toEqual([]);
         }
