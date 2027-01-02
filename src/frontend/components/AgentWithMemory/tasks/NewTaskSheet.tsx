@@ -58,10 +58,10 @@ function NewTask({ onAdded, isForNow }: NewTaskProps) {
 }
 
 /** Asks for the least that makes a task; the rest is filled in on the task itself, which saves by itself. */
-export default function NewTaskSheet({ open, onClose, ...task }: NewTaskProps & { open: boolean; onClose: () => void }) {
+export default function NewTaskSheet({ open, title, onClose, ...task }: NewTaskProps & { open: boolean; title?: string; onClose: () => void }) {
   const { t } = useI18n();
   return (
-    <Sheet open={open} title={t('agentPage.task.new')} onClose={onClose}>
+    <Sheet open={open} title={title ?? t('agentPage.task.new')} onClose={onClose}>
       <NewTask {...task} />
     </Sheet>
   );

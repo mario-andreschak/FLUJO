@@ -1,21 +1,25 @@
 import { test, expect, type Page } from '@playwright/test';
-import { removeFolder } from '../../bin/remove-folder.mjs';
+import { cutTexts } from '../support/cutTexts';
+import { flujoFor } from '../support/flujo';
 import { allowanceOfTeam, fillTeam, prepareTeam, startAiOfTeam } from '../support/teamWithMemory';
-import { cutOff } from './page-checks';
 
 const MINUTE = 60_000;
 const SCREENS = [[1920, 1080], [1280, 800], [768, 1024], [375, 812]] as const;
 
-let environment: Awaited<ReturnType<typeof import('../../scripts/feature-surface-acceptance/browser-environment.mjs')['createFeatureBrowserEnvironment']>>;
+const flujo = flujoFor(test);
 let ai: Awaited<ReturnType<typeof startAiOfTeam>>;
 let roleVersionId = '';
 const team: string[] = [];
 
-/** The tests run one after the other, and each finds the team of the one before it. */
-const growTo = async (size: number) => { team.push(...await fillTeam(environment.request, roleVersionId, team.length, size)); };
+const prepare = async () => { roleVersionId ||= await prepareTeam(flujo.request, ai.model); };
+/** The team of the test before goes on, and a test that runs alone makes its own. */
+async function growTo(size: number) {
+  await prepare();
+  team.push(...await fillTeam(flujo.request, roleVersionId, team.length, size));
+}
 const open = async (page: Page, address = '/personas') => {
   await page.route(/\/api\/model\/allowance/, (route) => route.fulfill({ json: allowanceOfTeam(team) }));
-  await page.goto(environment.baseURL + address);
+  await page.goto(flujo.baseURL + address);
   await expect(page.locator('main h1')).toBeVisible();
 };
 const card = (page: Page, name: string | RegExp) => page.getByRole('article', { name, exact: typeof name === 'string' });
@@ -24,6 +28,7 @@ const filter = (page: Page, group: string) => page.getByRole('button', { name: n
 
 /** In light and dark on every screen, to be looked at. */
 async function takePictures(page: Page, name: string) {
+  if (test.info().project.name !== 'desktop') return;
   const before = page.viewportSize()!;
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
@@ -37,25 +42,15 @@ async function takePictures(page: Page, name: string) {
   await page.setViewportSize(before);
 }
 
-test.beforeAll(async () => {
-  test.setTimeout(3 * MINUTE);
-  const { createFeatureBrowserEnvironment } = await import('../../scripts/feature-surface-acceptance/browser-environment.mjs');
-  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
-  ai = await startAiOfTeam();
-});
-
-test.afterAll(async () => {
-  await environment?.close();
-  await ai?.close();
-  if (environment) await removeFolder(environment.dataDir);
-});
+test.beforeAll(async () => { ai = await startAiOfTeam(); });
+test.afterAll(() => ai?.close());
 
 test('while there is none, the page says what one is, first asks for an AI, and then makes an example with one click', async ({ page }) => {
   await open(page);
   await expect(page.getByText('No agent with memory yet.')).toBeVisible();
   await expect(page.getByRole('main').getByRole('link', { name: 'Connect an AI' })).toBeVisible();
   await expect(card(page, 'Project keeper').getByRole('button', { name: 'Make this one' })).toBeDisabled();
-  roleVersionId = await prepareTeam(environment.request, ai.model);
+  await prepare();
   await card(page, 'Project keeper').getByRole('button', { name: 'Make this one' }).click();
   await expect(card(page, 'Project keeper').getByRole('button', { name: 'Chat' })).toBeVisible();
   const { width } = (await card(page, 'Project keeper').boundingBox())!;
@@ -82,14 +77,21 @@ test('a team of eight shows who needs the person first, and each is settled on i
   test.setTimeout(5 * MINUTE);
   await growTo(8);
   await open(page);
-  await expect(card(page, 'Order desk').getByRole('button', { name: 'Allow' })).toBeVisible();
+  await expect(card(page, 'Order desk').getByRole('button', { name: 'Allow', exact: true })).toBeVisible();
   await expect(card(page, 'Travel planner').getByRole('region', { name: 'Now' }).getByText('Compare the hotels in Lyon')).toBeVisible();
   await expect(card(page, 'Travel planner').getByRole('region', { name: 'Next' }).getByText('1 more')).toBeVisible();
   await expect(card(page, 'Travel planner').getByText('54% left')).toBeVisible();
   await expect(card(page, 'Language coach').getByText('Paused')).toBeVisible();
   await takePictures(page, 'eight');
 
-  await card(page, 'Order desk').getByRole('button', { name: 'Allow' }).click();
+  await card(page, 'Nora').getByRole('button', { name: /54% left/ }).click();
+  await expect(card(page, 'Nora').getByText('71% left')).toBeVisible();
+  await card(page, 'Garden diary').getByRole('button', { name: 'Give a task' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Task for Garden diary' });
+  await sheet.getByLabel('What is to be done?').fill('Water the beds');
+  await sheet.getByRole('button', { name: 'Start' }).click();
+  await expect(card(page, 'Garden diary').getByRole('region', { name: 'Done lately' }).getByText('Water the beds')).toBeVisible();
+  await card(page, 'Order desk').getByRole('button', { name: 'Allow', exact: true }).click();
   await expect(card(page, 'Order desk').getByRole('region', { name: 'Needs you' })).toHaveCount(0);
   await card(page, 'Ledger').getByRole('button', { name: 'Go on' }).click();
   await expect(card(page, 'Ledger').getByRole('region', { name: 'Done lately' }).getByText('Send the invoices of December')).toBeVisible();
@@ -105,6 +107,7 @@ test('a team of eight shows who needs the person first, and each is settled on i
 
 test('cards beside each other are equally high with their buttons in one line, and no text is cut', async ({ browser }) => {
   test.setTimeout(5 * MINUTE);
+  await growTo(8);
   for (const locale of ['en-US', 'de-DE', 'fr-FR']) {
     const context = await browser.newContext({ locale });
     const page = await context.newPage();
@@ -112,7 +115,7 @@ test('cards beside each other are equally high with their buttons in one line, a
     await expect(cards(page)).toHaveCount(8);
     for (const width of [1920, 1280, 768, 360]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect.poll(() => cutOff(page), `${locale} ${width}`).toEqual([]);
+      await expect.poll(() => cutTexts(page, new Set()), `${locale} ${width}`).toEqual([]);
       const places = await cards(page).evaluateAll((all) => all.map((one) => {
         const { top, bottom } = one.getBoundingClientRect();
         return { top: Math.round(top), bottom: Math.round(bottom), buttons: Math.round([...one.querySelectorAll('footer > :last-child')].at(-1)!.getBoundingClientRect().bottom) };
@@ -126,19 +129,20 @@ test('cards beside each other are equally high with their buttons in one line, a
 });
 
 test('no card changes its place while the pointer is on one', async ({ page }) => {
+  await growTo(8);
   await open(page);
   await expect(cards(page)).toHaveCount(8);
   const names = () => cards(page).evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')));
   const before = await names();
   expect(before.at(-1)).toBe('Language coach');
   await card(page, 'Language coach').hover();
-  await environment.request(`/v1/personas/${team[7]}`, { lifecycleState: 'idle' }, MINUTE, 'PATCH');
+  await flujo.request(`/v1/personas/${team[7]}`, { lifecycleState: 'idle' }, MINUTE, 'PATCH');
   await expect(filter(page, 'Paused')).toHaveCount(0);
   await expect(card(page, 'Language coach').getByText('Paused')).toHaveCount(0);
   expect(await names()).toEqual(before);
   await page.mouse.move(0, 0);
   await expect(page.getByRole('heading', { level: 2, name: 'Paused' })).toHaveCount(0);
-  await environment.request(`/v1/personas/${team[7]}`, { lifecycleState: 'sleeping' }, MINUTE, 'PATCH');
+  await flujo.request(`/v1/personas/${team[7]}`, { lifecycleState: 'sleeping' }, MINUTE, 'PATCH');
 });
 
 test('forty are all reached by scrolling, and found by what they are for', async ({ page }) => {

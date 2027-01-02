@@ -151,10 +151,10 @@ function GoalForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-export default function GoalSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function GoalSheet({ open, title, onClose }: { open: boolean; title?: string; onClose: () => void }) {
   const { t } = useI18n();
   return (
-    <Sheet open={open} title={t('agentPage.goal.give')} onClose={onClose}>
+    <Sheet open={open} title={title ?? t('agentPage.goal.give')} onClose={onClose}>
       <GoalForm onDone={onClose} />
     </Sheet>
   );

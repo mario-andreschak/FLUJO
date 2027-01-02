@@ -29,6 +29,8 @@ export const allAgentsMessageRows = {
   'allAgents.apps.other': ['{count} apps', '{count} apps', '{count} Apps', '{count} apps', '{count} app', '{count} apps', '{count} 个应用'],
   'allAgents.abilities.one': ['{count} ability', '{count} capacidad', '{count} Fähigkeit', '{count} capacité', '{count} capacità', '{count} habilidade', '{count} 项能力'],
   'allAgents.abilities.other': ['{count} abilities', '{count} capacidades', '{count} Fähigkeiten', '{count} capacités', '{count} capacità', '{count} habilidades', '{count} 项能力'],
+  'allAgents.taskFor': ['Task for {name}', 'Tarea para {name}', 'Aufgabe für {name}', 'Tâche pour {name}', 'Attività per {name}', 'Tarefa para {name}', '给 {name} 的任务'],
+  'allAgents.goalFor': ['Goal for {name}', 'Objetivo para {name}', 'Ziel für {name}', 'Objectif pour {name}', 'Obiettivo per {name}', 'Objetivo para {name}', '给 {name} 的目标'],
   'allAgents.giveTask': ['Give a task', 'Dar una tarea', 'Aufgabe geben', 'Donner une tâche', 'Dai un’attività', 'Dar uma tarefa', '布置任务'],
 
   'allAgents.unfinished': ['Not finished yet · {time}', 'Aún sin terminar · {time}', 'Noch nicht fertig · {time}', 'Pas encore terminé · {time}', 'Non ancora finito · {time}', 'Ainda não terminado · {time}', '尚未完成 · {time}'],

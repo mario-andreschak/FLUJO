@@ -59,11 +59,12 @@ export function useAllowanceOf({ modelIds, provider, entity }: AllowanceOf) {
   return { rows, accounts };
 }
 
-export default function AllowanceBar(of: AllowanceOf) {
+/** `opened` is the account whose limits stand there from the start. */
+export default function AllowanceBar({ opened = null, ...of }: AllowanceOf & { opened?: string | null }) {
   const { loading, failed, now, refresh } = useAllowance();
   const { rows, accounts } = useAllowanceOf(of);
   const { t, formatNumber, formatDayAndTime } = useI18n();
-  const [openAccount, setOpenAccount] = useState<string | null>(null);
+  const [openAccount, setOpenAccount] = useState(opened);
   const detailsId = useId();
   const { accountKey, accountName, relativeTime, windowName, outdatedSince, stateOf } = useAllowanceWords(accounts, now);
   const rateLimited = (row: ModelAllowance) => row.reason === 'rate-limited' && !!row.retryAt && Date.parse(row.retryAt) > now;

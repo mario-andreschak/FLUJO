@@ -64,8 +64,8 @@ function Content({ card, onDelete }: Pick<AgentCardProps, 'card' | 'onDelete'>) 
           {sheet}
         </div>
       </footer>
-      <NewTaskSheet isForNow open={giving === 'task'} onClose={stop} onAdded={(task) => { stop(); void start(task); }} />
-      <GoalSheet open={giving === 'goal'} onClose={stop} />
+      <NewTaskSheet isForNow title={t('allAgents.taskFor', { name: persona.name })} open={giving === 'task'} onClose={stop} onAdded={(task) => { stop(); void start(task); }} />
+      <GoalSheet title={t('allAgents.goalFor', { name: persona.name })} open={giving === 'goal'} onClose={stop} />
     </>
   );
 }

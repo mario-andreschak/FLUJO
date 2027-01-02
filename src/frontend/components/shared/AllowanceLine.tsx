@@ -16,7 +16,7 @@ export default function AllowanceLine(of: AllowanceOf) {
   const { t, formatList, formatNumber } = useI18n();
   const { loading, now } = useAllowance();
   const { rows, accounts } = useAllowanceOf(of);
-  const { accountName, stateOf } = useAllowanceWords(accounts, now);
+  const { accountKey, accountName, stateOf } = useAllowanceWords(accounts, now);
   const [isOpen, setIsOpen] = useState(false);
   const moreId = useId();
 
@@ -34,7 +34,7 @@ export default function AllowanceLine(of: AllowanceOf) {
         aria-expanded={isOpen}
         aria-controls={moreId}
         aria-label={`${names || accountName(tightest)} · ${left}`}
-        sx={{ width: '100%', minWidth: 0, p: 0, gap: 1, justifyContent: 'space-between', color: 'text.secondary', textTransform: 'none' }}
+        sx={{ width: 'calc(100% + 16px)', minWidth: 0, mx: -1, px: 1, py: 0, gap: 1, justifyContent: 'space-between', color: 'text.secondary', textTransform: 'none' }}
       >
         <CutText variant="body2">{names || accountName(tightest)}</CutText>
         <Stack component="span" direction="row" spacing={0.5} sx={{ flexShrink: 0, alignItems: 'center' }}>
@@ -42,7 +42,7 @@ export default function AllowanceLine(of: AllowanceOf) {
           <ExpandMoreRounded fontSize="small" sx={{ transform: isOpen ? 'rotate(180deg)' : undefined }} />
         </Stack>
       </Button>
-      <Collapse in={isOpen} id={moreId} unmountOnExit><AllowanceBar {...of} /></Collapse>
+      <Collapse in={isOpen} id={moreId} unmountOnExit><AllowanceBar {...of} opened={accountKey(tightest)} /></Collapse>
     </div>
   );
 }
