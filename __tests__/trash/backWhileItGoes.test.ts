@@ -26,7 +26,7 @@ import { deleteFlowAndMoveUses } from '@/backend/services/flow/flowDeletion';
 import { loadHarnessRun, saveHarnessRun } from '@/backend/services/harness/runStore';
 import { putHarnessRunInTrash } from '@/backend/services/harness/service';
 import { mcpService } from '@/backend/services/mcp';
-import { loadServerConfigs } from '@/backend/services/mcp/config';
+import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { deleteMcpServerAndMoveUses } from '@/backend/services/mcp/serverDeletion';
 import { listTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
@@ -87,6 +87,24 @@ const KINDS: Readonly<Record<string, Kind>> = {
     isThere: async id => Boolean(await loadHarnessRun(id)),
   },
 };
+
+it('app: its settings change while it is being deleted, and who saw it in the trash before brings it back with the new ones', () => (
+  runWithWorkspace(`back-while-it-goes-${process.pid}-settings`, async () => {
+    const { make, remove } = KINDS.app;
+    let seen = '';
+    mockOnceInTrash = async (entry) => {
+      seen = entry;
+      const apps = await loadServerConfigs() as MCPServerConfig[];
+      await replaceServerConfigs(new Map(apps.map(app => [app.name, { ...app, alwaysOn: true }])));
+    };
+
+    expect(await remove(await make())).toMatchObject({ status: 'deleted', deleted: { trashId: seen } });
+    await restoreDeletedEntity(seen);
+
+    expect(await loadServerConfigs()).toEqual([expect.objectContaining({ name: 'mail', alwaysOn: true })]);
+    expect(await listTrash()).toEqual([]);
+  })
+));
 
 it.each(Object.keys(KINDS))('%s: who brings it back while it is still being deleted has it', kind => (
   runWithWorkspace(`back-while-it-goes-${process.pid}-${kind.replaceAll(' ', '-')}`, async () => {

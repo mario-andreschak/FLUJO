@@ -335,13 +335,9 @@ async function moveServerToTrash(
     const removed = result.data && typeof result.data === 'object' && 'name' in result.data
       ? (result.data as MCPServerConfig)
       : config;
-    let trashId = id;
-    if (JSON.stringify(removed) !== JSON.stringify(config)) {
-      trashId = (await putInTrash(await entryOf(removed))).id;
-      await discardTrashItem(id);
-    }
+    if (JSON.stringify(removed) !== JSON.stringify(config)) await putInTrash({ ...await entryOf(removed), id });
     await recordChange(editor, { kind: 'mcp-server', itemId: removed.name, action: 'deleted', before, after: null });
-    return { status: 'deleted', deleted: { ...deleted, trashId, ...(without.length ? { goOnWithout: firstNames(without) } : {}) } };
+    return { status: 'deleted', deleted: { ...deleted, trashId: id, ...(without.length ? { goOnWithout: firstNames(without) } : {}) } };
   });
 }
 
