@@ -52,6 +52,12 @@ describe('what goes away, is locked or has to be allowed where people sign in', 
     await fill('Confirm password', 'the keys of the office');
     await press('Protect with this password');
     await wordsOf('Your keys are protected now.');
+    await openApp('/settings?section=encryption&workspace=office');
+    await fill('Current password', 'the keys of the office');
+    await fill('New password', 'the new keys of the office');
+    await fill('Confirm password', 'the new kexs of the office');
+    await press('Change password');
+    await wordsOf('Passwords do not match.');
 
     await flujo.restart();
     await send('POST', '/api/accounts/session', { name: 'ines', password: PASSWORD });
