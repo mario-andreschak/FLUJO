@@ -2303,18 +2303,18 @@ const rows: FurtherRow[] = [
         let text = '';
         for await (const chunk of req) text += chunk;
         const { model } = JSON.parse(text || '{}') as { model?: string };
-        const answers: Partial<Record<string, () => unknown>> = {
-          '/api/tags': () => ({ models: tags.map(name => ({ name })) }),
-          '/api/show': () => ({ model_info: { 'made-up.context_length': 262_144 } }),
-          '/api/create': () => { tags.push(model!); return { status: 'success' }; },
-          '/api/pull': () => { tags.push(model!); return { status: 'success' }; },
-        };
+        const answers = new Map<string | undefined, () => unknown>([
+          ['/api/tags', () => ({ models: tags.map(name => ({ name })) })],
+          ['/api/show', () => ({ model_info: { 'made-up.context_length': 262_144 } })],
+          ['/api/create', () => { tags.push(model!); return { status: 'success' }; }],
+          ['/api/pull', () => { tags.push(model!); return { status: 'success' }; }],
+        ]);
         if (req.url === '/api/pull') {
           const saying = setInterval(() => res.write(`${JSON.stringify({ digest: 'a', total: 100e9, completed: 40e9 })}\n`), 100);
           await loaded;
           clearInterval(saying);
         }
-        const answer = answers[req.url ?? ''];
+        const answer = answers.get(req.url);
         res.statusCode = answer ? 200 : 404;
         res.end(`${JSON.stringify(answer?.() ?? {})}\n`);
       })());
