@@ -368,7 +368,7 @@ export async function collectControls(
         if (!isShown(el) || isOff(el)) return false;
         if (el.getAttribute('role') === 'tab' && el.getAttribute('aria-selected') === 'true') return false;
         if (el.getAttribute('role') === 'option' && el.getAttribute('aria-selected') === 'true') return false;
-        if (el.tagName === 'BUTTON' && el.getAttribute('aria-current') === 'true') return false;
+        if (el.matches('button[aria-current]:not([aria-current="false"])')) return false;
         if (el instanceof HTMLInputElement && el.type === 'radio' && el.checked) return false;
         if (el.getAttribute('role') === 'radio' && el.getAttribute('aria-checked') === 'true') return false;
         const kind = classify(el);
@@ -423,6 +423,8 @@ export async function collectControls(
           (row.tagName === 'LI' && totalDataListItems >= 2 && row.querySelector('[data-row-text]') !== null);
         const siblings = [...rowParent.children].filter(sib => sib.tagName === row.tagName);
         if (!isEntityAttr && siblings.length < minSiblings) return false;
+        const areButtonsSideBySide = row === el && siblings.length <= 8;
+        if (areButtonsSideBySide) return false;
 
         let sig = rowSignatureCache.get(row);
         if (!sig) {
@@ -625,7 +627,7 @@ export async function inspectPage(page: Page): Promise<PageInspection> {
       `pages:${document.querySelectorAll('[role="dialog"] [data-page]').length}:${dataPages.map(p => p.querySelector('h1,h2,h3')?.textContent?.trim() || p.innerText.slice(0, 30)).join(',')}`,
     ].join('||');
 
-    const stateAttrs = [...document.querySelectorAll<HTMLElement>('button, input, textarea, select, details, [role]')]
+    const stateAttrs = [...document.querySelectorAll<HTMLElement>('button, input, textarea, select, details, [role]:not([role="tooltip"]), [aria-current]')]
       .filter(isShown)
       .map(el => {
         const val =
@@ -640,16 +642,22 @@ export async function inspectPage(page: Page): Promise<PageInspection> {
           el.getAttribute('aria-selected'),
           el.getAttribute('aria-checked'),
           el.getAttribute('aria-pressed'),
+          el.getAttribute('aria-current'),
           el instanceof HTMLDetailsElement ? String(el.open) : '',
           val,
         ].join(':');
       })
       .join('|');
 
-    const bodyText = (document.body?.innerText || '').trim();
-    const scrollSig = `${Math.round(window.scrollY)}:${[...document.querySelectorAll<HTMLElement>('[data-testid="talk-scroller"], main, [role="dialog"]')]
-      .map(el => Math.round(el.scrollTop))
-      .join(',')}`;
+    const hints = [...document.querySelectorAll<HTMLElement>('[role="tooltip"]')].map(hint => hint.innerText).filter(Boolean);
+    const bodyText = hints
+      .reduce((text, hint) => {
+        const at = text.lastIndexOf(hint);
+        return at < 0 ? text : text.slice(0, at) + text.slice(at + hint.length);
+      }, document.body?.innerText ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const scrollSig = [...document.querySelectorAll('*')].map(el => Math.round(el.scrollTop)).filter(Boolean).join(',');
     const domSig = `${bodyText.slice(0, 2500)}::${bodyText.length}::${stateAttrs}::${scrollSig}`;
 
     const active = document.activeElement as HTMLElement | null;
@@ -770,17 +778,27 @@ async function findControlWhenReady(
   return found;
 }
 
+const pressedPartOf = (page: Page, meta: CollectedControl) => page.locator(`[data-walk-click-id="${meta.selectorId}"]`).first();
+
+/** Scrolls to the control and puts the mouse on it. What that changes on the page is not what the press does. */
+async function goToControl(page: Page, { locator, meta }: { locator: Locator; meta: CollectedControl }): Promise<void> {
+  if (meta.offscreenHash) return;
+  if (meta.needsHover) {
+    const row = locator.locator('xpath=ancestor::*[@data-chat or @data-message or self::li][1]');
+    await row.first().hover({ timeout: 1_500 }).catch(() => undefined);
+  }
+  await pressedPartOf(page, meta).hover({ timeout: 2_000 }).catch(() => undefined);
+  await page.evaluate(() => new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+}
+
 async function clickToggleOrControl(page: Page, locator: Locator, meta: CollectedControl): Promise<void> {
   if (meta.offscreenHash) {
     await locator.focus();
     await locator.press('Enter');
     return;
   }
-  if (meta.needsHover) {
-    const row = locator.locator('xpath=ancestor::*[@data-chat or @data-message or self::li][1]');
-    await row.first().hover({ timeout: 1_500 }).catch(() => undefined);
-  }
-  await page.locator(`[data-walk-click-id="${meta.selectorId}"]`).first().click({ timeout: 5_000 });
+  await goToControl(page, { locator, meta });
+  await pressedPartOf(page, meta).click({ timeout: 5_000 });
 }
 
 export interface PlaceWalkOptions {
@@ -793,6 +811,8 @@ export interface PlaceWalkOptions {
   extraKeys?: readonly string[];
   /** Optional deterministic top-level control shard for parallel isolated lanes. */
   shard?: { index: number; count: number };
+  /** Hears of every control, so whoever limits the time knows that the walk moves. */
+  onPress?: () => void;
 }
 
 function stableShardOf(key: string, count: number): number {
@@ -1043,6 +1063,7 @@ export async function walkPlaceControls(
         await page.evaluate(() => navigator.clipboard?.writeText('').catch(() => undefined)).catch(() => undefined);
         clipboardDirty = false;
       }
+      if (target) await goToControl(page, target);
       const before = await inspectPage(page);
 
       const pageErrors: string[] = [];
@@ -1094,6 +1115,7 @@ export async function walkPlaceControls(
       let openedDeeperLayer = false;
       try {
         summary.pressedByPage[address] += 1;
+        options.onPress?.();
         let typedValue: string | undefined;
         const originalValue = target?.meta.value ?? '';
         const originalChecked = target?.meta.checked;
