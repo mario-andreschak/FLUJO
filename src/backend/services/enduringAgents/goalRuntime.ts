@@ -540,7 +540,7 @@ async function advanceReservedGoal(root: PersonaWorkItem): Promise<void> {
       relationKey: `persona-task:${intent.pendingTaskId}`,
       summary: `Ongoing goal ${root.id}`,
       flowInput: { messages: [{ role: 'user', content: intent.pendingPrompt! }], mode: 'conversation',
-        title: `Ongoing goal ${root.id}`, source: 'internal', userTurn: true,
+        title: root.title, source: 'internal', userTurn: true,
         requireApproval: false },
     }, {
       waitForCompletion: false,
