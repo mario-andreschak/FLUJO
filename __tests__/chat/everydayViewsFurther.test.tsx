@@ -89,6 +89,19 @@ describe('a view in a window', () => {
     expect(call()).toBe(before);
   });
 
+  it('shows the answer from its chat again after a reload, on another page too', async () => {
+    await letShow('Alpha');
+    await openChat();
+    await press('Open');
+    workIn(await boardOf('Alpha'));
+    await choose('In a window');
+    cleanup();
+    await stage.flujo.restart();
+    playedApps.running.clear();
+    await openApp('/docs');
+    expect(windowOf(await boardOf('Alpha')).style.getPropertyValue('--width')).not.toBe('');
+  });
+
   it('comes back after a reload, where it was', async () => {
     await openApp('/docs');
     openInWindow(notes);
