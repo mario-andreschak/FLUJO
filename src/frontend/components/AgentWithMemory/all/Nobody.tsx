@@ -39,7 +39,7 @@ export default function Nobody({ change, newHref }: Pick<LoadedAgent, 'change'> 
 
   return (
     <section aria-labelledby="nobody-yet" className={styles.nobody}>
-      <Typography id="nobody-yet" component="h2" variant="h2">{t('agents.noneWithMemory')}</Typography>
+      <Typography id="nobody-yet" component="h2" variant="h2">{t('allAgents.nobodyYet')}</Typography>
       <Typography color="textSecondary">{t('allAgents.about')}</Typography>
       <Failed reason={doing.failed}>{t('agents.new.notMade')}</Failed>
       {hasNoAi && (

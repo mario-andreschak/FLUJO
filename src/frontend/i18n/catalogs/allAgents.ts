@@ -12,6 +12,7 @@ export const allAgentsMessageRows = {
   'allAgents.group.resting': ['Resting', 'En reposo', 'Ruhen', 'Au repos', 'A riposo', 'Em repouso', '空闲'],
   'allAgents.group.paused': ['Paused', 'En pausa', 'Pausiert', 'En pause', 'In pausa', 'Em pausa', '已暂停'],
   'allAgents.resting': ['Resting', 'En reposo', 'Ruht', 'Au repos', 'A riposo', 'Em repouso', '空闲'],
+  'allAgents.nobodyYet': ['No agent with memory yet.', 'Aún no hay ningún agente con memoria.', 'Es gibt noch keinen Agenten mit Gedächtnis.', 'Aucun agent avec mémoire pour l’instant.', 'Non c’è ancora nessun agente con memoria.', 'Ainda não há nenhum agente com memória.', '还没有有记忆的智能体。'],
   'allAgents.nobodyInGroup': ['There is nobody here right now.', 'Ahora mismo no hay nadie aquí.', 'Hier ist gerade niemand.', 'Il n’y a personne ici pour le moment.', 'Al momento non c’è nessuno qui.', 'Não há ninguém aqui agora.', '目前这里没有智能体。'],
   'allAgents.showAll': ['Show all', 'Mostrar todos', 'Alle zeigen', 'Tout afficher', 'Mostra tutti', 'Mostrar todos', '显示全部'],
   'allAgents.clearSearch': ['Clear the search', 'Borrar la búsqueda', 'Suche leeren', 'Effacer la recherche', 'Cancella la ricerca', 'Limpar a busca', '清除搜索'],
