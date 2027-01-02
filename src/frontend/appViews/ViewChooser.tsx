@@ -6,7 +6,7 @@ import { IconButton, Tooltip } from '@mui/material';
 import { useMay } from '@/frontend/access/rights';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
 import { nameOfApp } from '@/frontend/components/mcp/page/appFacts';
-import { useMcpAppsDiscovery, type McpServerDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
+import { useMcpAppsDiscovery, type AppWithViews } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { matcherOf } from '@/frontend/components/Settings/searching';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { CutText, EmptyState, QuietButton, Reason, RowName, SearchField } from '@/frontend/components/ui';
@@ -23,7 +23,7 @@ import type { Goal, OfferedView } from './views';
 /** So many stand on top: one row of a wide window. */
 const LAST = 4;
 
-type Offer = OfferedView & Pick<McpServerDiscovery, 'config'> & { description?: string };
+type Offer = OfferedView & Pick<AppWithViews, 'config'> & { description?: string };
 
 interface Offers {
   key: string;
@@ -68,7 +68,7 @@ export function ViewChooser({ goal, invite }: {
   invite?: ReactNode;
 }) {
   const { t, tp } = useI18n();
-  const { servers, loading, refreshing, error, refresh } = useMcpAppsDiscovery({ active: true, requireApps: true });
+  const { servers, loading, refreshing, error, refresh } = useMcpAppsDiscovery();
   const isDrawn = useDrawnTogether(servers.length > 0 || !loading, !loading);
   const opened = useStore(liked, state => state.opened);
   /** What is opened from here does not move what stands here. */
@@ -77,33 +77,33 @@ export function ViewChooser({ goal, invite }: {
   const query = search.trim();
 
   const offers = useMemo(
-    () => new Map(servers.flatMap(({ apps, config }) => apps.map((app): [string, Offer] => [appOf(app), { ...app, config }]))),
+    () => new Map(servers.flatMap(({ views, config }) => views.map((view): [string, Offer] => [appOf(view), { ...view, config }]))),
     [servers],
   );
   const order = useSteadyOrder(servers
     .toSorted((left, right) => Number(right.config.favorite ?? false) - Number(left.config.favorite ?? false)
       || nameOfApp(left.config).localeCompare(nameOfApp(right.config)))
-    .map(({ name }) => name), isDrawn);
+    .map(({ config }) => config.name), isDrawn);
   const last = query ? [] : openedBefore.flatMap(key => offers.get(key) ?? []).slice(0, LAST);
   const matches = query ? matcherOf(query) : () => true;
   const groups: Offers[] = [
     { key: '', title: t('views.choose.last'), offers: last },
     ...order.flatMap((name): Offers[] => {
-      const server = servers.find(one => one.name === name);
+      const server = servers.find(({ config }) => config.name === name);
       if (!server) return [];
       const title = nameOfApp(server.config);
-      const ofApp = server.apps.map(app => offers.get(appOf(app))!).filter(offer => !last.includes(offer)
+      const ofApp = server.views.map(view => offers.get(appOf(view))!).filter(offer => !last.includes(offer)
         && matches([offer.name, title, offer.description, ...offer.tools.map(nameOfTool)].filter(Boolean).join(' ')));
       return [{ key: name, title, isStarred: server.config.favorite, offers: ofApp, error: query ? undefined : server.error }];
     }),
   ].filter(group => group.offers.length > 0 || group.error !== undefined);
 
-  if (!isDrawn) return <p role="status">{t('views.choose.looking')}</p>;
+  if (!isDrawn || (servers.length === 0 && loading)) return <p role="status">{t('views.choose.looking')}</p>;
   if (servers.length === 0 && !error) {
     return <EmptyState title={t('views.choose.none')} description={t('views.choose.noneHelp')} action={<QuietButton href="/mcp?add=menu">{t('views.choose.findApps')}</QuietButton>} />;
   }
   const shown = groups.reduce((count, group) => count + group.offers.length, 0);
-  const answered = servers.filter(({ apps }) => apps.length > 0).length;
+  const answered = servers.filter(({ views }) => views.length > 0).length;
   return (
     <div className={styles.chooser}>
       {invite}
@@ -113,10 +113,10 @@ export function ViewChooser({ goal, invite }: {
           {loading ? t('views.choose.looking') : `${tp('views.choose.views', offers.size)} · ${tp('views.choose.apps', answered)}`}
         </span>
         <Tooltip title={t('views.choose.again')}>
-          <IconButton aria-label={t('views.choose.again')} loading={refreshing} onClick={refresh}><ActionIcon.Refresh /></IconButton>
+          <IconButton aria-label={t('views.choose.again')} loading={refreshing} onClick={() => void refresh()}><ActionIcon.Refresh /></IconButton>
         </Tooltip>
       </div>
-      {error && <p role="alert"><Reason>{error}</Reason></p>}
+      {error && <div role="alert"><Reason says={t('mcp.apps.configFailed')}>{error}</Reason></div>}
       <div className={styles.groups}>
         {groups.map(({ key, title, isStarred, offers: inGroup, error: notAnswered }) => (
           <section

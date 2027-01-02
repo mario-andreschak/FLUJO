@@ -7,7 +7,7 @@ import { indexSavedConversation } from './conversationIndex';
 import type { SharedState } from './types';
 
 export type { ConversationSummary } from '@/shared/types/conversationSummary';
-export { conversationSidebarTitle, summarizeConversation, withSummaryMessages } from './summarizeConversation';
+export { conversationSidebarTitle, summarizeConversation } from './summarizeConversation';
 export { knownConversationSummaries, listConversationSummaries } from './conversationIndex';
 
 const log = createLogger('backend/execution/flow/conversationSummaryStore');

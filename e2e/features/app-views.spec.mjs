@@ -437,6 +437,7 @@ for (const colorScheme of ['light', 'dark']) {
   test(`the dashboard uses the whole window, whatever its size (${colorScheme})`, async ({ page }, { project }) => {
     test.skip(project.name === '360px', 'The sizes are in the test itself.');
     await emptyDashboard();
+    await flujo.request('/api/mcp/servers', { name: 'Plans', transport: 'streamable', serverUrl: flujo.app.url, disabled: false, enableMcpApps: true });
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     const sizes = [[1920, 1080], [1280, 720], [768, 1024], [390, 844]];
     const go = async () => {
@@ -449,17 +450,16 @@ for (const colorScheme of ['light', 'dark']) {
       await go();
       await expect(page.getByRole('heading', { name: 'Keep views of your apps here' })).toBeVisible();
       await shot(page, `dashboard-empty-${colorScheme}-${width}`);
-      if (width === 1920) {
-        const places = await page.getByRole('heading', { level: 3 }).evaluateAll(apps => apps.map(app => app.getBoundingClientRect().top));
-        expect(places.length, 'the apps stand side by side').toBeGreaterThan(3);
-        expect(new Set(places).size).toBe(1);
-      }
+      const [first, second] = await Promise.all(['Boards', 'Plans'].map(name => page.getByRole('region', { name, exact: true }).boundingBox()));
+      if (width === 1920) expect(second.y, 'apps with few views stand side by side').toBe(first.y);
+      else expect(second.y).toBeGreaterThan(first.y);
       expect(await fits(page), `empty, ${width}`).toEqual({ sideways: 0, scrollers: 0 });
     }
     const view = (name, tool, more) => ({
       id: `tile-${name}`, serverName: 'Boards', uri: `ui://boards/${name.toLowerCase()}`, name, number: 1, width: 2, height: 4,
       ...(tool ? { ask: { toolName: tool, args: tool === 'draw_chart' ? { weeks: 4 } : {} } } : {}), ...more,
     });
+    await flujo.request('/api/mcp/servers/Plans', undefined, undefined, 'DELETE');
     await flujo.request('/api/dashboard', { added: [view('Board', 'show_board', { chatId: 'second' }), view('Chart', 'draw_chart'), view('Notes', undefined, { width: 4 })] }, undefined, 'PATCH');
     for (const [width, height] of sizes) {
       await page.setViewportSize({ width, height });

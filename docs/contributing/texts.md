@@ -28,7 +28,7 @@ cut. Let a text wrap, or say it with fewer words.
 ```tsx
 const { t, tp } = useI18n();
 t('settings.title');
-t('nav.quickActions.openApp', { app: 'Mail' });
+t('views.more', { view: 'Calendar' });
 ```
 
 Code of the server takes the words of a person's language with

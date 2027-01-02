@@ -214,6 +214,32 @@ describe('a view that somebody opens', () => {
     }
   });
 
+  it('has the views of an app that another window adds, and of one that answers only later, without a press', async () => {
+    const wall = await startBoardsApp();
+    const gone = await startBoardsApp();
+    await gone.close();
+    await connect('Later', gone.url);
+    let later: typeof gone | undefined;
+    try {
+      await openApp('/dashboard');
+      const ofApp = (name: string) => screen.queryByRole('region', { name });
+      const viewsOf = (name: string) => within(ofApp(name) ?? document.createElement('div')).queryAllByRole('listitem').length;
+      expect(await found(() => ofApp('Later'), 'the app that is not there')).toHaveTextContent('This app did not answer.');
+      expect(ofApp('Wall')).toBeNull();
+
+      expect(await stage.flujo.withApps(apps => apps.updateServerConfig('Wall', { name: 'Wall', transport: 'streamable', serverUrl: wall.url, disabled: false, enableMcpApps: true }, { add: true }))).toMatchObject({ name: 'Wall' });
+      await waitUntil(() => viewsOf('Wall') === 3, { waitingFor: 'the views of the app another window added' });
+
+      later = await startBoardsApp(Number(new URL(gone.url).port));
+      await stage.flujo.withApps(apps => apps.forceReconnect('Later'));
+      await waitUntil(() => viewsOf('Later') === 3, { waitingFor: 'the views of the app that is there now' });
+      expect(ofApp('Later')).not.toHaveTextContent('This app did not answer.');
+    } finally {
+      await Promise.all(['Wall', 'Later'].map(name => mcp().deleteServerConfig(name)));
+      await Promise.all([wall.close(), later?.close()]);
+    }
+  });
+
   it('finds views by the words of their tools, starred apps first, and an app that does not answer says so', async () => {
     const charts = await startBoardsApp();
     expect(await connect('Charts', charts.url, true)).toMatchObject({ success: true });
