@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isConfirmedNote } from '@/shared/utils/confirmedNote';
 import { mergeChanges } from '@/shared/utils/mergeChanges';
 import { createLogger } from '@/utils/logger';
+import { saveTogether } from '@/utils/storage/backend';
 import {
   CreateMemoryItemInputSchema,
   ENDURING_AGENT_SCHEMA_VERSION,
@@ -56,6 +57,15 @@ import {
 } from './store';
 
 const log = createLogger('backend/services/enduringAgents/memoryKernel');
+
+/** Everything one change of the notes saves is written in one go: when that fails, nothing was saved. */
+function changeMemory<T>(
+  personaId: string,
+  options: PersonaDomainMutationOptions,
+  task: (context: PersonaActivityMutationContext) => Promise<T>,
+): Promise<T> {
+  return withPersonaDomainMutation(personaId, options, (context) => saveTogether(() => task(context)));
+}
 
 const MemorySearchQuerySchema = z.object({
   query: z.string().trim().max(2_000).optional(),
@@ -395,7 +405,7 @@ export async function storeMemoryCandidate(
   options: MemoryMutationOptions = {},
 ): Promise<MemoryItem> {
   const parsed = CreateMemoryItemInputSchema.parse(input) as CreateMemoryItemInput;
-  return withPersonaDomainMutation(parsed.personaId, options, ({ persona, activity }) => {
+  return changeMemory(parsed.personaId, options, ({ persona, activity }) => {
     assertPersonaMayChangeMemory(persona, options);
     return createMemoryWithinMutation(parsed, options, activity?.id);
   });
@@ -429,7 +439,7 @@ export async function listNotesInUse(personaId: string): Promise<MemoryItem[]> {
 
 /** The person has these suggestions before them. From now on they go by themselves when nobody keeps them. */
 export async function startReviewTime(personaId: string, memoryIds: readonly string[]): Promise<void> {
-  await withPersonaDomainMutation(personaId, {}, async () => {
+  await changeMemory(personaId, {}, async () => {
     const now = Date.now();
     const notes = await listMemoryItems(personaId, { ids: [...memoryIds], statuses: ['candidate'] });
     await saveMemoryItems(personaId, notes.filter(({ expiresAt }) => expiresAt === undefined).map((note) => ({
@@ -519,7 +529,7 @@ export async function reopenMemoryConflict(
   if (options.executionAuthority) {
     throw new PersonaDomainConflictError('A model-run tool cannot take back a decision about memory.');
   }
-  return withPersonaDomainMutation(personaId, options, async (context) => {
+  return changeMemory(personaId, options, async (context) => {
     const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     const decision = item.conflictResolutions?.find((audit) => audit.resolutionId === resolutionId);
     if (!decision) return item;
@@ -546,7 +556,7 @@ export async function resolveMemoryConflict(
     throw new PersonaDomainConflictError('A memory cannot resolve a conflict with itself.');
   }
 
-  return withPersonaDomainMutation(personaId, options, async ({ persona, updatePersona }) => {
+  return changeMemory(personaId, options, async ({ persona, updatePersona }) => {
     const left = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     const right = requireOwnedMemory(
       await getMemoryItem(personaId, parsed.counterpartId),
@@ -884,7 +894,7 @@ export async function correctMemory(
   EnduringAgentIdSchema.parse(personaId);
   EnduringAgentIdSchema.parse(memoryId);
   const parsed = CorrectMemoryInputSchema.parse(input) as CorrectMemoryInput;
-  return withPersonaDomainMutation(personaId, options, async (context) => {
+  return changeMemory(personaId, options, async (context) => {
     assertPersonaMayChangeMemory(context.persona, options);
     const known = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     if (!options.executionAuthority) {
@@ -919,7 +929,7 @@ export async function activateMemory(
   if (options.executionAuthority) {
     throw new PersonaDomainConflictError('A model-run tool cannot review and activate memory.');
   }
-  return withPersonaDomainMutation(personaId, options, async ({ persona, updatePersona }) => {
+  return changeMemory(personaId, options, async ({ persona, updatePersona }) => {
     const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     if (item.status === 'active') return item;
     if (item.status !== 'candidate') {
@@ -963,7 +973,7 @@ export async function forgetMemory(
   memoryId: string,
   options: PersonaDomainMutationOptions = {},
 ): Promise<MemoryItem> {
-  return withPersonaDomainMutation(personaId, options, async ({ persona, updatePersona }) => {
+  return changeMemory(personaId, options, async ({ persona, updatePersona }) => {
     assertPersonaMayChangeMemory(persona, options);
     const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     if (item.status === 'forgotten') return item;
@@ -996,7 +1006,7 @@ export async function restoreMemory(
   if (options.executionAuthority) {
     throw new PersonaDomainConflictError('A model-run tool cannot bring back forgotten memory.');
   }
-  return withPersonaDomainMutation(personaId, options, async (context) => {
+  return changeMemory(personaId, options, async (context) => {
     const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     if (item.status !== 'forgotten' && item.status !== 'superseded') return item;
     const { lifecycleReason: _reason, ...kept } = item;
@@ -1036,7 +1046,7 @@ export async function pinMemoryToCore(
   memoryId: string,
   options: PersonaDomainMutationOptions = {},
 ): Promise<MemoryItem[]> {
-  return withPersonaDomainMutation(personaId, options, async ({ persona, updatePersona }) => {
+  return changeMemory(personaId, options, async ({ persona, updatePersona }) => {
     assertPersonaMayChangeMemory(persona, options);
     const stored = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     const now = Math.max(Date.now(), stored.updatedAt + 1);
@@ -1063,7 +1073,7 @@ export async function unpinMemoryFromCore(
   memoryId: string,
   options: PersonaDomainMutationOptions = {},
 ): Promise<MemoryItem[]> {
-  return withPersonaDomainMutation(personaId, options, async ({ persona, updatePersona }) => {
+  return changeMemory(personaId, options, async ({ persona, updatePersona }) => {
     assertPersonaMayChangeMemory(persona, options);
     requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     const ids = (persona.coreMemoryItemIds ?? []).filter((id) => id !== memoryId);

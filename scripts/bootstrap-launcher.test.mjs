@@ -31,7 +31,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/open-page.mjs', 'bin/port-number.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/quiet-next.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs', 'bin/start-values.mjs', 'bin/take-along.mjs', 'bin/remove-folder.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/open-page.mjs', 'bin/port-number.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/server-watch.mjs', 'bin/end-programs.mjs', 'bin/running-notes.mjs', 'bin/server-output.mjs', 'bin/terminal-output.mjs', 'bin/terminal-texts.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs', 'bin/start-values.mjs', 'bin/take-along.mjs', 'bin/remove-folder.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs',
@@ -153,7 +153,7 @@ for (const option of ['--version', '--help', '--porrt=4200', 'start']) {
     const result = f.run('npm', [option, '--no-open']);
     assert.ifError(result.error);
     assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), `[FLUJO] FLUJO does not know the option “${option}”. Use --port 4200 or --no-open.`);
+    assert.equal(result.stderr.trim(), `[FLUJO] ${terminalText('unknownOption', { option })}`);
     assert.ok(!result.stdout.includes('BOOTSTRAP_CHILD'));
     for (const key of ['FLUJO_BOOTSTRAP_DIR', 'FLUJO_DATA_DIR', 'FLUJO_LOCAL_INSTANCE_DIR']) {
       assert.equal(existsSync(f.env[key]), false, key);
@@ -168,7 +168,7 @@ for (const cliArgs of [['--port'], ['--port=bad']]) {
     const result = f.run('npm', cliArgs);
     assert.ifError(result.error);
     assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), '[FLUJO] Invalid port. Use an integer from 1 to 65535.');
+    assert.equal(result.stderr.trim(), `[FLUJO] ${terminalText('invalidPort')}`);
     assert.equal(existsSync(f.env.FLUJO_BOOTSTRAP_DIR), false);
     assert.equal(existsSync(f.env.FLUJO_DATA_DIR), false);
   });
@@ -238,6 +238,7 @@ for (const [name, launcher] of Object.entries(LAUNCHERS)) {
 
   test(`${name} starts FLUJO again without a saved value it did not start with`, async (t) => {
     const fixed = fixture(t);
+    fixed.env.FLUJO_PORT = PORT;
     fixed.save({ NODE_OPTIONS: '--not-an-option' });
     assert.deepEqual((await startsWith(fixed)).start.leftOut, [{ name: 'NODE_OPTIONS', value: '--not-an-option', why: 'notStarted' }]);
   });
@@ -246,6 +247,7 @@ for (const [name, launcher] of Object.entries(LAUNCHERS)) {
 for (const name of ['npm', 'source']) {
   test(`${name} never tells its keeper that a FLUJO has started which ended because of a chosen value`, async (t) => {
     const { app, env, save } = fixture(t);
+    env.FLUJO_PORT = PORT;
     save({ NODE_OPTIONS: '--not-an-option' });
     const ends = async () => {
       const child = spawn(process.execPath, LAUNCHERS[name].args, {
@@ -257,17 +259,82 @@ for (const name of ['npm', 'source']) {
   });
 }
 
-test('a launcher whose FLUJO started again leaves closing to the one that runs now', t => {
+for (const [name, launcher] of Object.entries(LAUNCHERS)) {
+  const isBack = name === 'desktop' ? 'leaves it to the app to start' : 'starts';
+  test(`${name} ends a server that stands still with the tools it started, and ${isBack} FLUJO again`, async (t) => {
+    const f = fixture(t);
+    f.env.FLUJO_PORT = PORT;
+    const watch = path.join(f.app, 'bin/server-watch.mjs');
+    const source = readFileSync(watch, 'utf8');
+    const impatient = source.replace(/(LOOK_MS = )[\d_]+/, '$150');
+    assert.notEqual(impatient, source);
+    writeFileSync(watch, impatient);
+    writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+      const { existsSync, writeFileSync } = require('node:fs');
+      const before = ${JSON.stringify(path.join(f.root, 'before'))};
+      if (existsSync(before)) {
+        console.log('STARTED AGAIN');
+        process.exit();
+      }
+      writeFileSync(before, '');
+      const tool = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+      console.log('STARTED ' + process.pid + ' ' + tool.pid);
+      process.send({ type: 'flujo:alive' }, () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0));
+    `);
+    const child = spawn(process.execPath, launcher.args, {
+      cwd: f.app, env: { ...f.env, ...launcher.env }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', ...(name === 'desktop' ? ['ipc'] : [])],
+    });
+    const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')]);
+    const started = /STARTED (\d+) (\d+)/.exec(stdout).slice(1).map(Number);
+    const runs = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+    t.after(() => { for (const pid of started) if (runs(pid)) process.kill(pid, 'SIGKILL'); });
+    while (started.some(runs)) await delay(20);
+    assert.ok(stderr.includes(terminalText('stoodStill')), stderr);
+    const isStartedHere = name !== 'desktop' && !launcher.isStartedAgain;
+    assert.equal(stdout.includes('STARTED AGAIN'), isStartedHere, stdout);
+    if (isStartedHere) assert.equal(child.exitCode, 0);
+    else if (name === 'desktop') assert.ok(![0, START_AGAIN, TRY_AGAIN].includes(child.exitCode));
+    else assert.equal(child.exitCode, START_AGAIN);
+  });
+}
+
+test('a server that stands still is closed when the person had asked for that, and not started again', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  const parent = Object.assign(new EventEmitter(), { platform: 'linux' });
+  const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: t.mock.fn() });
+  const stopping = stopServerWithLauncher(child, { startedAt: Date.now(), hearsMessages: false, onStop: () => {}, parent });
+  child.emit('message', { type: 'flujo:alive' });
+  child.emit('message', { type: 'flujo:notSaved', texts: Array(7).fill('Waiting: a chat.') });
+  parent.emit('SIGINT');
+  assert.equal(child.kill.mock.callCount(), 0);
+  for (let look = 0; look < 18; look += 1) t.mock.timers.tick(10_000);
+  assert.deepEqual(child.kill.mock.calls.map((call) => call.arguments), [['SIGTERM']]);
+  assert.deepEqual([stopping.stoodStill(), stopping.wasAsked()], [false, true]);
+  child.emit('exit', 0);
+});
+
+for (const why of ['asked for it', 'stood still']) test(`a launcher whose FLUJO started again because it ${why} leaves closing to the one that runs now`, t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  t.mock.method(console, 'error', () => {});
   const { mock: said } = t.mock.method(console, 'log', () => {});
   const parent = Object.assign(new EventEmitter(), { platform: 'linux' });
   const launch = () => {
     const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, kill: t.mock.fn() });
     const stopping = stopServerWithLauncher(child, { startedAt: Date.now(), hearsMessages: false, onStop: () => {}, parent });
-    const end = (code) => { child.exitCode = code; child.emit('exit', code); };
+    const end = (code, signal = null) => { Object.assign(child, { exitCode: code, signalCode: signal }); child.emit('exit', code, signal); };
     return { child, stopping, end };
   };
   const before = launch();
-  before.end(START_AGAIN);
+  if (why === 'asked for it') before.end(START_AGAIN);
+  else {
+    before.child.emit('message', { type: 'flujo:alive' });
+    for (let look = 0; look < 18; look += 1) t.mock.timers.tick(10_000);
+    assert.deepEqual(before.child.kill.mock.calls.map((call) => call.arguments), [['SIGKILL']]);
+    before.end(null, 'SIGKILL');
+    assert.ok(before.stopping.stoodStill());
+  }
   const now = launch();
   parent.emit('SIGTERM');
   now.end(0);

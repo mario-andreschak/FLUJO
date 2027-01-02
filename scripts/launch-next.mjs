@@ -37,6 +37,7 @@ import { openPage, openPageWhenReady } from '../bin/open-page.mjs';
 import { OWN_MARK } from '../bin/process-tree.mjs';
 import { leaveOutWhatFailed, whereToStart } from '../bin/start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from '../bin/server-stop.mjs';
+import { printBesideTheWork, untilPrinted } from '../bin/terminal-output.mjs';
 import { terminalText } from '../bin/terminal-texts.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
 import { installedVersion, START_AGAIN, TRY_AGAIN, versionToStart } from '../bin/versions.mjs';
@@ -113,9 +114,9 @@ export function serverNodeArgs(env = process.env, allowed = process.allowedNodeE
   return allowed.has(ASYNC_CONTEXT_FRAME) && !/async-context-frame/.test(env.NODE_OPTIONS || '') ? [ASYNC_CONTEXT_FRAME] : [];
 }
 
-/** On Node 22 `node:sqlite` is ready to use but still announces itself as an experiment. */
+/** What the server says goes through bin/server-output.mjs. On Node 22 `node:sqlite` is ready to use but still announces itself as an experiment. */
 export const productionNodeArgs = (env = process.env) => [
-  ...serverNodeArgs(env), '--disable-warning=ExperimentalWarning', '--import', new URL('../bin/quiet-next.mjs', import.meta.url).href,
+  ...serverNodeArgs(env), '--disable-warning=ExperimentalWarning', '--import', new URL('../bin/server-output.mjs', import.meta.url).href,
 ];
 
 /**
@@ -139,6 +140,7 @@ function endAs({ code, signal }, parent = process) {
     parent.exit(code ?? (signal ? 1 : 0));
     return;
   }
+  untilPrinted();
   parent.removeAllListeners(signal);
   parent.kill(parent.pid, signal);
 }
@@ -155,8 +157,9 @@ export function forwardNextShutdown(child, instance, registered, { startedAt = D
     instance.cleanup();
     await stopping.ended();
     const askedBy = stopping.askedBy();
-    const isTriedAgain = code !== START_AGAIN && !stopping.wasAsked() && await noteFailure?.().catch(() => false);
-    if (askedBy || (code !== START_AGAIN && !isTriedAgain)) endAs({ code, signal: askedBy ?? signal }, parent);
+    const startsAgain = code === START_AGAIN || stopping.stoodStill();
+    const isTriedAgain = !startsAgain && !stopping.wasAsked() && await noteFailure?.().catch(() => false);
+    if (askedBy || (!startsAgain && !isTriedAgain)) endAs({ code, signal: askedBy ?? signal }, parent);
     else endAs(startAgain ? await startAgain() : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null }, parent);
   });
 }
@@ -164,10 +167,12 @@ export function forwardNextShutdown(child, instance, registered, { startedAt = D
 /** On Windows Node has `execve` too, but it only throws there. */
 export const CAN_BEGIN_ANEW = process.platform !== 'win32' && typeof process.execve === 'function';
 
-/** Nothing stays in a container that could start FLUJO again, so its launcher becomes a new one, or asks for a new start where it cannot. */
-const beginAnew = (givenEnvironment) => CAN_BEGIN_ANEW
-  ? process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], givenEnvironment)
-  : { code: START_AGAIN, signal: null };
+/** Without a keeper, as in a container, nothing stays that could start FLUJO again, so its launcher becomes a new one, or asks for a new start where it cannot. */
+function beginAnew(givenEnvironment) {
+  if (!CAN_BEGIN_ANEW) return { code: START_AGAIN, signal: null };
+  untilPrinted();
+  return process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], givenEnvironment);
+}
 
 /** The keeper of a Git copy that was built and started with `npm start`, with a port of its own at most. */
 function keeperOf(args, givenEnvironment, where, dataRoot) {
@@ -186,6 +191,7 @@ function keeperOf(args, givenEnvironment, where, dataRoot) {
 
 /** Spawn `next <passthroughArgs>` with the TLS-configured env and forward its exit. */
 async function launchNext(passthroughArgs) {
+  printBesideTheWork();
   const runtimeEnvDirectory = process.env.FLUJO_CONTAINER ? '/app/data' : process.cwd();
   // Asked for by the `flujo` command of scripts/install.sh. Only this start opens a page, none that follows by itself.
   const opensPage = process.env.FLUJO_OPENS_PAGE === '1';
@@ -270,7 +276,7 @@ async function launchNext(passthroughArgs) {
     console.error('[FLUJO] Could not register private local instance discovery.');
   });
   forwardNextShutdown(child, instance, registered, {
-    startedAt, run: launched?.[OWN_MARK], dataRoot, noteFailure: whatWorks.noteFailure, startAgain: keeper?.keep ?? (process.env.FLUJO_CONTAINER ? () => beginAnew(givenEnvironment) : undefined),
+    startedAt, run: launched?.[OWN_MARK], dataRoot, noteFailure: whatWorks.noteFailure, startAgain: keeper?.keep ?? (isKept() ? undefined : () => beginAnew(givenEnvironment)),
   });
 
   if (opensPage) child.once('exit', openPageWhenReady(port));

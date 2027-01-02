@@ -3,7 +3,7 @@
 import { bringResult } from '@/backend/execution/flow/bringResult';
 import { startChatDelivery } from '@/backend/execution/flow/chatDelivery';
 import { listConversationSummaries, openConversationIndex } from '@/backend/execution/flow/conversationIndex';
-import { holdLeftBehindChat, isInterruptedRun, mayGoOn } from '@/backend/execution/flow/interruptedRun';
+import { holdLeftBehindChat, isInterruptedRun, savedMayGoOn } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import { stopLeftLinkedRuns } from '@/backend/execution/flow/linkedAsk';
@@ -50,7 +50,7 @@ async function openWork(work: PersonaFlowDispatchIdentity): Promise<PersonaFlowD
  * still asks what the helper has an answer to, nobody else looks after it.
  */
 async function settleWorkOfPersona(state: SharedState): Promise<void> {
-  const goesOn = await mayGoOn(state);
+  const goesOn = await savedMayGoOn(state);
   if (!state.parentRunId) {
     const work = workOfPersona(state);
     if (await openWork(work)) {

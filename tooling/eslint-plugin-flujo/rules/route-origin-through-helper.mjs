@@ -4,11 +4,9 @@
 const MESSAGE = 'This is the address FLUJO listens on, not the one the caller used, so it is wrong from another machine and behind '
   + 'a proxy. Use `requestOrigin(request)` from `@/utils/http/requestOrigin`.';
 
-function isRequestAddress(node) {
-  if (node?.type === 'MemberExpression') return node.property.type === 'Identifier' && node.property.name === 'nextUrl';
-  return node?.type === 'NewExpression' && node.callee.type === 'Identifier' && node.callee.name === 'URL'
-    && node.arguments[0]?.type === 'MemberExpression' && node.arguments[0].property.type === 'Identifier' && node.arguments[0].property.name === 'url';
-}
+const isPart = (node, name) => node?.type === 'MemberExpression' && node.property.type === 'Identifier' && node.property.name === name;
+const isNewUrl = (node) => node?.type === 'NewExpression' && node.callee.type === 'Identifier' && node.callee.name === 'URL';
+const isRequestAddress = (node) => isPart(node, 'nextUrl') || (isNewUrl(node) && isPart(node.arguments[0], 'url'));
 
 export default {
   meta: {
@@ -21,6 +19,9 @@ export default {
     return {
       MemberExpression(node) {
         if (!node.computed && node.property.name === 'origin' && isRequestAddress(node.object)) context.report({ node, messageId: 'listenerAddress' });
+      },
+      NewExpression(node) {
+        if (isNewUrl(node) && (isPart(node.arguments[1], 'url') || isPart(node.arguments[1], 'nextUrl'))) context.report({ node, messageId: 'listenerAddress' });
       },
     };
   },

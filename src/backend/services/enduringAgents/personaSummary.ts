@@ -3,9 +3,11 @@ import type {
   PersonaActivity,
   RoleVersion,
 } from '@/shared/types/enduringAgent';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { asksPerson } from '@/shared/types/chatPage';
 
 import { activityIdForMailbox } from './ids';
-import type { BasePersonaIndexEntry } from './indexing';
+import type { BasePersonaIndexEntry, PersonaActivityIndexEntry } from './indexing';
 import {
   getPersonaMailboxItem,
   getRoleVersion,
@@ -100,23 +102,28 @@ function boundedPageSize(value: number | undefined): number {
   return Math.min(value, MAX_PERSONA_SUMMARY_PAGE_SIZE);
 }
 
-type CurrentActivity = Pick<PersonaActivity, 'id' | 'kind' | 'status' | 'updatedAt'>;
-
 const CURRENT_STATUSES: readonly PersonaActivity['status'][] = ['running', 'waiting', 'error', 'queued'];
 
-function latestActivity(entries: readonly BasePersonaIndexEntry[]): CurrentActivity | undefined {
-  const rank = (activity: BasePersonaIndexEntry) => CURRENT_STATUSES.indexOf(activity.status as PersonaActivity['status']);
+function latestActivity(entries: readonly PersonaActivityIndexEntry[]): PersonaActivityIndexEntry | undefined {
+  const rank = (activity: PersonaActivityIndexEntry) => CURRENT_STATUSES.indexOf(activity.status);
   return entries
     .filter((activity) => rank(activity) >= 0)
     .sort((left, right) => (
       rank(left) - rank(right)
       || right.updatedAt - left.updatedAt
       || left.id.localeCompare(right.id)
-    ))[0] as CurrentActivity | undefined;
+    ))[0];
+}
+
+/** Its chat waits for an answer while its run is still there. */
+async function waitsForAnswer({ status, conversationId }: PersonaActivityIndexEntry): Promise<boolean> {
+  if (status !== 'running' || !conversationId) return false;
+  const chat = (await openConversationIndex(conversationId)).get(conversationId);
+  return chat !== undefined && asksPerson(chat);
 }
 
 /** What the current Activity is about, as its mailbox item says. The two were last saved close together. */
-async function summaryOf(activity: CurrentActivity, personaId: string, mail: readonly BasePersonaIndexEntry[]): Promise<string | undefined> {
+async function summaryOf(activity: PersonaActivityIndexEntry, personaId: string, mail: readonly BasePersonaIndexEntry[]): Promise<string | undefined> {
   const distance = (entry: BasePersonaIndexEntry) => Math.abs(entry.updatedAt - activity.updatedAt);
   const source = mail
     .filter((entry) => entry.status !== 'queued')
@@ -127,13 +134,15 @@ async function summaryOf(activity: CurrentActivity, personaId: string, mail: rea
 
 function humanStatus(
   persona: Persona,
-  activity: CurrentActivity | undefined,
+  activity: PersonaActivityIndexEntry | undefined,
+  asks: boolean | undefined,
   hasQueuedWork: boolean,
 ): PersonaHumanStatus {
   if (persona.lifecycleState === 'disabled' || persona.lifecycleState === 'error') {
     return 'needs-attention';
   }
   if (persona.lifecycleState === 'sleeping') return 'paused';
+  if (asks) return 'waiting-for-you';
   if (activity?.status === 'running' || persona.lifecycleState === 'busy') {
     return 'working';
   }
@@ -178,7 +187,7 @@ export async function listPersonaSummaries(
       ...(persona.mission ? { mission: persona.mission } : {}),
       ...(persona.favorite ? { favorite: true } : {}),
       ...(persona.folder ? { folder: persona.folder } : {}),
-      status: humanStatus(persona, current, queuedCount > 0 || openWorkCount > 0),
+      status: humanStatus(persona, current, current && await waitsForAnswer(current), queuedCount > 0 || openWorkCount > 0),
       currentWork: current
         ? {
           activityId: current.id,

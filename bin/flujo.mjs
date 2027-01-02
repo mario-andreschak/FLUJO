@@ -42,6 +42,7 @@ import { openPageWhenReady } from './open-page.mjs';
 import { OWN_MARK } from './process-tree.mjs';
 import { loadSaved, leaveOutWhatFailed, whereToStart } from './start-values.mjs';
 import { stopServerWithLauncher, withLauncher } from './server-stop.mjs';
+import { printBesideTheWork, untilPrinted } from './terminal-output.mjs';
 import { terminalText } from './terminal-texts.mjs';
 import { installedVersion, readJson, START_AGAIN, TRY_AGAIN, versionToStart } from './versions.mjs';
 
@@ -143,10 +144,12 @@ const whatWorks = await leaveOutWhatFailed({ directory: bootstrapRoot, given: gi
 let { port } = place;
 port = checkedPortOrEnd(port);
 process.env.FLUJO_DATA_DIR = place.dataRoot;
+printBesideTheWork();
 
 /** Ends as the FLUJO it stands for: on Mac and Linux with the same signal, on Windows with a number. */
 function endAs({ code, signal }) {
   if (!signal || process.platform === 'win32') process.exit(code ?? (signal ? 1 : 0));
+  untilPrinted();
   process.removeAllListeners(signal);
   process.kill(process.pid, signal);
   return new Promise(() => {});
@@ -277,8 +280,9 @@ child.on('exit', async (code, signal) => {
   stopOpening();
   await stopping.ended();
   const askedBy = stopping.askedBy();
-  const isTriedAgain = code !== START_AGAIN && !stopping.wasAsked() && await whatWorks.noteFailure().catch(() => false);
-  if (askedBy || (code !== START_AGAIN && !isTriedAgain)) await endAs({ code, signal: askedBy ?? signal });
+  const startsAgain = code === START_AGAIN || (stopping.stoodStill() && !desktop);
+  const isTriedAgain = !startsAgain && !stopping.stoodStill() && !stopping.wasAsked() && await whatWorks.noteFailure().catch(() => false);
+  if (askedBy || (!startsAgain && !isTriedAgain)) await endAs({ code, signal: askedBy ?? signal });
   else await endAs(startAgain ? await startAgain(false) : { code: isTriedAgain ? TRY_AGAIN : START_AGAIN, signal: null });
 });
 

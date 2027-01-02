@@ -17,6 +17,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { completeOAuth, pendingOAuthWorkspace } from '@/backend/services/registry';
+import { requestOrigin } from '@/utils/http/requestOrigin';
 import { createLogger } from '@/utils/logger';
 import { ensureWorkspaceDirs, runWithWorkspace, workspaceExists } from '@/utils/workspace';
 
@@ -27,7 +28,7 @@ function redirectToPackages(
   outcome: 'success' | 'error',
   workspace?: string,
 ): NextResponse {
-  const url = new URL('/packages', request.url);
+  const url = new URL('/packages', requestOrigin(request));
   url.searchParams.set('registry_oauth', outcome);
   if (workspace) url.searchParams.set('workspace', workspace);
   return NextResponse.redirect(url);

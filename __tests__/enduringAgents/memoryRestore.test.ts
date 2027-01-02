@@ -1,3 +1,4 @@
+import { promises as fs } from 'fs';
 import { NextRequest } from 'next/server';
 
 import { DELETE as reopenRoute, POST as decideRoute } from '@/app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route';
@@ -10,6 +11,7 @@ import {
   correctMemory,
   forgetMemory,
   getPersonaMemory,
+  listNotesInUse,
   pinMemoryToCore,
   startReviewTime,
   storeMemoryCandidate,
@@ -142,6 +144,29 @@ describe('bringing back a forgotten note', () => {
     const { id } = await storeMemoryCandidate(note(personaId, 'external_untrusted'));
     await forgetMemory(personaId, id);
     expect((await bringBack(personaId, id)).status).toBe('candidate');
+  }));
+});
+
+describe('correcting a note while the disk gets full', () => {
+  it('leaves everything as it was, and works once there is room again', () => withPersona(async (personaId) => {
+    const first = await known(personaId, 'The office opens at eight.');
+    await pinMemoryToCore(personaId, first.id);
+    const correct = () => correctMemory(personaId, first.id, {
+      content: 'The office opens at nine.', sourceRefs: [{ kind: 'user_statement', id: 'said', observedAt: Date.now() }],
+    });
+    const open = fs.open.bind(fs);
+    const isFull = jest.spyOn(fs, 'open').mockImplementation(async (file, flags, mode) => {
+      if (flags === 'wx' && String(file).includes(first.id)) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      return open(file, flags, mode);
+    });
+    await expect(correct()).rejects.toThrow('full');
+    isFull.mockRestore();
+    expect((await listNotesInUse(personaId)).map(({ content }) => content)).toEqual(['The office opens at eight.']);
+    expect(await alwaysInMind(personaId)).toEqual([first.id]);
+
+    const second = await correct();
+    expect((await listNotesInUse(personaId)).map(({ content }) => content)).toEqual(['The office opens at nine.']);
+    expect(await alwaysInMind(personaId)).toEqual([second.id]);
   }));
 });
 

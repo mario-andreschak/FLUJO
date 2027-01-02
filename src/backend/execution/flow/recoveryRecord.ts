@@ -1,7 +1,7 @@
 // How the recovery record of a run changes with what the run does. The run itself and the log of a run
 // that was cut off go through the same steps, so both end at the same record.
 import type { ExecutionEvent, RecoveryCheckpointRef, RecoveryRecord, RecoveryToolEffect, StepMemory } from '@/shared/types/execution/events';
-import type { SharedState } from './types';
+import { TOOL_CALL_ACTION, type SharedState } from './types';
 
 /** The calls that began and of which nobody has written down yet how they ended. */
 function startedTools(before: RecoveryToolEffect[] = [], { phase, tools = [], createdAt }: RecoveryCheckpointRef): RecoveryToolEffect[] | undefined {
@@ -30,6 +30,7 @@ export function withCheckpoint(recovery: RecoveryRecord, { remembers: _remembers
     currentCheckpoint: checkpoint,
     ...(checkpoint.safe ? { lastSafeCheckpoint: checkpoint } : {}),
     startedTools: startedTools(recovery.startedTools, checkpoint),
+    cutOffs: checkpoint.phase === 'node:after' && checkpoint.action !== TOOL_CALL_ACTION ? undefined : recovery.cutOffs,
     updatedAt: checkpoint.createdAt,
   };
 }

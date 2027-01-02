@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, isAlive, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, runStep, save, settle, startupProblem, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
@@ -316,6 +316,26 @@ test('a throwaway FLUJO launched from a shell inside FLUJO keeps to its own data
   assert.equal(servesFromDataDir('/tmp/flujo-drive-data-x/workspaces/default-workspace/mcp-servers', '/tmp/flujo-drive-data-x'), true);
   assert.equal(servesFromDataDir('/data/flujo/workspaces/default-workspace/mcp-servers', '/tmp/flujo-drive-data-x'), false);
   assert.equal(servesFromDataDir('/tmp/flujo-drive-data-x', '/tmp/flujo-drive-data-x'), false);
+});
+
+test('a throwaway FLUJO neither reads the start values of its checkout nor writes them there', (t) => {
+  const root = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'flujo-drive-values-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [checkout, dataDir] = ['checkout', 'data'].map((name) => path.join(root, name));
+  for (const folder of [checkout, dataDir]) mkdirSync(folder);
+  writeFileSync(path.join(checkout, '.env.local'), 'FLUJO_OF_THE_PERSON=private\n');
+  for (const own of ['', 'FLUJO_OF_ITS_OWN=yes\n']) {
+    writeFileSync(path.join(dataDir, '.env.local'), own);
+    const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      const { loadLaunchEnvironment } = await import(${JSON.stringify(pathToFileURL(path.join(ROOT, 'scripts', 'launch-next.mjs')).href)});
+      const { default: nextEnv } = await import('@next/env');
+      loadLaunchEnvironment(${JSON.stringify(checkout)});
+      nextEnv.loadEnvConfig(${JSON.stringify(checkout)}, false);
+      const { FLUJO_OF_THE_PERSON = '', FLUJO_OF_ITS_OWN = '', FLUJO_RUNTIME_ENV_DIR } = process.env;
+      process.stdout.write(JSON.stringify([FLUJO_OF_THE_PERSON, FLUJO_OF_ITS_OWN, FLUJO_RUNTIME_ENV_DIR]));
+    `], { cwd: ROOT, encoding: 'utf8', env: instanceEnv(process.env, { dataDir, port: 5000 }, () => {}) });
+    assert.deepEqual(JSON.parse(stdout || '[]'), ['', own && 'yes', dataDir], stderr);
+  }
 });
 
 test('a FLUJO that names the real place of its data folder is still the one that was started, also behind a link as on a Mac', (t) => {

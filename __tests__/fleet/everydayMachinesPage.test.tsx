@@ -49,7 +49,7 @@ let laptop: TestMachine;
 const machines = new Map<string, TestMachine>();
 const away = new Set<string>();
 /** What the machines were asked over the network. */
-let asked: string[] = [];
+let asked: { origin: string; about: string }[] = [];
 
 /** The network: each machine is found at its address, and what a machine asks of itself stays on it. */
 function connectMachines(): void {
@@ -61,7 +61,7 @@ function connectMachines(): void {
     }
     const machine = machines.get(address.origin);
     if (machine) {
-      asked.push(`${address.href} ${String(init?.body)}`);
+      asked.push({ origin: address.origin, about: `${address.pathname} ${String(init?.body)}` });
       if (away.has(address.origin)) connectionRefused(address.origin);
       return dispatchToMachine(machine, WORKSPACE, requestOf(address.href, init));
     }
@@ -226,8 +226,8 @@ it('uses an AI, an agent and an app of another machine here, and asks no other m
     await press(`Use ${name} here`);
     await words(`Used here as “${here}”`);
   }
-  expect(asked.some(call => call.startsWith(THERE) && call.includes('/api/fleet/offers'))).toBe(true);
-  expect(asked.filter(call => call.includes('/api/fleet/offers') && !call.startsWith(THERE))).toEqual([]);
+  const askedForOffers = asked.filter(({ about }) => about.includes('/api/fleet/offers')).map(({ origin }) => origin);
+  expect([...new Set(askedForOffers)]).toEqual([THERE]);
 
   await press('Stop using Writer');
   await roleOf('button', 'Use Writer here');

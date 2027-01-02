@@ -62,7 +62,7 @@ import {
 import { asksForChatName } from './first-journey/stub-model.mjs';
 import { createSmokeOperator } from './smoke-bundled-operator.mjs';
 import { readTraceLines } from './turn-trace-lines.mjs';
-import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
+import { ownStartValues, UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 import { removeFolder } from '../bin/remove-folder.mjs';
 
 // ---------------------------------------------------------------- arguments
@@ -369,7 +369,7 @@ async function startServer() {
   // The launcher only runs as the main module under its real (unlinked) path.
   child = spawn(process.execPath, [path.join(application, 'scripts', 'launch-next.mjs'), 'start', '-p', String(port), '-H', '127.0.0.1'], {
     cwd: runtimeApp, detached: process.platform !== 'win32', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...safeEnvironment(), ...(ownerAuth ? operator.env : {}), FLUJO_DATA_DIR: data, FLUJO_RUNTIME_ENV_DIR: data, FLUJO_APP_ROOT: runtimeApp,
+    env: { ...safeEnvironment(), ...(ownerAuth ? operator.env : {}), ...ownStartValues(data), FLUJO_APP_ROOT: runtimeApp,
       FLUJO_BASE_URL: base, FLUJO_PORT: String(port), FLUJO_EXPOSURE_MODE: 'localhost',
       FLUJO_TELEMETRY_URL: `${base}/disabled-telemetry`, FLUJO_CODEX_AUTO_UPDATE: '0',
       FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1', FLUJO_MCP_APP_SANDBOX_PORT: String(await freePort()),

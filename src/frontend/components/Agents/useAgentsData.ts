@@ -83,6 +83,6 @@ export function useAgentsWithMemory() {
     news => { setFound(news); setFailure(undefined); },
     setFailure,
   );
-  useUpToDate(['personas'], readNow, { apartMs: READS_APART_MS });
+  useUpToDate(['personas', 'chats'], readNow, { apartMs: READS_APART_MS });
   return { found, failure, readAgain: readNow };
 }

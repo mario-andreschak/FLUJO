@@ -46,7 +46,7 @@ export function tasksThatNeedYou(detail: PersonaDetail): PersonaTaskSummary[] {
 /** Nothing for an agent that is free: only what differs from that is said. */
 export function agentStatus(detail: PersonaDetail): AgentStatus | null {
   switch (detail.persona.lifecycleState) {
-    case 'busy': return { state: 'working', key: 'agentPage.state.working' };
+    case 'busy': return OUTCOME_STATUS[detail.presentation.current?.outcome === 'waiting' ? 'waiting' : 'working'];
     case 'waiting': return { state: 'needs-you', key: 'agentPage.state.needsYou' };
     case 'error': return { state: 'failed', key: 'agentPage.state.failed' };
     case 'sleeping': return { state: 'paused', key: 'agentPage.state.paused' };

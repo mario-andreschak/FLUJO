@@ -60,7 +60,7 @@ export function useAgent(agentId: string, openedTask?: string): LoadedAgent {
     return isRead;
   }, [readPage]);
 
-  useUpToDate(['personas'], reload, { of: readPage, apartMs: READS_APART_MS });
+  useUpToDate(['personas', 'chats'], reload, { of: readPage, apartMs: READS_APART_MS });
 
   const change = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
     setSaves((current) => ({ ...current, open: current.open + 1 }));

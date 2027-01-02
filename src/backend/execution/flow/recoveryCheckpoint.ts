@@ -126,6 +126,7 @@ export function initializeRecovery(state: SharedState, runId: string): RecoveryR
     existing.retryAfterAt = undefined;
     existing.manualActionRequired = false;
     existing.sideEffectWarning = undefined;
+    if (existing.cutOffs) existing.cutOffs.isHeld = undefined;
     state.recovery = existing;
     return existing;
   }
@@ -371,12 +372,15 @@ export function markDanglingToolEffectsUnknown(
   const now = Date.now();
   recovery.currentCheckpoint = unknownEffects(state, recovery);
   const hasOwnReason = classification === 'interrupted' && state.status === 'error' && state.lastError !== undefined;
+  const hasEnded = recovery.classification === 'interrupted' && recovery.failure !== undefined;
   if (!hasOwnReason) recovery.classification = classification;
-  recovery.failure = {
-    category: 'tool_failure',
-    message: 'A dangling tool call was repaired after interruption; its external effect is unknown.',
-    retryable: false,
-  };
+  if (!hasEnded) {
+    recovery.failure = {
+      category: 'tool_failure',
+      message: 'A dangling tool call was repaired after interruption; its external effect is unknown.',
+      retryable: false,
+    };
+  }
   recovery.manualActionRequired = true;
   recovery.sideEffectWarning = UNKNOWN_TOOL_EFFECT_WARNING;
   recovery.updatedAt = now;

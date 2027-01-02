@@ -1,6 +1,13 @@
+import { url as debuggerAddress } from 'node:inspector';
 import { notSavedTexts as texts } from '@/shared/notSavedTexts';
 import type { WaitingSave } from '@/shared/types/waitingSave';
 import { allWaitingSaves, onSaveTried, tryWaitingSavesNow } from '@/utils/durableSave';
+
+declare global {
+  var __flujo_alive_timer: NodeJS.Timeout | undefined;
+}
+
+const ALIVE_MS = 10_000;
 
 const different = <T>(values: T[]) => [...new Set(values)];
 
@@ -36,6 +43,17 @@ export async function startWithComputer(wanted?: boolean): Promise<boolean | nul
     process.on('message', hear);
     process.send?.({ type: 'flujo:startWithComputer', wanted }, undefined, undefined, () => undefined);
   });
+}
+
+/**
+ * From now on the launcher hears that this FLUJO still gets to its work, and starts it again when it stands still
+ * (bin/server-watch.mjs). A debugger may halt it for as long as it likes.
+ */
+export function sayAlive(): void {
+  const say = () => process.send?.({ type: 'flujo:alive', mayStandStill: debuggerAddress() !== undefined }, undefined, undefined, () => undefined);
+  if (globalThis.__flujo_alive_timer || !hasLauncher()) return;
+  globalThis.__flujo_alive_timer = setInterval(say, ALIVE_MS).unref();
+  say();
 }
 
 /**

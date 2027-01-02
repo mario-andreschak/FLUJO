@@ -16,7 +16,7 @@ import { checkHealth } from './healthcheck.mjs';
 import { readSavedChat } from './saved-chat.mjs';
 import { createPrivateSmokeProfile } from './smoke-cloud-worker-profile.mjs';
 import { createSmokeOperator, approveSmokeServer } from './smoke-bundled-operator.mjs';
-import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
+import { ownStartValues, UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 import { removeFolder } from '../bin/remove-folder.mjs';
 
 const application = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -119,7 +119,7 @@ async function startWorker(port, archivePath, archiveHash, phase = 'ready') {
     cwd: application, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...safeEnvironment(), ...operator.env, FLUJO_WORKER_MODE: '1', FLUJO_WORKER_SNAPSHOT: archivePath,
       FLUJO_WORKER_SNAPSHOT_SHA256: archiveHash, FLUJO_WORKER_SNAPSHOT_KEY: key.toString('base64'),
-      FLUJO_SNAPSHOT_CONTROL_TOKEN: controlToken, FLUJO_DATA_DIR: path.join(root, 'data'),
+      FLUJO_SNAPSHOT_CONTROL_TOKEN: controlToken, ...ownStartValues(path.join(root, 'data')),
       FLUJO_APP_ROOT: application,
       FLUJO_PORT: String(port), FLUJO_BASE_URL: `http://127.0.0.1:${port}`,
       FLUJO_MCP_APP_SANDBOX_PORT: String(sandboxPort), FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1',

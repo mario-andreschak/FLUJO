@@ -14,6 +14,7 @@ import {
 } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import NewEachTime from './NewEachTime';
 import { offerToastPlace } from './toastPlace';
 
 export interface SheetProps {
@@ -76,7 +77,7 @@ export default function Sheet({ open, title, side, action, isFilled = false, isW
         sx={{ '& .MuiDrawer-paper': { width: 'min(340px, calc(100% - 44px))' } }}
       >
         <Box component="h2" id={titleId} sx={visuallyHidden}>{title}</Box>
-        {children}
+        <NewEachTime open={open}>{children}</NewEachTime>
         {toastPlace}
       </Drawer>
     );
@@ -102,7 +103,7 @@ export default function Sheet({ open, title, side, action, isFilled = false, isW
         </IconButton>
       </Stack>
       <Box sx={{ minHeight: 0, flex: 1, overflow: 'auto', p: isFilled ? 0 : 2 }}>
-        {children}
+        <NewEachTime open={open}>{children}</NewEachTime>
       </Box>
       {toastPlace}
     </Dialog>

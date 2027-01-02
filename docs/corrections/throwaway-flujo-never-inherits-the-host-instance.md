@@ -11,6 +11,13 @@ for the throwaway, because a check may send it a key next. A new variable
 through which FLUJO tells its children where its data lives belongs in
 `HOST_INSTANCE_VARIABLES`.
 
+The values FLUJO starts with lie in the throwaway's data folder as well. It took them
+from the `.env.local` of the checkout, with the keys a person keeps there, and a
+choice a check made in Settings was written back into that file. Every script that
+starts `launch-next.mjs` adds `...ownStartValues(<its data folder>)` from
+`scripts/uncounted-instance.mjs`, which `instanceEnv` does by itself;
+`FLUJO_RUNTIME_ENV_DIR` alone does nothing, because the launcher sets it again.
+
 The same holds for the person: `instanceEnv` gives the throwaway a home folder in
 its data folder and drops every variable of Claude Code, Codex and their services,
 because it found the ChatGPT and Claude sign-ins of the computer and a check could
@@ -18,3 +25,4 @@ have used somebody's plan. `--my-sign-ins` is for a person who wants that.
 
 Enforced by:
 - `scripts/flujo-drive.test.mjs`
+- `scripts/uncounted-instance.test.mjs`

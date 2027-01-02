@@ -1600,10 +1600,7 @@ const rows: EverydayRow[] = [
         fireEvent.click(pauseGoalBtn);
       });
       flujo.ai.finishAll();
-      await wait(
-        async () => (await personasService.page(persona.id, '')).workItems.find(w => w.title === 'Audit weekly backups')?.goal?.state === 'paused',
-        'Goal paused on server',
-      );
+      await wait(() => screen.queryByRole('button', { name: 'Go on' }) !== null, 'the page to say that the goal is paused');
 
       const goalMoreBtn = screen.getByRole('button', { name: 'More for Audit weekly backups' });
       await act(async () => {
@@ -1614,16 +1611,13 @@ const rows: EverydayRow[] = [
         fireEvent.click(stopGoalItem);
       });
       const undoStopBtn = await untilFound(() => screen.queryByRole('button', { name: 'Undo' }), 'Undo toast after stopping goal');
-      flujo.ai.thinks = false;
       await act(async () => {
         fireEvent.click(undoStopBtn);
       });
       await wait(
-        async () => (await personasService.page(persona.id, '')).workItems.find(w => w.title === 'Audit weekly backups')?.goal?.state === 'active',
-        'Undo after Stop this goal resumed the goal',
+        async () => (await personasService.page(persona.id, '')).workItems.find(w => w.title === 'Audit weekly backups')?.goal?.state === 'paused',
+        'the stopped goal to be paused again, as it was',
       );
-      const goalId = (await personasService.page(persona.id, '')).workItems.find(w => w.title === 'Audit weekly backups')!.id;
-      await personasService.controlWorkItem(persona.id, goalId, 'pause');
       await personasAtRest();
 
       const task1 = await personasService.createWorkItem(persona.id, {
