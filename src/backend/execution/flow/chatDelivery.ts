@@ -114,7 +114,8 @@ function nextMessage(state: SharedState, outbox: Outbox): WaitingMessage | undef
   if (isAnsweredByPersona(state) && !memoryAgentOf(state)) return undefined;
   const waitingSince = isWaitingChat(state) ? savedWaitOf(state).waitingSince ?? 0 : undefined;
   const stopped = isStopped(state, outbox);
-  const failed = state.status === 'error' && state.recovery?.classification !== 'interrupted';
+  const failed = state.status === 'error'
+    && (state.recovery?.classification !== 'interrupted' || state.recovery.failure?.category === 'interrupted_again_and_again');
   const mayGoOn = ({ from, acceptedAt }: WaitingMessage) => from
     ? waitingSince === undefined && !stopped && !(failed && from.kind === 'completion')
     : waitingSince === undefined || acceptedAt >= waitingSince;

@@ -52,6 +52,21 @@ describe('what a machine can be told', () => {
     expect(within(laptop).getByRole('link', { name: t('machines.updateHow') })).toHaveAttribute('href', expect.stringContaining('new-versions.md'));
   });
 
+  it('has all settings in one window: its name, what it may do here, its size, and what is only known about it', async () => {
+    const docker = await showMachine(IDS.docker);
+    fireEvent.click(within(docker).getByRole('button', { name: t('ui.list.allSettings') }));
+    const shown = within(await screen.findByRole('dialog', { name: 'Docker sandbox' }));
+    const name = shown.getByRole('textbox', { name: 'Its name' });
+    fireEvent.change(name, { target: { value: 'x'.repeat(65) } });
+    expect(shown.getByText('This name is too long. Use at most 64 characters.')).toBeInTheDocument();
+    fireEvent.change(name, { target: { value: 'Sandbox two' } });
+    fireEvent.click(shown.getAllByRole('button', { name: t('fleet.common.save') })[0]);
+    await waitFor(() => expect(writes(FLEET_API.link(IDS.docker))).toEqual([expect.objectContaining({ method: 'PATCH', body: { name: 'Sandbox two' } })]));
+    expect(shown.getByText('managed.providerMachineId')).toBeInTheDocument();
+    expect(shown.queryByText('managed.idleMinutes')).toBeNull();
+    expect(shown.getAllByRole('switch').length).toBeGreaterThanOrEqual(8);
+  });
+
   it('says nothing about an update of a machine that has the newest version', async () => {
     const laptop = await showMachine(IDS.laptop, {}, { flujoVersion: '3.51.0', newerVersion: undefined });
     expect(within(laptop).queryByText(/is updated on/)).toBeNull();

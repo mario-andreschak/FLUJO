@@ -8,6 +8,8 @@ import { stubMatchMedia } from './scrollStub';
 import { waitUntil } from './waitFor';
 
 jest.mock('next/link', () => jest.requireActual('../frontend/components/AgentWithMemory/addressBar').linkModule);
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 /** `realChatServer` has started FLUJO already, without its handlers for the end of the process. */
 jest.mock('@/app/api/init/route', () => ({ GET: async () => Response.json({ success: true }) }));
 
@@ -15,7 +17,12 @@ const PAGES: Record<string, () => { default: React.ComponentType }> = {
   '/dashboard': () => require('@/app/dashboard/page'),
   '/docs': () => require('@/app/docs/page'),
   '/docs/api': () => require('@/app/docs/api/page'),
+  '/fleet': () => require('@/app/fleet/page'),
+  '/mcp': () => require('@/app/mcp/page'),
+  '/models': () => require('@/app/models/page'),
+  '/owner/login': () => require('@/app/owner/login/page'),
   '/phone': () => require('@/app/phone/page'),
+  '/settings': () => require('@/frontend/components/Settings'),
   '/statistics': () => require('@/app/statistics/page'),
   '/statistics/all': () => require('@/app/statistics/all/page'),
 };
@@ -40,6 +47,7 @@ export function openBrowser(): void {
 export async function openApp(address: string): Promise<void> {
   cleanup();
   window.history.replaceState(null, '', address);
+  (require('@/frontend/utils/workspaceSelection') as typeof import('@/frontend/utils/workspaceSelection')).__resetWorkspaceSelectionForTests();
   const { default: AppWrapper } = require('@/frontend/components/AppWrapper') as typeof import('@/frontend/components/AppWrapper');
   await act(async () => { render(<AppWrapper><PageOfAddress /></AppWrapper>); });
 }
@@ -66,8 +74,8 @@ export async function typeAndEnter(name: string, text: string): Promise<void> {
 /** Node's `fetch` forgets who signed in; a browser sends it along. Ends with the function it returns. */
 export function keepSignIns(): () => void {
   const known = new Map<string, string>();
-  const ask = globalThis.fetch;
-  const browser = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, options = {}) => {
+  const { fetch: ask, EventSource: Stream } = globalThis;
+  const askSignedIn: typeof fetch = async (input, options = {}) => {
     const headers = new Headers(options.headers);
     if (known.size) headers.set('Cookie', [...known].map(one => one.join('=')).join('; '));
     const answer = await ask(input, { ...options, headers });
@@ -76,6 +84,13 @@ export function keepSignIns(): () => void {
       known.set(name, value);
     }
     return answer;
-  });
-  return () => browser.mockRestore();
+  };
+  const browser = jest.spyOn(globalThis, 'fetch').mockImplementation(askSignedIn);
+  globalThis.EventSource = class extends Stream {
+    constructor(url: string | URL) { super(url, { fetch: askSignedIn } as EventSourceInit); }
+  };
+  return () => {
+    browser.mockRestore();
+    globalThis.EventSource = Stream;
+  };
 }

@@ -148,6 +148,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/human-tasks/{requestId}` | GET, POST | [source](../../src/app/api/human-tasks/[requestId]/route.ts) | |
 | `/api/init` | GET | [source](../../src/app/api/init/route.ts) | |
 | `/api/keep-awake` | GET, PUT | [source](../../src/app/api/keep-awake/route.ts) | |
+| `/api/list-order` | GET, PUT | [source](../../src/app/api/list-order/route.ts) | |
 | `/api/local-models/capability` | GET | [source](../../src/app/api/local-models/capability/route.ts) | |
 | `/api/local-models/connect` | POST | [source](../../src/app/api/local-models/connect/route.ts) | |
 | `/api/local-models/pull` | DELETE, POST | [source](../../src/app/api/local-models/pull/route.ts) | |

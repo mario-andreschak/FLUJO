@@ -163,6 +163,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/init': 'workspace',
   '/api/start-with-computer': 'admin', // whether FLUJO starts together with the computer it runs on
   '/api/keep-awake': 'admin', // whether the computer FLUJO runs on may fall asleep while agents work
+  '/api/list-order': 'workspace', // in which order people put the agents, automations, apps and machines
   '/api/local-models/capability': 'workspace',
   '/api/local-models/connect': 'host', // adds a second name for a model on the server
   '/api/local-models/pull': 'host', // downloads a model onto the server

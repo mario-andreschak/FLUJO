@@ -199,6 +199,10 @@ export function versionsOfMessage(versions: readonly ChatVersion[], messageId: s
   return all.length > 1 ? all.reverse() : [];
 }
 
+/** It waits for an answer of a person, whether its run is still there or not. */
+export const asksPerson = ({ waitingFor, status }: Pick<ConversationListItem, 'waitingFor' | 'status'>): boolean =>
+  status === 'awaiting_tool_approval' || (waitingFor !== undefined && waitingFor !== 'note' && waitingFor !== 'program');
+
 export function chatStateOf(row: ConversationListItem): ChatState {
   if (row.deletedAt !== undefined) return 'done';
   if (row.waitingFor === 'program') return 'paused';
@@ -207,7 +211,7 @@ export function chatStateOf(row: ConversationListItem): ChatState {
     || row.recovery?.classification === 'permanent_failure'
     || row.recovery?.manualActionRequired === true
   )) return 'failed';
-  if ((row.waitingFor !== undefined && row.waitingFor !== 'note') || row.status === 'awaiting_tool_approval') return 'needs-you';
+  if (asksPerson(row)) return 'needs-you';
   if (row.resumesAt !== undefined || row.status === 'paused_debug' || row.recovery?.classification === 'paused') {
     return 'paused';
   }

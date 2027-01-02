@@ -32,6 +32,7 @@ import {
   childStillWaits, clearDelegatedWaits, humanWaitOfChild, markLaneWaiting, subflowChildIsSaved, subflowPlanMayWait, waitingText,
 } from '../subflowHumanWait';
 import { runRefusal } from '../runRefusal';
+import { describeRunError } from '../runFlowResult';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
@@ -1963,7 +1964,8 @@ export async function runSubflowLanes(
           }
           if (!child || child.status === 'error' || child.isCancelled) {
             // Stopped or failed while it waited: never start it again from here.
-            const error = child?.isCancelled ? 'The sub-flow was stopped while it waited for a person.' : 'The sub-flow ended with an error while it waited for a person.';
+            const error = child?.isCancelled ? 'The sub-flow was stopped while it waited for a person.'
+              : child ? describeRunError(child).errorMessage : 'The sub-flow ended with an error while it waited for a person.';
             Object.assign(durableLane, { status: child?.isCancelled ? 'cancelled' : 'error', humanTasks: undefined, error, updatedAt: Date.now() });
             results[i] = {
               subflowId: lane.subflowId, subflowName: lane.subflowName, laneTitle: lane.laneTitle, success: false,
@@ -2025,7 +2027,7 @@ export async function runSubflowLanes(
           results[i] = {
             subflowId: lane.subflowId, subflowName: lane.subflowName, laneTitle: lane.laneTitle, conversationId: laneConversationId,
             ...(child?.status === 'error'
-              ? { success: false, error: 'The sub-flow ended while it waited for a person.' } : { success: true, outputText, outputMedia, outputLimitReached }),
+              ? { success: false, error: describeRunError(child).errorMessage } : { success: true, outputText, outputMedia, outputLimitReached }),
           };
           return;
         }

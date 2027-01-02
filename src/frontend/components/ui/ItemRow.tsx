@@ -1,10 +1,13 @@
 "use client";
 
-import React from 'react';
+import React, { createContext, useContext } from 'react';
 import Link from 'next/link';
 import { Box, ListItemButton, Stack, Typography } from '@mui/material';
 import CutText from './CutText';
 import Tick from './Tick';
+
+/** Set by a list where several can be chosen: a click with Ctrl, Command or Shift chooses there instead of opening a new tab. */
+export const PickRow = createContext<((how: 'toggle' | 'range') => void) | undefined>(undefined);
 
 const NAME_WIDTH = 180;
 const GAP = 16;
@@ -41,6 +44,17 @@ interface ItemRowContent {
 export type ItemRowProps = ItemRowContent & { href?: string; onSelect?: () => void };
 
 export default function ItemRow({ primary, secondary, secondaryLines, leading, state, trailing, repair, roomy = false, selected = false, checked, onSelect, href }: ItemRowProps) {
+  const pick = useContext(PickRow);
+  const onClick = (event: React.MouseEvent) => {
+    const how = event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'toggle' : undefined;
+    if (how && pick) {
+      event.preventDefault();
+      pick(how);
+    } else if (!how || !href) {
+      event.preventDefault();
+      onSelect?.();
+    }
+  };
   const opens = Boolean(href || onSelect);
   const gap = roomy ? 1.5 : 1;
   const first = checked === undefined ? leading : <Tick isChosen={checked} isSmall={!roomy} sx={{ m: roomy ? 0.75 : 0.5 }} />;
@@ -82,11 +96,7 @@ export default function ItemRow({ primary, secondary, secondaryLines, leading, s
     >
       {opens ? (
         <ListItemButton
-          {...(href ? { component: Link, href, prefetch: onSelect ? false : undefined, onClick: onSelect && ((event: React.MouseEvent) => {
-            if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-            event.preventDefault();
-            onSelect();
-          }) } : { component: 'button', type: 'button', onClick: onSelect })}
+          {...(href ? { component: Link, href, prefetch: onSelect ? false : undefined, onClick: onSelect && onClick } : { component: 'button', type: 'button', onClick })}
           {...(checked === undefined ? { 'aria-current': selected ? 'true' : undefined } : { role: 'checkbox', 'aria-checked': checked })}
           sx={{ minWidth: 0, gap, ...(roomy ? { p: 1.5 } : {}), textAlign: 'left', '&, &:hover': { bgcolor: 'transparent' } }}
         >

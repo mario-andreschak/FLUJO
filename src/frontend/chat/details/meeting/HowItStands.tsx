@@ -53,7 +53,8 @@ export function HowItStands({ chatId, talk, meeting }: PartProps & { meeting: Me
   const notStopped = useChatStore(({ problems }) => problems.get(problemId('stop', chatId)));
   const { isBusy, problem, start } = useDoing();
   const costWords = useCostWords();
-  const { status, roundNumber, startedAt, completedAt, updatedAt, usage } = meeting;
+  const { status, startedAt, completedAt, updatedAt, usage } = meeting;
+  const rounds = meeting.activeRound?.talked ?? meeting.roundNumber;
   const state = isWorking ? 'working' : markOf[status];
   const used = costWords(usage);
   return (
@@ -61,9 +62,9 @@ export function HowItStands({ chatId, talk, meeting }: PartProps & { meeting: Me
       <p className={styles.state}>
         <Mark state={state} />
         <span>
-          {roundNumber === 0
+          {rounds === 0
             ? t(`chat.details.state.${state}`)
-            : isWorking ? t('chat.meeting.news.round', { round: formatNumber(roundNumber) }) : tp('chat.meeting.roundsDone', roundNumber)}
+            : isWorking ? t('chat.meeting.news.round', { round: formatNumber(rounds) }) : tp('chat.meeting.roundsDone', rounds)}
         </span>
         {startedAt !== undefined && <Took from={startedAt} to={isWorking ? undefined : completedAt ?? updatedAt} />}
       </p>

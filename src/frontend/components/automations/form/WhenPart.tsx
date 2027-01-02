@@ -1,7 +1,8 @@
 'use client';
 
 import { useRef } from 'react';
-import { FormControlLabel, Radio, RadioGroup, Stack, Typography } from '@mui/material';
+import { FormControlLabel, Radio, RadioGroup, Stack } from '@mui/material';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { Persona } from '@/shared/types/enduringAgent';
@@ -15,6 +16,7 @@ import FileStart from '../start/FileStart';
 import HowOften from '../start/HowOften';
 import WebsiteStart from '../start/WebsiteStart';
 import { newStart, START_TYPES } from './automationDraft';
+import { controlsOfStart } from './automationFields';
 
 interface WhenPartProps {
   trigger: TriggerConfig;
@@ -52,6 +54,7 @@ function StartSettings({ trigger: saved, onChange, flows, withMemory, automation
 export default function WhenPart(props: WhenPartProps) {
   const { t } = useI18n();
   const { trigger, onChange } = props;
+  useHasControl(...controlsOfStart(trigger.type));
   // Going back to a way to start brings back what was filled in there.
   const filledIn = useRef(new Map<TriggerType, TriggerConfig>());
   const choose = (type: TriggerType) => {
@@ -60,8 +63,7 @@ export default function WhenPart(props: WhenPartProps) {
   };
   return (
     <Stack spacing={1.5}>
-      <Typography id="automation-when" component="h3" variant="h2">{t('automations.form.when')}</Typography>
-      <RadioGroup aria-labelledby="automation-when" value={trigger.type} onChange={(_event, type) => choose(type as TriggerType)}>
+      <RadioGroup aria-label={t('automations.form.when')} value={trigger.type} onChange={(_event, type) => choose(type as TriggerType)}>
         {START_TYPES.map((type, index) => <FormControlLabel key={type} value={type} control={<Radio autoFocus={!props.isSaved && index === 0} />} label={t(`automations.form.when.${type}`)} />)}
       </RadioGroup>
       <StartSettings key={trigger.type} {...props} />

@@ -5,6 +5,8 @@ import { Box } from '@mui/material';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import QuietButton from './QuietButton';
+import Splitter from './Splitter';
+import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 
 /** For what only makes sense beside the details, such as the look of the open row. */
 export const SIDE_BY_SIDE = '@container (min-width: 640px)';
@@ -13,6 +15,9 @@ const BELOW_THE_TOP = 'calc(var(--page-top) + 12px)';
 /** Leaves 12 px above it and the margin at the end of a page, so its title is seen also when the page is scrolled to its end. */
 const WITHIN_THE_WINDOW = 'calc(var(--page-height) - 44px)';
 const SCROLLS_BY_ITSELF = { position: 'sticky', top: BELOW_THE_TOP, maxHeight: WITHIN_THE_WINDOW, overflowY: 'auto', mx: -1.5, px: 1.5 };
+
+const LIST_KEEPS = 240;
+const NARROWEST_DETAILS = 300;
 
 interface WayBack {
   button: React.ReactNode;
@@ -59,6 +64,11 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
   const wasOpen = useRef(detailsOpen);
   const seen = useRef<React.Key | null>(undefined);
   const scrollPlace = useRef(0);
+  const [kept, keep] = useUiPreference<number | null>(wideDetails ? 'flujo-ui:details:width-wide' : 'flujo-ui:details:width', null);
+  const [dragged, setDragged] = useState<number>();
+  const width = dragged ?? kept;
+  const usual = wideDetails ? 'minmax(0, 2fr)' : 'minmax(0, min(420px, 50%))';
+  const columns = `minmax(${LIST_KEEPS}px, 1fr) ${width ? `clamp(${NARROWEST_DETAILS}px, ${width}px, 100% - ${LIST_KEEPS}px)` : usual}`;
   const shown = React.isValidElement(details) ? details.key : null;
   const { t } = useI18n();
   const [heads, setHeads] = useState(0);
@@ -111,7 +121,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
         sx={{
           display: 'grid',
           minWidth: 0,
-          [SIDE_BY_SIDE]: detailsOpen || suggested ? { gridTemplateColumns: wideDetails ? 'minmax(240px, 1fr) minmax(0, 2fr)' : 'minmax(240px, 1fr) minmax(0, min(420px, 50%))' } : {},
+          [SIDE_BY_SIDE]: detailsOpen || suggested ? { gridTemplateColumns: columns } : {},
         }}
       >
         <Box
@@ -144,9 +154,13 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
               pl: 3,
               borderLeft: 1,
               borderColor: 'divider',
+              position: 'relative',
             },
           }}
         >
+          <Box sx={{ display: 'none', [SIDE_BY_SIDE]: { display: 'contents' } }}>
+            <Splitter narrowest={NARROWEST_DETAILS} keeps={LIST_KEEPS} onWidth={(next, isDone) => { setDragged(isDone ? undefined : next); if (isDone) keep(next ?? null); }} />
+          </Box>
           <WayBackContext value={{ button, take }}>
             {heads === 0 && button}
             <Box key={shown} sx={{ '& section > div:empty': { m: 0 }, [SIDE_BY_SIDE]: SCROLLS_BY_ITSELF }}>

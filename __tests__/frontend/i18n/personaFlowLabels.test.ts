@@ -40,8 +40,13 @@ it('preserves edited, shared, foreign and custom-source Flow copy', () => {
       { ...flow, personaOwnership: { personaId: 'someone-else', kind: 'core' as const } },
       { ...flow, personaOwnership: { personaId: 'alex', kind: 'custom' as const } },
     ]) expect(localizePersonaFlow(custom, persona, t)).toBe(custom);
-    expect(localizePersonaFlow(flow, { ...persona, name: 'Renamed Alex' }, t)).toBe(flow);
   }
+});
+
+it('names the generated parts after the agent, also once it has another name', () => {
+  const t = (key: Parameters<typeof translate>[1], values?: Parameters<typeof translate>[2]) => translate('en', key, values);
+  expect(defaults.map(flow => localizePersonaFlow(flow, { ...persona, name: 'Susan' }, t).name))
+    .toEqual(['Susan Main agent', 'Susan Primary', 'Susan Maintain memory']);
 });
 
 it('recognizes the factory’s sanitized generated name while retaining the Persona’s chosen name', () => {

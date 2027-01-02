@@ -2,7 +2,8 @@
 
 import { useId } from 'react';
 import { FormControlLabel, MenuItem, Radio, RadioGroup, Stack, Switch, Typography } from '@mui/material';
-import { Field, Fold } from '@/frontend/components/ui';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
+import { Field, Group } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { AgentToChoose } from '@/shared/utils/agentsToChoose';
@@ -37,12 +38,14 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
   const { t } = useI18n();
   const { condition, overlapStrategy, startRestriction, superExclusive, emergency, nonExclusiveBehavior, tell } = draft;
   const isAlone = startRestriction === 'exclusive';
+  const isUsual = nonExclusiveBehavior === 'queue';
+  useHasControl('aiGate', 'tell', 'overlapStrategy', 'startRestriction', 'superExclusive', 'emergency', (superExclusive || isUsual) && 'nonExclusiveBehavior');
   return (
-    <Stack spacing={0.5}>
-      <Fold title={t('automations.form.fold.condition')} defaultOpen={condition !== null}>
+    <Stack spacing={4}>
+      <Group title={t('automations.form.fold.condition')}>
         <Condition condition={condition} onChange={next => onChange({ condition: next })} flows={flows} />
-      </Fold>
-      <Fold title={t('automations.form.choice', { what: t('automations.tell.title'), chosen: t(`automations.tell.${tell}`) })} defaultOpen={tell !== 'always'}>
+      </Group>
+      <Group title={t('automations.tell.title')}>
         <RadioGroup
           aria-label={t('automations.tell.title')}
           value={tell}
@@ -51,8 +54,8 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
           {AUTOMATION_TELLS.map(item => <FormControlLabel key={item} value={item} control={<Radio />} label={t(`automations.tell.${item}`)} />)}
         </RadioGroup>
         <Typography variant="body2" color="textSecondary">{t('automations.tell.help')}</Typography>
-      </Fold>
-      <Fold title={t('automations.form.fold.overlap')} defaultOpen={overlapStrategy !== 'queue'}>
+      </Group>
+      <Group title={t('automations.form.fold.overlap')}>
         <RadioGroup
           aria-label={t('automations.form.fold.overlap')}
           value={overlapStrategy}
@@ -60,8 +63,8 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
         >
           {OVERLAPS.map(item => <FormControlLabel key={item} value={item} control={<Radio />} label={t(item === 'skip' && draft.trigger.type === 'file-watch' ? 'automations.form.overlap.skipFiles' : `automations.form.overlap.${item}`)} />)}
         </RadioGroup>
-      </Fold>
-      <Fold title={t('automations.form.fold.others')} defaultOpen={isAlone || superExclusive || emergency}>
+      </Group>
+      <Group title={t('automations.form.fold.others')}>
         <Stack spacing={1.5}>
           <Choice
             label={t('automations.form.alone')}
@@ -92,7 +95,7 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
             onChange={checked => onChange({ emergency: checked })}
           />
         </Stack>
-      </Fold>
+      </Group>
     </Stack>
   );
 }

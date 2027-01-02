@@ -123,7 +123,7 @@ An automation starts programs on the computer, or uses an app that reaches the w
 
 ## Turn sign-in off
 
-Open **Settings → People → People and signing in** and choose **Turn off sign-in for several people**. If other computers can open FLUJO, it closes for them and starts again so nobody is left outside without a sign-in.
+Open **Settings → People → People and signing in** and choose **Turn off sign-in for several people**. If other computers can open FLUJO, it closes for them and starts again so nobody is left outside without a sign-in. To turn it on again, use the same place: the name and password you type there count, also when that name was on the list before. Everybody else signs in as before.
 
 Nothing is deleted. People, teams, and workspace ownership remain for the next time sign-in is turned on.
 

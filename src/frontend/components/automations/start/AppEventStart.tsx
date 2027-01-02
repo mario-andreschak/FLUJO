@@ -2,6 +2,7 @@
 
 import { Autocomplete, FormControlLabel, MenuItem, Stack, Switch, Typography } from '@mui/material';
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
+import { useHasControl } from '@/frontend/components/shared/setup/controls';
 import { Field, Fold } from '@/frontend/components/ui';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -47,6 +48,7 @@ export default function AppEventStart({ config, onChange }: AppEventStartProps) 
 
   const event = offered?.events.find(({ name }) => name === config.eventName);
   const isLookOnly = useIsLookOnly();
+  useHasControl(!isMessages && event?.inputSchema ? 'trigger.arguments' : undefined);
   const ways = event ? mcpEventDeliveryModes(event.delivery) : [];
   const way = mcpEventDelivery(config);
   const isUnable = offered && (isMessages ? !offered.channel : !offered.supported);

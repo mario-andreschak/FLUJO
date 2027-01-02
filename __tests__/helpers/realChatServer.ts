@@ -10,7 +10,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import pauses from 'node:timers/promises';
 import workerThreads, { type Worker } from 'node:worker_threads';
-import { EventSource } from 'eventsource';
+import { EventSource, type EventSourceInit } from 'eventsource';
 import { createChatPageApi } from '@/frontend/chat/api';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
@@ -514,7 +514,7 @@ export class RealChatServer {
       return Life.ofThisWork()?.hear(ask) ?? ask();
     }) as typeof fetch;
     globalThis.EventSource = class extends EventSource {
-      constructor(url: string) { super(server.urlOf(url)); }
+      constructor(url: string, options?: EventSourceInit) { super(server.urlOf(url), options); }
     } as unknown as typeof globalThis.EventSource;
     Reflect.deleteProperty(globalThis, 'BroadcastChannel');
     await server.boot(async () => {

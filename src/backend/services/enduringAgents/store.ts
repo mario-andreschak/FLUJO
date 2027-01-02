@@ -70,6 +70,7 @@ import { DELETED_ROLES_COLLECTION, ENDURING_AGENT_COLLECTIONS } from './collecti
 import { lockOfPersona } from './filesOfPersona';
 import {
   type BasePersonaIndexEntry,
+  type PersonaActivityIndexEntry,
   deleteIndexedCollectionItem,
   getActivityIndex,
   getLeaseHistoryIndex,
@@ -676,7 +677,7 @@ export interface PersonaSummaryRecords {
   appGrants: string[];
   memoryItems: readonly BasePersonaIndexEntry[];
   workItems: readonly BasePersonaIndexEntry[];
-  activities: readonly BasePersonaIndexEntry[];
+  activities: readonly PersonaActivityIndexEntry[];
   mailboxItems: readonly BasePersonaIndexEntry[];
 }
 

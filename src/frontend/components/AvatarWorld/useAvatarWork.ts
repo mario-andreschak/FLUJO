@@ -133,7 +133,7 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
         if (['run:awaiting_approval', 'run:awaiting_elicitation', 'run:awaiting_question', 'run:paused'].includes(event.type)) { awaitingControl.current = true; setActivity(null); setPhase('waiting'); }
         if (event.type === 'error') { setPhase('error'); }
         if (event.type === 'run:done') awaitingControl.current = false;
-        if (event.type === 'run:done' || event.type === 'message') void refresh(id).catch(() => say('world.unavailable'));
+        if (event.type === 'run:start' || event.type === 'run:done' || event.type === 'message') void refresh(id).catch(() => say('world.unavailable'));
       }, onError() {
         if (mounted.current && streamGeneration.current === generation && idRef.current === id) void refresh(id).catch(() => say('world.unavailable'));
       }, onReset(control) {
@@ -236,14 +236,13 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
       await refresh(id);
       return true;
     } catch (err) {
+      const canonical = idRef.current ? await refresh(idRef.current).catch(() => undefined) : undefined;
+      // An accepted request can end before its answer: stopped, failed or still at work.
+      // Its conversation says which, and it is no unsent draft to run again.
+      if (canonical?.messages.some(message => message.id === userId)) return true;
       if (err instanceof TypeError) say('world.uncertain'); else setError(reasonOf(err));
-      if (idRef.current) {
-        const canonical = await refresh(idRef.current).catch(() => undefined);
-        // An accepted request can fail during work. Retain its canonical
-        // conversation; don't present it as an unsent draft to run again.
-        return canonical?.messages.some(message => message.id === userId) ?? false;
-      }
-      setBusy(false); setPhase('error'); return false;
+      if (!idRef.current) { setBusy(false); setPhase('error'); }
+      return false;
     }
     finally { sending.current = false; }
   };

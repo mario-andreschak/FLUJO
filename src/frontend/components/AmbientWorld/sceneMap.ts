@@ -40,7 +40,7 @@ export const RIVER_SCENES = {
     x: 50,
     y: 46,
     zoom: 1,
-    accent: flowNodeColors.dark.resource,
+    accent: riverColors.dark.resource,
     landmark: 'overlook',
   },
   models: {
@@ -48,7 +48,7 @@ export const RIVER_SCENES = {
     x: 14,
     y: 23,
     zoom: 1.14,
-    accent: flowNodeColors.dark.mcp,
+    accent: riverColors.dark.mcp,
     landmark: 'spring',
   },
   mcp: {
@@ -56,7 +56,7 @@ export const RIVER_SCENES = {
     x: 29,
     y: 47,
     zoom: 1.1,
-    accent: flowNodeColors.light.resource,
+    accent: riverColors.light.resource,
     landmark: 'harbor',
   },
   flows: {
@@ -64,7 +64,7 @@ export const RIVER_SCENES = {
     x: 43,
     y: 29,
     zoom: 1.16,
-    accent: flowNodeColors.dark.subflow,
+    accent: riverColors.dark.subflow,
     landmark: 'workshop',
   },
   chat: {
@@ -72,7 +72,7 @@ export const RIVER_SCENES = {
     x: 57,
     y: 53,
     zoom: 1.12,
-    accent: flowNodeColors.dark.process,
+    accent: riverColors.dark.process,
     landmark: 'cove',
   },
   automations: {
@@ -80,7 +80,7 @@ export const RIVER_SCENES = {
     x: 70,
     y: 31,
     zoom: 1.13,
-    accent: flowNodeColors.light.trigger,
+    accent: riverColors.light.trigger,
     landmark: 'lockworks',
   },
   statistics: {
@@ -88,7 +88,7 @@ export const RIVER_SCENES = {
     x: 72,
     y: 74,
     zoom: 1.15,
-    accent: flowNodeColors.dark.finish,
+    accent: riverColors.dark.finish,
     landmark: 'gauge',
   },
   docs: {
@@ -96,7 +96,7 @@ export const RIVER_SCENES = {
     x: 48,
     y: 78,
     zoom: 1.13,
-    accent: flowNodeColors.dark.signal,
+    accent: riverColors.dark.signal,
     landmark: 'archive',
   },
   settings: {
@@ -104,7 +104,7 @@ export const RIVER_SCENES = {
     x: 24,
     y: 70,
     zoom: 1.15,
-    accent: flowNodeColors.dark.start,
+    accent: riverColors.dark.start,
     landmark: 'control-house',
   },
 } as const satisfies Readonly<Record<RiverSceneId, RiverScene>>;
@@ -147,4 +147,4 @@ export function resolveRiverScene(pathname: string | null | undefined): RiverSce
 
   return match ? RIVER_SCENES[match.scene] : RIVER_SCENES.home;
 }
-import { flowNodeColors } from '@/frontend/utils/flowPaletteTokens';
+import { riverColors } from './riverColors';

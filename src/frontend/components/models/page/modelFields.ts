@@ -1,0 +1,48 @@
+import type { PlacesOf } from '@/frontend/components/shared/setup/savedFields';
+import type { Model } from '@/shared/types/model';
+
+/** What the AI can do, as its service says it. A person knows it better for an AI of their own. */
+export const ABILITY_FIELDS = ['supportsTools', 'visionInputCapability', 'inputModalities', 'outputModalities', 'supportedParameters', 'compactionThreshold', 'compactionThresholdPercent'] as const satisfies readonly (keyof Model)[];
+
+export const MODEL_FIELDS: PlacesOf<Model> = {
+  displayName: 'own',
+  thinkingLevel: 'own',
+  reasoningEffort: 'own',
+  standInId: 'own',
+  provider: 'own',
+  adapter: 'own',
+  name: 'own',
+  baseUrl: 'own',
+  azureApiVersion: 'own',
+  ApiKey: 'secret',
+  description: 'own',
+  temperature: 'own',
+  thinkingBudget: 'own',
+  serviceTier: 'own',
+  reasoningEffortOptions: 'own',
+  reasoningEffortWire: 'own',
+  guidance: 'own',
+  contextWindow: 'own',
+  maxTurns: 'own',
+  maxTokens: 'own',
+  promptTemplate: 'own',
+  fallbackPolicy: 'own',
+  supportsTools: { as: 'yesNo', label: 'setup.model.supportsTools' },
+  visionInputCapability: { as: 'choice', label: 'setup.model.pictures', options: { supported: 'setup.yes', unsupported: 'setup.no', unknown: 'setup.unsure' } },
+  inputModalities: { as: 'lines', label: 'setup.model.reads' },
+  outputModalities: { as: 'lines', label: 'setup.model.writes' },
+  supportedParameters: { as: 'lines', label: 'setup.model.parameters' },
+  compactionThreshold: { as: 'number', label: 'setup.model.shortenAt' },
+  compactionThresholdPercent: { as: 'number', label: 'setup.model.shortenPercent' },
+  reasoningSchema: { as: 'text', label: 'setup.model.thinkingPattern' },
+  functionCallingSchema: { as: 'text', label: 'setup.model.callPattern' },
+  folder: { as: 'words', label: 'setup.folder' },
+  favorite: { as: 'yesNo', label: 'setup.favorite' },
+  id: 'kept',
+  apiName: 'kept',
+  keyRefused: 'kept',
+  passedOnTo: 'kept',
+  fleet: 'kept',
+  a2a: 'kept',
+  ownerCredentialBinding: 'kept',
+};

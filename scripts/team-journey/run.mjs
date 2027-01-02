@@ -248,8 +248,6 @@ export const STAGES = [
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'fleet'), log);
       await settle(page, log);
-      await visible(page.getByRole('combobox', { name: 'Show' })).click({ timeout: WAIT });
-      await page.getByRole('option', { name: 'Only teams' }).click({ timeout: WAIT });
       await visible(page.getByRole('link').filter({ hasText: JOB.slice(0, 40) })).click({ timeout: WAIT });
       await visible(page.getByRole('group', { name: 'Accepted' })).getByText('round 2').nth(1).waitFor({ timeout: WAIT });
       await settle(page, log);

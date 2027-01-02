@@ -27,6 +27,11 @@ const click = (element: HTMLElement) => { fireEvent.click(element); };
 const openChoices = (element: HTMLElement) => { fireEvent.mouseDown(element); };
 const type = (element: HTMLElement, value: string) => { fireEvent.change(element, { target: { value } }); };
 const menuOf = (name: string) => { click(screen.getByRole('button', { name: `More for ${name}` })); };
+const arrange = (by: string) => {
+  click(screen.getByRole('button', { name: 'Sort and group' }));
+  click(screen.getByRole('radio', { name: by }));
+  fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sort and group' }), { key: 'Escape' });
+};
 const choose = (name: string) => click(screen.getByRole('menuitem', { name }));
 
 // jsdom knows no container widths, so it shows one pane at a time. A person at a computer sees both.
@@ -179,9 +184,8 @@ it('says that an AI without apps does not answer new chats, and does not offer i
 
 it('keeps the details beside the list open while a new name or place moves the row', async () => {
   const first = renderPage(three());
-  openChoices(await screen.findByRole('combobox', { name: 'Show' }));
-  expect(screen.getAllByRole('option')[0]).toHaveAccessibleName('All');
-  click(screen.getByRole('option', { name: 'By name' }));
+  await screen.findByRole('searchbox', { name: 'Search' });
+  arrange('Name');
   type(screen.getByRole('textbox', { name: 'Name' }), 'Zoe');
   expect(rowNames()).toEqual(['GPT', 'Qwen', 'Zoe']);
   expect(screen.getByRole('heading', { level: 2, name: 'Zoe' })).toBeInTheDocument();
@@ -263,8 +267,8 @@ it('moves an AI far up a long list in one step, and back with Undo', async () =>
   const { flujo } = renderPage(many, { address: '/models?edit=AI%20290' });
   await screen.findByRole('heading', { level: 2, name: 'AI 290' });
   menuOf('AI 290');
-  choose('Move to…');
-  const sheet = within(await screen.findByRole('dialog', { name: 'Move AI 290' }));
+  choose('Move to another place');
+  const sheet = within(await screen.findByRole('dialog', { name: 'Where should AI 290 go?' }));
   type(sheet.getByRole('searchbox', { name: 'Search' }), 'ai 12');
   expect(sheet.queryByRole('button', { name: 'AI 3' })).not.toBeInTheDocument();
   click(sheet.getByRole('button', { name: 'AI 12' }));
@@ -381,12 +385,11 @@ it('finds an AI by its name or its service and remembers what the list shows', a
   type(search, 'workshop');
   expect(rowNames()).toEqual(['Own']);
   type(search, '');
-  openChoices(screen.getByRole('combobox', { name: 'Show' }));
-  click(screen.getByRole('option', { name: 'By plan or key' }));
-  expect(screen.getByRole('heading', { name: 'Your OpenRouter key' })).toBeInTheDocument();
+  arrange('Connection');
+  expect(screen.getByRole('heading', { name: /^Your OpenRouter key/ })).toBeInTheDocument();
   first.unmount();
   renderPage(three());
-  expect(await screen.findByRole('heading', { name: 'Your OpenRouter key' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: /^Your OpenRouter key/ })).toBeInTheDocument();
 });
 
 it('opens with 2,000 AIs without making them all', async () => {

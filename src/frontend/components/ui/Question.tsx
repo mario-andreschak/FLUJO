@@ -9,6 +9,7 @@ import {
   Typography,
 } from '@mui/material';
 import MainButton from './MainButton';
+import NewEachTime from './NewEachTime';
 import QuietButton from './QuietButton';
 
 export interface QuestionProps {
@@ -56,18 +57,20 @@ export default function Question({
       sx={isOnTopOfAll ? { zIndex: ({ zIndex }) => zIndex.tooltip + 1 } : undefined}
       aria-describedby={description ? descriptionId : undefined}
     >
-      <DialogTitle>{title}</DialogTitle>
-      <DialogContent>
-        {description && <Typography component="div" id={descriptionId}>{description}</Typography>}
-        {children}
-      </DialogContent>
-      <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }} disableSpacing>
-        <QuietButton autoFocus={!children} onClick={onClose}>
-          {safeLabel}
-        </QuietButton>
-        {other && <QuietButton onClick={other.onClick}>{other.label}</QuietButton>}
-        <MainButton onClick={onAction} disabled={isActionOff} loading={isUnderWay}>{actionLabel}</MainButton>
-      </DialogActions>
+      <NewEachTime open={open}>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogContent>
+          {description && <Typography component="div" id={descriptionId}>{description}</Typography>}
+          {children}
+        </DialogContent>
+        <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }} disableSpacing>
+          <QuietButton autoFocus={!children} onClick={onClose}>
+            {safeLabel}
+          </QuietButton>
+          {other && <QuietButton onClick={other.onClick}>{other.label}</QuietButton>}
+          <MainButton onClick={onAction} disabled={isActionOff} loading={isUnderWay}>{actionLabel}</MainButton>
+        </DialogActions>
+      </NewEachTime>
     </Dialog>
   );
 }

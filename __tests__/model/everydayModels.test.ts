@@ -27,7 +27,7 @@ import {
   withSharedKey,
   withTypedKey,
 } from '@/frontend/components/models/page/connectionDraft';
-import { placedNextTo } from '@/frontend/components/models/page/modelOrder';
+import { changesOfMove } from '@/frontend/components/models/page/modelOrder';
 import { stateOf } from '@/frontend/components/models/page/modelState';
 import { ModelsStore } from '@/frontend/components/models/page/modelsStore';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -615,7 +615,7 @@ const rows: EverydayRow[] = [
         const store = new ModelsStore(modelService);
         await store.load();
         const modelsNow = [...store.getView().items];
-        const moveChanges = placedNextTo(modelsNow, secondChat.model!, firstChat.model!, 'above');
+        const [{ changes: moveChanges }] = changesOfMove(modelsNow, { ids: [secondChat.model!.id], near: { id: firstChat.model!.id, side: 'above' } });
         const firstAnswering = answersNewChats(modelsNow);
         store.change(secondChat.model!.id, moveChanges);
         if ((moveChanges.before === modelsNow[0]?.id || moveChanges.before === firstAnswering?.id)
@@ -970,7 +970,7 @@ const rows: EverydayRow[] = [
 
         const firstBatch = allBefore.find(m => m.id === batchIds[0])!;
         const lastBatch = allBefore.find(m => m.id === batchIds[19])!;
-        store.change(lastBatch.id, placedNextTo(allBefore, lastBatch, firstBatch, 'above'));
+        changesOfMove(allBefore, { ids: [lastBatch.id], near: { id: firstBatch.id, side: 'above' } }).forEach(({ id, changes }) => store.change(id, changes));
         await store.flush();
 
         const reordered = await modelService.readModels();

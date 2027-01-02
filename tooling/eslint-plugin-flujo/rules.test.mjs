@@ -858,6 +858,8 @@ tester.run('route-origin-through-helper', rules['route-origin-through-helper'], 
     { code: 'const card = await buildCard(new URL(request.url).origin);', errors: [{ messageId: 'listenerAddress' }] },
     { code: "const back = new URL('/callback', new URL(req.url).origin);", errors: [{ messageId: 'listenerAddress' }] },
     { code: 'const card = await buildCard(request.nextUrl.origin);', errors: [{ messageId: 'listenerAddress' }] },
+    { code: "const url = new URL('/packages', request.url);", errors: [{ messageId: 'listenerAddress' }] },
+    { code: "const url = new URL('/packages', request.nextUrl);", errors: [{ messageId: 'listenerAddress' }] },
   ],
 });
 

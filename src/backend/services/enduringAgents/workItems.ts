@@ -729,7 +729,7 @@ export async function controlPersonaWorkItem(
       if (ended && fence && !(current.goal.state === 'stopped' && action === 'stop')) {
         throw new PersonaDomainConflictError('A completed or stopped goal cannot be resumed.', 'goal-over');
       }
-      if ((ended && action === 'pause') || (current.goal.state === 'completed' && action === 'stop')) return;
+      if (current.goal.state === 'completed' && !again) return;
       const records = await listStoredPersonaWorkItems(personaId);
       const ownedTaskIds = new Set([workItemId, ...records.filter((item) => item.parentGoalId === workItemId).map((item) => item.id)]);
       const dispatches = (await listPersonaFlowDispatches(personaId, ({ state }) => state === 'open')).filter((record) => (

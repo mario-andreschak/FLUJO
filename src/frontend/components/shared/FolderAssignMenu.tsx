@@ -6,12 +6,13 @@ import {
   MenuItem,
   ListItemText,
   Divider,
+  type PopoverProps,
 } from '@mui/material';
-import { Field, Question } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import FolderName from './FolderName';
 
 export interface FolderAssignMenuProps {
-  anchorEl: HTMLElement | null;
+  anchorEl: PopoverProps['anchorEl'];
   open: boolean;
   /** The item's current folder, if any. */
   currentFolder?: string;
@@ -36,24 +37,11 @@ const FolderAssignMenu = ({
   onAssign,
 }: FolderAssignMenuProps) => {
   const { t } = useI18n();
-  const [newFolderOpen, setNewFolderOpen] = useState(false);
-  const [newFolderName, setNewFolderName] = useState('');
+  const [isNaming, setIsNaming] = useState(false);
 
   const handleAssign = (folder: string | undefined) => {
     onAssign(folder);
     onClose();
-  };
-
-  const openNewFolder = () => {
-    setNewFolderName('');
-    setNewFolderOpen(true);
-  };
-
-  const confirmNewFolder = () => {
-    const name = newFolderName.trim();
-    if (!name) return;
-    setNewFolderOpen(false);
-    handleAssign(name);
   };
 
   return (
@@ -72,7 +60,7 @@ const FolderAssignMenu = ({
           </MenuItem>
         ))}
         {folders.length > 0 && <Divider />}
-        <MenuItem onClick={openNewFolder}>
+        <MenuItem onClick={() => setIsNaming(true)}>
           <ListItemText primary={t('folderAssign.newAction')} />
         </MenuItem>
         {currentFolder && (
@@ -82,29 +70,7 @@ const FolderAssignMenu = ({
         )}
       </Menu>
 
-      <span onClick={(event) => event.stopPropagation()}>
-        <Question
-          open={newFolderOpen}
-          title={t('folderAssign.newTitle')}
-          actionLabel={t('common.create')}
-          safeLabel={t('common.cancel')}
-          isActionOff={!newFolderName.trim()}
-          onAction={confirmNewFolder}
-          onClose={() => setNewFolderOpen(false)}
-        >
-          <Field
-            autoFocus
-            label={t('folderAssign.name')}
-            value={newFolderName}
-            onChange={(event) => setNewFolderName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-              event.preventDefault();
-              confirmNewFolder();
-            }}
-          />
-        </Question>
-      </span>
+      {isNaming && <FolderName onName={handleAssign} onClose={() => setIsNaming(false)} />}
     </>
   );
 };

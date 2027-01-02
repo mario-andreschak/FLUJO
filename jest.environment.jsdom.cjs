@@ -31,4 +31,19 @@ require.cache[fromJsdom.resolve('nwsapi')].exports = (host) => {
   return engine;
 };
 
-module.exports = require('jest-environment-jsdom');
+const { TestEnvironment } = require('jest-environment-jsdom');
+
+/** jsdom has no answer about the screen. Here the person wants less motion, so a window is gone when it closes and does not fade away under the next step of a test. */
+module.exports = class PageEnvironment extends TestEnvironment {
+  constructor(...settings) {
+    super(...settings);
+    this.global.matchMedia = (media) => ({
+      media,
+      matches: media.includes('prefers-reduced-motion'),
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent: () => false,
+    });
+  }
+};

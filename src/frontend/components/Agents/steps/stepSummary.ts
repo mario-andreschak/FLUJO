@@ -6,6 +6,7 @@ import { humanStepIssues, type HumanStepProperties } from '@/utils/shared/humanS
 import type { AgentEditor } from './editor';
 import { isUnfinished, type FixedEntry } from './forms/fixedEntries';
 import { appsOf, helpersOf } from './stepEdits';
+import { hasItsHelpers } from './stepValues';
 import { aboutStep, hasOwnName, kindName, stepName, type Words } from './stepWords';
 
 type Known = Pick<AgentEditor, 'agent' | 'models' | 'apps' | 'agents' | 'justAdded'>;
@@ -40,7 +41,7 @@ export function stepProblem(step: FlowNode, { agent, models, apps, agents, justA
     if (missing) return t('agentEdit.apps.missingOne', { name: stepName(missing, t, apps) });
   }
   if (type === 'human' && humanStepIssues(properties as HumanStepProperties).length) return t('agentEdit.person.unfinished');
-  if (type === 'subflow' && agents && !agents.some(({ id }) => id === properties.subflowId)) return t('agentEdit.helper.choose');
+  if (type === 'subflow' && agents && !hasItsHelpers(step, agents)) return t('agentEdit.helper.choose');
   if (type === 'signal' && !properties.topic) return t('agentEdit.signal.name.needed');
   if (type === 'static' && Array.isArray(properties.entries) && (properties.entries as FixedEntry[]).some(isUnfinished)) return t('agentEdit.fixed.unfinished');
   return undefined;
