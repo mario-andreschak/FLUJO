@@ -5,6 +5,7 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import FullscreenRounded from '@mui/icons-material/FullscreenRounded';
 import { IconButton } from '@mui/material';
 import { useRouter } from 'next/navigation';
+import { AppFace } from '@/frontend/appViews/AppFace';
 import { arriveInCard, isOfMessage, openInTalk, viewOfResult } from '@/frontend/appViews/results';
 import { lookForTile, wantDashboard } from '@/frontend/appViews/dashboard';
 import { putBeside, showOnSide } from '@/frontend/appViews/sides';
@@ -13,7 +14,7 @@ import { useAppViews } from '@/frontend/appViews/useAppViews';
 import { useViewName } from '@/frontend/appViews/useViewName';
 import { changeView, closeView } from '@/frontend/appViews/views';
 import { showWindow } from '@/frontend/appViews/windowPlace';
-import { CutText, Face, QuietButton } from '@/frontend/components/ui';
+import { CutText, QuietButton } from '@/frontend/components/ui';
 import { DASHBOARD } from '@/frontend/components/ui/places';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -87,7 +88,7 @@ export function AppCard({ chatId, message, step, isNew }: {
   }
   return (
     <div className={`${styles.app} ${styles.appLine}`} role="group" aria-label={name}>
-      <Face name={name} isThing size={22} />
+      <AppFace app={asked.serverName} size={22} />
       <CutText className={styles.appName}>{name}</CutText>
       {view ? (
         <>

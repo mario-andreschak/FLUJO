@@ -5,10 +5,11 @@ import FullscreenExitRounded from '@mui/icons-material/FullscreenExitRounded';
 import { IconButton, LinearProgress, Tooltip } from '@mui/material';
 import { useFixedOriginOffset } from './pulling';
 import Spinner from '@/frontend/components/shared/Spinner';
-import { CutText, Face, QuietButton, Reason } from '@/frontend/components/ui';
+import { CutText, QuietButton, Reason } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsAlone } from '@/frontend/hooks/useIsAlone';
 import { useCoversPage } from '@/frontend/hooks/useOnTop';
+import { AppFace } from './AppFace';
 import { askAgain } from './asking';
 import { PhoneBar } from './PhoneViews';
 import { foldOnPhone } from './sides';
@@ -99,7 +100,7 @@ export function StandingView({
       {(hasHead && !onPhone || isLarge) && (
         <header className={styles.head} onPointerDown={isLarge ? undefined : onPullHead} data-pulled={onPullHead !== undefined && !isLarge || undefined}>
           {!isLarge && grip}
-          <Tooltip title={t('chat.app.sandboxHelp')}><span><Face name={appNameOf(view)} isThing size={22} /></span></Tooltip>
+          <Tooltip title={t('chat.app.sandboxHelp')}><span><AppFace app={view.serverName} size={22} /></span></Tooltip>
           <CutText className={styles.name}>{name}</CutText>
           {isLarge
             ? <IconButton size="small" aria-label={t('views.small')} onClick={makeSmall}><FullscreenExitRounded fontSize="small" /></IconButton>

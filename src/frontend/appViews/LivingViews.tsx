@@ -15,6 +15,7 @@ import { boxes, goesOnWhenMoved, openWaitingRoom } from './boxes';
 import { askWhoHears, say } from './giving';
 import { keepOverReload } from './keep';
 import { KeptDashboard } from './KeptDashboard';
+import { KnownApps } from './KnownApps';
 import { isToBeShownAgain, ShownAgain } from './ShownAgain';
 import { foldOnPhone, isSide, putBeside, putInTalk, settleByItself } from './sides';
 import { useAppViews } from './useAppViews';
@@ -136,6 +137,7 @@ export default function LivingViews() {
       })}
       <Windows />
       {wantsDashboard && <KeptDashboard />}
+      {(wantsDashboard || living.length > 0) && <KnownApps />}
       {giving && given && <GiveView key={giving.id} view={given} giving={giving} />}
       {choosing && <ChooseView goal={choosing} />}
       {filling && <FillFields filling={filling} />}

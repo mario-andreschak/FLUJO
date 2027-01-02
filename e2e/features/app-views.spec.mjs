@@ -449,6 +449,11 @@ for (const colorScheme of ['light', 'dark']) {
       await go();
       await expect(page.getByRole('heading', { name: 'Keep views of your apps here' })).toBeVisible();
       await shot(page, `dashboard-empty-${colorScheme}-${width}`);
+      if (width === 1920) {
+        const places = await page.getByRole('heading', { level: 3 }).evaluateAll(apps => apps.map(app => app.getBoundingClientRect().top));
+        expect(places.length, 'the apps stand side by side').toBeGreaterThan(3);
+        expect(new Set(places).size).toBe(1);
+      }
       expect(await fits(page), `empty, ${width}`).toEqual({ sideways: 0, scrollers: 0 });
     }
     const view = (name, tool, more) => ({

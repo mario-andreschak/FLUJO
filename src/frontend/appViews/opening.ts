@@ -54,7 +54,7 @@ export function openEmpty({ serverName, uri, name }: OfferedView, goal: Goal): v
 }
 
 /** A tool of an open view begins. What it can be told stands there with what was said the last time. */
-export function startTool({ id, serverName, name, ask: last }: AppView, tool: MCPToolResponse): void {
+export function startTool({ id, serverName, uri, name, ask: last }: AppView, tool: MCPToolResponse): void {
   if (!hasFields(tool)) return void ask(id, tool);
-  appViews.setState({ filling: { view: { serverName, name: name ?? serverName }, id, tool, args: last?.toolName === tool.name ? last.args : undefined } });
+  appViews.setState({ filling: { view: { serverName, uri, name }, id, tool, args: last?.toolName === tool.name ? last.args : undefined } });
 }
