@@ -57,6 +57,7 @@ describe('a place in a talk', () => {
     await done(page.store.goBack('a', (await done(page.store.previewGoBack('a', 'm-2', true)))!, 'chat-only'));
     page.network.held = [];
     void page.store.undo([...page.state().undos.keys()][0]);
+    await settle();
     const next = work(page);
     await settle();
     page.network.release(held => [...held].reverse());
