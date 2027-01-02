@@ -21,6 +21,8 @@ import {
   type VisualGenerationResult,
   type VisualGenerationStep,
 } from '@/shared/types/flow/visualGeneration';
+import { shapeCompletionError } from '@/backend/execution/flow/handlers/providerErrorShape';
+import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import { modelService } from '@/backend/services/model';
 import { getCompletionAdapter, type CompletionAdapter } from '@/backend/services/model/adapters';
 import { normalizeMaxTokens, type Model } from '@/shared/types/model';
@@ -1038,10 +1040,15 @@ async function runController(
       localToolExecutors,
       signal: running,
     }).catch((error: unknown) => {
-      if (circling.signal.aborted && !signal.aborted) return undefined;
-      throw error;
+      if (signal.aborted) throw error;
+      if (circling.signal.aborted) return undefined;
+      return { failed: normalizeChatError(shapeCompletionError(error, model.id, false).error) };
     });
     if (!answer) break;
+    if ('failed' in answer) {
+      emit({ type: 'error', error: answer.failed.message, lastError: answer.failed });
+      return;
+    }
     const { completion } = answer;
     const reply = completion.choices?.[0]?.message;
     const toolCalls = reply?.tool_calls ?? [];

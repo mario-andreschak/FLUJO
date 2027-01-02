@@ -1,4 +1,5 @@
 import type { Flow } from './flow';
+import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { FileWatchTriggerConfig, ScheduleTriggerConfig, UrlWatchTriggerConfig } from '@/shared/types/plannedExecution';
 import type { HumanRoute } from '@/utils/shared/humanStep';
 import type { StepKind } from './stepKinds';
@@ -164,6 +165,8 @@ export type VisualGenerationEvent =
   | {
       type: 'error';
       error: string;
+      /** What the AI answered instead of building. */
+      lastError?: NormalizedChatError;
     };
 
 export interface StartVisualGenerationInput {

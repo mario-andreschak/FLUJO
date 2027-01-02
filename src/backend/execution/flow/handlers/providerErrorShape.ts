@@ -159,6 +159,8 @@ function responseHeader(headers: unknown, name: string): string | undefined {
   return entry && entry[1] !== undefined && entry[1] !== null ? String(entry[1]) : undefined;
 }
 
+type Failure = Extract<Result<ModelCallResult>, { success: false }>;
+
 /**
  * Shape a thrown provider/SDK error into a standardized error Result. Shared
  * by every attempt of a completion call and the setup path, so cancellation,
@@ -170,7 +172,7 @@ export function shapeCompletionError(
   error: unknown,
   modelId: string,
   aborted: boolean
-): Result<ModelCallResult> {
+): Failure {
   // A user cancellation aborted the in-flight call: whatever error shape the
   // SDK threw (OpenAI APIUserAbortError, DOMException AbortError, the Agent
   // SDK's teardown error, ...), report it as a clean cancellation — not a
@@ -239,7 +241,7 @@ export function shapeCompletionError(
     const rateLimitReset =
       responseHeader(error.headers, 'x-ratelimit-reset') ?? responseHeader(error.headers, 'x-ratelimit-reset-requests');
 
-    const errorResult: Result<ModelCallResult> = {
+    const errorResult: Failure = {
       success: false,
       error: createModelError(
         'api_error',
@@ -273,7 +275,7 @@ export function shapeCompletionError(
   }
 
   // Handle other errors
-  const errorResult: Result<ModelCallResult> = {
+  const errorResult: Failure = {
     success: false,
     error: createModelError(
       'unknown_error',
