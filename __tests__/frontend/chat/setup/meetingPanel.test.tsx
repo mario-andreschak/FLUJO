@@ -54,6 +54,17 @@ test('a sentence is enough: two take part already, and the meeting opens as a ch
   expect(server.openChat(opened()!, {}).setup.answerer.kind).toBe('meeting');
 });
 
+test('while its first words are on their way, nothing says that FLUJO was closed', async () => {
+  const { network, sheet } = await openPanel();
+  about(sheet, 'Which plan do we take?');
+  network.held = [];
+  fireEvent.click(sheet.getByRole('button', { name: 'Start the meeting' }));
+  expect(await screen.findByText('Sending')).toBeTruthy();
+  expect(screen.queryByText(/FLUJO was closed/)).toBeNull();
+  await act(async () => network.release());
+  await waitFor(() => expect(screen.queryByText('Sending')).toBeNull());
+});
+
 describe('a file whose text goes into what the meeting is about', () => {
   async function whileItIsRead() {
     const { sheet } = await openPanel();

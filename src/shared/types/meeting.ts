@@ -163,6 +163,8 @@ export type MeetingRoundStatus = 'pending' | 'running' | 'completed' | 'cancelle
 export interface MeetingRound {
   id: string;
   number: number;
+  /** How many rounds of the talk there are with this one, as people count them: without the turns of who leads and of small groups. */
+  talked?: number;
   phase: MeetingRoundPhase;
   status: MeetingRoundStatus;
   /** Last committed meeting event visible when this round was frozen. */
@@ -254,7 +256,7 @@ export interface MeetingRecord {
   participants: MeetingParticipant[];
   moderatorParticipantId?: string;
   policy: MeetingPolicy;
-  /** Number of the latest round created; zero before execution starts. */
+  /** Number of the latest round created, of every phase; zero before execution starts. People read `talked` of the round. */
   roundNumber: number;
   /** The rounds the person asked for when the meeting last went on. Without them, as many as the policy says. */
   roundsNow?: number;

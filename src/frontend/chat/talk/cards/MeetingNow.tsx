@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { sayWhyItRests } from '@/frontend/utils/meetingWords';
 import type { ChatRun } from '@/shared/types/chatPage';
 import type { MeetingRecord } from '@/shared/types/meeting';
+import { messagesAtTheEnd } from '../../store';
 import { useChatActions, useChatStore, useMeeting } from '../../store/react';
 import type { TalkTarget } from '../types';
 import { Working } from './Card';
@@ -47,9 +48,10 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
   const run = useChatStore(state => state.chats.get(chatId)?.run);
   const isStopping = useChatStore(state => state.chats.get(chatId)?.stopping);
   const row = useChatStore(state => state.rows.get(chatId));
+  const isSending = useChatStore(state => messagesAtTheEnd(state.chats.get(chatId)).length > 0);
   const meeting = useMeeting(chatId);
   const awayText = useAwayText(meeting?.participants.map(({ fleet }) => fleet?.machineId) ?? []);
-  const goesOnAfterRestart = !run && row?.status === 'running' && !row.run && (!meeting || meeting.status === 'running');
+  const goesOnAfterRestart = !run && !isSending && row?.status === 'running' && !row.run && (!meeting || meeting.status === 'running');
   if (!run && !goesOnAfterRestart && meeting?.status !== 'running') {
     return meeting && meeting.status !== 'draft' && <WhatNext chatId={chatId} meeting={meeting} onShow={onShow} />;
   }

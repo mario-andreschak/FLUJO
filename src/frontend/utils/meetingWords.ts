@@ -55,7 +55,7 @@ export function sayNews(news: MeetingNews, words: Words): SaidNews | undefined {
   const namesOf = (ids: readonly string[]) => formatList(ids.map(nameOf));
   switch (news.type) {
     case 'round:started':
-      return { says: t('chat.meeting.news.round', { round: formatNumber(news.round.number) }) };
+      return { says: t('chat.meeting.news.round', { round: formatNumber(news.round.talked ?? news.round.number) }) };
     case 'participant:joined':
       return { says: t('chat.meeting.news.joined', { name: news.participantName }) };
     case 'participant:left':
