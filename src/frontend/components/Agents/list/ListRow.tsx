@@ -58,6 +58,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
   const isUnfinished = item.kind === 'unfinished';
   const name = item.name || t('agents.noName');
   const kind = item.kind === 'agent' ? '' : t(isUnfinished ? 'agents.unfinished' : 'agents.withMemory');
+  const about = [kind, item.about].filter(Boolean).join(' · ');
   const Icon = isUnfinished ? EditNoteRounded : PersonOutlineRounded;
 
   return (
@@ -74,12 +75,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
           </Box>
         )}
         primary={<RowName isStarred={item.isStarred}>{name}</RowName>}
-        secondary={(item.about || kind) && (
-          <Box component="span" sx={{ display: 'flex', alignItems: 'flex-end' }}>
-            {item.about && <CutText variant="body2" lines={3}>{item.about}</CutText>}
-            {kind && <Box component="span" sx={{ flexShrink: 0, whiteSpace: 'pre' }}>{item.about ? ` · ${kind}` : kind}</Box>}
-          </Box>
-        )}
+        secondary={about && <CutText variant="body2" lines={3}>{about}</CutText>}
         state={isUnfinished ? undefined : (
           <Box sx={{ minWidth: 0 }}>
             <div><Ais {...item} /></div>

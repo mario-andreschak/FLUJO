@@ -174,7 +174,7 @@ describe('all agents with memory on one page', () => {
     await open('/flows?new=memory');
     await type('Name', 'Half an idea');
     await press('Close');
-    await words(/not finished/);
+    await words(/Not finished/);
     await open(ALL);
     await saysIn('Half an idea', /^Not finished yet/);
     fireEvent.click(await inCard('Half an idea', 'link', 'Go on making it'));

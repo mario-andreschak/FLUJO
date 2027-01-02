@@ -12,8 +12,10 @@ export const PICTURES = Object.freeze([
   { name: 'start', route: '/', shows: 'Invoice from Brightwater Paper' },
   { name: 'ai-models', route: '/models', shows: 'Writing AI' },
   { name: 'apps', route: '/mcp', shows: 'Microsoft Learn' },
+  { name: 'dashboard', route: '/dashboard', shows: 'All views of your apps' },
   { name: 'agents', route: '/flows', shows: 'Website helper' },
   { name: 'agent-steps', route: '/flows?flow=invoice-checker&mode=edit', shows: 'Compare with the order' },
+  { name: 'agents-with-memory', route: '/personas', shows: 'May I order the decaf?' },
   { name: 'agent-memory', route: '/personas/workshop-planner?area=memory', shows: 'The workshop has eight places.' },
   { name: 'machines', route: '/fleet', shows: 'Machines' },
   { name: 'automations', route: '/automation/triggers', shows: 'Monday website check' },
@@ -22,33 +24,24 @@ export const PICTURES = Object.freeze([
   { name: 'other-programs', route: '/docs/api', shows: 'Addresses for other programs' },
 ]);
 
-export const pictureArguments = (picture, output = OUTPUT) => [
-  'shot',
-  picture.route,
-  '--out',
-  path.resolve(output, `${picture.name}.png`),
+/** Pictures of chats the café already has: which one, and what somebody does in it before the picture. */
+export const CHAT_PICTURES = Object.freeze([
+  { name: 'chat-answer', chat: 'finishedChat', shows: 'Done. I prepared a five-step launch checklist and checked every source link.' },
+  { name: 'chat-view', chat: 'chatWithView', steps: 'scripts/documentation-fixture/view-beside-chat.json', shows: 'Ask the roastery about decaf.' },
+]);
+
+export const pictureArguments = ({ name, route, shows, steps }, output = OUTPUT) => [
+  ...(steps ? ['steps', route, '--file', path.resolve(ROOT, steps), '--then-shot'] : ['shot', route, '--out']),
+  path.resolve(output, `${name}.png`),
   '--viewport',
   '1600x1000',
   '--viewport-only',
   '--must-show',
-  picture.shows,
+  shows,
   '--fail-on-problems',
 ];
 
-export const answerPictureArguments = (route, output = OUTPUT) => [
-  'shot',
-  route,
-  '--out',
-  path.resolve(output, 'chat-answer.png'),
-  '--viewport',
-  '1600x1000',
-  '--viewport-only',
-  '--must-show',
-  'Done. I prepared a five-step launch checklist and checked every source link.',
-  '--fail-on-problems',
-];
-
-export function seededChatRoute(output, name = 'finishedChat') {
+export function seededChatRoute(output, name) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const route = new RegExp(`(?:^|[,\\s])${escaped}\\s+(\\/chat\\?conversation=[^,\\s]+)`, 'm').exec(output)?.[1];
   if (!route) throw new Error(`The seeded data did not name the ${name} chat.`);
@@ -69,10 +62,7 @@ export function verifyPictureFiles(files, { readFile = readFileSync, width = 160
   }
 }
 
-const pictureFiles = (output) => [
-  ...PICTURES.map(({ name }) => path.resolve(output, `${name}.png`)),
-  path.resolve(output, 'chat-answer.png'),
-];
+const pictureFiles = (output) => [...PICTURES, ...CHAT_PICTURES].map(({ name }) => path.resolve(output, `${name}.png`));
 
 function drive(arguments_, { capture = false } = {}) {
   const result = spawnSync(process.execPath, [DRIVE, ...arguments_], {
@@ -98,7 +88,7 @@ export function runPictures({
     runDrive(['launch', '--mode', 'start']);
     runDrive(pictureArguments(PICTURES[0], output));
     const seedOutput = runDrive(['seed', '--fixture', 'documentation', '--seed', '27', '--today', today], { capture: true });
-    runDrive(answerPictureArguments(seededChatRoute(seedOutput), output));
+    for (const picture of CHAT_PICTURES) runDrive(pictureArguments({ ...picture, route: seededChatRoute(seedOutput, picture.chat) }, output));
     for (const picture of PICTURES.slice(1)) runDrive(pictureArguments(picture, output));
     verifyFiles(pictureFiles(output));
   } catch (error) {

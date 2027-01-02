@@ -21,7 +21,7 @@ export interface PersonaCardGoal extends Pick<PersonaWorkItem, 'id' | 'title'> {
 /** One agent with memory at one look: what it needs, what it does, what comes next and what it did. */
 export interface PersonaCard {
   persona: Pick<Persona, 'id' | 'name' | 'mission' | 'presentation' | 'favorite' | 'folder' | 'lifecycleState' | 'provisioningState'>;
-  /** Missing when its template is lost. */
+  /** What its template is called, when that is not its own name. */
   role?: string;
   state: AgentState;
   /** The first one is where it stands. */

@@ -1014,7 +1014,7 @@ describe('a new agent', () => {
   it('says of an agent with memory that it is not finished', async () => {
     const payload = { step: 0, name: 'Mina', mission: 'Keeps the garden notes.', avatarUrl: '', roleVersionId: '', coreFlowRef: '', behaviorFlowRefs: [], appRefs: [], appsEdited: false, memories: [], idempotencyKey: 'key' };
     renderAgents({ agents: [report()], unfinished: [{ id: 'draft_1', payload } as never] });
-    expect(await screen.findByRole('link', { name: /Mina.*not finished/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Mina.*Not finished/ })).toBeInTheDocument();
   });
 
   it('asks for a missing AI right there', async () => {

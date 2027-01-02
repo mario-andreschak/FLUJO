@@ -4,6 +4,8 @@ This section provides detailed documentation for Flujo's features.
 
 - **[Agents with memory](./agents-with-memory.md)**: All of them on one page: who needs you, who is at work on what, what comes next and what got done, with answers, tasks and goals right on the card.
 
+- **[Views of your apps](./views-of-apps.md)**: Boards, charts, files, a terminal or a live browser beside the chat, in a window or on your Dashboard.
+
 - **[Ultrateam](./ultrateam.md)**: Type `/ultrateam` and a job in a chat: a lead, builders and one reviewer do it together on a FACTORY board, with messages, checklists and a team card. Work counts only once the reviewer accepts it.
 
 - **[Bring in your chats](./bring-in-your-chats.md)**: Go on in FLUJO with chats from Claude Code, Codex, ChatGPT and Claude: from this computer or from an export file.

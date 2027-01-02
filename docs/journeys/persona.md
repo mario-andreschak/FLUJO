@@ -43,11 +43,13 @@ Questions wait under **Needs you**. Work with a safe saved continuation can go o
 
 When you return:
 
-1. Open **Needs you** and answer waiting questions. With several agents, the page [Agents with memory](../features/agents-with-memory.md) shows all of them at once.
+1. Open **Needs you** and answer waiting questions. With several agents, **Agents → All agents with memory** [shows all of them at once](../features/agents-with-memory.md).
 2. Read the latest chat and the agent's activity.
 3. Check its memories and open tasks against the latest decisions.
 4. Read the actual files or drafts, not only the completed label.
 5. Pause the goal before making a large change to its instructions.
+
+![All agents with memory on one page, the one that asks something first](../../githubpages/assets/screens/agents-with-memory.png)
 
 A completed goal means the saved success check passed. It does not prove that every fact, quantity, or outside result is correct.
 

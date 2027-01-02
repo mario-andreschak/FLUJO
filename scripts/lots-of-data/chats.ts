@@ -1,6 +1,7 @@
 import { deflateSync, crc32 } from 'node:zlib';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { appendAsOne } from '@/backend/execution/flow/conversationLog';
+import { withRightAtRest } from '@/backend/execution/flow/executionAuthority';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { eventsOfShownMessages } from '@/backend/execution/flow/shownMessages';
 import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
@@ -183,8 +184,10 @@ export class ChatSeeder {
 
   private async save(state: SharedState, dice: Dice): Promise<void> {
     await atMoment(state.updatedAt, dice, async () => {
-      await appendAsOne(state, eventsOfShownMessages(state.messages));
-      await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
+      await withRightAtRest([state], async () => {
+        await appendAsOne(state, eventsOfShownMessages(state.messages));
+        await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
+      });
       const { humanTask } = state;
       if (humanTask) {
         await putHumanTaskEntry({

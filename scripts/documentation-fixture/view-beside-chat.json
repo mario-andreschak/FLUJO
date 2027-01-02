@@ -1,0 +1,5 @@
+[
+  { "do": "click", "role": "button", "name": "Open", "exact": true },
+  { "do": "click", "role": "button", "name": "Beside the chat", "exact": true },
+  { "do": "expect-text", "text": "Shown beside the chat" }
+]

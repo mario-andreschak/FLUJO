@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import path from 'node:path';
 import {
-  PICTURES, answerPictureArguments, pictureArguments, pngDimensions, runPictures, seededChatRoute, verifyPictureFiles,
+  CHAT_PICTURES, PICTURES, pictureArguments, pngDimensions, runPictures, seededChatRoute, verifyPictureFiles,
 } from './docs-pictures.mjs';
+
+const SEEDED = 'Chats worth opening: finishedChat /chat?conversation=answered-27, chatWithView /chat?conversation=board-27';
 
 test('the published picture run covers every rebuilt page once', () => {
   assert.deepEqual(PICTURES.map(({ name }) => name), [
-    'chat', 'start', 'ai-models', 'apps', 'agents', 'agent-steps', 'agent-memory', 'machines', 'automations', 'settings', 'usage', 'other-programs',
+    'chat', 'start', 'ai-models', 'apps', 'dashboard', 'agents', 'agent-steps', 'agents-with-memory', 'agent-memory', 'machines', 'automations', 'settings',
+    'usage', 'other-programs',
   ]);
+  assert.deepEqual(CHAT_PICTURES.map(({ name }) => name), ['chat-answer', 'chat-view']);
   assert.equal(new Set(PICTURES.map(({ route }) => route)).size, PICTURES.length);
   assert.equal(new Set(PICTURES.map(({ name }) => name)).size, PICTURES.length);
 });
@@ -17,7 +21,7 @@ test('the published picture run covers every rebuilt page once', () => {
 test('the website shows no page of FLUJO that this run does not take a picture of', () => {
   assert.deepEqual(
     readdirSync(new URL('../githubpages/assets/screens/', import.meta.url)).sort(),
-    [...PICTURES.map(({ name }) => name), 'chat-answer'].map((name) => `${name}.png`).sort(),
+    [...PICTURES, ...CHAT_PICTURES].map(({ name }) => `${name}.png`).sort(),
   );
 });
 
@@ -34,10 +38,9 @@ test('every page picture uses one current route and the published screen folder'
 });
 
 test('the completed chat picture shows the seeded answer without opening a loading panel', () => {
-  const seedOutput = 'Chats worth opening: finishedChat /chat?conversation=answered-27';
-  const route = seededChatRoute(seedOutput);
+  const route = seededChatRoute(SEEDED, 'finishedChat');
   assert.equal(route, '/chat?conversation=answered-27');
-  assert.deepEqual(answerPictureArguments(route, 'githubpages/assets/screens'), [
+  assert.deepEqual(pictureArguments({ ...CHAT_PICTURES[0], route }, 'githubpages/assets/screens'), [
     'shot',
     '/chat?conversation=answered-27',
     '--out',
@@ -49,7 +52,17 @@ test('the completed chat picture shows the seeded answer without opening a loadi
     'Done. I prepared a five-step launch checklist and checked every source link.',
     '--fail-on-problems',
   ]);
-  assert.throws(() => seededChatRoute('Chats worth opening: waiting /chat?conversation=one'), /finishedChat/);
+  assert.throws(() => seededChatRoute('Chats worth opening: waiting /chat?conversation=one', 'finishedChat'), /finishedChat/);
+});
+
+test('the picture of a view beside a chat presses what a person would press first', () => {
+  const route = seededChatRoute(SEEDED, 'chatWithView');
+  const args = pictureArguments({ ...CHAT_PICTURES[1], route }, 'githubpages/assets/screens');
+  assert.deepEqual(args.slice(0, 3), ['steps', '/chat?conversation=board-27', '--file']);
+  assert.deepEqual(args.slice(4, 6), ['--then-shot', path.resolve('githubpages/assets/screens/chat-view.png')]);
+  assert.deepEqual(JSON.parse(readFileSync(args[3], 'utf8')).map(({ name, text }) => name ?? text), [
+    'Open', 'Beside the chat', 'Shown beside the chat',
+  ]);
 });
 
 test('the picture run captures the empty and answered chats and always stops its instance', () => {
@@ -57,9 +70,7 @@ test('the picture run captures the empty and answered chats and always stops its
   let verified = [];
   const runDrive = (arguments_, options) => {
     calls.push({ arguments_, options });
-    return arguments_[0] === 'seed'
-      ? 'Chats worth opening: finishedChat /chat?conversation=answered-27'
-      : '';
+    return arguments_[0] === 'seed' ? SEEDED : '';
   };
 
   runPictures({ runDrive, output: 'screens', today: '2026-12-27', verifyFiles: (files) => { verified = files; } });
@@ -73,8 +84,9 @@ test('the picture run captures the empty and answered chats and always stops its
   assert.deepEqual(calls[3].arguments_.slice(0, 4), [
     'shot', '/chat?conversation=answered-27', '--out', path.resolve('screens/chat-answer.png'),
   ]);
+  assert.deepEqual(calls[4].arguments_.slice(0, 2), ['steps', '/chat?conversation=board-27']);
   assert.deepEqual(calls.at(-1).arguments_, ['stop']);
-  assert.equal(verified.length, PICTURES.length + 1);
+  assert.equal(verified.length, PICTURES.length + CHAT_PICTURES.length);
 });
 
 test('published PNGs are checked for the requested viewport size', () => {

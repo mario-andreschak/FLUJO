@@ -44,7 +44,7 @@ afterEach(() => {
 
 test('every gallery screenshot opens with its original caption and closes with Escape', () => {
   const shots = document.querySelectorAll<HTMLElement>('.shot');
-  expect(shots).toHaveLength(9);
+  expect(shots).toHaveLength(12);
   for (const shot of shots) {
     shot.click();
     expect(element('#lightbox').classList.contains('open')).toBe(true);

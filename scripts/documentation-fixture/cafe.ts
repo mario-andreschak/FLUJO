@@ -1,6 +1,7 @@
 import type { Model } from '@/shared/types/model';
 import type { TriggerConfig } from '@/shared/types/plannedExecution';
 import type { FlowSpec, FlowSpecNode } from '@/utils/shared/flowSpecCompiler';
+import { BOARD } from './cafe-board.mjs';
 
 /** What a small café has in its FLUJO on the pictures of the guides. Nothing in here is a real person or company. */
 
@@ -14,6 +15,7 @@ export const AIS: Array<Omit<Model, 'ApiKey'>> = [
 
 export const LEARN = 'microsoft-learn';
 const FILES = 'filesystem';
+const BOARD_VIEW = `ui://${BOARD}/board`;
 
 interface Agent extends FlowSpec {
   id: string;
@@ -96,13 +98,24 @@ export const AGENTS: Agent[] = [
     ],
     edges: [{ from: 'start', to: 'collect' }, { from: 'collect', to: 'write' }, { from: 'write', to: 'finish' }],
   },
+  {
+    id: 'workshop-day',
+    name: 'Workshop day',
+    description: 'Looks at the board and says what is still open.',
+    nodes: [
+      start,
+      { key: 'look', type: 'process', label: 'Look at the board', model: 'quick-ai', servers: [{ name: BOARD }], prompt: 'Look at the board. Say what is still open, the most urgent first.' },
+      finish,
+    ],
+    edges: [{ from: 'start', to: 'look' }, { from: 'look', to: 'finish' }],
+  },
 ];
 
 export interface Line {
   from: 'person' | 'agent';
   text: string;
   /** What the agent used on the way to these words. */
-  used?: Array<{ app: string; tool: string; with: Record<string, string>; got: string }>;
+  used?: Array<{ app: string; tool: string; with: Record<string, string>; got: string; view?: string }>;
 }
 
 interface Chat {
@@ -113,6 +126,8 @@ interface Chat {
   lines: Line[];
   /** The question the chat waits with. */
   asks?: { title: string; prompt: string; candidate: string };
+  /** The agent with memory it belongs to. */
+  withMemory?: string;
 }
 
 const MDN = 'https://developer.mozilla.org/en-US/docs/Web';
@@ -155,6 +170,37 @@ export const CHATS: Chat[] = [
       title: 'May I send this letter?',
       prompt: 'The invoice lists 12 boxes of cups. We ordered 10.',
       candidate: 'Hello, your invoice 2214 lists 12 boxes of cups. We ordered and received 10. Could you send us a corrected invoice?',
+    },
+  },
+  {
+    key: 'chatWithView', title: 'Workshop on Saturday', agent: 'workshop-day', hoursAgo: 4,
+    lines: [
+      { from: 'person', text: 'What is still open for the workshop on Saturday?' },
+      {
+        from: 'agent',
+        used: [{ app: BOARD, tool: 'show_board', with: {}, got: 'What is to do, at work and done for the next workshop.', view: BOARD_VIEW }],
+        text: [
+          'Three things are still open, and only one of them is in a hurry:',
+          '',
+          '- **Ask the roastery about decaf.** They need two days’ notice, so write to them today.',
+          '- **Buy beans and filters.** Sam does this on Thursday.',
+          '- **Print the recipe cards.** Ten are enough.',
+          '',
+          'The invitations are written. They go out as soon as you say yes.',
+        ].join('\n'),
+      },
+    ],
+  },
+  {
+    key: 'decaf', title: 'Decaf for Saturday', agent: 'letter-writer', hoursAgo: 5, withMemory: 'supplier-desk',
+    lines: [
+      { from: 'person', text: 'One guest on Saturday needs decaf. Please take care of it.' },
+      { from: 'agent', text: 'The roastery can bring one bag of decaf on Friday morning for $14.' },
+    ],
+    asks: {
+      title: 'May I order the decaf?',
+      prompt: 'One bag for $14, here on Friday morning.',
+      candidate: 'Hello, please bring one bag of decaf on Friday morning. Thank you!',
     },
   },
   {
@@ -228,7 +274,28 @@ export const AUTOMATIONS: Automation[] = [
   },
 ];
 
-export const PLANNER = {
+/** A view of an app on the dashboard. */
+export const TILES = [
+  { view: 'board', width: 4, height: 4 },
+  { view: 'sales', width: 2, height: 4 },
+  { view: 'guests', width: 2, height: 4 },
+];
+
+interface WithMemory {
+  id: string;
+  name: string;
+  prompt: string;
+  notes: Array<{ text: string; isSure: boolean }>;
+  works: Array<{ asked: string; answer: string; hoursAgo: number }>;
+  favorite?: boolean;
+  isPaused?: boolean;
+  /** What it does next by itself. */
+  automation?: { name: string; cron: string };
+}
+
+const known = (...texts: string[]) => texts.map(text => ({ text, isSure: true }));
+
+const PLANNER: WithMemory = {
   id: 'workshop-planner',
   name: 'Workshop planner',
   prompt: 'Plan our coffee workshops for beginners. Keep what we decided, prepare what is next, and ask before anything goes out.',
@@ -243,4 +310,37 @@ export const PLANNER = {
     { asked: 'Write the shopping list for Saturday.', answer: 'The list is ready: beans, filters, eight cups, and decaf for one.', hoursAgo: 30 },
     { asked: 'Plan the ninety minutes of the workshop.', answer: 'Ten minutes to arrive, three tastings of twenty, and twenty minutes for questions.', hoursAgo: 74 },
   ],
+  favorite: true,
+  automation: { name: 'Look at the plan for Saturday', cron: '0 8 * * 1' },
 };
+
+export const WITH_MEMORY: WithMemory[] = [
+  PLANNER,
+  {
+    id: 'supplier-desk', name: 'Supplier desk', prompt: 'Keeps in touch with the roastery and the paper supplier, and asks before it orders anything.',
+    notes: known('The roastery on Harbor Street needs two days’ notice.', 'Brightwater Paper sends its invoice on the first of the month.', 'Nothing above $100 without a second look.'),
+    works: [{ asked: 'Ask for the prices of the spring beans', answer: 'The list is here. The Kenyan one costs less than last year.', hoursAgo: 50 }],
+  },
+  {
+    id: 'guest-mail', name: 'Guest mail', prompt: 'Drafts answers to guests in our tone, and remembers who asked for what.',
+    notes: known('We write first names and no “Dear Sir or Madam”.', 'Ms. Keller comes with her sister.'),
+    works: [{ asked: 'Answer the three mails about gift cards', answer: 'Three drafts are ready.', hoursAgo: 7 }],
+    automation: { name: 'Mail of the day', cron: '30 7 * * *' },
+  },
+  {
+    id: 'bookkeeping', name: 'Bookkeeping', prompt: 'Sorts invoices and receipts, and says when something is due.',
+    notes: known('The accountant wants everything by the tenth.', 'Receipts below $10 go on one sheet.'),
+    works: [{ asked: 'Sort the receipts of December', answer: '61 receipts are sorted. Two have no date.', hoursAgo: 26 }],
+  },
+  {
+    id: 'menu-and-prices', name: 'Menu and prices', prompt: 'Keeps the menu, the prices and the translations in step.',
+    notes: known('The names of the cakes stay as they are in every language.'),
+    works: [{ asked: 'Put the winter menu into Spanish', answer: 'The menu is ready in Spanish.', hoursAgo: 9 * 24 }],
+  },
+  {
+    id: 'photo-album', name: 'Photo album', prompt: 'Names and sorts the photos of our workshops.',
+    notes: known('Guests without a yes are never shown.'),
+    works: [{ asked: 'Name the 48 workshop photos', answer: 'All 48 have a name now that says what is on them.', hoursAgo: 55 }],
+    isPaused: true,
+  },
+];
