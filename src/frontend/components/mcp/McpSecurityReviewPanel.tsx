@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLatest } from '@/frontend/hooks/useLatest';
-import Fold from '@/frontend/components/ui/Fold';
+import { Fold, LongList } from '@/frontend/components/ui';
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { formatBytes } from '@/shared/chatAttachments/formats';
 import type { McpSecurityReview, SourceLeftOut, SourceScannerState } from '@/shared/mcpSecurityReview';
 import { useInterval } from '@/frontend/hooks/timing';
 import { createDraftStore } from '@/frontend/hooks/useDrafts';
@@ -60,6 +61,7 @@ const LEFT_OUT_TEXT = {
   'not-delivered': 'mcp.securityReview.leftOut.notDelivered',
 } as const satisfies Record<SourceLeftOut['why'], string>;
 const FILES_NAMED = 10;
+const FINDINGS_AT_FIRST = 10;
 
 function LeftOut({ files }: { files: SourceLeftOut[] }) {
   const { t, formatList } = useI18n();
@@ -121,7 +123,7 @@ export function useHasSavedSecurityReview(repositoryUrl?: string): boolean {
 
 /** Assistive evidence only: no install, consent, model, or tool callbacks. */
 export default function McpSecurityReviewPanel({ repositoryUrl, active = true }: { repositoryUrl: string; active?: boolean }) {
-  const { t, formatNearTime } = useI18n();
+  const { t, formatNearTime, formatNumber } = useI18n();
   const headingId = useId();
   const target = repositoryTarget(repositoryUrl);
   const [savedReview, setSavedReview] = useSavedSecurityReview(target ?? '');
@@ -240,7 +242,7 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
         </Box>
         {review?.source && <Box sx={{ overflowWrap: 'anywhere' }}>
           <Typography variant="body2">{t('mcp.securityReview.revision', { revision: review.source.revision })}</Typography>
-          <Typography variant="body2">{t('mcp.securityReview.coverage', { files: review.source.fileCount, bytes: review.source.bytes })}</Typography>
+          <Typography variant="body2">{t('mcp.securityReview.coverage', { files: formatNumber(review.source.fileCount), size: formatBytes(review.source.bytes) })}</Typography>
           <Typography variant="caption">{t('mcp.securityReview.digest', { digest: review.source.digest })}</Typography>
         </Box>}
         {review?.scanner && <Typography variant="body2">{t('mcp.securityReview.scanner', { version: review.scanner.version })}</Typography>}
@@ -248,10 +250,12 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
         {review?.findings && <Box>
           <Typography variant="subtitle2">{t('mcp.securityReview.findings')}</Typography>
           {review.findings.length === 0 && <Typography variant="body2">{t('mcp.securityReview.noFindings')}</Typography>}
-          {review.findings.map((finding, index) => <Box key={index} sx={{ mt: 1, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
-            <Typography variant="body2">{severityLabel(finding.severity)} · {finding.category} · {finding.file}{finding.line === undefined ? '' : `:${finding.line}`}</Typography>
-            <Typography variant="body2">{finding.message}</Typography>
-          </Box>)}
+          <LongList items={review.findings.map((finding, place) => ({ ...finding, place }))} itemKey={({ place }) => String(place)} first={FINDINGS_AT_FIRST}>
+            {finding => <Box sx={{ py: 1, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
+              <Typography variant="body2">{severityLabel(finding.severity)} · {finding.category} · {finding.file}{finding.line === undefined ? '' : `:${finding.line}`}</Typography>
+              <Typography variant="body2">{finding.message}</Typography>
+            </Box>}
+          </LongList>
         </Box>}
         {!!(review?.limitations.length || review?.leftOut?.length) && <Box>
           <Typography variant="subtitle2">{t('mcp.securityReview.limitations')}</Typography>
