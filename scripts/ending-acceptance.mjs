@@ -6,8 +6,9 @@
 // The rule behind it: docs/corrections/what-flujo-started-ends-with-flujo.md.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { closeSync, openSync } from 'node:fs';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { closeSync, existsSync, openSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -229,17 +230,16 @@ class Flujo {
     await this.findPrograms();
   }
 
-  /** The server, the launcher that started it, and the keeper that started that one. */
+  /**
+   * The server that answers, the launcher that started it, and the keeper that started that one. Each launcher that was
+   * killed leaves its record behind, and Windows soon gives the number in it to another program.
+   */
   async findPrograms() {
-    const records = this.env.FLUJO_LOCAL_INSTANCE_DIR;
-    let server;
-    await waitFor(async () => {
-      const pids = await Promise.all((await readdir(records)).filter((file) => file.endsWith('.json'))
-        .map(async (file) => JSON.parse(await readFile(path.join(records, file), 'utf8')).pid));
-      server = pids.find(isRunning);
-      this.listed = await programsByPid();
-      return this.listed.has(server);
-    }, { deadlineMs: READY_MS, message: `No server of ${this.name} is running.` });
+    const { instanceId } = await this.ask(`/api/cloud/instance?nonce=${randomBytes(32).toString('hex')}`);
+    const record = path.join(this.env.FLUJO_LOCAL_INSTANCE_DIR, `${instanceId}.json`);
+    await waitFor(() => existsSync(record), { deadlineMs: READY_MS, message: `${this.name} has no record.` });
+    const { pid: server } = JSON.parse(await readFile(record, 'utf8'));
+    this.listed = await programsByPid();
     this.programs = { server, launcher: this.listed.get(server).parent };
     const above = this.listed.get(this.programs.launcher).parent;
     if (onWindows ? this.listed.get(above)?.name === 'node.exe' : this.programs.launcher !== this.group) this.programs.keeper = above;
@@ -402,7 +402,7 @@ async function main() {
     }
     const port = flujo.port;
     await CTRL_C(flujo);
-    assert.ok(await waitForPortClosed(port, 30_000), 'The port is still in use after FLUJO ended.');
+    assert.ok(await waitForPortClosed(port, 30_000), `The port is still in use after FLUJO ended. The terminal says: ${await readFile(flujo.log, 'utf8')}`);
     console.log('--- What the terminal said from the first start to the end ---');
     console.log(await readFile(path.join(flujo.sandbox, 'logs', '1.log'), 'utf8'));
   } finally {
