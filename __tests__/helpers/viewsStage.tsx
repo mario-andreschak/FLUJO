@@ -2,6 +2,7 @@
  * FLUJO with the app "Boards", whose views are played pages. Every row works in a chat of its own, and afterwards nothing of a
  * view may be left. Import it after `pageBesideServer` and `playedAppPage`.
  */
+import 'fake-indexeddb/auto';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { StorageKey } from '@/shared/types/storage';
 import { startBoardsApp } from '../../e2e/support/boardsApp.mjs';
@@ -98,6 +99,7 @@ afterEach(async () => {
   if (chats.length) await flujo.api().deleteChats(chats);
 });
 afterAll(async () => {
+  await stage.flujo.withApps(apps => apps.disconnectAll('the rows are done'));
   await stage.boards.close();
   await stage.flujo.close();
 });
