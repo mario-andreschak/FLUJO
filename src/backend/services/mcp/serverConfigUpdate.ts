@@ -98,12 +98,15 @@ const startsDifferently = (before: MCPServerConfig, after: MCPServerConfig) =>
   (Object.keys({ ...before, ...after }) as (keyof MCPServerConfig)[])
     .some((field) => !NEEDS_NO_START.has(field) && !isDeepStrictEqual(before[field], after[field]));
 
-/** An app that is still trying to start with what it was before gives up at once. */
+/**
+ * An attempt that began before the change knows the app as it was, so another one follows it. An app that is still
+ * trying to start gives up at once; one that runs is only looked at, and that ends by itself.
+ */
 async function endOutdatedStart(host: ServerConfigUpdateHost, before: MCPServerConfig, after: MCPServerConfig): Promise<void> {
   const runtime = peekRuntime(after.name);
-  if (!runtime?.connectPromise || host.getClient(after.name) || !startsDifferently(before, after)) return;
+  if (!runtime?.connectPromise || !startsDifferently(before, after)) return;
   runtime.endConnect?.abort(APP_CHANGED);
-  await host.disconnectServer(after.name);
+  if (!host.getClient(after.name)) await host.disconnectServer(after.name);
 }
 
 /**

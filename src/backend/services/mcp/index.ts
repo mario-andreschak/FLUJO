@@ -567,7 +567,7 @@ export class MCPService {
           handshakeFailure,
         );
       }
-      return result;
+      return ended.reason === APP_CHANGED ? endedStart(serverName, ended) : result;
     });
     return connected.errorType === APP_CHANGED ? this.connectServer(serverName, executionExtensionContext) : connected;
   }

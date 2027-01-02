@@ -23,8 +23,10 @@ interface LocalHostTransport {
 }
 
 interface LocalHostLaunch {
+  /** Refuses a call when the app is another one now, or may no longer run without an approval. */
+  assertAllowed(config: MCPServerConfig): void;
   /** Accepts the stored or the launch form; both are compared in launch form. */
-  assertCurrent(config: MCPServerConfig): Promise<void>;
+  startedWith(config: MCPServerConfig): Promise<boolean>;
 }
 
 // Bind dispatch to a transport created by our factory, never to an arbitrary
@@ -50,28 +52,24 @@ export function attachLocalHostLaunch(transport: LocalHostTransport, config: MCP
   options: { isolateRuntimeHome: boolean }): void {
   const captured = structuredClone(config);
   const workspace = getCurrentWorkspace();
-  const assertAdmitted = (current: MCPServerConfig): MCPStdioConfig => {
-    if (current.transport !== 'stdio' || !localHostMcpAllowed(current) || getCurrentWorkspace() !== workspace
-      || !isSameApp(current.name, captured.name)) {
-      throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-    }
-    return current;
+  const isAllowed = (current: MCPServerConfig): current is MCPStdioConfig =>
+    localHostMcpAllowed(current) && getCurrentWorkspace() === workspace && isSameApp(current.name, captured.name);
+  const assertAllowed = (current: MCPServerConfig) => {
+    if (!isAllowed(current)) throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
   };
-  const launch: LocalHostLaunch = {
-    async assertCurrent(given) {
+  assertAllowed(captured);
+  launches.set(transport, {
+    assertAllowed,
+    async startedWith(given) {
       const [{ localLaunchFingerprint }, current] = await Promise.all([import('./connection'), launchForm(given)]);
-      if (localLaunchFingerprint(assertAdmitted(current), options.isolateRuntimeHome)
-        !== localLaunchFingerprint(assertAdmitted(captured), options.isolateRuntimeHome)) {
-        throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
-      }
+      return isAllowed(current)
+        && localLaunchFingerprint(current, options.isolateRuntimeHome) === localLaunchFingerprint(captured, options.isolateRuntimeHome);
     },
-  };
-  assertAdmitted(captured);
-  launches.set(transport, launch);
+  });
   const start = transport.start.bind(transport);
   transport.start = async () => {
-    assertAdmitted(captured);
+    assertAllowed(captured);
     await start();
-    assertAdmitted(captured);
+    assertAllowed(captured);
   };
 }
