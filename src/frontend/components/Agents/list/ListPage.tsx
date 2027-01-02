@@ -3,6 +3,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Box, Stack } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
+import { ALL_AGENTS } from '@/frontend/components/AgentWithMemory/agentPlace';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import GroupedList from '@/frontend/components/shared/list/GroupedList';
 import ItemMenu from '@/frontend/components/shared/list/ItemMenu';
@@ -19,6 +20,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDrawnTogether } from '@/frontend/hooks/useDrawnTogether';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { reasonOf } from '@/frontend/utils/request';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { Model } from '@/shared/types/model';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import { agentPageAddress, type AgentsNavigation } from '../useAgentsAddress';
@@ -130,6 +132,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
   };
   const moving = { view, folders, onMove: move, canMove: ({ kind }: AgentItem) => kind !== 'unfinished' };
   const add = <MainButton data-tour="new-agent" onClick={() => navigation.open({ creating: 'agent' })}>{t('agents.new')}</MainButton>;
+  const hasMemory = navigation.isOnlyMemory || items?.some(({ kind }) => kind !== 'agent');
   const more = [
     { key: 'install', label: t('agents.readyMade'), onSelect: () => navigation.open({ creating: 'package' }) },
     { key: 'templates', label: t('agents.templates'), onSelect: () => navigation.open({ creating: 'template' }), onlyLooks: true },
@@ -204,7 +207,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
   };
 
   return (
-    <PageLayout title={t('agents.title')} action={items?.length !== 0 && add}>
+    <PageLayout title={t('agents.title')} action={items?.length !== 0 && <>{hasMemory && <QuietButton href={withWorkspaceUrl(ALL_AGENTS)}>{t('agentPage.allWithMemory')}</QuietButton>}{add}</>}>
       <Box sx={{ '& > .MuiAlert-root': { mb: 2 } }}>
         {items && Boolean(list.failure) && <MayBeOld failure={list.failure} onTryAgain={list.readAgain} />}
         <Failed reason={order.notSaved === undefined ? undefined : reasonOf(order.notSaved)} onClose={order.forgetNotSaved}>{t('agents.notChanged')}</Failed>
