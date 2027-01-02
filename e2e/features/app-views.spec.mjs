@@ -28,11 +28,12 @@ const openCard = async (page, number) => {
   await page.getByRole('button', { name: 'Open', exact: true }).nth(number).click();
   await expect(appIn(talk(page)).getByText('Shows: ')).toBeVisible();
 };
+const inMenu = (page, entry) => page.getByRole('menu').locator('[role^="menuitem"]', { has: page.getByText(entry, { exact: true }) });
 /** Chooses in the menu of the view that can be seen. */
 const choose = async (page, entry) => {
   await page.locator('[data-side], section', { has: page.locator('[data-view]') })
     .getByRole('button', { name: /^More for / }).filter({ visible: true }).first().click();
-  await page.getByRole('menu').getByText(entry, { exact: true }).click();
+  await inMenu(page, entry).click();
   await expect(page.getByRole('menu')).toHaveCount(0);
 };
 const shot = (page, name) => process.env.VIEW_PICTURES
@@ -339,7 +340,7 @@ test('a view goes on as a tile of the dashboard, every browser shows it, and ano
   await goesOn(board);
 
   await board.getByRole('button', { name: 'More for Boards' }).click();
-  await page.getByRole('menu').getByText('Give it to another chat…', { exact: true }).click();
+  await inMenu(page, 'Give it to another chat…').click();
   await page.getByRole('dialog').getByRole('button', { name: /^About the garden/ }).click();
   await expect(page).toHaveURL(/conversation=second/);
   await page.getByRole('link', { name: 'Dashboard' }).click();
