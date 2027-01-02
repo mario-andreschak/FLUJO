@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { CssBaseline, IconButton, MenuItem, Switch } from '@mui/material';
@@ -666,6 +666,35 @@ it.each(['left', 'right'] as const)('shows a message inside the open sheet at th
   expect(screen.getByRole('dialog', { name: 'App details' })).toContainElement(screen.getByRole('button', { name: 'Undo' }));
   rerender(view(false));
   expect(screen.getByText('Removed').closest('[role="dialog"]')).toBeNull();
+});
+
+describe('the page behind', () => {
+  const nothing = { onClose: () => {}, title: 'App details' };
+  const windows = {
+    'a sheet at the left': (open: boolean) => <Sheet {...nothing} open={open} side="left">Details</Sheet>,
+    'a sheet at the right': (open: boolean) => <Sheet {...nothing} open={open}>Details</Sheet>,
+    'a question': (open: boolean) => <Question {...nothing} open={open} actionLabel="Remove" safeLabel="Keep it" onAction={nothing.onClose} />,
+  };
+
+  it.each(Object.entries(windows))('is there again when %s closes before it was drawn', async (_, draw) => {
+    function ClosesAtOnce() {
+      const [open, setOpen] = useState(false);
+      useEffect(() => { if (open) setOpen(false); }, [open]);
+      return <><QuietButton onClick={() => setOpen(true)}>Open</QuietButton>{draw(open)}</>;
+    }
+    renderUi(<ClosesAtOnce />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open' })); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+  });
+
+  it.each(Object.entries(windows))('is there again while %s still fades away', (_, draw) => {
+    const view = (open: boolean) => <ThemeProvider theme={createAppTheme('light')}><QuietButton>Open</QuietButton>{draw(open)}</ThemeProvider>;
+    const { rerender } = render(view(true));
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    rerender(view(false));
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+  });
 });
 
 describe('Question', () => {

@@ -17,6 +17,9 @@ export function ModalRoot({ closes: { open, onClose }, ...rest }: ModalRootProps
   return <div {...rest} />;
 }
 
+/** Windows and sheets give the page back the moment they close. At the end of the animation would be never for one that closes before it was drawn. */
+export const windowDefaults = { closeAfterTransition: false };
+
 export const modalDefaults = {
   component: ModalRoot,
   slotProps: { root: ({ open, onClose }: Closes) => ({ closes: { open, onClose } }) },

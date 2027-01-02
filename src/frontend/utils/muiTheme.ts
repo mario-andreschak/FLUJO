@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import { touchRippleClasses } from '@mui/material/ButtonBase';
 import { createTheme, type Palette, type PaletteMode, type Shadows } from '@mui/material/styles';
-import { modalDefaults } from '@/frontend/components/ui/ModalRoot';
+import { modalDefaults, windowDefaults } from '@/frontend/components/ui/ModalRoot';
 import { themeColors } from './paletteTokens';
 import { spacesInNames } from './spacesInNames';
 
@@ -515,6 +515,7 @@ export function createAppTheme(mode: PaletteMode) {
         },
       },
       MuiDialog: {
+        defaultProps: windowDefaults,
         styleOverrides: {
           paper: { ...overlay, borderRadius: 12 },
           paperFullScreen: { border: 0, borderRadius: 0 },
@@ -536,6 +537,7 @@ export function createAppTheme(mode: PaletteMode) {
         },
       },
       MuiDrawer: {
+        defaultProps: windowDefaults,
         styleOverrides: {
           paper: {
             color: colors.text,
