@@ -61,6 +61,8 @@ function linesOf(told: object[], rest?: unknown) {
   }) } } as unknown as Response;
 }
 
+const sentWith = ({ body }: RequestInit) => (body instanceof FormData ? Object.fromEntries(body) : JSON.parse(String(body ?? 'null')));
+
 /**
  * Everything the box asks other parts of FLUJO for. `asked` gets what it changes there. An Error is a server that is
  * away, and only a `status` one that breaks down.
@@ -69,12 +71,12 @@ export function answerRequests(asked: Array<{ path: string; body: unknown }> = [
   const known: typeof own = { ...answers, ...own };
   global.fetch = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(address), 'http://localhost');
-    if (init?.method && init.method !== 'GET') asked.push({ path: pathname, body: JSON.parse(String(init.body ?? 'null')) });
+    if (init?.method && init.method !== 'GET') asked.push({ path: pathname, body: sentWith(init) });
     if (pathname === '/api/reference-search/apps') return linesOf([{ app: 'calendar', parts: known.parts ?? appParts }]);
     if (pathname === '/api/reference-search/files') return known.files ? linesOf([{ items: known.files, more: false, done: true }]) : foundFiles(searchParams.get('q')!, known[pathname]);
     const answer = Object.entries(known).find(([path]) => pathname.endsWith(path))?.[1];
     if (answer instanceof Error) throw answer;
-    const body = (typeof answer === 'function' ? answer(JSON.parse(String(init?.body ?? '{}'))) : answer) ?? { error: 'Nothing here' };
+    const body = (typeof answer === 'function' ? answer(sentWith(init ?? {}) ?? {}) : answer) ?? { error: 'Nothing here' };
     const { status = answer === undefined ? 404 : 200 } = body as { status?: number };
     return {
       ok: status === 200, status, headers: new Map([['content-type', 'application/json']]), json: async () => body, text: async () => JSON.stringify(body),
@@ -120,12 +122,13 @@ const boxOf = (inHand: SetupInHand | undefined) => ({
   )) satisfies MessageBoxProps['renderChoices'],
 });
 
-export async function openBox({ server = new StandInServer(), chat, device = new StandInDevice(), prepare, variables = {}, onRender = () => undefined, ...props }: {
+export async function openBox({ server = new StandInServer(), chat, device = new StandInDevice(), prepare, variables = {}, speech = { enabled: true }, onRender = () => undefined, ...props }: {
   server?: StandInServer;
   chat?: string;
   device?: StandInDevice;
   prepare?: (parts: { network: StandInNetwork }) => void;
   variables?: Installation['globalEnvVars'];
+  speech?: Installation['settings']['speech'];
   onRender?: () => void;
 } & Partial<Omit<MessageBoxProps, 'chatId'>> = {}) {
   const network = new StandInNetwork(server);
@@ -161,7 +164,7 @@ export async function openBox({ server = new StandInServer(), chat, device = new
     return chatId === undefined ? <BoxOfNewChat /> : <BoxOfChat chatId={chatId} />;
   }
   const view = render(
-    <StorageContext.Provider value={{ globalEnvVars: variables } as Installation}>
+    <StorageContext.Provider value={{ globalEnvVars: variables, settings: { speech } } as Installation}>
       <LookOnly><ChatStoreProvider create={() => store}><Profiler id="box" onRender={onRender}><Box /></Profiler></ChatStoreProvider></LookOnly>
     </StorageContext.Provider>,
   );

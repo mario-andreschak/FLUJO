@@ -988,7 +988,7 @@ it('begins with who answers a new chat, its folder and when it asks, and lets an
   const { create } = renderPage([], { address: '/automation/triggers?add=1', newChat, ais: [{ id: 'claude', name: 'claude', displayName: 'Claude' } as Model] });
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Writer'));
   expect(await button('Folder: Invoices')).toBeInTheDocument();
-  expect(await button('When it asks you: Ask first')).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: /^Ask first/ })).toBeChecked();
   await pick('Who answers', 'Claude');
   await press('Create');
   await waitFor(() => expect(create).toHaveBeenCalled());
@@ -997,7 +997,7 @@ it('begins with who answers a new chat, its folder and when it asks, and lets an
 
 it('takes the first agent when nobody answers a new chat yet', async () => {
   const { create } = renderPage([], { address: '/automation/triggers?add=1' });
-  expect(await button('When it asks you: Ask when it matters')).toBeInTheDocument();
+  expect(await screen.findByRole('radio', { name: /^Ask when it matters/ })).toBeChecked();
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Who answers' })).toHaveValue('Research assistant'));
   await press('Create');
   await waitFor(() => expect(create).toHaveBeenCalled());

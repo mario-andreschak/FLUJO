@@ -325,7 +325,7 @@ export function uploadedShare({ files = [] }: OwnMessage, uploads: ChatPageState
   if (!files.some(file => uploads.has(file.id))) return undefined;
   const all = files.reduce((sum, file) => sum + (file.size ?? 0), 0);
   const arrived = files.reduce((sum, file) => sum + (file.size ?? 0) * (uploads.get(file.id)?.share ?? 1), 0);
-  return all ? arrived / all : 0;
+  return all ? arrived / all : files.every(file => (uploads.get(file.id)?.share ?? 1) >= 1) ? 1 : 0;
 }
 
 /** What waits for the person is known, or cannot be read now. */

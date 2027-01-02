@@ -164,9 +164,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/keep-awake': 'admin', // whether the computer FLUJO runs on may fall asleep while agents work
   '/api/list-order': 'workspace', // in which order people put the agents, automations, apps and machines
   '/api/local-models/capability': 'workspace',
+  '/api/local-models/connect': 'host', // adds a second name for a model on the server
   '/api/local-models/pull': 'host', // downloads a model onto the server
   '/api/local-models/suggest': 'workspace',
-  '/api/local-models/whole-context': 'host', // adds a second name for a model on the server
   '/api/mcp-registry': 'workspace',
   '/api/mcp-registry/spotlight': 'workspace',
   '/api/mcp/app-consent': 'workspace',

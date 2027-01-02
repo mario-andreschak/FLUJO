@@ -13,7 +13,7 @@ import type { RunNow } from '@/shared/types/plannedExecution';
 
 const log = createLogger('frontend/components/automations/page/RunningRuns');
 
-function RunningRun({ run: { since, conversationId, hasChat, waits, asks }, at }: { run: RunNow; at: number }) {
+function RunningRun({ run: { since, conversationId, hasChat, waits, asks, pausedInDebugger }, at }: { run: RunNow; at: number }) {
   const i18n = useI18n();
   const { t } = i18n;
   const [stop, setStop] = useState<'asked' | 'failed'>();
@@ -32,7 +32,7 @@ function RunningRun({ run: { since, conversationId, hasChat, waits, asks }, at }
       <ItemRow
         href={chat}
         primary={sentence(dayAndTime(since, at, i18n))}
-        secondary={waits && waitsWords(waits, i18n)}
+        secondary={pausedInDebugger ? t('automations.state.inDebugger') : waits && waitsWords(waits, i18n)}
         state={stop !== 'asked' && asks ? <StatusLabel state="needs-you" label={t('automations.state.needsYou')} />
           : <StatusLabel state="working" label={t(stop === 'asked' ? 'chat.talk.stopping' : 'automations.state.working')} />}
       />

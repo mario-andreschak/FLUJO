@@ -1,10 +1,11 @@
 import isEqual from 'lodash/isEqual';
 import pick from 'lodash/pick';
-import { chatRunAfter } from '@/shared/chatRun';
+import { chatRunAfter, runIdOf } from '@/shared/chatRun';
 import type { ChatRun } from '@/shared/types/chatPage';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import type { FollowedEvent } from './chatNews';
+import { flushConversationLogForRead, loggedBackwards } from './conversationLog';
 
 /** What a chat works on at this moment, and the messages of the person that this work answers. */
 interface ChatWork {
@@ -52,6 +53,21 @@ export function chatRunOf(chat: string): ChatRun | undefined {
 export function isWorkOf(chat: string, runId: string): boolean {
   const { run, earlierId } = works.get(keyOf(chat)) ?? {};
   return run !== undefined && (run.id === runId || earlierId === runId);
+}
+
+/**
+ * The work of this chat is what the person saw under this id, or saw without one yet. It gets another id when it goes on
+ * after FLUJO was restarted or the person was asked something, and only the log knows the ones before.
+ */
+export async function goesOnFrom(chat: string, runId: string | undefined): Promise<boolean> {
+  const now = chatRunOf(chat)?.id;
+  await flushConversationLogForRead(chat);
+  for await (const event of loggedBackwards(chat)) {
+    if (event.depth) continue;
+    if (event.type === 'run:done') return false;
+    if (event.type === 'run:start' && runIdOf(event) !== now && (runId === undefined || runIdOf(event) === runId)) return true;
+  }
+  return false;
 }
 
 export function isWorkingOn(chat: string, messageId: string): boolean {

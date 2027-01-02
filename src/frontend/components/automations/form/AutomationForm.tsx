@@ -152,7 +152,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
   ];
   const note = (
     <>
-      {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(`automations.form.missing.${missing}`)}</Alert>}
+      {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(missing === 'past' ? 'automations.pause.over' : `automations.form.missing.${missing}`)}</Alert>}
       {refused !== undefined && (
         <Alert severity="error">
           <Reason says={t('automations.form.notSaved')}>{refused}</Reason>

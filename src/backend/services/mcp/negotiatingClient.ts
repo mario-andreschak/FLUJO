@@ -63,6 +63,7 @@ import type { StdioOAuthMrtrController } from "mcp-stdio-oauth/client";
 import { StdioOAuthDeferredMrtrController } from "mcp-stdio-oauth/client/transport";
 import {
   issueMcpAppRuntimeBrokerEnvironment,
+  type RuntimeBrokerEnvironment,
   revokeMcpAppRuntimeBrokerLease,
 } from '@/backend/mcpApps/runtimeBroker';
 
@@ -368,7 +369,7 @@ export async function createNegotiatingTransport(
 
   // Admission above leaves only explicit stdio after the remote branches.
   const { command, args, env, cwd, isolation } = await resolveStdioLaunch(config, options);
-  let runtimeBroker: ReturnType<typeof issueMcpAppRuntimeBrokerEnvironment> | undefined;
+  let runtimeBroker: RuntimeBrokerEnvironment | undefined;
   let workload: PendingBundledFlujoWorkload | undefined;
   const workloadWorkspace = getCurrentWorkspace();
   const retireRuntimeAuthority = () => retireMcpRuntimeAuthority(config.name, workloadWorkspace, workload, runtimeBroker);
@@ -377,7 +378,7 @@ export async function createNegotiatingTransport(
     await settleMcpRuntimeAuthorityRetirement(config.name);
     workload = prepareBundledFlujoWorkload(config);
     runtimeBroker = options?.enableRuntimeBroker && mcpAppRuntimeBrokerEnabled(config)
-      ? issueMcpAppRuntimeBrokerEnvironment(config.name) : undefined;
+      ? await issueMcpAppRuntimeBrokerEnvironment(config.name) : undefined;
     const workloadEnv = workload ? getPendingWorkloadEnvironment(config, workload) : {};
     const brokerEnv = runtimeBroker ? (config.trustedHost ? await trustedHostBrokerEnvironment(config, runtimeBroker.env) : runtimeBroker.env) : {};
     const parameters = {

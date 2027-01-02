@@ -163,6 +163,13 @@ export interface Model {
     favorite?: boolean;
   }
 
+/** True for an AI that FLUJO knows to hold to a JSON schema by itself. */
+export function modelHasStructuredOutput(model: Pick<Model, 'adapter' | 'supportedParameters'>): boolean {
+  return model.adapter === 'codex-cli'
+    || ((!model.adapter || model.adapter === 'openai' || model.adapter === 'openai-responses')
+      && Boolean(model.supportedParameters?.includes('structured_outputs')));
+}
+
 /** Treat even a malformed loaded binding as protected so it cannot fall back
  * to a local key, native adapter, or ordinary provider transport. */
 export function isOwnerCredentialBoundModel(model: Model): boolean {

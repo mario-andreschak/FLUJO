@@ -67,7 +67,7 @@ function NextStarts({ timetable }: { timetable: Timetable }) {
       {!result && t('automations.start.checking')}
       {result?.valid && (result.nextRuns.length
         ? t('automations.state.next', { when: result.nextRuns.map(next => dayAndTime(next, at, i18n)).join(' · ') })
-        : t('automations.start.never'))}
+        : t(rhythmOf(cron)?.every === 'once' ? 'automations.pause.over' : 'automations.start.never'))}
       {result?.unavailable && <>{t('automations.start.notChecked')} <QuietButton size="small" onClick={() => setAttempt(attempt + 1)}>{t('common.tryAgain')}</QuietButton></>}
       {result && !result.valid && !result.unavailable && t('automations.form.missing.time')}
     </Typography>

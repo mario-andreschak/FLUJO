@@ -123,6 +123,7 @@ describe('model- routing on /v1/chat/completions', () => {
       messages: [{ role: 'user', content: 'Hi' }],
       temperature: 0.3,
       tools: [{ type: 'function', function: { name: 't', parameters: {} } }],
+      onEffortLeftOut: expect.any(Function),
     });
     expect(runFlowMock).not.toHaveBeenCalled();
   });

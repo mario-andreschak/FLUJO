@@ -108,8 +108,10 @@ export default function AiModelsPage() {
   };
   const saveConnection = async (id: string, changes: ModelChanges) => {
     const { problem } = await saveTogether(id, changes);
-    if (!problem && hasTypedKey(changes)) void checkKey(id);
-    return problem?.message;
+    if (problem) return problem.message;
+    setTested(({ [id]: _before, ...others }) => others);
+    if (hasTypedKey(changes)) void checkKey(id);
+    return undefined;
   };
   const [setupId, setSetupId] = useState<string>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
@@ -359,7 +361,7 @@ export default function AiModelsPage() {
         models={models}
         signsIn={wanted && isSignInOf(address.addPage, wanted) ? wanted : undefined}
         onClose={address.closeAdd}
-        onSignedIn={() => void load().then(() => { void found.readAgain(); address.closeAdd(); })}
+        onSignedIn={() => void load().then(() => { setTested({}); void found.readAgain(); address.closeAdd(); })}
         onAdded={id => void load().then(() => { void found.readAgain(); address.openModel(id); setFocusId(id); setAddedId(id); void checkKey(id); })}
       />
       <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); forgetGone(); }} onRestored={load} />

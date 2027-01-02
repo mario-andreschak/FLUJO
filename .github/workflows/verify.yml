@@ -236,6 +236,8 @@ jobs:
       - run: node --test tests/installer-repository.test.mjs
       - name: Verify that switching an earlier setup to the package keeps its data
         run: node --test scripts/retire-source-checkout.test.mjs
+      - name: Verify that removing a folder waits for a program in it, and not for hours
+        run: node --test scripts/remove-folder.test.mjs
       - name: Verify Windows installer decisions before publication
         if: runner.os == 'Windows'
         shell: powershell

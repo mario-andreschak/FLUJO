@@ -72,7 +72,7 @@ function FileItem({ box, file, isPastedText, onIntoText, onRemoved }: FileItemPr
         <span className={styles.state}>
           {upload?.problem
             ? t(upload.problem.key as TranslationKey)
-            : upload ? t('chat.box.uploading', { share }) : note}
+            : upload ? (upload.share >= 1 ? t('chat.attachments.reading') : t('chat.box.uploading', { share })) : note}
         </span>
         {upload?.failed && (
           <QuietButton className={styles.act} onClick={() => store.uploadDraftFileAgain(box, file.id)}>

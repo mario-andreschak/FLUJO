@@ -22,7 +22,7 @@ import { noteWhoWasHere, rememberNewChat } from './chatSetup/lastChoices';
 import { requestedSetup } from './chatSetup/requestedSetup';
 import { asNextAnswerFinds, memoryAgentOf } from './chatSetup/setupOfChat';
 import { skillSelectionsOf } from './chatSkills';
-import { chatRunOf, isWorkingOn, isWorkOf } from './chatWork';
+import { chatRunOf, goesOnFrom, isWorkingOn, isWorkOf } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { openConversationIndex, touchConversationsInIndex } from './conversationIndex';
 import { currentSequence, warmConversationSequence } from './conversationLog';
@@ -31,6 +31,7 @@ import { loadConversationState } from './loadConversationState';
 import { heldRunOf } from './pausedWork';
 import { shownMessage } from './shownMessages';
 import { stopChat } from './stopChat';
+import { isUnderWay } from './stopConversationRun';
 import { cancelDetachedTasksForChild } from './handlers/subflowDetachedInvocation';
 import { teamOfChat } from './teamsOfChats';
 import { hasRunningWorkflow } from './ultracode/workflowEngine';
@@ -285,7 +286,8 @@ export async function stopWork(chat: string, { run, messages }: StopChat): Promi
     || (notBegun && isWaitingChat(state) && (run === undefined || run === heldRunOf(state)?.id))
     || isBusyWait
     || isRunningHelper
-    || (working === undefined && run === undefined && await worksBeside(chat));
+    || (working === undefined && run === undefined && await worksBeside(chat))
+    || ((working !== undefined || isUnderWay(state)) && await goesOnFrom(chat, run));
   if (isMeant) {
     const { status, body } = await stopChat(chat, `chat-stop-${Date.now()}`);
     if (status >= 400) throw new ChatRequestError(status, body.error ?? 'The work could not be stopped.');

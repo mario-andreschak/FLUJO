@@ -100,6 +100,7 @@ import {
 } from "mcp-stdio-oauth/protocol";
 import {
   issueMcpAppRuntimeBrokerEnvironment,
+  type RuntimeBrokerEnvironment,
   revokeMcpAppRuntimeBrokerLease,
 } from '@/backend/mcpApps/runtimeBroker';
 import {
@@ -228,7 +229,7 @@ function withinRetirementWait(work: Promise<unknown>): Promise<void> {
 
 export function retireMcpRuntimeAuthority(serverName: string, workspace: string,
   workload: PendingBundledFlujoWorkload | undefined,
-  runtimeBroker: ReturnType<typeof issueMcpAppRuntimeBrokerEnvironment> | undefined): Promise<void> {
+  runtimeBroker: RuntimeBrokerEnvironment | undefined): Promise<void> {
   const owner = workload ?? runtimeBroker;
   const retirement = (async () => {
     // Both revocations take effect before the first await; only the durable
@@ -1176,7 +1177,7 @@ export async function createStdioTransport(
   }
 
   const { command, args, env, cwd, isolation } = await resolveStdioLaunch(config, options);
-  let runtimeBroker: ReturnType<typeof issueMcpAppRuntimeBrokerEnvironment> | undefined;
+  let runtimeBroker: RuntimeBrokerEnvironment | undefined;
   let workload: PendingBundledFlujoWorkload | undefined;
   const workloadWorkspace = getCurrentWorkspace();
   const retireRuntimeAuthority = () => retireMcpRuntimeAuthority(config.name, workloadWorkspace, workload, runtimeBroker);
@@ -1191,7 +1192,7 @@ export async function createStdioTransport(
     await settleMcpRuntimeAuthorityRetirement(config.name);
     workload = prepareBundledFlujoWorkload(config);
     runtimeBroker = options?.enableRuntimeBroker && mcpAppRuntimeBrokerEnabled(config)
-      ? issueMcpAppRuntimeBrokerEnvironment(config.name) : undefined;
+      ? await issueMcpAppRuntimeBrokerEnvironment(config.name) : undefined;
     const workloadEnv = workload ? getPendingWorkloadEnvironment(config, workload) : {};
     const brokerEnv = runtimeBroker ? (config.trustedHost ? await trustedHostBrokerEnvironment(config, runtimeBroker.env) : runtimeBroker.env) : {};
     const transportoptions: StdioServerParameters = {

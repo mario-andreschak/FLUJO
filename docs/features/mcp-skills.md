@@ -42,7 +42,7 @@ anything. Pressing **Look** on a skill and then **Give it to the open chat** is 
 records a workspace- and conversation-scoped approval for the exact server,
 normalized URI, and current manifest digest before verifying the content. The
 loaded bytes remain in browser session memory. The message box of that chat then
-offers those skills among its "/" commands; a chosen one goes with one message.
+offers those skills among its "/" commands (under "Skills"); a chosen one stands above the box and goes with one message.
 
 ## Validation and trust
 

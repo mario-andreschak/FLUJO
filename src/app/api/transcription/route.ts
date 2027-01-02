@@ -1,6 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import {
   AudioTranscriptionError,
+  speechModelId,
   transcribeAudioFile,
 } from '@/backend/services/transcription/audioTranscription';
 import {
@@ -32,7 +33,7 @@ function normalizeLanguageHint(value: string | undefined): string | undefined {
  *
  * Accepts multipart/form-data fields:
  * - file: non-empty prerecorded audio (up to 25 MB)
- * - modelId: an existing OpenAI-format configured model
+ * - modelId: optional, an existing OpenAI-format configured model; otherwise the one Settings shows for speaking
  * - language: optional ISO-639-1 language hint
  *
  * The stored API key is resolved and decrypted only on the server.
@@ -44,7 +45,6 @@ async function POST_handler(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get('file');
-    const modelId = formData.get('modelId')?.toString().trim();
     const rawLanguage = formData.get('language')?.toString().trim();
     const language = normalizeLanguageHint(rawLanguage);
 
@@ -69,6 +69,7 @@ async function POST_handler(request: NextRequest) {
         415,
       );
     }
+    const modelId = formData.get('modelId')?.toString().trim() || await speechModelId();
     if (!modelId) {
       return errorResponse(
         'A transcription model is required',

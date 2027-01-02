@@ -1,6 +1,9 @@
 import { normalizeMaxTokens, type Model } from './model';
+import { isOpenAiReasoningModel } from './modelGenerations';
 import {
   getModelConfigurationCapabilities,
+  isOpenAiCompatibleAdapter,
+  resolveModelAdapter,
   type GeminiThinkingLevel,
   type ModelConfigurationCapabilities,
   type ModelReasoningEffort,
@@ -220,6 +223,35 @@ export function sanitizeConversationModelOverrides(
   }
 
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+const ALL_LEVELS: readonly string[] = [...VALID_EFFORTS];
+
+function nearestLevel<Level extends string>(levels: readonly Level[], asked: string): Level | undefined {
+  const same = levels.find((level) => level === asked);
+  if (same || !ALL_LEVELS.includes(asked)) return same;
+  const distance = (level: Level) => Math.abs(ALL_LEVELS.indexOf(level) - ALL_LEVELS.indexOf(asked));
+  return levels.filter((level) => ALL_LEVELS.includes(level)).sort((a, b) => distance(a) - distance(b))[0];
+}
+
+/**
+ * How much a program wants the AI to think, as the nearest level this AI has.
+ * Nothing when FLUJO does not know that the AI has levels: an OpenAI-compatible
+ * service that has none refuses a request with one.
+ */
+export function overridesForEffort(model: Model, asked: string): ConversationModelOverrides | undefined {
+  const { effortLevels, thinkingLevels } = getModelConfigurationCapabilities(
+    model.provider, model.adapter, model.name, model.reasoningEffortOptions,
+  );
+  const thinkingLevel = nearestLevel(thinkingLevels ?? [], asked);
+  if (thinkingLevel) return { thinkingLevel };
+  const adapter = resolveModelAdapter(model.provider, model.adapter);
+  const isKnownToThink = !(isOpenAiCompatibleAdapter(adapter) || adapter === 'openrouter-agent')
+    || Boolean(model.reasoningEffortOptions?.length)
+    || isOpenAiReasoningModel(model.name)
+    || model.supportedParameters?.some((parameter) => parameter === 'reasoning' || parameter === 'reasoning_effort');
+  const reasoningEffort = isKnownToThink ? nearestLevel(effortLevels ?? [], asked) : undefined;
+  return reasoningEffort ? { reasoningEffort } : undefined;
 }
 
 /**

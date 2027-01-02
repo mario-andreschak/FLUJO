@@ -149,9 +149,9 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/keep-awake` | GET, PUT | [source](../../src/app/api/keep-awake/route.ts) | |
 | `/api/list-order` | GET, PUT | [source](../../src/app/api/list-order/route.ts) | |
 | `/api/local-models/capability` | GET | [source](../../src/app/api/local-models/capability/route.ts) | |
+| `/api/local-models/connect` | POST | [source](../../src/app/api/local-models/connect/route.ts) | |
 | `/api/local-models/pull` | DELETE, POST | [source](../../src/app/api/local-models/pull/route.ts) | |
 | `/api/local-models/suggest` | GET | [source](../../src/app/api/local-models/suggest/route.ts) | |
-| `/api/local-models/whole-context` | POST | [source](../../src/app/api/local-models/whole-context/route.ts) | |
 | `/api/mcp-registry` | GET | [source](../../src/app/api/mcp-registry/route.ts) | |
 | `/api/mcp-registry/spotlight` | GET, POST | [source](../../src/app/api/mcp-registry/spotlight/route.ts) | |
 | `/api/mcp/app-consent` | DELETE, GET, POST | [source](../../src/app/api/mcp/app-consent/route.ts) | |

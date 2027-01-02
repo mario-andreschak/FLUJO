@@ -3,16 +3,17 @@
 // the "real volume" test runs there and is skipped where it cannot be created.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { FILL_SCRIPT, LOW_DISK_MIB, createDockerVolume, createHostVolume, fillLimitBytes, hostVolumePlan, parseFillResult } from './low-disk.mjs';
 import { runCommand } from './targets.mjs';
+import { removeFolder } from '../../bin/remove-folder.mjs';
 
 async function folder(t) {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'flujo-low-disk-test-')));
-  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => removeFolder(directory));
   return directory;
 }
 

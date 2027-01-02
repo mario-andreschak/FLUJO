@@ -8,172 +8,29 @@
  * against the real FLUJO server, real routes, real runs, real files, two windows,
  * reloads and restarts — only the AI is played.
  */
-import '../../jest.setup.jsdom';
+import { clickEl, letPagesRun, showPage, typeValue, until, untilFound } from '../helpers/pageBesideServer';
 import React from 'react';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { act, cleanup, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { newAgent } from '@/frontend/components/Agents/create/newAgent';
 import type { Deletion, ThingToDelete } from '@/shared/types/deletion';
 import type { Model } from '@/shared/types/model';
-import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
-import type { RunRecord } from '@/shared/types/plannedExecution';
-import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { letTheBrowserMeasure } from '../helpers/browserParts';
-import { RealChatServer } from '../helpers/realChatServer';
+import {
+  allAtRest, cleanupAutomations, connectStdioApp, ensureSchedulerStarted, entryOf, flujo, newWorkFolder, nextId, pageFlowService,
+  pagePlannedExecutions, PLAYED_MODEL, quietHour, restartFlujo, rowOf, scheduler, stageAutomations, waitForRuns,
+} from '../helpers/automationsStage';
 import { waitUntil } from '../helpers/waitFor';
-
-jest.mock('react', () => {
-  jest.requireActual<typeof import('../helpers/nodeParts')>('../helpers/nodeParts').takeNodeParts();
-  return (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react ??= jest.requireActual('react');
-});
-jest.mock('react-dom', () => (
-  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDom ??= jest.requireActual('react-dom')
-));
-jest.mock('react-dom/client', () => (
-  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).reactDomClient ??= jest.requireActual('react-dom/client')
-));
-jest.mock('react/jsx-runtime', () => (
-  (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).jsxRuntime ??= jest.requireActual('react/jsx-runtime')
-));
-jest.mock('undici', () => {
-  const actual = jest.requireActual('undici');
-  const ng = (Buffer.constructor as FunctionConstructor)('return globalThis')() as { fetch: typeof fetch };
-  return {
-    ...actual,
-    fetch: (input: RequestInfo | URL, init?: RequestInit & { dispatcher?: unknown }) => {
-      if (!init || !('dispatcher' in init)) return ng.fetch(input, init);
-      const { dispatcher: _dispatcher, ...rest } = init;
-      return ng.fetch(input, rest);
-    },
-  };
-});
-jest.mock('openai', () => {
-  const actual = jest.requireActual('openai');
-  class ServerOpenAIInJsdom extends actual.default {
-    constructor(opts: Record<string, unknown> = {}) {
-      super({ dangerouslyAllowBrowser: true, ...opts });
-    }
-  }
-  return { __esModule: true, ...actual, default: ServerOpenAIInJsdom, OpenAI: ServerOpenAIInJsdom };
-});
-jest.mock('next/navigation', () => {
-  const pinnedReact = (((globalThis as Record<string, unknown>).__testPinnedModules ??= {}) as Record<string, unknown>).react as typeof React
-    ?? jest.requireActual('react');
-  const listeners = new Set<() => void>();
-  const tell = () => { for (const listener of listeners) listener(); };
-  if (typeof window !== 'undefined' && !(window as unknown as { __flujoNavHooked?: boolean }).__flujoNavHooked) {
-    (window as unknown as { __flujoNavHooked?: boolean }).__flujoNavHooked = true;
-    window.addEventListener('popstate', tell);
-    for (const name of ['pushState', 'replaceState'] as const) {
-      const real = window.history[name].bind(window.history);
-      window.history[name] = (...args: Parameters<History['pushState']>) => {
-        real(...args);
-        tell();
-      };
-    }
-  }
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => { listeners.delete(listener); };
-  };
-  const router = {
-    push: (href: string) => window.history.pushState(null, '', href),
-    replace: (href: string) => window.history.replaceState(null, '', href),
-    back: () => window.history.back(),
-    prefetch: () => undefined,
-  };
-  return {
-    useRouter: () => router,
-    usePathname: () => pinnedReact.useSyncExternalStore(subscribe, () => window.location.pathname),
-    useSearchParams: () => {
-      const search = pinnedReact.useSyncExternalStore(subscribe, () => window.location.search);
-      return pinnedReact.useMemo(() => new URLSearchParams(search), [search]);
-    },
-  };
-});
-jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
-jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
 jest.setTimeout(180_000);
 
 const h = React.createElement;
-const PLAYED_MODEL: Model = {
-  id: 'played',
-  name: 'played',
-  provider: 'openai',
-  adapter: 'openai',
-  ApiKey: 'played',
-};
-const quietHour = (new Date().getHours() + 12) % 24;
-
-let flujo: RealChatServer;
-let seq = 0;
-const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
-
-function scheduler() {
-  return flujo
-    .part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler')
-    .getSchedulerService();
-}
-
-function pagePlannedExecutions() {
-  return (require('@/frontend/services/plannedExecutions') as typeof import('@/frontend/services/plannedExecutions'))
-    .plannedExecutionsService;
-}
-
-function pageFlowService() {
-  return (require('@/frontend/services/flow') as typeof import('@/frontend/services/flow')).flowService;
-}
-
-function pageMcpService() {
-  return (require('@/frontend/services/mcp') as typeof import('@/frontend/services/mcp')).mcpService;
-}
 
 function pageDeletionsService() {
   return (require('@/frontend/services/deletions') as typeof import('@/frontend/services/deletions')).deletionsService;
-}
-
-async function ensureSchedulerStarted(workspace?: string): Promise<void> {
-  (globalThis as { __flujo_shutdown_hooks_registered?: boolean }).__flujo_shutdown_hooks_registered = true;
-  const res = await fetch(withWorkspaceUrl('/api/planned-executions/reconcile', workspace), {
-    method: 'POST',
-  });
-  expect(res.status).toBe(200);
-}
-
-async function restartFlujo(meanwhile?: () => Promise<void>): Promise<void> {
-  await flujo.restart(meanwhile);
-  pageFlowService().forgetFlows();
-  pageMcpService().clearToolsCache();
-  pageMcpService().clearCapabilitiesCache();
-  await ensureSchedulerStarted();
-}
-
-async function allAtRest(): Promise<void> {
-  await flujo.rest();
-  const dispatcher = () =>
-    flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>(
-      'backend/services/enduringAgents/personaDispatcher',
-    );
-  await waitUntil(
-    async () => {
-      await dispatcher().reconcilePersonaFlowDispatches();
-      return (await dispatcher().listPersonaFlowDispatches()).every(
-        ({ state }) => state !== 'queued' && state !== 'running',
-      );
-    },
-    { waitingFor: 'agents with memory to finish' },
-  );
-  await flujo
-    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
-      'backend/services/enduringAgents/behaviorMaintenance',
-    )
-    .reconcileBehaviorMaintenanceRuns();
-  await flujo.rest();
 }
 
 async function deleteWithUndo(id: string, things: readonly ThingToDelete[]): Promise<Deletion> {
@@ -184,64 +41,6 @@ async function deleteWithUndo(id: string, things: readonly ThingToDelete[]): Pro
   return last!;
 }
 
-async function entryOf(id: string): Promise<PlannedExecutionListEntry> {
-  const { executions } = await pagePlannedExecutions().list({ throwOnError: true });
-  const found = executions.find(({ execution }) => execution.id === id);
-  if (!found) throw new Error(`Automation ${id} not in list`);
-  return found;
-}
-
-async function waitForRuns(
-  id: string,
-  predicate: (runs: RunRecord[]) => boolean,
-  waitingFor = `runs of ${id}`,
-): Promise<RunRecord[]> {
-  let latest: RunRecord[] = [];
-  await waitUntil(
-    async () => {
-      const page = await pagePlannedExecutions().loadRuns(id);
-      latest = page?.runs ?? [];
-      return predicate(latest);
-    },
-    { waitingFor },
-  );
-  return latest;
-}
-
-async function connectStdioApp(name: string, echoText = 'ok', shownName?: string): Promise<void> {
-  const saved = await flujo.withApps(apps =>
-    apps.updateServerConfig(
-      name,
-      {
-        name,
-        ...(shownName ? { shownName } : {}),
-        transport: 'stdio',
-        command: process.execPath,
-        args: [path.resolve('__tests__/mcp/fixtures/classicStdioServer.mjs')],
-        env: { ECHO: echoText },
-        disabled: false,
-      } as never,
-      { add: true },
-    ),
-  );
-  expect(saved).toMatchObject({ name });
-}
-
-async function newWorkFolder(name: string): Promise<string> {
-  const folder = path.join(await fs.realpath(process.env.FLUJO_DATA_DIR!), name);
-  await fs.mkdir(folder, { recursive: true });
-  await flujo
-    .part<typeof import('@/backend/services/projects/projectStore')>('backend/services/projects/projectStore')
-    .addProject(folder, false);
-  return folder;
-}
-
-async function cleanupAutomations(ids: readonly string[]): Promise<void> {
-  for (const id of ids) {
-    await scheduler().delete(id).catch(() => undefined);
-  }
-}
-
 interface MountedAutomationsPage {
   container: HTMLElement;
   unmount: () => void;
@@ -250,24 +49,9 @@ interface MountedAutomationsPage {
 }
 
 async function mountAutomationsPage(address?: string): Promise<MountedAutomationsPage> {
-  if (address !== undefined) {
-    window.history.replaceState(null, '', address);
-  } else if (window.location.pathname !== '/automation/triggers') {
-    window.history.replaceState(null, '', '/automation/triggers');
-  }
-  window.localStorage.setItem('flujo.locale', 'en');
   const AutomationsPage = (require('@/frontend/components/automations/AutomationsPage') as typeof import('@/frontend/components/automations/AutomationsPage')).default;
-  const { I18nProvider } = require('@/frontend/contexts/I18nContext') as typeof import('@/frontend/contexts/I18nContext');
-  const { ThemeProvider } = require('@mui/material/styles') as typeof import('@mui/material/styles');
-  const { createAppTheme } = require('@/frontend/utils/muiTheme') as typeof import('@/frontend/utils/muiTheme');
-
-  let rendered!: ReturnType<typeof render>;
-  await act(async () => {
-    rendered = render(
-      h(I18nProvider, null, h(ThemeProvider, { theme: createAppTheme('light') }, h(AutomationsPage))),
-    );
-  });
-
+  const here = window.location.pathname === '/automation/triggers' ? `/automation/triggers${window.location.search}` : '/automation/triggers';
+  const rendered = await showPage(h(AutomationsPage), address ?? here);
   const close = () => {
     rendered.unmount();
   };
@@ -289,78 +73,8 @@ async function mountAutomationsPage(address?: string): Promise<MountedAutomation
   };
 }
 
-const until = (reached: () => boolean | Promise<boolean>, waitingFor: string) =>
-  waitUntil(reached, { waitingFor });
-
-async function untilFound<T>(find: () => T | null | undefined | false, waitingFor: string): Promise<T> {
-  let latest: T | null | undefined | false;
-  await waitUntil(() => {
-    latest = find();
-    return Boolean(latest);
-  }, { waitingFor });
-  return latest as T;
-}
-
-const rowOf = (name: string) =>
-  [...document.querySelectorAll<HTMLElement>('[data-automation-id]')].find(item => item.textContent?.startsWith(name));
-
-async function clickEl(element: HTMLElement): Promise<void> {
-  await act(async () => {
-    fireEvent.pointerDown(element);
-    fireEvent.mouseDown(element);
-    element.focus();
-    fireEvent.click(element);
-  });
-}
-
-async function typeValue(field: HTMLElement, value: string): Promise<void> {
-  await act(async () => {
-    field.focus();
-    fireEvent.change(field, { target: { value } });
-  });
-}
-
-beforeAll(async () => {
-  configure({
-    defaultHidden: true,
-    getElementError: message => new Error((message ?? 'Element query failed').split('\n')[0]),
-  });
-  letTheBrowserMeasure();
-  (SVGElement.prototype as unknown as { getBBox?: () => DOMRect }).getBBox ??= () =>
-    ({ x: 0, y: 0, width: 80, height: 20, top: 0, left: 0, right: 80, bottom: 20, toJSON: () => ({}) }) as DOMRect;
-  global.IntersectionObserver = class {
-    observe() {}
-    disconnect() {}
-    unobserve() {}
-  } as unknown as typeof IntersectionObserver;
-  flujo = await RealChatServer.start();
-  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } =
-    require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
-  await unlockPrivateFixtureInCurrentWorkspace();
-  flujo.passphrase = passphrase;
-  await ensureSchedulerStarted();
-});
-
-afterEach(async () => {
-  cleanup();
-  flujo.ai.thinks = false;
-  flujo.ai.refusesWith = undefined;
-  flujo.ai.finishAll();
-  await pagePlannedExecutions().setPaused(false);
-  await allAtRest();
-});
-
-afterAll(async () => {
-  cleanup();
-  await (globalThis as { __flujo_init_promise?: Promise<void> }).__flujo_init_promise?.catch(() => undefined);
-  await flujo
-    .part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>(
-      'backend/services/enduringAgents/behaviorMaintenance',
-    )
-    .admitMissedBehaviorMaintenanceRuns()
-    .catch(() => undefined);
-  await flujo.close();
-});
+beforeAll(letPagesRun);
+stageAutomations();
 
 interface EverydayAutomationFurtherRow {
   what: string;
@@ -376,7 +90,7 @@ const rows: EverydayAutomationFurtherRow[] = [
       const createdIds: string[] = [];
       const appName = nextId('desk-app');
       try {
-        await connectStdioApp(appName, 'ticket-ok');
+        await connectStdioApp(appName, { env: { ECHO: 'ticket-ok' } });
         const workDir = await newWorkFolder(nextId('desk-folder'));
         const agentA = newAgent('Morning Briefing', {
           name: 'Brief',
@@ -513,7 +227,7 @@ const rows: EverydayAutomationFurtherRow[] = [
           const current = (configs as Array<{ name: string }>).find(c => c.name === appName)!;
           await apps.updateServerConfig(appName, { ...current, name: renamedAppName } as never);
         });
-        await connectStdioApp(secondWindowApp, 'fresh-ok');
+        await connectStdioApp(secondWindowApp, { env: { ECHO: 'fresh-ok' } });
 
         // Window 1 changes ONLY the time in the open Edit dialog and saves
         const editTime = within(editDialog).getByLabelText('Time');
@@ -1628,7 +1342,7 @@ const rows: EverydayAutomationFurtherRow[] = [
       const appName = nextId('tmpl_app');
 
       try {
-        await connectStdioApp(appName, 'template-tool-ok');
+        await connectStdioApp(appName, { env: { ECHO: 'template-tool-ok' } });
         const defaultFolder = await newWorkFolder(nextId('default-proj'));
         const memFolder = await newWorkFolder(nextId('mem-proj'));
 

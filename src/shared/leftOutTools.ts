@@ -9,7 +9,7 @@ export interface LeftOutTool {
 
 const LEFT_OUT_TOOLS_HEADER = 'x-flujo-ignored-tools';
 const LEFT_OUT_BLOCKS_HEADER = 'x-flujo-ignored-blocks';
-const IGNORED_SETTINGS_HEADER = 'x-flujo-ignored-settings';
+export const IGNORED_SETTINGS_HEADER = 'x-flujo-ignored-settings';
 
 function headerSafe(value: string): string {
   return value.replace(/[^\w.-]/g, '_').slice(0, 64);

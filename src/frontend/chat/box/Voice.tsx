@@ -6,6 +6,7 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import MicNoneRounded from '@mui/icons-material/MicNoneRounded';
 import { CircularProgress, IconButton } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import type { Recorder } from './useRecorder';
 import styles from './MessageBox.module.css';
@@ -19,7 +20,9 @@ function Clock({ since }: { since: number }) {
 
 export function Voice({ recorder }: { recorder: Recorder }) {
   const { t } = useI18n();
+  const { settings } = useStorage();
   const { state, startedAt, start, finish, cancel } = recorder;
+  if (settings.speech?.enabled === false) return null;
   if (state === 'idle' || state === 'asking') {
     return (
       <IconButton className={styles.icon} aria-label={t('chat.box.speak')} title={t('chat.box.speak')} onClick={() => void start()}>
