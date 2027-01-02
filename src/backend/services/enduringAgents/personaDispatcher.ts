@@ -1011,7 +1011,7 @@ function isMemoryMaintenanceCommitNode(node: Flow['nodes'][number]): boolean {
  * Apply the platform-owned maintenance boundary to any frozen replacement Flow.
  * The model receives only the proposal-oriented `remember` tool. Legacy
  * captured-output/static-commit nodes are removed in-memory; immutable authored
- * snapshots are never rewritten.
+ * snapshots are never rewritten, and `inCopy` carries theirs for the check of the run.
  */
 export function restrictedMaintenanceFlow(source: Flow): Flow {
   const flow = structuredClone(source);
@@ -1044,6 +1044,7 @@ export function restrictedMaintenanceFlow(source: Flow): Flow {
     flow.edges = flow.edges.filter((edge) => edge.source !== commitNode.id);
   }
   flow.nodes = flow.nodes.filter((node) => !isMemoryMaintenanceCommitNode(node));
+  flow.inCopy = structuredClone({ nodes: source.nodes, edges: source.edges });
   return flow;
 }
 
