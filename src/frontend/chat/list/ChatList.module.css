@@ -178,7 +178,9 @@
   border-radius: 8px;
 }
 
-.row:hover {
+.row:hover,
+.row:not(.current, .chosen):has(:focus-visible),
+.menuOpen {
   background: var(--hover);
 }
 
@@ -186,6 +188,7 @@
 .current:hover,
 .chosen,
 .chosen:hover {
+  --under: var(--selected);
   background: var(--selected);
 }
 
@@ -329,23 +332,39 @@
   transform: rotate(180deg);
 }
 
-/* It is there also while it is not seen: a button that goes away in the moment the focus is on its way to it loses the focus. */
-.more {
+/*
+ * They lie over the end of the name and of the time, so nothing moves when they come. They are there also while they are not
+ * seen: a button that goes away in the moment the focus is on its way to it loses the focus.
+ */
+.row .acts {
+  position: absolute;
   grid-row: 1;
-  grid-column: 3;
+  grid-column: 1 / -1;
+  inset-block: -1px;
+  inset-inline-end: -6px;
+  display: flex;
+  align-items: center;
+  padding-inline-start: 20px;
+  background: linear-gradient(to right, transparent, var(--under, var(--hover)) 18px);
+  opacity: 0;
+}
+
+.more {
   display: grid;
   place-items: center;
-  justify-self: end;
   width: 28px;
   height: 24px;
-  margin: -2px -6px -2px -22px;
   padding: 0;
   border: 0;
   border-radius: 6px;
   color: var(--text-2);
   background: none;
-  opacity: 0;
   cursor: pointer;
+}
+
+.quick[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
 }
 
 .more svg {
@@ -359,17 +378,16 @@
   color: var(--text);
 }
 
-.row:hover .more,
-.link:focus-visible ~ .more,
-.more:focus-visible,
-.menuOpen .more {
-  margin-inline-start: 8px;
+.row:hover .acts,
+.link:focus-visible ~ .acts,
+.acts:has(:focus-visible),
+.menuOpen .acts {
   opacity: 1;
 }
 
 .row:hover .end,
 .link:focus-visible ~ .end,
-.more:focus-visible ~ .end,
+.acts:has(:focus-visible) ~ .end,
 .menuOpen .end {
   visibility: hidden;
 }
@@ -501,14 +519,21 @@
     padding-inline-end: 48px;
   }
 
-  .row .more {
-    position: absolute;
+  .row .acts {
     grid-area: auto;
     inset: 0 0 0 auto;
+    padding: 0;
+    background: none;
+    opacity: 1;
+  }
+
+  .acts .more {
     width: 44px;
     height: 100%;
-    margin: 0;
-    opacity: 1;
+  }
+
+  .acts .quick {
+    display: none;
   }
 
   .row:hover .end,

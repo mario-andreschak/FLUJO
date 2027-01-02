@@ -122,6 +122,10 @@ function FilterFields({ view }: { view: ListView }) {
         <QuietButton size="small" disabled={groups.every(isClosed)} onClick={() => view.closeGroups(groups)}>{t('chat.list.filter.closeAll')}</QuietButton>
         <QuietButton size="small" disabled={!groups.some(isClosed)} onClick={() => view.openGroups(groups)}>{t('chat.list.filter.openAll')}</QuietButton>
       </Stack>
+      <FormControlLabel
+        control={<Checkbox size="small" checked={view.showsWho} onChange={(_, isChecked) => view.setShowsWho(isChecked)} />}
+        label={t('chat.list.filter.who')}
+      />
       <Choices
         label={t('chat.list.filter.view')}
         value={filter.view ?? 'active'}

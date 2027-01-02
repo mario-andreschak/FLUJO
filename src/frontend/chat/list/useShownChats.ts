@@ -31,8 +31,8 @@ export function useShownChats(view: ListView, held: boolean, openedChat?: string
   }, [list.order, rows]);
   const archived = list.query.view === 'all';
   const worthSaying = useMemo<WorthSaying>(
-    () => ({ folder: folder && view.by !== 'folder', archived }),
-    [folder, archived, view.by],
+    () => ({ folder: folder && view.by !== 'folder', archived, ...(view.showsWho ? { who: view.by } : {}) }),
+    [folder, archived, view.by, view.showsWho],
   );
 
   const placeOf = useMemo(() => createPlacing({

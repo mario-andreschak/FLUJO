@@ -42,6 +42,7 @@ export const chatListMessageRows = {
   'chat.list.source.meeting': ['Meetings', 'Reuniones', 'Besprechungen', 'Réunions', 'Riunioni', 'Reuniões', '会议'],
   'chat.list.source.api': ['Other programs', 'Otros programas', 'Andere Programme', 'Autres programmes', 'Altri programmi', 'Outros programas', '其他程序'],
   'chat.list.source.subflow': ['Helpers', 'Ayudantes', 'Helfer', 'Assistants', 'Aiutanti', 'Ajudantes', '助手'],
+  'chat.list.otherProgram': ['Another program', 'Otro programa', 'Ein anderes Programm', 'Un autre programme', 'Un altro programma', 'Outro programa', '其他程序'],
 
   'chat.list.by': ['Started by {name}', 'Iniciado por {name}', 'Begonnen von {name}', 'Commencé par {name}', 'Avviata da {name}', 'Iniciado por {name}', '由 {name} 开始'],
   'chat.list.asks': ['Asks: {text}', 'Pregunta: {text}', 'Fragt: {text}', 'Demande : {text}', 'Chiede: {text}', 'Pergunta: {text}', '询问：{text}'],
@@ -142,6 +143,7 @@ export const chatListMessageRows = {
   'chat.list.filter.automation': ['Automation', 'Automatización', 'Automation', 'Automatisation', 'Automazione', 'Automação', '自动化'],
   'chat.list.filter.closeAll': ['Close all', 'Cerrar todos', 'Alle zuklappen', 'Tout replier', 'Chiudi tutti', 'Recolher todos', '全部折叠'],
   'chat.list.filter.openAll': ['Open all', 'Abrir todos', 'Alle aufklappen', 'Tout déplier', 'Apri tutti', 'Expandir todos', '全部展开'],
+  'chat.list.filter.who': ['Show who answered', 'Mostrar quién respondió', 'Zeigen, wer geantwortet hat', 'Afficher qui a répondu', 'Mostra chi ha risposto', 'Mostrar quem respondeu', '显示由谁回答'],
   'chat.list.filter.view': ['Chats', 'Chats', 'Chats', 'Chats', 'Chat', 'Chats', '聊天'],
   'chat.list.filter.active': ['In the list', 'En la lista', 'In der Liste', 'Dans la liste', 'Nell’elenco', 'Na lista', '列表中的'],
   'chat.list.filter.withArchived': ['With archived ones', 'Con los archivados', 'Mit archivierten', 'Avec les archivés', 'Con quelle archiviate', 'Com os arquivados', '包括已归档的'],

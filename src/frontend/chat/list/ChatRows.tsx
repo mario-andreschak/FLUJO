@@ -71,7 +71,7 @@ export function ChatRows(props: ChatRowsProps) {
   const { shown, scroller, openedChat, choosing, menu, renaming, sought, onFound, needsYouIsNamed } = props;
   const { entries, counts, startOfToday, worthSaying } = shown;
   const { t, formatDate, formatNumber } = useI18n();
-  const { showMore, getState } = useChatActions();
+  const { showMore, getState, stopChat, markChats } = useChatActions();
   const isCounted = useWereChatsKnown();
   const { helpers, toggle } = useOpenHelpers(shown.held);
   const heights = useMediaQuery('(pointer: coarse)', { noSsr: true }) ? forFingers : forMouse;
@@ -146,6 +146,9 @@ export function ChatRows(props: ChatRowsProps) {
     else if (row?.all !== undefined) props.onShowOfGroup(layout.groups[row.group].group.key, 'all');
     else if (part === 'helpers') toggle(id);
     else if (part === 'more') onMenu(id, control);
+    else if (control.ariaDisabled === 'true') return;
+    else if (part === 'stop') void stopChat(id);
+    else if (part === 'pin' || part === 'unpin') void markChats([id], { pinned: part === 'pin' || null });
     else if (part === 'check') choosing.toggle(chats);
     else {
       event.preventDefault();

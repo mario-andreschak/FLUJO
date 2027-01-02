@@ -244,6 +244,18 @@ describe('what is done with a chat', () => {
     expect(menu.querySelector('svg')).toBeNull();
   });
 
+  it('a star is given on the row itself, and no row moves while the pointer is there', async () => {
+    const { server } = await openPage(threeChats());
+    fireEvent.pointerMove(screen.getByRole('region', { name: 'Chats' }));
+    await press(within(rowOf('Third')).getByRole('button', { name: 'Star Third' }));
+    expect(server.row('Third').pinned).toBe(true);
+    expect(shownNames()).toEqual(['First', 'Second', 'Third']);
+    expect(within(rowOf('Third')).getByRole('button', { name: 'Unstar Third' })).toBeInTheDocument();
+    fireEvent.pointerLeave(screen.getByRole('region', { name: 'Chats' }));
+    await pass();
+    expect(shownGroups()).toEqual({ Starred: ['Third'], Today: ['First', 'Second'] });
+  });
+
   it('a new name is written in the row', async () => {
     const { server } = await openPage(threeChats());
     await menuOf('Second');

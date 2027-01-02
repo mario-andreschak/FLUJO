@@ -8,12 +8,14 @@ import React from 'react';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import isEqual from 'lodash/isEqual';
+import isMatch from 'lodash/isMatch';
 import pick from 'lodash/pick';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { ChatStore } from '@/frontend/chat/store';
+import type { ChatSetup } from '@/shared/types/chatPage';
 import { StandInDevice } from '../frontend/chat/standInServer';
-import { RealChatServer } from '../helpers/realChatServer';
+import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { stubMatchMedia } from '../helpers/scrollStub';
 
 jest.setTimeout(180_000);
@@ -148,6 +150,62 @@ describe('a filter', () => {
   });
 });
 
+/** The row of a chat, by its name. */
+const rowOf = (name: string) => untilFound(
+  () => [...list().querySelectorAll<HTMLElement>('[data-part="title"]')].find(title => title.textContent === name)?.closest('li'), `the row "${name}"`);
+const inRow = async (name: string) => within(await rowOf(name));
+
+describe('a row', () => {
+  const playedAi: ChatSetup = { answerer: { kind: 'ai', id: 'played', name: 'played' }, apps: [], level: 'never' };
+
+  it('says who answered and where the chat came from, when the person wants to see it, and something more important first', async () => {
+    flujo.ai.thinks = false;
+    await flujo.api().sendMessage('by-agent', { clientId: 'a', text: 'Ask the agent', when: 'now', setup: realSetup });
+    await flujo.api().sendMessage('by-ai', { clientId: 'b', text: 'Ask the model', when: 'now', setup: playedAi });
+    await flujo.rest();
+    await flujo.api().renameChat('by-agent', 'To an agent');
+    await flujo.api().renameChat('by-ai', 'To a model');
+    await saveChat('run', evening - 30 * HOUR, { title: 'Daily news', source: 'schedule' });
+    await saveChat('program', evening - 31 * HOUR, { source: 'api' });
+    await saveChat('far', evening - 32 * HOUR, {
+      messages: [{ id: 'far-m', role: 'assistant', content: 'Hi', timestamp: evening - 32 * HOUR, fleetRun: { machineId: 'attic', machineName: 'Attic' } }] as never,
+    });
+    await saveChat('broken', evening - 33 * HOUR, { status: 'error' });
+    await openFlujo();
+    await until(() => names().length === 6, 'all chats');
+    const secondLine = async (name: string) => (await rowOf(name)).querySelector('[data-part="second"]')?.firstChild?.textContent;
+    expect([await secondLine('To an agent'), await secondLine('To a model'), await secondLine('Chat far')]).toEqual([undefined, undefined, undefined]);
+
+    await inFilter(async dialog => click(dialog.getByRole('checkbox', { name: 'Show who answered' })));
+    const all = async () => Promise.all(['To an agent', 'To a model', 'Daily news', 'Chat program', 'Chat far', 'Chat broken'].map(secondLine));
+    const said = ['Agent', 'played', 'Agent · Automation', 'Agent · Another program', 'Agent · on Attic', 'Not finished'];
+    expect(await all()).toEqual(said);
+    await openFlujo();
+    await until(() => names().length === 6, 'all chats after a reload');
+    expect(await all()).toEqual(said);
+  });
+
+  it('stops its chat while that works, and gives the others a star', async () => {
+    await saveChat('quiet', evening - 30 * HOUR);
+    flujo.ai.thinks = true;
+    await flujo.api().sendMessage('busy', { clientId: 'a', text: 'Count to a million', when: 'now', setup: realSetup });
+    await flujo.api().renameChat('busy', 'Counting');
+    await openFlujo();
+    await until(() => flujo.ai.isThinkingAbout('a million'), 'the AI to think');
+    expect((await inRow('Counting')).queryByRole('button', { name: 'Star Counting' })).toBeNull();
+    await click((await inRow('Counting')).getByRole('button', { name: 'Stop Counting' }));
+    await until(() => !flujo.ai.isThinkingAbout('a million'), 'the AI to be stopped');
+    await until(async () => (await inRow('Counting')).queryByRole('button', { name: 'Star Counting' }) !== null, 'the star instead of Stop');
+
+    await click((await inRow('Chat quiet')).getByRole('button', { name: 'Star Chat quiet' }));
+    await until(async () => (await namesBelow('Starred')).includes('Chat quiet'), 'the chat under "Starred"');
+    await openFlujo();
+    expect(await namesBelow('Starred')).toEqual(['Chat quiet']);
+    await click((await inRow('Chat quiet')).getByRole('button', { name: 'Unstar Chat quiet' }));
+    await until(() => !headings().some(heading => heading.startsWith('Starred')), 'no chat with a star');
+  });
+});
+
 describe('the headings of 300 chats', () => {
   const CHATS = 260;
   const RUNS = 40;
@@ -224,7 +282,7 @@ describe('the headings of 300 chats', () => {
     await openFlujo();
     await closeAll();
     expect(names()).toEqual(['Chat asks']);
-    expect(numbers()).toMatchObject({ 'Needs you': 1, Today: 2 });
+    await until(() => isMatch(numbers(), { 'Needs you': 1, Today: 2 }), 'the numbers beside the closed headings');
     await inFilter(dialog => click(dialog.getByRole('button', { name: 'Open all' })));
     await until(async () => (await namesBelow('Last 7 days')).length === 10, 'all groups to be open again');
   });

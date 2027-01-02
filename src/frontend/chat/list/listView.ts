@@ -5,7 +5,7 @@ import omitBy from 'lodash/omitBy';
 import union from 'lodash/union';
 import without from 'lodash/without';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
+import { useUiPreference, useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import type { GroupBy } from '@/shared/chat/chatSections';
 import type { ChatListQuery } from '@/shared/types/chatPage';
 import { CLOSED_GROUPS, GROUPED_BY } from '../store/firstList';
@@ -38,6 +38,7 @@ export function useListView() {
   const filter = visited ?? kept;
   const [text, setText] = useState<string>();
   const [by, setBy] = useWorkspaceUiPreference<GroupBy>(GROUPED_BY, 'day');
+  const [showsWho, setShowsWho] = useUiPreference('flujo-ui:chat-list:who', false);
   const startOfToday = useStartOfToday();
   const grouping = useMemo(() => listGrouping(by, startOfToday), [by, startOfToday]);
 
@@ -92,6 +93,8 @@ export function useListView() {
     },
     by,
     setBy,
+    showsWho,
+    setShowsWho,
     grouping,
     startOfToday,
     showsOf,

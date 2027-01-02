@@ -5,7 +5,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import type { TranslationKey } from '@/frontend/i18n';
 import { useServerNow } from '@/frontend/services/serverClock';
-import { chatNewsAt, hasNoChatHere, nameOfHelper } from '@/shared/types/chatPage';
+import { chatNewsAt, chatStateOf, hasNoChatHere, nameOfHelper, type ConversationListItem } from '@/shared/types/chatPage';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import type { ChatDoing } from '../store/state';
 import { useChatStore } from '../store/react';
@@ -13,6 +13,7 @@ import { timeWords } from '../store/timeWords';
 import ChooseBox from './ChooseBox';
 import type { PlacedRow } from './listLayout';
 import { NameField } from './NameField';
+import { actionsFor, type RowAction } from './rowActions';
 import { sayWhyFailed, secondLineOf, signName, signOf, timeOf, type RowSign, type WorthSaying } from './rowFacts';
 import styles from './ChatList.module.css';
 
@@ -31,6 +32,19 @@ const threeDots = (
     <path d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2m12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2m-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2" />
   </svg>
 );
+
+/** What a row offers itself. Everything else is in its menu. */
+const quick = {
+  stop: { name: 'chat.list.stop', icon: 'M8 6h8c1.1 0 2 .9 2 2v8c0 1.1-.9 2-2 2H8c-1.1 0-2-.9-2-2V8c0-1.1.9-2 2-2' },
+  pin: { name: 'ui.list.star', icon: 'm19.65 9.04-4.84-.42-1.89-4.45c-.34-.81-1.5-.81-1.84 0L9.19 8.63l-4.83.41c-.88.07-1.24 1.17-.57 1.75l3.67 3.18-1.1 4.72c-.2.86.73 1.54 1.49 1.08l4.15-2.5 4.15 2.51c.76.46 1.69-.22 1.49-1.08l-1.1-4.73 3.67-3.18c.67-.58.32-1.68-.56-1.75M12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28z' },
+  unpin: { name: 'ui.list.unstar', icon: 'm12 17.27 4.15 2.51c.76.46 1.69-.22 1.49-1.08l-1.1-4.72 3.67-3.18c.67-.58.31-1.68-.57-1.75l-4.83-.41-1.89-4.46c-.34-.81-1.5-.81-1.84 0L9.19 8.63l-4.83.41c-.88.07-1.24 1.17-.57 1.75l3.67 3.18-1.1 4.72c-.2.86.73 1.54 1.49 1.08z' },
+} as const satisfies Partial<Record<RowAction, { name: TranslationKey; icon: string }>>;
+
+function quickActionOf(row: ConversationListItem): keyof typeof quick | undefined {
+  const can = actionsFor([row]);
+  if (chatStateOf(row) === 'working' && can.has('stop')) return 'stop';
+  return can.has('pin') ? 'pin' : can.has('unpin') ? 'unpin' : undefined;
+}
 
 const doingName: Record<ChatDoing, TranslationKey> = {
   stopping: 'chat.talk.stopping',
@@ -96,6 +110,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const nameId = `chat-${id}-name`;
   const isRun = !helper && props.automation !== undefined && row.title === props.automation;
   const when = runOf || isRun ? timeWords(chatNewsAt(row), startOfToday, i18n) : undefined;
+  const own = props.choosing ? undefined : quickActionOf(row);
   const className = [
     styles.row,
     props.current && (props.choosing ? styles.opened : styles.current),
@@ -158,17 +173,34 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
         </span>
       )}
       {!renaming && (
-        <button
-          type="button"
-          className={`${styles.more} ${styles.touchable}`}
-          tabIndex={reachable ? 0 : -1}
-          aria-haspopup="menu"
-          aria-expanded={props.menuOpen}
-          aria-label={t('chat.list.actionsOf', { name: nameOfRow(row, t) })}
-          data-part="more"
-        >
-          {threeDots}
-        </button>
+        <span className={`${styles.acts} ${styles.touchable}`}>
+          {own && (
+            <button
+              id={`chat-${id}-quick`}
+              type="button"
+              className={`${styles.more} ${styles.quick}`}
+              tabIndex={reachable ? 0 : -1}
+              aria-disabled={doing !== undefined}
+              aria-label={t(quick[own].name)}
+              aria-labelledby={`chat-${id}-quick ${nameId}`}
+              title={t(quick[own].name)}
+              data-part={own}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d={quick[own].icon} /></svg>
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.more}
+            tabIndex={reachable ? 0 : -1}
+            aria-haspopup="menu"
+            aria-expanded={props.menuOpen}
+            aria-label={t('chat.list.actionsOf', { name: nameOfRow(row, t) })}
+            data-part="more"
+          >
+            {threeDots}
+          </button>
+        </span>
       )}
       <span id={`chat-${id}-sign`} className={styles.end}>
         {doing ? <span className={`${styles.ring} ${styles.doing}`} aria-hidden /> : !runOf && sign && signs[sign]}
