@@ -43,7 +43,8 @@ const ways = {
 
 export type SetupPlace = keyof typeof ways;
 
-function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: SetupInHand & { at: SetupPlace }) {
+function SetupPages({ at, ...inHand }: SetupInHand & { at: SetupPlace }) {
+  const { setup, change, saveAsAgent, isWorking, problem } = inHand;
   const { t } = useI18n();
   const pages = useSheetPages<Page>(ways[at].map(name => ({ name })));
   const around = useContext(Situation);
@@ -99,6 +100,7 @@ function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: Setu
       case 'folder': return (
         <FolderChooser
           folder={folder}
+          inHand={inHand}
           works={{ answerer, apps, onApps: () => pages.open({ name: 'apps' }) }}
           onChange={next => void change({ folder: next })}
         />

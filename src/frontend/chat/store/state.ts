@@ -211,6 +211,12 @@ export function matterOfBox(box: string): string | undefined {
   return /\/matter:(.+)$/.exec(box)?.[1];
 }
 
+/** Git makes the folder a chat goes on in, or could not. */
+export type FolderWork =
+  /** `isAwaited`: a message goes out as soon as the folder is there. */
+  | { isBusy: true; isAwaited?: true }
+  | { isBusy: false; failed: TranslationKey; reason: string };
+
 /** What the page shows: the server's copies with the person's own changes on top. */
 export interface ChatPageState {
   rows: ReadonlyMap<string, ConversationListItem>;
@@ -226,6 +232,8 @@ export interface ChatPageState {
   /** Whether the server has said once what waits. */
   mattersLoaded: boolean;
   drafts: ReadonlyMap<string, ChatDraft>;
+  /** Per box. Missing where the folder is there. */
+  folders: ReadonlyMap<string, FolderWork>;
   /** By the id of the file. A file that is there has no entry. */
   uploads: ReadonlyMap<string, FileUpload>;
   /** Per chat, the parts the person opened. */
