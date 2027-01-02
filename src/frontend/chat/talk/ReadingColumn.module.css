@@ -19,8 +19,11 @@
   outline: none;
 }
 
+/* `--room`: what stands beside the text here, up to the edge of the window. */
 .content {
-  max-width: 808px;
+  --room: clamp(0px, (var(--view-width, 0px) - 808px) / 2, var(--room-beside, 0px));
+
+  max-width: var(--talk-width, 808px);
   margin: 0 auto;
   padding: 8px 24px 16px;
 }
@@ -73,6 +76,11 @@
   max-width: 82%;
   margin-left: auto;
   line-height: 23px;
+}
+
+.mine,
+.said {
+  --room: 0px;
 }
 
 .mine > .body,
@@ -329,7 +337,7 @@ button.step:hover {
   display: none;
 }
 
-.work:has(+ .now),
+.work:has(+ .workNow),
 .work:has(+ .line:not(:empty)) {
   margin-bottom: 0;
 }
@@ -346,8 +354,9 @@ button.step:hover {
 
 .step {
   display: flex;
-  width: 100%;
-  min-width: 0;
+  width: fit-content;
+  min-width: 100%;
+  max-width: calc(100% + var(--room, 0px));
   min-height: 28px;
   align-items: center;
   gap: 10px;
@@ -371,8 +380,48 @@ button.step {
   color: var(--text);
 }
 
-.turn > .now {
+.turn > .workNow {
   margin-bottom: 16px;
+}
+
+.nowSays {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.nowSays > :not(.sentence, .facts) {
+  white-space: normal;
+}
+
+.nowSays button {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.nowSays button:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.nowSays button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.names {
+  flex-shrink: 9;
+}
+
+.facts {
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
 .sentence {
@@ -453,6 +502,11 @@ button.step {
   border-left: 1px solid var(--line);
 }
 
+/** About a third of the window. */
+.output {
+  max-height: 33vh;
+}
+
 .helperWords {
   margin: 4px 0;
   color: var(--text-2);
@@ -502,7 +556,7 @@ button.step {
 
 @media (min-width: 900px) {
   .toEnd {
-    right: max(24px, calc(50% - 404px));
+    right: max(24px, calc(50% - var(--talk-width, 808px) / 2));
   }
 }
 

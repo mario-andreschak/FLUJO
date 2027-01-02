@@ -17,6 +17,8 @@ interface Options {
   onText: (text: string) => void;
   /** The recording itself, when it did not become text. */
   onSound: (file: File) => void;
+  /** Another try made text of this recording, which had stayed as a file. */
+  onSoundWritten: (file: File) => void;
   onRemark: (key: TranslationKey) => void;
 }
 
@@ -29,6 +31,8 @@ export function useRecorder(options: Options) {
   const { settings } = useStorage();
   const { t } = useI18n();
   const recording = useRef<Recording>(undefined);
+  /** The last one that did not become text at once. */
+  const unwritten = useRef<{ sound: Blob; file: File }>(undefined);
   const [state, setState] = useState<'idle' | 'asking' | 'recording' | 'writing'>('idle');
   const [startedAt, setStartedAt] = useState(0);
 
@@ -41,16 +45,28 @@ export function useRecorder(options: Options) {
   };
   useEffect(() => letGo, []);
 
-  const write = async (sound: Blob, signal: AbortSignal) => {
-    const file = createTranscriptionFile(sound, t('chat.box.recording')) ?? new File([sound], t('chat.box.recording'));
-    const keepSound = (why: TranslationKey) => {
-      latest.current.onSound(file);
-      latest.current.onRemark(why);
-    };
+  const write = async (sound: Blob, signal: AbortSignal, kept?: File) => {
     const { success, text, code } = await transcribe(sound, { language: settings.speech?.language || navigator.language, signal });
     if (signal.aborted) return;
-    if (success && text.trim()) latest.current.onText(text.trim());
-    else keepSound(code === 'missing-model' ? 'chat.box.noSpeechAi' : 'chat.box.notWritten');
+    if (success && text.trim()) {
+      latest.current.onText(text.trim());
+      if (kept) latest.current.onSoundWritten(kept);
+      return;
+    }
+    if (!kept) {
+      const file = createTranscriptionFile(sound, t('chat.box.recording')) ?? new File([sound], t('chat.box.recording'));
+      unwritten.current = { sound, file };
+      latest.current.onSound(file);
+    }
+    latest.current.onRemark(code === 'missing-model' ? 'chat.box.noSpeechAi' : 'chat.box.notWritten');
+  };
+  const writeUntilDone = async (end: AbortController, sound: Blob, kept?: File) => {
+    setState('writing');
+    await write(sound, end.signal, kept).finally(() => {
+      if (end.signal.aborted) return;
+      recording.current = undefined;
+      setState('idle');
+    });
   };
 
   return {
@@ -78,12 +94,7 @@ export function useRecorder(options: Options) {
         recorder.onstop = () => {
           stream.getTracks().forEach(track => track.stop());
           if (end.signal.aborted) return;
-          setState('writing');
-          void write(new Blob(heard, { type: recorder.mimeType }), end.signal).finally(() => {
-            if (end.signal.aborted) return;
-            recording.current = undefined;
-            setState('idle');
-          });
+          void writeUntilDone(end, new Blob(heard, { type: recorder.mimeType }));
         };
         recording.current = { recorder, end };
         recorder.start(1_000);
@@ -94,6 +105,15 @@ export function useRecorder(options: Options) {
         setState('idle');
         latest.current.onRemark('chat.box.noMicrophone');
       }
+    },
+    tryAgain() {
+      if (!unwritten.current || recording.current) return;
+      const end = new AbortController();
+      recording.current = { end };
+      void writeUntilDone(end, unwritten.current.sound, unwritten.current.file);
+    },
+    addSound() {
+      if (unwritten.current) latest.current.onSound(unwritten.current.file);
     },
     finish: () => recording.current?.recorder?.stop(),
     cancel() {

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { flujoFor } from '../support/flujo';
 import { placeOf } from '../support/placeOf';
 import type { DemoName } from '../support/talks/demoChats';
@@ -302,6 +302,42 @@ test('2,000 more steps in live work that has 10,000: no pause, and only the last
   await expect(page.getByRole('button', { name: /12,000 actions/ })).toBeVisible();
   await isAtEnd(page);
   expect(await messagesOnThePage(page)).toBe(2);
+});
+
+test('the button to the end also leads to the last own message and to the beginning', async ({ page }) => {
+  await open(page, 'pages');
+  await isAtEnd(page);
+  await turnWheel(page, -6_000);
+  const goTo = async (place: string) => {
+    await page.getByRole('button', { name: 'Go to the end' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: place }).click();
+  };
+  await goTo('Go to my last message');
+  await expect(page.getByText(/^Question 5000:/)).toBeInViewport();
+  await turnWheel(page, -6_000);
+  await goTo('Go to the beginning');
+  await expect(page.getByText(/^Question 1:/)).toBeInViewport();
+});
+
+test('code is wider than the text where the window has the room, and the person makes the whole chat wider', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page, 'rich');
+  const widthOf = (what: Locator) => what.evaluate(element => Math.round(element.getBoundingClientRect().width));
+  const text = page.getByText('Three things matter here');
+  const code = page.locator('[data-message] div:has(> [data-text-block] > code)').last();
+  const field = page.locator('textarea').first();
+  const [words, lines] = [await widthOf(text), await widthOf(code)];
+  expect(words).toBeLessThan(800);
+  expect(lines).toBeGreaterThan(words + 200);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
+  await page.locator('[data-chat] header [aria-haspopup="menu"]').click();
+  await page.getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menuitemradio', { name: 'The whole window' }).click();
+  await expect.poll(() => widthOf(text)).toBeGreaterThan(1400);
+  expect(await widthOf(field)).toBeGreaterThan(1400);
+  await page.reload();
+  await expect.poll(() => widthOf(text)).toBeGreaterThan(1400);
 });
 
 test('the answer stands still when it is finished', async ({ page }) => {

@@ -22,6 +22,7 @@ import { byAutomation, mediaOf, noteOf, remarkOf, textOf } from './messageConten
 import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
 import { Versions } from './Versions';
+import { useWriterWords } from './Writer';
 import styles from './ReadingColumn.module.css';
 
 const AllowApp = lazyOptional(() => import('@/frontend/components/mcp/page/AllowApp'), { name: 'AllowApp' });
@@ -147,12 +148,14 @@ function startOf({ cause, nextRun }: AutomationMessage, i18n: Words): string {
 export const MessageView = memo(function MessageView({ message, as, isOpen, own, isHeld, name, isSameAsBefore = false, asked, isUnanswered }: MessageViewProps) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { editor, meeting, askingAgain } = useTalk();
+  const { editor, meeting, askingAgain, shownWork } = useTalk();
+  const writerWords = useWriterWords();
   const { time, when } = useMessageTime(message.timestamp);
   const automation = useMemo(() => byAutomation(message), [message]);
   const writer = speakerOf(message, i18n) ?? (automation ? startOf(automation, i18n) : name);
   const other = writer === undefined ? nameOfOther(message.writtenBy) : undefined;
-  const speaker = other ?? (isSameAsBefore && writer === name ? undefined : writer);
+  const isToldInFull = shownWork === 'everything' && as !== 'request' && message.role === 'assistant';
+  const speaker = isToldInFull ? writerWords(message, writer, time) : other ?? (isSameAsBefore && writer === name ? undefined : writer);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && writer === undefined;
@@ -192,9 +195,9 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
       onBlur={leave}
       onClick={takeFocus}
     >
-      <span style={visuallyHidden}>{`${other ?? (isMine ? t('chat.messages.you') : writer ?? t('chat.messages.agent'))}, ${when}`}</span>
+      <span style={visuallyHidden}>{`${other ?? (isMine ? t('chat.messages.you') : writer ?? t('chat.messages.agent'))}, ${isToldInFull ? writerWords(message, undefined, when) : when}`}</span>
       {speaker && (
-        <p className={styles.speaker} aria-hidden="true">
+        <p className={styles.speaker} aria-hidden="true" title={isToldInFull ? when : undefined}>
           {isVoice && <Face name={speaker} picture={meeting?.pictureOf(speaker)} size={24} />}
           {speaker}
         </p>
@@ -221,7 +224,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
           {(isActive || menuAt || (asked && askingAgain === asked)) && (
             <>
               <MessageActions message={message} isMine={isMine} asked={asked} menuAt={menuAt} onMenu={setMenuAt} />
-              <time className={styles.time} dateTime={new Date(message.timestamp).toISOString()} title={when}>{time}</time>
+              {!isToldInFull && <time className={styles.time} dateTime={new Date(message.timestamp).toISOString()} title={when}>{time}</time>}
             </>
           )}
         </div>

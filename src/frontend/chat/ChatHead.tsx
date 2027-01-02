@@ -11,12 +11,14 @@ import { useFocusNext } from '@/frontend/hooks/useFocusNext';
 import { saveFile } from '@/frontend/utils/saveFile';
 import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { DetailsButton } from './details/Details';
+import { RoomRing } from './details/RoomRing';
 import { fileNameOf, writtenTalk } from './exportTalk';
 import { actionsFor, NameField, RowMenu, useListActions, type MenuEntry } from './list';
 import { ListQuestions } from './list/ListQuestions';
 import { canBecomeAgent } from './setup/answerers';
 import type { SetupPlace } from './setup/SetupSheet';
 import { useChatActions, useChatStore } from './store/react';
+import { ViewMenu } from './ViewMenu';
 import styles from './ChatPage.module.css';
 
 const nothingMore = () => undefined;
@@ -44,6 +46,7 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
   const [nameButton, focusName] = useFocusNext();
   const isExporting = useRef(false);
   const [menuAt, setMenuAt] = useState<HTMLElement>();
+  const [viewAt, setViewAt] = useState<HTMLElement>();
   if (!row) return <header className={styles.head}><MenuButton /></header>;
 
   const { branchOf, author } = row;
@@ -61,6 +64,7 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
   const more: MenuEntry[] = can.has('restore') ? [] : [
     { key: 'find', name: t('chat.find.title'), act: onFind },
     { key: 'beginning', name: t('chat.talk.toBeginning'), act: onToBeginning },
+    { key: 'view', name: t('chat.head.view'), act: () => setViewAt(menuAt) },
     { key: 'setup', name: t('chat.head.setup'), act: () => onOpenSetup('setup') },
     ...(setup && canBecomeAgent(setup.answerer)
       ? [{ key: 'agent', name: t('chat.setup.saveAsAgent'), act: () => onOpenSetup('agent') }]
@@ -117,11 +121,12 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
         </Tooltip>
       )}
       <span className={styles.space} />
+      <RoomRing chatId={chatId} />
       <DetailsButton />
       <IconButton
         aria-label={t('chat.list.actionsOf', { name: title })}
         aria-haspopup="menu"
-        aria-expanded={menuAt !== undefined}
+        aria-expanded={menuAt !== undefined || viewAt !== undefined}
         onClick={event => setMenuAt(event.currentTarget)}
       >
         <MoreHorizRounded fontSize="small" />
@@ -136,6 +141,7 @@ export function ChatHead({ chatId, onOpen, onFind, onToBeginning, onOpenSetup, o
           onClose={() => setMenuAt(undefined)}
         />
       )}
+      {viewAt && <ViewMenu anchor={viewAt} onClose={() => setViewAt(undefined)} />}
       </header>
       <ListQuestions question={question} actions={actions} />
     </>

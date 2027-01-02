@@ -1,6 +1,19 @@
-/* The page of the chats: Start, or one chat. */
+/* The page of the chats: Start, or one chat. `--room-beside`: how much more of a large window tables, code and the like may use than the text. */
 .page {
+  --talk-width: 808px;
+  --room-beside: 392px;
+
   height: calc(var(--page-height) - var(--keyboard-height, 0px));
+}
+
+.page[data-width='wide'] {
+  --talk-width: 1200px;
+  --room-beside: 0px;
+}
+
+.page[data-width='full'] {
+  --talk-width: 100%;
+  --room-beside: 0px;
 }
 
 .page[data-new] {
@@ -137,7 +150,7 @@
   flex-wrap: wrap;
   gap: 0 4px;
   width: 100%;
-  max-width: 768px;
+  max-width: calc(var(--talk-width) - 40px);
   margin: 0 auto;
   padding: 0 16px;
 }
@@ -190,7 +203,7 @@
 .cards > div {
   display: grid;
   gap: 16px;
-  max-width: 808px;
+  max-width: var(--talk-width);
   margin: 0 auto;
   padding: 8px 24px 16px;
 }
@@ -202,7 +215,7 @@
   gap: 8px;
   align-items: center;
   width: 100%;
-  max-width: 808px;
+  max-width: var(--talk-width);
   margin: 0 auto;
   padding: 12px 24px;
   color: var(--text-2);
@@ -211,7 +224,7 @@
 /* Who should answer, in a chat that has nobody. */
 .question:not(:empty) {
   width: 100%;
-  max-width: 768px;
+  max-width: calc(var(--talk-width) - 40px);
   max-height: 75%;
   flex: none;
   margin: 0 auto;
@@ -221,7 +234,7 @@
 
 .notice:not(:empty) {
   width: 100%;
-  max-width: 808px;
+  max-width: var(--talk-width);
   flex: none;
   margin: 0 auto;
   padding: 8px 24px;
@@ -252,7 +265,7 @@
   align-items: center;
   gap: 4px 12px;
   width: 100%;
-  max-width: 760px;
+  max-width: calc(var(--talk-width) - 48px);
   margin: 0 auto;
   padding: 12px 0 16px;
   border-top: 1px solid var(--line);

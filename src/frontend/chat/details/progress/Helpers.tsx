@@ -3,13 +3,12 @@
 import { useState } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { chatService } from '@/frontend/services/chat';
 import { waitingWords } from '@/frontend/utils/waitingWords';
 import { chatStateOf, nameOfHelper, type ChatHelper } from '@/shared/types/chatPage';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import { sayStep } from '@/frontend/utils/shippedApps';
 import { problemId } from '../../store';
-import { useChatActions, useChatStore } from '../../store/react';
+import { useChatActions, useChatStore, useStuckHelpers } from '../../store/react';
 import { Buttons, Card, LongList, Section, Took, Trouble, Waiting, type MarkState } from '../pieces';
 import { useDetails } from '../place';
 import { useDoing } from '../useDoing';
@@ -25,12 +24,6 @@ const goesOn = (state: MarkState) => state === 'working' || state === 'needs-you
 const canResume = ({ recovery }: ChatHelper) => recovery !== undefined
   && ['interrupted', 'retryable_failure', 'permanent_failure', 'cancelled', 'capped'].includes(recovery.classification);
 
-/** Resuming a helper answers with a list of what did not start again. */
-async function resume(chatId: string): Promise<void> {
-  const { failed } = await chatService.retrySubflowRecovery(chatId, 'branch');
-  if (failed.length) throw new Error(failed.map(({ error }) => error).join('\n'));
-}
-
 interface HelperCardProps {
   helper: ChatHelper;
   says?: string;
@@ -42,7 +35,7 @@ interface HelperCardProps {
 export function HelperCard({ helper, says, isInTeam = false, onChanged }: HelperCardProps) {
   const i18n = useI18n();
   const { t, tp } = i18n;
-  const { stopChat } = useChatActions();
+  const { stopChat, letHelpersGoOn } = useChatActions();
   const { openItem } = useDetails();
   const { isBusy, problem, start } = useDoing();
   const notStopped = useChatStore(({ problems }) => problems.get(problemId('stop', helper.id)));
@@ -72,7 +65,7 @@ export function HelperCard({ helper, says, isInTeam = false, onChanged }: Helper
             </QuietButton>
           )}
           {canGoOn && (
-            <QuietButton size="small" disabled={isBusy} onClick={() => void start(() => resume(helper.id)).then(onChanged)}>
+            <QuietButton size="small" disabled={isBusy} onClick={() => void start(() => letHelpersGoOn(helper.id, 'this')).then(onChanged)}>
               {t('chat.details.goOn')}
             </QuietButton>
           )}
@@ -111,8 +104,27 @@ export function useNewestRows(helpers: readonly ChatHelper[]): readonly ChatHelp
   return helpers.map((helper, index) => ({ ...rows[index] ?? helper, children: helper.children }));
 }
 
+function AllGoOn({ chatId, onChanged }: { chatId: string; onChanged: () => void }) {
+  const { t, formatNumber } = useI18n();
+  const { letHelpersGoOn } = useChatActions();
+  const { isBusy, problem, start } = useDoing();
+  const stuck = useStuckHelpers(chatId);
+  return (
+    <>
+      {stuck > 0 && (
+        <Buttons>
+          <QuietButton size="small" disabled={isBusy} onClick={() => void start(() => letHelpersGoOn(chatId, 'all')).then(onChanged)}>
+            {t('chat.talk.allGoOn', { count: formatNumber(stuck) })}
+          </QuietButton>
+        </Buttons>
+      )}
+      {problem && <Trouble says={t('chat.details.notDone')} detail={problem} />}
+    </>
+  );
+}
+
 /** The helpers of this chat, those that need somebody first. A press shows the helper's own chat. */
-export function Helpers({ copy, teams = [] }: { copy: ServerCopy<ChatHelper[]>; teams?: readonly UltrateamView[] }) {
+export function Helpers({ chatId, copy, teams = [] }: { chatId: string; copy: ServerCopy<ChatHelper[]>; teams?: readonly UltrateamView[] }) {
   const { t } = useI18n();
   const helpers = useNewestRows(copy.value ?? none);
   const { inOrder, pointer } = useOrder(helpers);
@@ -121,6 +133,7 @@ export function Helpers({ copy, teams = [] }: { copy: ServerCopy<ChatHelper[]>; 
   return (
     <Section title={t('chat.details.helpers', { count: helpers.length })} section="helpers">
       <Waiting copy={copy} />
+      <AllGoOn chatId={chatId} onChanged={copy.reload} />
       <div {...pointer}>
         <LongList
           items={inOrder}

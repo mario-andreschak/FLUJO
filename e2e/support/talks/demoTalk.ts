@@ -54,7 +54,10 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
       ? [{ id: 'opinion', participantNames: [...asked], state: 'asking', at: Date.now() }]
       : [],
     async actOnSecondOpinion() { asked = []; },
+    stuckHelpers: async () => 0,
+    letHelpersGoOn: async () => undefined,
     goal: async () => null,
+    actOnGoal: async () => undefined,
     workflows: async () => chat.workflows ?? [],
     actOnWorkflow: async () => undefined,
     teams: async () => chat.teams ?? [],

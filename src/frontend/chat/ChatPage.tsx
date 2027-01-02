@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
+import { useTalkWidth } from '@/frontend/hooks/useTalkWidth';
 import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { QuietButton } from '@/frontend/components/ui';
 import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
@@ -16,6 +17,7 @@ import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import { BesideChat } from '@/frontend/appViews/BesideChat';
 import { chatBecame } from '@/frontend/appViews/sides';
+import { Alongside } from './Alongside';
 import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
 import { useKeyboardHeight } from './box/useKeyboardHeight';
@@ -53,8 +55,6 @@ const partOf = (name: string | undefined): DetailsPart | undefined => parts.find
 /** What the person wrote in a chat, the last first. */
 const earlierWordsOf = ({ chats }: ChatPageState, chatId: string | undefined) =>
   (chats.get(chatId ?? '')?.pages ?? []).flatMap(({ messages }) => messages).filter(isFromPerson).map(textOf).filter(Boolean).toReversed();
-
-const sectionOf = { goal: 'goal', team: 'team', workflow: 'workflows' } as const;
 
 /** The tutorial asks its question in the message box. */
 function useTutorial(chatId: string | undefined, box: RefObject<MessageBoxHandle | null>) {
@@ -214,7 +214,7 @@ function Page({ place: { chatId, messageId, details: wish }, setupAt, onSetup: s
             onMeeting={isStart ? start.openMeeting : undefined}
             onNoAnswerer={isStart ? start.onNoAnswerer : whoInChat.ask}
             earlierWords={() => earlierWordsOf(getState(), chatId)}
-            onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
+            alongside={!isStart && <Alongside chatId={chatId} />}
           />
           {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}
         </div>
@@ -233,6 +233,7 @@ export function ChatPage() {
   const isElsewhere = chatId !== undefined && hasNoChatHere(chatId);
   const chatHere = isElsewhere ? undefined : chatId;
   const keyboardHeight = useKeyboardHeight();
+  const [width] = useTalkWidth();
   useEffect(() => openChat(chatHere), [openChat, chatHere]);
   const followUp = useFollowUp(useCallback(folder => {
     open();
@@ -249,7 +250,7 @@ export function ChatPage() {
     [open, followUp],
   );
   return (
-    <div className={styles.page} data-new={chatId === undefined || undefined} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
+    <div className={styles.page} data-new={chatId === undefined || undefined} data-width={chatId === undefined ? undefined : width} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
       <ChatWithDetails chatId={chatHere} startsAt={partOf(details)} opensAtFirst={place.opensDetails} renderTalk={renderTalk} openSetup={openSetup} followUp={followUp}>
         {isElsewhere
           ? <ChatElsewhere key={chatId} chatId={chatId} />

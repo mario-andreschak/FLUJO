@@ -1,6 +1,8 @@
 import { createRef } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { Alongside } from '@/frontend/chat/Alongside';
 import type { MessageBoxHandle } from '@/frontend/chat/box/MessageBox';
+import { DetailsProvider, useDetails, type DetailsControls } from '@/frontend/chat/details/place';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import type { WorkspaceRight } from '@/shared/types/accounts';
@@ -270,14 +272,26 @@ it('says above the box what goes on beyond the talk', async () => {
   const server = openedChat();
   server.setWork('a', {
     goal: { conversationId: 'a', text: 'All tests pass', state: 'active', id: 'goal', rounds: 4, quietRounds: 0, failedRounds: 0, createdAt: 0, updatedAt: 0 },
-    workflows: [{ status: 'running', helperCount: 12 }, { status: 'completed', helperCount: 3 }] as WorkflowRunView[],
+    workflows: [
+      { runId: 'w1', name: 'Look for links', status: 'running', helperCount: 12, helpers: [{ state: 'completed' }, { state: 'running' }] },
+      { runId: 'w2', name: 'Over', status: 'completed', helperCount: 3, helpers: [] },
+    ] as unknown as WorkflowRunView[],
   });
-  const onOpenDetails = jest.fn();
-  const { store } = await openBox({ server, chat: 'a', onOpenDetails });
-  expect(await screen.findByRole('button', { name: '12 helpers at work' })).toBeInTheDocument();
+  let details: DetailsControls | undefined;
+  function Place() {
+    details = useDetails();
+    return null;
+  }
+  const { store } = await openBox({
+    server, chat: 'a', alongside: <DetailsProvider chatId="a"><Alongside chatId="a" /><Place /></DetailsProvider>,
+  });
+  const workflow = await screen.findByRole('group', { name: 'Look for links · 1 of 12 done' });
   await user.click(screen.getByRole('button', { name: 'Goal: All tests pass · round 4' }));
-  expect(onOpenDetails).toHaveBeenCalledWith('goal');
-  act(() => server.setWork('a', { workflows: [] }));
-  await waitFor(() => expect(screen.queryByText('12 helpers at work')).not.toBeInTheDocument());
+  expect(details).toMatchObject({ isOpen: true, part: 'progress', call: { section: 'goal' } });
+  await user.click(within(workflow).getByRole('button', { name: 'Pause' }));
+  const paused = await screen.findByRole('group', { name: 'Look for links · 1 of 12 done · Paused' });
+  expect(within(paused).getAllByRole('button').map(button => button.textContent)).toEqual([expect.any(String), 'Go on', 'Stop']);
+  await user.click(within(paused).getByRole('button', { name: 'Stop' }));
+  await waitFor(() => expect(screen.queryByText(/Look for links/)).not.toBeInTheDocument());
   expect(store.getState().work.get('a')?.goal?.text).toBe('All tests pass');
 });

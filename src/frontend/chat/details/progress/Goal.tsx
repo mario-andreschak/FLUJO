@@ -7,7 +7,8 @@ import { chatGoalStateText } from '@/frontend/components/Chat/chatGoalText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
-import { useChatStore } from '../../store/react';
+import { useChatActions, useChatStore } from '../../store/react';
+import { steerGoal } from '../../store/steering';
 import { Buttons, Quiet, Section, Trouble, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import { useDoing } from '../useDoing';
@@ -49,6 +50,7 @@ export function useGoal(chatId: string): ServerCopy<ChatGoal | null> {
 /** What the agent works towards, and everything the person can do about it. */
 export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGoal | null> }) {
   const { t } = useI18n();
+  const store = useChatActions();
   const { goalText, writeGoal } = useDetails();
   const { isBusy, problem, start } = useDoing();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -110,16 +112,9 @@ export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGo
         />
       ) : goal !== undefined && (
         <Buttons>
-          {goal?.state === 'active' && (
-            <QuietButton size="small" disabled={isBusy} onClick={() => void act(() => chatService.updateChatGoal(chatId, 'pause'))}>
-              {t('chat.details.pause')}
-            </QuietButton>
-          )}
-          {goal?.state === 'paused' && (
-            <QuietButton size="small" disabled={isBusy} onClick={() => void act(() => chatService.updateChatGoal(chatId, 'resume'))}>
-              {t('chat.details.goOn')}
-            </QuietButton>
-          )}
+          {goal && steerGoal(store, chatId, goal).map(({ name, run }) => (
+            <QuietButton key={name} size="small" disabled={isBusy} onClick={() => void act(run)}>{t(name)}</QuietButton>
+          ))}
           <QuietButton ref={change} size="small" disabled={isBusy} onClick={() => writeGoal(goal?.text ?? '')}>
             {t(goal ? 'chat.details.goal.change' : 'chat.details.goal.set')}
           </QuietButton>

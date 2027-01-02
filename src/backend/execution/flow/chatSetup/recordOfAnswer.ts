@@ -12,6 +12,7 @@ import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, instructionsOfAgent, markOfInstructions, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
 import { wordForMemoryAgent } from './memoryAgents';
+import { namesOfSteps } from './namesOfSteps';
 import { nameOfAi } from './newChat';
 import { memoryAgentOf, nameOf, setupParts } from './setupOfChat';
 import { tellSetup } from './tellSetup';
@@ -26,13 +27,6 @@ async function aisOfAgent(agent: Flow | null, models: Model[]): Promise<Answered
   return models
     .filter(model => !model.fallbackPolicy && used.has(model.id))
     .map(model => ({ id: model.id, name: nameOfAi(model), billing: modelBilling(model) }));
-}
-
-const SPEAKING = new Set<Flow['nodes'][number]['type']>(['process', 'subflow', 'human']);
-
-function namesOfSteps({ nodes }: Flow): AnsweredBy['steps'] {
-  const speaking = nodes.filter(({ type, data }) => SPEAKING.has(type ?? data.type) && data.label);
-  return speaking.length > 1 ? Object.fromEntries(speaking.map(({ id, data }) => [id, data.label])) : undefined;
 }
 
 /** Who and what gives the answer that starts now, for good. An agent with memory gets its place in the chat. */

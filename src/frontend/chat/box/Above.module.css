@@ -96,31 +96,6 @@
   color: var(--bad);
 }
 
-.alongside {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 8px;
-  padding: 0 4px;
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.part.part {
-  min-width: 0;
-  flex: 0 1 auto;
-  padding: 0 8px;
-  color: var(--text-2);
-  font-size: 13px;
-}
-
-.part.part + .part.part {
-  max-width: 50%;
-  flex-shrink: 0;
-}
-
 @media (pointer: coarse) {
   .icon.icon,
   .act.act {

@@ -5,6 +5,7 @@ import { FLEET_UNREACHABLE_STATUS } from './fleetModels';
 import { APP_AWAY_WAIT_STATUS, APP_UPDATE_WAIT_STATUS } from './types/mcp/appWait';
 import { ANTIGRAVITY_RESTART_STATUS } from './types/model/antigravityProblems';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from './types/model/antigravitySignIn';
+import { withLiveOutput } from './utils/liveOutput';
 import { isStatusLine } from './utils/statusLine';
 import { factsOf } from './utils/stepLineOf';
 
@@ -83,8 +84,19 @@ export const waitsForItsTurn = (run: ChatRun | undefined): boolean =>
 
 export const runIdOf = ({ seq }: Pick<ExecutionEvent, 'seq'>): string => `run-${seq}`;
 
+const HEARD_EVERY = 10_000;
+
+/** That a command still runs is no news. What came is noted now and then, so that the page is not painted again for every word. */
+function withSignOfLife(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
+  if (!run || event.timestamp - (run.heardAt ?? run.startedAt) < HEARD_EVERY) return run;
+  return event.type === 'tool:progress' && isStatusLine(event.message ?? '') ? run : { ...run, heardAt: event.timestamp };
+}
+
 /** What a chat is working on after this event. The page and the server both know it from here. */
-export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
+export const chatRunAfter = (before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined =>
+  withSignOfLife(workAfter(before, event), event);
+
+function workAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
   const run = goesOn(before, event);
   if (event.depth) return afterHelperEvent(run, event);
   switch (event.type) {
@@ -116,7 +128,9 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     }
     case 'tool:progress': {
       const said = event.message?.trim().split(/\r?\n/).at(-1);
-      return said && !isStatusLine(said) && run?.steps.some(step => step.id === event.toolCallId) ? withStep(run, event, event.toolCallId, { said, retryAt: undefined }) : run;
+      const step = run?.steps.find(({ id }) => id === event.toolCallId);
+      return said && !isStatusLine(said) && step
+        ? withStep(run, event, step.id, { said, output: withLiveOutput(step.output ?? '', event.message!), retryAt: undefined }) : run;
     }
     case 'tool:call': return withStep(run, event, event.toolCallId, { ...factsOf(event), arguments: event.args });
     case 'tool:result':
@@ -124,6 +138,7 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
         ...factsOf(event),
         endedAt: event.timestamp,
         state: event.isError ? 'failed' : 'done',
+        output: undefined,
       });
     default: return run;
   }

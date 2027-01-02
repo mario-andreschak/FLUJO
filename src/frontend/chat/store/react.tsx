@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { shallow } from 'zustand/shallow';
+import { chatStateOf } from '@/shared/types/chatPage';
 import type { MeetingRecord } from '@/shared/types/meeting';
 import { createChatStore, type ChatStore } from '.';
 import { uploadedShare, type ChatPageState, type ChatWork, type OwnMessage } from './state';
@@ -54,6 +55,17 @@ export function useMeeting(chatId: string): MeetingRecord | undefined {
     return chat?.setup?.answerer.kind === 'meeting' && chat.pages.some(({ messages }) => messages.length > 0);
   });
   return useChatWork(hasBegun ? chatId : undefined, 'meeting');
+}
+
+/** How many helpers can go on together, now that the work of this chat ended before it was done. One alone has its own button. */
+export function useStuckHelpers(chatId: string): number {
+  const mayHaveSome = useChatStore(({ rows }) => {
+    const row = rows.get(chatId);
+    if (!row?.helpers || row.helpers.total < 2 || row.helpers.working || row.run || row.parentConversationId) return false;
+    return chatStateOf(row) === 'failed' || row.recovery?.classification === 'cancelled';
+  });
+  const stuck = useChatWork(mayHaveSome ? chatId : undefined, 'stuckHelpers') ?? 0;
+  return stuck > 1 ? stuck : 0;
 }
 
 /** These messages, with how far their files are. */

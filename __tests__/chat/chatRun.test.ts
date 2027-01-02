@@ -28,6 +28,16 @@ describe('what a chat works on', () => {
     expect(after(begun, status(facts))).toMatchObject({ waitsFor });
   });
 
+  it('notes when something came last, but not for every word, and not that a command still runs', () => {
+    const at = (timestamp: number, facts: object) => ({ timestamp, ...facts }) as unknown as Facts;
+    const heard = (...events: Facts[]) => after(begun, ...events)?.heardAt;
+    const word = { type: 'model:delta' };
+    expect(heard(at(9_000, word))).toBeUndefined();
+    expect(heard(at(11_000, word), at(20_000, word))).toBe(11_000);
+    expect(heard(at(11_000, word), at(21_000, { ...word, depth: 1 }))).toBe(21_000);
+    expect(heard(at(11_000, word), at(40_000, { type: 'tool:progress', toolCallId: 'a', message: '[command still running: 30s]' }))).toBe(11_000);
+  });
+
   it('names the app that is being updated, until it is ready', () => {
     const wait = (state: string) => status({ kind: APP_UPDATE_WAIT_STATUS, state, app: 'Notes' });
     expect(after(begun, wait('waiting'))).toMatchObject({ waitsFor: 'app', app: 'Notes' });
@@ -99,5 +109,18 @@ describe('what a chat works on', () => {
     expect(after(begun, call, says('one'), says(' '))?.steps).toMatchObject([{ said: 'one' }]);
     expect(after(begun, call, says('one'), says('[command still running: 10s]'))?.steps).toMatchObject([{ said: 'one' }]);
     expect(after(begun, says('one'))?.steps).toEqual([]);
+  });
+
+  it('keeps the newest of what a tool wrote, as a window for commands shows it, until it is done', () => {
+    const call = { type: 'tool:call', toolCallId: 'a', name: 'bash__run', args: '{}' } as Facts;
+    const says = (message: string) => ({ type: 'tool:progress', toolCallId: 'a', name: 'bash__run', progress: 1, message }) as Facts;
+    const wrote = (...messages: string[]) => after(begun, call, ...messages.map(says))?.steps[0].output;
+    expect(wrote('one\n', 'tw', 'o\r\nthree\n')).toBe('one\ntwo\nthree\n');
+    expect(wrote('Step 1', '[command still running: 10s]', 'Step 2')).toBe('Step 1\nStep 2');
+    expect(wrote('10%\r', '55%\r', '90%\r100%\n', 'ready\n')).toBe('100%\nready\n');
+    const long = wrote(...Array.from({ length: 3_000 }, (_, at) => `line ${at}\n`))!;
+    expect(long.length).toBeLessThan(10_000);
+    expect(long.endsWith('line 2998\nline 2999\n')).toBe(true);
+    expect(after(begun, call, says('one\n'), { type: 'tool:result', toolCallId: 'a', name: 'bash__run' } as Facts)?.steps[0].output).toBeUndefined();
   });
 });

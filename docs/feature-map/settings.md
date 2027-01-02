@@ -70,7 +70,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. Nothing else ne
 
 - Each driver command is a fresh session, so use `steps` (or the `?section=` address) to pick a section and act on it.
 - In narrow windows (under about 830 px wide, including `--viewport 360x800`) the list of groups is a "Groups of settings" drop-down.
-- The language, "Show the work in chats" and the notifications are kept in the browser, everything else in FLUJO.
+- The language, "Show the work in chats", the width of chats, the height of the message box and the notifications are kept in the browser, everything else in FLUJO.
 - "Devices in this network" and "The internet" take effect after a restart, and ask to turn on sign-in first, in the same place. Turning it on reloads the page and every page then needs a signed-in person. Leave a throwaway instance on "This computer only".
 - In the lab and in containers "Keep the computer awake while agents work" is greyed out; start the throwaway instance with `DISPLAY=:0` to see it as on a desktop.
 - A headless browser blocks notifications, so "When a chat needs you or is finished" is greyed out there.

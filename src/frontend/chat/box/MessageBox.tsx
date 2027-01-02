@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useEffectEvent, useId, useImperativeHandle, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useEffectEvent, useId, useImperativeHandle, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import omit from 'lodash/omit';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import ForumOutlined from '@mui/icons-material/ForumOutlined';
@@ -18,11 +18,11 @@ import { levelThatCounts, type ChatSetup, type MatterOptions, type SendMessage }
 import { MIN_MEETING_PARTICIPANTS } from '@/shared/types/meeting';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
-import { Alongside, type AlongsidePart } from './Alongside';
+import { BoxEdge, styleOfHeight, useBoxHeight } from './BoxEdge';
 import { BoxText } from './BoxText';
 import { Chooser } from './Chooser';
 import { Files } from './Files';
-import { Notes } from './Notes';
+import { Notes, type Note } from './Notes';
 import { optionId } from '@/frontend/components/ui/OptionList';
 import { useOptionKeys } from '@/frontend/components/ui/useOptionKeys';
 import { PlusMenu } from './PlusMenu';
@@ -83,7 +83,8 @@ export interface MessageBoxProps {
   onMeeting?: () => void;
   /** Nobody can answer, and somebody sends a message or wants to choose who answers. */
   onNoAnswerer?: (asks: 'before sending' | 'before writing') => void;
-  onOpenDetails?: (part: AlongsidePart) => void;
+  /** What goes on beside the talk. */
+  alongside?: ReactNode;
   /** What the person wrote in this chat, the last first. */
   earlierWords?: () => readonly string[];
 }
@@ -94,13 +95,15 @@ export interface MessageBoxProps {
  */
 export function MessageBox({
   ref, chatId, setup, isFolderOutOfReach = false, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onMeeting,
-  onNoAnswerer, onOpenDetails, earlierWords = () => [],
+  onNoAnswerer, alongside, earlierWords = () => [],
 }: MessageBoxProps) {
   const { t, formatNumber } = useI18n();
   const isLookOnly = useIsLookOnly();
   const store = useChatActions();
   const listId = useId();
   const box = chatId ?? NEW_CHAT;
+  const dock = useRef<HTMLDivElement>(null);
+  const [height] = useBoxHeight();
   const { run, isStopping } = useChatStore(({ chats }) => {
     const chat = chatId === undefined ? undefined : chats.get(chatId);
     return { run: chat?.run?.id, isStopping: chat?.stopping ?? false };
@@ -194,13 +197,27 @@ export function MessageBox({
   const { addFiles, paste, putIntoText, isDropping, announcement, nameOfPastedText } = useAddedFiles({
     box, boxText, onRemark: setRemark,
   });
-  const recorder = useRecorder({ onText: insert, onSound: file => addFiles([file]), onRemark: setRemark });
+  const recorder = useRecorder({
+    onText: insert,
+    onSound: file => addFiles([file]),
+    onSoundWritten: file => {
+      const added = files.find(({ name, size }) => name === file.name && size === file.size);
+      if (added) store.removeDraftFile(box, added.id);
+      setRemark('chat.box.writtenDown');
+    },
+    onRemark: setRemark,
+  });
+  const actOnRemark: Partial<Record<TranslationKey, NonNullable<Note['act']>>> = {
+    'chat.box.notWritten': { text: t('chat.talk.tryAgain'), onPress: recorder.tryAgain },
+    'chat.box.writtenDown': { text: t('chat.box.sendSound'), onPress: recorder.addSound },
+  };
   const picks = usePicks({ boxText, setup, onRun: command => void commands.run(command, ''), onChooseSetup: onChange });
   const search = cursor === undefined ? undefined : searchAt(text, cursor, draft?.mentions);
   const suggestions = useSuggestions({
     search,
     chatId,
     folder: setup?.folder?.path,
+    agent: setup?.answerer.kind === 'agent' ? setup.answerer.id : undefined,
     commands,
     skills,
     onCommand: picks.pickCommand,
@@ -260,12 +277,13 @@ export function MessageBox({
   });
 
   return (
-    <div className={styles.dock} data-new={chatId === undefined || undefined}>
+    <div ref={dock} className={styles.dock} data-new={chatId === undefined || undefined} style={chatId === undefined ? undefined : styleOfHeight(height)}>
       <div className={above.above}>
         <Notes
           box={box}
           note={remark ? {
             title: t(remark),
+            act: recorder.state === 'idle' ? actOnRemark[remark] : undefined,
             isBad: remark === 'chat.box.noMicrophone' || remark === 'chat.box.microphoneNeedsSecure',
             link: remark === 'chat.box.noSpeechAi' || remark === 'chat.box.notWritten' ? { text: t('nav.settings'), href: '/settings?section=speech' }
               : remark === 'chat.box.microphoneNeedsSecure' ? { text: t('phone.menu'), href: '/phone' } : undefined,
@@ -286,12 +304,13 @@ export function MessageBox({
           }}
         />
         {!isEmpty && folderWork?.isBusy && folderWork.isAwaited && <p role="status" className={above.quiet}>{t('chat.start.sendsSoon')}</p>}
-        {chatId !== undefined && <Alongside chatId={chatId} onOpen={onOpenDetails} />}
+        {alongside}
         {chatId !== undefined && <WhoIsNext chatId={chatId} />}
         {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onTakeBack={takeBack} onGone={comeBack} />}
       </div>
       {isLookOnly ? text.trim() && <div className={styles.box}><BoxText {...boxText.fieldProps} id={MESSAGE_FIELD} aria-label={t('chat.box.message')} readOnly /></div> : (
         <div className={styles.box} data-tour="chat-input" data-dropping={isDropping || undefined}>
+          {chatId !== undefined && <BoxEdge dock={dock} field={boxText.fieldProps.ref} />}
           {suggestions.isOpen && <Suggestions id={listId} options={suggestions.options} marked={index} onMark={mark} />}
           <Files box={box} files={files} nameOfPastedText={nameOfPastedText} onIntoText={file => void putIntoText(file)} onRemoved={comeBack} />
           <SkillChips

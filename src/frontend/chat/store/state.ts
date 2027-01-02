@@ -9,6 +9,7 @@ import {
   type Matter,
   type MessagePage,
   type OutboxEntry,
+  type RoomInAi,
   type SeenMessage,
 } from '@/shared/types/chatPage';
 import type { ChatSection, GroupBy } from '@/shared/chat/chatSections';
@@ -57,6 +58,7 @@ export interface ChatContent {
   /** The message being written. */
   open?: FlujoChatMessage;
   run?: ChatRun;
+  room?: RoomInAi;
   /** The person asked the chat to stop and it is still working. */
   stopping?: true;
   outbox: readonly OwnMessage[];
@@ -193,6 +195,8 @@ export interface ChatWork {
   goal?: ChatGoal | null;
   workflows?: readonly WorkflowRunView[];
   teams?: readonly UltrateamView[];
+  /** How many helpers did not finish and can go on together. */
+  stuckHelpers?: number;
   /** Other AIs that read the chat now. */
   opinions?: readonly SecondOpinion[];
   /** How the meeting stands that this chat is. */
