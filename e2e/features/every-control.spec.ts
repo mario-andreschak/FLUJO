@@ -445,6 +445,12 @@ const SHARDED_HEAVY_PLACES = new Set([
   '/fleet',
 ]);
 
+/** A view in a window stands above every page, so each page begins without those the walk opened on the last one. */
+function openNoViewsAgain(): void {
+  if (window.top !== window) return;
+  for (const key of Object.keys(sessionStorage)) if (key.includes('flujo-open-views')) sessionStorage.removeItem(key);
+}
+
 const PLAYED_PAGE = `<main style="position: relative">
   <h1>Played</h1>
   <button onmouseenter="document.body.insertAdjacentHTML('beforeend', '<div role=tooltip>A hint</div>')">Says only a hint</button>
@@ -453,7 +459,20 @@ const PLAYED_PAGE = `<main style="position: relative">
   <button onclick="this.nextElementSibling.scrollTop = 200">Down in the list</button>
   <div style="height: 80px; overflow: auto"><div style="height: 600px"></div></div>
   <button style="position: absolute; top: 3000px">Lies far below</button>
-</main>`;
+  <a href="#row" aria-current="true">The row that is open</a>
+  <button aria-haspopup="menu" onclick="this.nextElementSibling.hidden = false">More</button>
+  <div role="menu" aria-label="More" hidden>
+    <button role="menuitem" onclick="this.parentElement.hidden = true; setTimeout(() => { document.querySelector('[role=dialog]').hidden = false }, 200)">Rename</button>
+  </div>
+  <form>
+    <div role="combobox" tabindex="0" aria-label="Service" onclick="this.nextElementSibling.hidden = false">One</div>
+    <div role="listbox" hidden>
+      <div role="option" onclick="this.parentElement.hidden = true; document.querySelector('[role=combobox]').textContent = 'Two'; document.querySelector('[type=submit]').hidden = false; fetch('/played', { method: 'POST' })">Two</div>
+    </div>
+    <button type="submit" hidden>Save</button>
+  </form>
+</main>
+<div role="dialog" aria-label="Rename" hidden style="position: fixed; inset: 0; background: white"><button onclick="this.textContent = 'Done'">Only in the window</button></div>`;
 
 test('a press counts by what it changes, not by what the mouse and scrolling bring along', async ({ page, context }) => {
   const address = 'http://127.0.0.1:9/played';
@@ -465,7 +484,7 @@ test('a press counts by what it changes, not by what the mouse and scrolling bri
     'Says only a hint did nothing within 5 seconds',
     'Lies far below did nothing within 5 seconds',
   ]);
-  expect(summary.pressedByPage).toEqual({ '/played': 4 });
+  expect(summary.pressedByPage).toEqual({ '/played': 8 });
 });
 
 for (const part of PART_NAMES) {
@@ -485,6 +504,7 @@ for (const part of PART_NAMES) {
           reducedMotion: 'reduce',
           permissions: ['clipboard-read', 'clipboard-write'],
         });
+        await context.addInitScript(openNoViewsAgain);
         await cutOffOutsideAddresses(context);
         const page = await context.newPage();
         page.setDefaultTimeout(15_000);
