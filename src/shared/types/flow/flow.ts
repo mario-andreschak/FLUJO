@@ -82,6 +82,8 @@ export interface Flow {
   behaviorRules?: BehaviorRule[];
   nodes: FlowNode[];
   edges: Edge[];
+  /** The steps as their fixed revision has them, on a copy FLUJO restricts for one run. */
+  inCopy?: Pick<Flow, 'nodes' | 'edges'>;
   input?: NodeType;
 }
 
