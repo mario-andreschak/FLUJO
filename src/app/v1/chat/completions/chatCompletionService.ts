@@ -57,7 +57,8 @@ import { isAskersTool, type KeptAsk } from '@/app/v1/responses/waitingResponses'
 import type { HeldToolCall } from '@/shared/types/approval';
 import { openAiApiError } from '@/app/v1/_errors';
 import { StopSequences } from '@/shared/anthropicMessages/stopSequences';
-import { mustAnswerInJson, mustCallTool, withWordsForModel } from '@/shared/requestSettings';
+import { mustCallTool, strictSchemaOf, withWordsForModel, wordsForFormat } from '@/shared/requestSettings';
+import { IGNORED_SETTINGS_HEADER } from '@/shared/leftOutTools';
 import { waitingHandoff } from '@/backend/services/mcp/flowToolContinuations';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
@@ -203,17 +204,7 @@ function resolveChatRequestSettings(
       return openAiApiError(400, 'tool_choice names a tool the request does not offer.', 'invalid_request', 'tool_choice');
     }
   }
-  if (isDirect && data.response_format && typeof data.response_format === 'object') {
-    if (data.response_format.type === 'json_object') {
-      words.push(mustAnswerInJson());
-    } else if (data.response_format.type === 'json_schema') {
-      const rawSchema = (data.response_format as { json_schema?: { schema?: unknown } }).json_schema?.schema;
-      const schema = rawSchema && typeof rawSchema === 'object' && !Array.isArray(rawSchema)
-        ? rawSchema as Record<string, unknown>
-        : undefined;
-      words.push(mustAnswerInJson(schema));
-    }
-  }
+  if (isDirect) words.push(...wordsForFormat(data.response_format));
   const messages = words.length > 0 ? withWordsForModel(data.messages, words) : data.messages;
   return { messages, tools, maxTokens, stopSequences };
 }
@@ -1011,6 +1002,7 @@ async function processDirectModelCompletion(data: ChatCompletionRequest, callerS
     hasTools: Boolean(settings.tools && settings.tools.length > 0),
   });
 
+  let isEffortLeftOut = false;
   const generate = (hooks: Partial<DirectModelStreamHooks>) => modelService.generateChatCompletion({
     caller: 'outside-app',
     modelIdentifier: identifier,
@@ -1018,20 +1010,24 @@ async function processDirectModelCompletion(data: ChatCompletionRequest, callerS
     temperature: data.temperature,
     maxTokens: settings.maxTokens,
     tools: settings.tools,
+    effort: data.reasoning_effort ?? undefined,
+    outputSchema: settings.tools?.length ? undefined : strictSchemaOf(data.response_format),
+    onEffortLeftOut: () => { isEffortLeftOut = true; },
     ...hooks,
   });
 
-  if (data.stream === true) {
-    return streamDirectModelCompletion(
+  const response = data.stream === true
+    ? await streamDirectModelCompletion(
       data.model,
       generate,
       result => directModelResultResponse(data, result, mark, settings.stopSequences),
       callerSignal,
       mark,
       settings.stopSequences,
-    );
-  }
-  return directModelResultResponse(data, await generate({ signal: callerSignal }), mark, settings.stopSequences);
+    )
+    : directModelResultResponse(data, await generate({ signal: callerSignal }), mark, settings.stopSequences);
+  if (isEffortLeftOut) response.headers.set(IGNORED_SETTINGS_HEADER, 'reasoning_effort');
+  return response;
 }
 
 function directModelResultResponse(

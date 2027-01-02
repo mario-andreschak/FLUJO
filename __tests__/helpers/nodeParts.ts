@@ -1,4 +1,7 @@
-const PARTS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal'];
+const PARTS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortController', 'AbortSignal', 'Headers'];
+
+/** Node itself, outside the page a test lives in. */
+export const nodeItself = () => (Buffer.constructor as FunctionConstructor)('return globalThis')() as typeof globalThis;
 
 /** Node itself, outside the page a test lives in. */
 export const nodeItself = () => (Buffer.constructor as FunctionConstructor)('return globalThis')() as typeof globalThis;

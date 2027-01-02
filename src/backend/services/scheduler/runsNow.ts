@@ -5,7 +5,7 @@ import { openConversationIndex } from '@/backend/execution/flow/conversationInde
 import type { RunNow } from '@/shared/types/plannedExecution';
 
 /** The runs that go on, the newest first, each with what its chat waits for at this moment. */
-export async function runsNow(runs: readonly Pick<RunNow, 'runId' | 'since' | 'conversationId'>[]): Promise<RunNow[]> {
+export async function runsNow(runs: readonly Pick<RunNow, 'runId' | 'since' | 'conversationId' | 'asks' | 'pausedInDebugger'>[]): Promise<RunNow[]> {
   if (runs.length === 0) return [];
   const chats = await openConversationIndex();
   return runs.map(run => {

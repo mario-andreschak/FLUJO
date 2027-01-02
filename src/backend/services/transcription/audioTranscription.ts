@@ -1,8 +1,13 @@
 import { modelService } from '@/backend/services/model';
 import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { createOpenAIClient, getProviderDefaultHeaders } from '@/backend/services/model/openaiClient';
-import type { Model } from '@/shared/types';
 import { placeOfModel } from '@/backend/services/sharedValues/places';
+import { speechModelOf, takesSound } from '@/shared/transcription/models';
+import { StorageKey, type Settings } from '@/shared/types/storage';
+import { createLogger } from '@/utils/logger';
+import { loadItem } from '@/utils/storage/backend';
+
+const log = createLogger('backend/services/transcription/audioTranscription');
 
 /**
  * Prerecorded audio to text through a configured OpenAI-format model: the
@@ -18,9 +23,13 @@ export class AudioTranscriptionError extends Error {
   }
 }
 
-/** Models created before the adapter field existed used the OpenAI-compatible client. */
-export function supportsFileTranscription(model: Pick<Model, 'adapter' | 'provider'>): boolean {
-  return model.provider !== 'azure' && (model.adapter === undefined || model.adapter === 'openai' || model.adapter === 'openai-responses');
+/** Which model writes down what is said, as Settings shows it under "Speaking instead of typing". */
+export async function speechModelId(): Promise<string | undefined> {
+  const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined).catch((error: unknown) => {
+    log.warn('Could not read which model writes down speech; looking for one by name', error);
+    return undefined;
+  });
+  return speechModelOf(await modelService.loadModels(), settings?.speech?.transcriptionModelId).used?.id;
 }
 
 export async function transcribeAudioFile(
@@ -33,7 +42,7 @@ export async function transcribeAudioFile(
   if (model.ownerCredentialBinding !== undefined) {
     throw new AudioTranscriptionError('owner-bound-model', 403, 'Owner-bound models require an authorized model-step transport.');
   }
-  if (!supportsFileTranscription(model)) {
+  if (!takesSound(model)) {
     throw new AudioTranscriptionError('unsupported-format', 400, 'The selected model does not support file transcription');
   }
   const apiKey = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));

@@ -27,7 +27,7 @@ import DescribeAgent from './DescribeAgent';
 import FindPackages from './FindPackages';
 import InstalledPackages from './InstalledPackages';
 import MakeMemoryAgent from './MakeMemoryAgent';
-import { newAgent, type FirstStep } from './newAgent';
+import { aiOfNewAgent, newAgent, type FirstStep } from './newAgent';
 import TemplateDetails from './TemplateDetails';
 import TemplateForm from './TemplateForm';
 import TemplateList from './TemplateList';
@@ -100,16 +100,16 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
   });
 
   const open = (next: NewPage, template?: string) => navigation.open({ creating: next, template });
-  const readyModels = async () => models ?? modelService.loadModels();
+  const readyAi = async () => aiOfNewAgent(models ?? await modelService.loadModels());
   const make = async (name: string, step: Omit<FirstStep, 'name'>) => {
     const agent = newAgent(name, { ...step, name: t('agentEdit.kind.process') });
     const saved = await flowService.addFlow(agent);
     if (!saved.success) throw new Error(saved.error);
     showAgent(agent.id);
   };
-  const makeEmpty = async () => make(t('agents.untitled'), { model: (await readyModels())[0] });
+  const makeEmpty = async () => make(t('agents.untitled'), { model: await readyAi() });
   const makeFrom = async ({ name, prompt, suggestedApps }: PublicRole) => {
-    const model = (await readyModels())[0];
+    const model = await readyAi();
     if (!model) return onConnectAi();
     const wanted = apps.filter(app => suggestedApps.some(({ mcpServerName }) => mcpServerName === app.name));
     await make(name, {

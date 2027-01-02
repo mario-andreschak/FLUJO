@@ -274,6 +274,17 @@ export class ModelService {
     }
   }
 
+  /** Puts an AI Ollama has into the list, or answers with the one that is there. */
+  async connectLocalAi(name: string): Promise<Model> {
+    const model = await this.fetchWithErrorHandling<Model>('/api/local-models/connect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: name }),
+    });
+    this.notifyCatalogChanged();
+    return model;
+  }
+
   /** Change some fields of a saved model, or its place in the list. Everything else stays as it is. */
   async changeModel(id: string, changes: ModelChangeRequest): Promise<ModelResult> {
     try {

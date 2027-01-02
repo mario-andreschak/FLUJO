@@ -17,7 +17,7 @@ The row reads "An MCP server serves Agent Skills (SKILL.md directories) as
 No client is rated Yes yet. Claude Code, Codex and OpenCode are Partial because
 the support is beta, behind a flag, or an import without a live `skills/list`.
 FLUJO was Partial because Skills were an experimental per-server opt-in and only
-a person could load a skill, from the server's details dialog.
+a person could load a skill, from "What it can do, one by one" on the app's page.
 
 ## The expected client flow, step by step
 

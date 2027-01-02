@@ -73,7 +73,8 @@ async function saveFlowVersion(itemId: string, merged: object, current: Record<s
 
 async function saveModelVersion(itemId: string, merged: object,
   current: Record<string, unknown> | null): Promise<{ item: unknown; keyNeeded?: string }> {
-  const model: Model = { ...(merged as Model), id: itemId };
+  const withoutNewerFields = Object.fromEntries(Object.keys(current ?? {}).map(field => [field, undefined]));
+  const model: Model = { ...withoutNewerFields, ...(merged as Model), id: itemId };
   const result = current ? await modelService.updateModel(model) : await modelService.addModel(model);
   if (!result.success) throw failure('model', result.error);
   return { item: await loadSharedItem('model', itemId), keyNeeded: result.keyNeeded };
