@@ -5,13 +5,27 @@ export type NoteFacts = Pick<MemoryItem, 'id' | 'updatedAt' | 'backfillMergedInt
 
 const newestFirst = (left: NoteFacts, right: NoteFacts) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id);
 
+function groupOfNote({ id, status, backfillMergedInto }: NoteFacts, important: ReadonlySet<string>): PersonaNoteGroup | undefined {
+  switch (status) {
+    case 'candidate': return 'look';
+    case 'active': return important.has(id) ? 'important' : 'remembered';
+    case 'forgotten': return backfillMergedInto ? undefined : 'forgotten';
+    default: return undefined;
+  }
+}
+
+/** How many notes an agent has in mind, with those that wait for a look. */
+export const countKept = (notes: readonly NoteFacts[]): number => notes.filter((note) => {
+  const group = groupOfNote(note, new Set());
+  return group !== undefined && group !== 'forgotten';
+}).length;
+
 export function noteGroups<Note extends NoteFacts>(notes: readonly Note[], importantIds: readonly string[] = []): Record<PersonaNoteGroup, Note[]> {
   const important = new Set(importantIds);
   const groups: Record<PersonaNoteGroup, Note[]> = { look: [], important: [], remembered: [], forgotten: [] };
   for (const note of notes) {
-    if (note.status === 'candidate') groups.look.push(note);
-    else if (note.status === 'active') groups[important.has(note.id) ? 'important' : 'remembered'].push(note);
-    else if (note.status === 'forgotten' && !note.backfillMergedInto) groups.forgotten.push(note);
+    const group = groupOfNote(note, important);
+    if (group) groups[group].push(note);
   }
   groups.look.sort((left, right) => (right.confidence ?? 0) - (left.confidence ?? 0) || newestFirst(left, right));
   groups.important.sort(newestFirst);

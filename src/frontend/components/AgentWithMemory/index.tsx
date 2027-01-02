@@ -64,13 +64,14 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
       showEndedTasks={showEndedTasks}
       act={act}
       offerUndo={offerUndo}
+      from={place.from}
     >
-      <PageLayout head={<AgentHead saveState={saveState} />} width={960}>
+      <PageLayout head={<AgentHead saveState={saveState} cameFromAll={place.from === 'all'} />} width={960}>
         <TabbedContent
           label={t('agentPage.tabs', { name: load.detail.persona.name })}
           tabs={AGENT_TABS.map((key) => ({ key, label: t(`agentPage.tab.${key}`) }))}
           selected={place.tab}
-          onSelect={(tab) => writeAddress('pushState', agentHref(agentId, { tab }))}
+          onSelect={(tab) => writeAddress('pushState', agentHref(agentId, { tab, from: place.from }))}
         >
           <Stack spacing={3} sx={{ pt: 1.5, minWidth: 0 }}>
             {problem ? <ProblemNote problem={problem} onClose={forgetProblem} /> : null}

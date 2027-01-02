@@ -5,11 +5,18 @@ import { Stack, Typography } from '@mui/material';
 import { Field, MainButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
-import { useAgentPage } from '../AgentContext';
+import type { PersonaWorkItem } from '@/shared/types/enduringAgent';
+import { useThisAgent } from '../AgentContext';
 
-function NewTask({ onAdded }: { onAdded: (taskId: string) => void }) {
+interface NewTaskProps {
+  onAdded: (task: PersonaWorkItem) => void;
+  /** It is done right away instead of waiting in the list until somebody starts it. */
+  isForNow?: boolean;
+}
+
+function NewTask({ onAdded, isForNow }: NewTaskProps) {
   const { t } = useI18n();
-  const { id, change } = useAgentPage();
+  const { id, change } = useThisAgent();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [adding, setAdding] = useState(false);
@@ -19,13 +26,12 @@ function NewTask({ onAdded }: { onAdded: (taskId: string) => void }) {
     setAdding(true);
     setFailed(false);
     try {
-      const created = await change(() => personasService.createWorkItem(id, {
+      onAdded(await change(() => personasService.createWorkItem(id, {
         title: title.trim(),
         ...(description.trim() ? { description: description.trim() } : {}),
         priority: 'normal',
         dependencyIds: [],
-      }));
-      onAdded(created.id);
+      })));
     } catch {
       setFailed(true);
       setAdding(false);
@@ -42,25 +48,21 @@ function NewTask({ onAdded }: { onAdded: (taskId: string) => void }) {
       }}
     >
       <Field autoFocus required label={t('agentPage.task.what')} value={title} onChange={({ target }) => setTitle(target.value)} />
-      <Field multiline minRows={3} label={t('agentPage.task.about')} help={t('agentPage.task.newHelp')} value={description} onChange={({ target }) => setDescription(target.value)} />
+      <Field multiline minRows={3} label={t('agentPage.task.about')} help={t(isForNow ? 'agentPage.task.forNowHelp' : 'agentPage.task.newHelp')} value={description} onChange={({ target }) => setDescription(target.value)} />
       {failed ? <Typography role="alert" color="error">{t('agentPage.failed')}</Typography> : null}
       <MainButton type="submit" loading={adding} disabled={!title.trim()} sx={{ alignSelf: 'flex-start' }}>
-        {t(failed ? 'ui.tryAgain' : 'agentPage.task.add')}
+        {t(failed ? 'ui.tryAgain' : isForNow ? 'agentPage.task.start' : 'agentPage.task.add')}
       </MainButton>
     </Stack>
   );
 }
 
 /** Asks for the least that makes a task; the rest is filled in on the task itself, which saves by itself. */
-export default function NewTaskSheet({ open, onClose, onAdded }: {
-  open: boolean;
-  onClose: () => void;
-  onAdded: (taskId: string) => void;
-}) {
+export default function NewTaskSheet({ open, onClose, ...task }: NewTaskProps & { open: boolean; onClose: () => void }) {
   const { t } = useI18n();
   return (
     <Sheet open={open} title={t('agentPage.task.new')} onClose={onClose}>
-      <NewTask onAdded={onAdded} />
+      <NewTask {...task} />
     </Sheet>
   );
 }

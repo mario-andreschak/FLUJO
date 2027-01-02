@@ -8,30 +8,28 @@ import type {
 } from '@/shared/types/enduringAgent';
 
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
-import { asksPerson } from '@/shared/types/chatPage';
+import { mattersOfPersonas } from '@/backend/services/pendingInputs/mattersOfPersonas';
+import type { MatterViewer } from '@/backend/services/pendingInputs/matterNews';
 
 import { activityIdForMailbox } from './ids';
-import { getActivityIndex, getMailboxIndex } from './indexing';
+import { getMailboxIndex } from './indexing';
 import { readLatestNotes } from './personaNotes';
 import {
   latestTaskActivities,
   projectConversations,
-  projectCurrent,
   projectHistory,
   projectTasks,
   queuedInputCount,
-  withResults,
   type PersonaWork,
 } from './personaPresentation';
-import { dispatchesToShow, interruptedAmong, resultsOf } from './personaResults';
+import { dispatchesToShow, resultsOf } from './personaResults';
+import { presentWork, readWork } from './personaWork';
 import { observeRuntime } from './runtimeObservability';
 import {
   getPersona,
   getPersonaLease,
   getPersonaSetup,
   listPersonaAppGrants,
-  listPersonaMailboxItems,
-  listPersonaWorkItems,
   inspectPersonaLease,
   type PersonaBundle,
   type PersonaSetup,
@@ -44,23 +42,8 @@ export interface PersonaPage extends PersonaSetup, Pick<PersonaBundle, 'workItem
   memory: { toLookAt: number; latest: MemoryItem[] };
   runtime: ReturnType<typeof observeRuntime>;
   presentation: Pick<PersonaPresentationSummary, 'tasks' | 'current' | 'queuedInputCount'>;
-}
-
-/** What the indexes say of the work, with the records of what waits. Work that has ended is not opened, and a chat that is gone is not named. */
-async function readWork(personaId: string): Promise<PersonaWork> {
-  const chats = await openConversationIndex();
-  const [workItems, activities, mailboxItems] = await Promise.all([
-    listPersonaWorkItems(personaId),
-    getActivityIndex(personaId).then(({ entries }) => (
-      entries.toSorted((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id))
-        .map(({ conversationId, ...activity }) => {
-          const chat = conversationId && chats.get(conversationId);
-          return chat ? { ...activity, conversationId, asksPerson: asksPerson(chat) } : activity;
-        })
-    )),
-    listPersonaMailboxItems(personaId, { statuses: ['queued', 'claimed', 'coalesced'] }),
-  ]);
-  return { workItems, activities, mailboxItems };
+  /** The ids of what its chats ask the person now. */
+  asks: string[];
 }
 
 async function observe(persona: PersonaSetup['persona'], work: PersonaWork, lease: PersonaBundle['lease']): Promise<PersonaPage['runtime']> {
@@ -82,15 +65,16 @@ async function observe(persona: PersonaSetup['persona'], work: PersonaWork, leas
 
 /** One Persona for its page, with the results of the last `endedTasks` and of the opened `task`. Its notes and its history are asked for apart. */
 export async function readPersonaPage(
-  personaId: string, { endedTasks, task: opened }: { endedTasks: number; task?: string },
+  personaId: string, { endedTasks, task: opened }: { endedTasks: number; task?: string }, viewer: Pick<MatterViewer, 'personas'>,
 ): Promise<PersonaPage | null> {
   const setup = await getPersonaSetup(personaId);
   if (!setup) return null;
-  const [work, lease, appGrants, memory] = await Promise.all([
+  const [work, lease, appGrants, memory, matters] = await Promise.all([
     readWork(personaId),
     getPersonaLease(personaId).then(inspectPersonaLease),
     listPersonaAppGrants(personaId),
     readLatestNotes(personaId, LATEST_NOTES),
+    mattersOfPersonas(viewer),
   ]);
   const runtime = await observe(setup.persona, work, lease);
   const activeActivityId = runtime.projection.active?.activityId;
@@ -102,7 +86,6 @@ export async function readPersonaPage(
     ...tasks.filter(({ id }) => id === opened),
   ];
   const dispatches = await dispatchesToShow(personaId, new Set(shown.flatMap(({ id }) => latest.get(id)?.id ?? [])));
-  const interruptedTaskIds = await interruptedAmong(personaId, work.workItems, dispatches);
   return {
     ...setup,
     appGrants: appGrants.sort((left, right) => left.mcpServerName.localeCompare(right.mcpServerName) || left.id.localeCompare(right.id)),
@@ -111,10 +94,10 @@ export async function readPersonaPage(
     memory,
     runtime,
     presentation: {
-      tasks: withResults(tasks, work, { interruptedTaskIds, ...resultsOf(dispatches) }),
-      current: projectCurrent(work, activeActivityId),
+      ...await presentWork(personaId, work, activeActivityId, dispatches, tasks),
       queuedInputCount: queuedInputCount(work),
     },
+    asks: matters.get(personaId) ?? [],
   };
 }
 

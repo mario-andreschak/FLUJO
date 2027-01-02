@@ -1,3 +1,4 @@
+import countBy from 'lodash/countBy';
 import type { ZodType } from 'zod';
 import { getRecoveredPersonaDeletionTombstone } from './personaRecoveryOrigins';
 
@@ -300,6 +301,9 @@ function selectPersonaIndexEntries<T extends QueryableIndexEntry>(
   return selected.slice(offset, offset + limit);
 }
 
+/** So many files are looked at in the time in which one record is opened, read and checked. */
+const SEEN_WHILE_ONE_IS_READ = 8;
+
 async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
   personaId: string;
   query?: PersonaRecordQueryOptions;
@@ -314,6 +318,8 @@ async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
     options.personaId,
     options.query ?? {},
   );
+  // The copies are compared with every file of the folder, so for a few of many records it is less work to open those.
+  const openRecords = entries.length * SEEN_WHILE_ONE_IS_READ > options.index.entries.length ? openPersonaCopies : openPersonaShard;
   let shard: ReturnType<typeof openPersonaShard> | undefined;
   const records = await loadPersonaRecords<T>({
     collection: options.collection,
@@ -324,7 +330,7 @@ async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
       try {
         const isKnownOnceRead = !ofMany && lockOfPersona(options.personaId);
         const read = isKnownOnceRead || isUnsaved(getShardedCollectionItemPath(options.collection, options.personaId, id)) ? undefined
-          : (await (shard ??= (ofMany ? openPersonaCopies : openPersonaShard)(options.collection, options.personaId))).read;
+          : (await (shard ??= (ofMany ? openRecords : openPersonaShard)(options.collection, options.personaId))).read;
         const record = await getRecord({
           collection: options.collection,
           id,
@@ -652,12 +658,14 @@ async function mayBelongTo(personaId: string, owners: typeof bindingOwners): Pro
   return (id) => (known.get(id) ?? personaId) === personaId;
 }
 
+export const listPersonaIds = (): Promise<string[]> => listCollectionItemIds(ENDURING_AGENT_COLLECTIONS.personas);
+
 /** One page of Personas, in the order of `listPersonas`; only the records of the page are opened. */
 export async function listPersonaPage(
   after: string | null,
   pageSize: number,
 ): Promise<{ personas: Persona[]; next: string | null; total: number }> {
-  const ids = (await listCollectionItemIds(ENDURING_AGENT_COLLECTIONS.personas)).sort((left, right) => left.localeCompare(right));
+  const ids = (await listPersonaIds()).sort((left, right) => left.localeCompare(right));
   const start = after === null ? 0 : ids.findIndex((id) => id.localeCompare(after) > 0);
   const page = start < 0 ? [] : ids.slice(start, start + pageSize);
   const personas = await Promise.all(page.map((id) => getPersona(id).catch((error) => {
@@ -1597,6 +1605,11 @@ export function getPersonaAppGrant(id: string): Promise<PersonaAppGrant | null> 
     recordKind: 'PersonaAppGrant',
     schema: PersonaAppGrantSchema,
   });
+}
+
+/** How many apps each Persona that has any may use. */
+export async function countAppGrants(): Promise<Record<string, number>> {
+  return countBy([...await grantOwners.known()], ([, personaId]) => personaId);
 }
 
 export async function listPersonaAppGrants(personaId: string): Promise<PersonaAppGrant[]> {

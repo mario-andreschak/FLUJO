@@ -94,6 +94,8 @@ export interface PersonaDetail {
     reconciliation: { attempted: boolean; changed: boolean; remainingStuck: boolean };
   };
   presentation: Pick<PersonaPresentationSummary, 'tasks' | 'current' | 'queuedInputCount'>;
+  /** The ids of the open matters of its chats that ask the person now. */
+  asks: string[];
 }
 
 export interface PersonaExecutionPreview {

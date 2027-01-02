@@ -172,17 +172,22 @@ function deriveStuckObservations(bundle: RuntimeWork, now: number): StuckObserva
     ));
 }
 
+/** What a Persona works on now, as its lease says. */
+export const activeActivityOf = <Activity extends { id: string; status: string }>(
+  lease: Pick<NonNullable<PersonaBundle['lease']>, 'status' | 'expiresAt' | 'activityId'> | null, activities: readonly Activity[], now = Date.now(),
+): Activity | undefined => (
+  lease?.status === 'active' && lease.expiresAt > now
+    ? activities.find(({ id, status }) => id === lease.activityId && status === 'running')
+    : undefined
+);
+
 function projectBundle(
   bundle: RuntimeWork,
   now: number,
 ): SanitizedPersonaRuntimeProjection {
   const stuck = deriveStuckObservations(bundle, now);
   const lease = bundle.lease;
-  const activeActivity = lease?.status === 'active' && lease.expiresAt > now
-    ? bundle.activities.find(
-      (activity) => activity.id === lease.activityId && activity.status === 'running',
-    )
-    : undefined;
+  const activeActivity = activeActivityOf(lease, bundle.activities, now);
   const queued = bundle.mailboxItems.filter((item) => item.status === 'queued');
 
   return {

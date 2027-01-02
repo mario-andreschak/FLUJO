@@ -383,6 +383,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/v1/persona-drafts/{draftId}` | DELETE, GET, PATCH | [source](../../src/app/v1/persona-drafts/[draftId]/route.ts) | |
 | `/v1/personas` | GET, POST | [source](../../src/app/v1/personas/route.ts) | |
 | `/v1/personas/memory-settings` | GET, PATCH | [source](../../src/app/v1/personas/memory-settings/route.ts) | |
+| `/v1/personas/overview` | GET | [source](../../src/app/v1/personas/overview/route.ts) | |
 | `/v1/personas/readiness` | POST | [source](../../src/app/v1/personas/readiness/route.ts) | |
 | `/v1/personas/settings-options` | GET | [source](../../src/app/v1/personas/settings-options/route.ts) | |
 | `/v1/personas/summary` | GET | [source](../../src/app/v1/personas/summary/route.ts) | |

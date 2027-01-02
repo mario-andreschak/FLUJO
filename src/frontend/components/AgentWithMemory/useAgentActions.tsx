@@ -14,10 +14,11 @@ import { copyText } from '@/frontend/utils/copyText';
 import { newMeeting } from '@/frontend/utils/chatAddresses';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { isTurnedOff } from '@/shared/utils/agentWork';
 import { collectFolders } from '@/utils/shared/cardGrouping';
-import { useAgentPage } from './AgentContext';
+import { useThisAgent } from './AgentContext';
 import { agentHref } from './agentPlace';
-import { agentStatus, isTurnedOff } from './agentStatus';
+import { AGENT_STATUS } from './agentStatus';
 import SaveCopySheet from './SaveCopySheet';
 
 async function readFolders(): Promise<string[]> {
@@ -25,18 +26,19 @@ async function readFolders(): Promise<string[]> {
   return collectFolders([...agents.filter(({ personaId }) => !personaId), ...withMemory], ({ folder }) => folder);
 }
 
-/** What can be done with an agent as a whole, on its page and beside the list. */
+/** What can be done with an agent as a whole, on its page, on its card and beside the list. */
 export function useAgentActions({ onDelete }: { onDelete: () => void }) {
   const { t } = useI18n();
   const router = useRouter();
-  const { detail, act } = useAgentPage();
-  const { persona } = detail;
+  const { persona, state, act } = useThisAgent();
   const [copying, setCopying] = useState(false);
   const [starting, setStarting] = useState(false);
   const [folderAnchor, setFolderAnchor] = useState<HTMLElement | null>(null);
   const folders = useReading(folderAnchor && 'folders of agents', readFolders);
   const [copied, setCopied] = useState<boolean>();
-  const off = isTurnedOff(detail);
+  const off = isTurnedOff(persona);
+  const isPaused = persona.lifecycleState === 'sleeping';
+  const setLifecycle = (lifecycleState: 'idle' | 'sleeping') => void act(() => personasService.update(persona.id, { lifecycleState }));
 
   const chat = async () => {
     setStarting(true);
@@ -61,6 +63,9 @@ export function useAgentActions({ onDelete }: { onDelete: () => void }) {
   });
 
   const more: MoreMenuItem[] = [
+    ...(off ? [] : [{
+      key: 'pause', label: t(isPaused ? 'agentPage.turnOn' : 'agentPage.pause'), onSelect: () => setLifecycle(isPaused ? 'idle' : 'sleeping'),
+    }]),
     ...(off || persona.provisioningState === 'pending' ? [] : [{
       key: 'meet', label: t('agentPage.meet'), href: withWorkspaceUrl(newMeeting(persona.id)),
     }]),
@@ -83,10 +88,10 @@ export function useAgentActions({ onDelete }: { onDelete: () => void }) {
   ];
 
   return {
-    status: agentStatus(detail),
+    status: AGENT_STATUS[state],
     more,
     main: off ? (
-      <MainButton onClick={() => void act(() => personasService.update(persona.id, { lifecycleState: 'idle' }))}>
+      <MainButton onClick={() => setLifecycle('idle')}>
         {t('agentPage.turnOn')}
       </MainButton>
     ) : (
